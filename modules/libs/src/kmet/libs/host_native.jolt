@@ -1,34 +1,21 @@
 (ns kmet.libs.host-native
-  "Jolt-only native host probes: standard-output attachment for
-   kmet.libs.host/stdout-tty?. Jolt's System/console answers nil by design
-   (host-static.ss marks it unimplemented), so the check is the OS's own:
-   libc isatty(1) on POSIX, the console mode of GetStdHandle(STD_OUTPUT_HANDLE)
-   on Windows (the CRT's isatty does not describe the std handle).
+  "Jolt/Windows native host probe: standard-output attachment for
+   kmet.libs.host/stdout-tty?. Jolt's System/console answers nil on Windows
+   (jolt#1967) even when the process owns a console, so the check is the OS's
+   own: the console mode of GetStdHandle(STD_OUTPUT_HANDLE). The CRT's isatty
+   does not describe the std handle.
 
    A .jolt file — the runtime's own source extension — so neither babashka
    nor the JVM can load it; kmet.libs.host resolves it at call time via
-   requiring-resolve. Symbol lookups happen on the first call, never at
-   load, so a Windows process never resolves the libc binding and vice
-   versa."
-  (:require [clojure.string :as str]
-            [jolt.ffi :as ffi]))
-
-;; ─── POSIX ───────────────────────────────────────────────────────────────
-
-(ffi/defcfn ^:private c-isatty "isatty" [:int] :int)
-
-;; ─── Windows ─────────────────────────────────────────────────────────────
+   requiring-resolve, and only on Jolt/Windows. Symbol lookups happen on the
+   first call, never at load. Delete this shim once jolt#1967 is fixed and
+   released."
+  (:require [jolt.ffi :as ffi]))
 
 (ffi/defcfn ^:private win-get-std-handle "GetStdHandle" [:int] :pointer)
 (ffi/defcfn ^:private win-get-console-mode
   "GetConsoleMode" [:pointer :pointer] :int)
 (def ^:private win-std-output -11)
-
-(defn- windows?
-  "True when this Jolt runs on Windows (the same os.name probe the terminal
-   backends use: a Windows kernel32 load)."
-  []
-  (str/includes? (str (System/getProperty "os.name")) "Windows"))
 
 (defn- windows-console?
   "True when stdout is a console handle: GetConsoleMode succeeds on
@@ -42,6 +29,4 @@
 (defn stdout-tty?
   "True when this process's standard output is attached to a terminal."
   []
-  (if (windows?)
-    (boolean (windows-console?))
-    (pos? (c-isatty 1))))
+  (boolean (windows-console?)))

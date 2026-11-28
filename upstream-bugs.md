@@ -13,7 +13,7 @@ The latest tagged release is
 (2026-11-30). It adds unix-domain sockets and NIO socket channels (#1911):
 `kmet.app.modes.server-unix/available?` passes on the installed build and
 `open` binds a socket. The `:jolt/min-version` floor in [`deps.edn`](deps.edn)
-and [`jolt/deps.edn`](jolt/deps.edn) is still `0.8.27`; a Jolt build before
+and [`jolt/deps.edn`](jolt/deps.edn) is still `0.8.28`; a Jolt build before
 0.8.32 still falls back to TCP loopback for `--socket`.
 
 kmet pins `jolt-lang/http-client` at the
@@ -45,6 +45,18 @@ process predates v0.6.26; the common force-tree case can use the upstream
 option once bb and Jolt bundle it.
 
 ## Live issues
+
+### [jolt#1967](https://github.com/jolt-lang/jolt/issues/1967) — `System/console` is always nil on Windows
+
+Open (Backlog) since 2026-11-30. Jolt's `System/console` matches the JVM on
+POSIX from v0.8.28 (commit `8ea23e22`): non-nil only when stdin and stdout are
+both terminals. On Windows it still answers nil because `jolt-c-isatty` is
+disabled there and `system-console` checks it unconditionally.
+
+`kmet.libs.host/stdout-tty?` uses `System/console` on bb, the JVM and Jolt
+POSIX, and falls back to the `kmet.libs.host-native` shim only for Jolt on
+Windows (`GetStdHandle` + `GetConsoleMode`). Delete the shim and its
+`host-backend-namespaces` exemption once #1967 is fixed in a released Jolt.
 
 ### [jolt#1031](https://github.com/jolt-lang/jolt/issues/1031) — SCI host protocols on Jolt (`IVar/getRawRoot`)
 

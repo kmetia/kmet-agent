@@ -10,9 +10,9 @@
    footer's К mark) share this one detection instead of repeating it, and
    platform-specific branches (the terminal backend pick, app seams) share
    windows?. finite? is the same kind of shim: Double/isFinite is unshimmed
-   on Jolt, so the isNaN/isInfinite statics compose it portably; stdout-tty?
-   papers over Jolt's permanently-nil System/console with the native OS
-   check."
+   on Jolt, so the isNaN/isInfinite statics compose it portably. stdout-tty?
+   asks System/console like bb and the JVM; only Jolt on Windows still needs
+   the native OS check, because its console answers nil there (jolt#1967)."
   (:require [babashka.fs :as fs]
             [kmet.libs.log :as log]))
 
@@ -45,16 +45,16 @@
 (defn stdout-tty?
   "True when standard output is attached to a terminal (pi:
    process.stdout.isTTY) — the condition behind the exit resume hint, so a
-   redirected stdout never collects it. bb/JVM answers from System/console
-   (non-nil exactly when stdin and stdout are attached). Jolt answers nil
-   from System/console by design (host-static.ss marks it unimplemented), so
-   the native shim asks the OS instead: libc isatty(1) on POSIX, the
-   kernel32 console mode of STD_OUTPUT_HANDLE on Windows. The shim is a
+   redirected stdout never collects it. bb, the JVM and Jolt answer from
+   System/console (non-nil exactly when stdin and stdout are attached; Jolt
+   has matched this since v0.8.28). Jolt on Windows is the exception: its
+   System/console still answers nil there (jolt#1967), so the native shim
+   asks kernel32 for the console mode of STD_OUTPUT_HANDLE. The shim is a
    .jolt source — the runtime's own extension — resolved at call time, so
    neither host loads the other's FFI surface. A shim that cannot load logs
    and answers false: a missing hint must not break the exit path."
   []
-  (if (jolt?)
+  (if (and (jolt?) (windows?))
     (boolean
      (try
        ((requiring-resolve 'kmet.libs.host-native/stdout-tty?))

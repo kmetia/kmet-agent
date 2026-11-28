@@ -252,9 +252,9 @@
    so they exist when a per-extension context is built — injection is by
    reference, never re-evaluated, so any protocols they define keep their
    identity. Host backends stay out (kmet.tui.clipboard-win loads user32.dll
-   at namespace load; kmet.libs.host-native is a Jolt .jolt source) — the
-   drift guard in kmet.app.extensions.test-libs keeps this list and the source
-   trees in sync."
+   at namespace load; kmet.libs.host-native is a Jolt/Windows .jolt source) —
+   the drift guard in kmet.app.extensions.test-libs keeps this list and the
+   source trees in sync."
   '[kmet.libs.archive
     kmet.libs.clj-edit
     kmet.libs.clj-eval

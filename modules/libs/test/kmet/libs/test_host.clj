@@ -42,15 +42,13 @@
     (is (= "б" (host/mark)))))
 
 (deftest stdout-tty?-answers-on-this-host
-  (testing "the predicate is safe to call on either host — Jolt's
-            System/console is permanently nil, so the native shim must
-            actually resolve there"
+  (testing "the predicate is safe to call on every host"
     (is (boolean? (host/stdout-tty?))))
-  (if (host/jolt?)
-    (testing "the Jolt path is the native shim, not a swallowed load error"
+  (if (and (host/jolt?) (host/windows?))
+    (testing "Jolt on Windows still uses the native shim until jolt#1967"
       (is (some? (requiring-resolve 'kmet.libs.host-native/stdout-tty?))
           "kmet.libs.host-native resolves as a .jolt source"))
-    (testing "babashka parity with System/console (the check stdout-tty? replaces)"
+    (testing "everywhere else System/console answers"
       (is (= (some? (System/console)) (host/stdout-tty?))))))
 
 (deftest finite?-parity
