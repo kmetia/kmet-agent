@@ -54,8 +54,8 @@
   8192)
 
 (defn- make-chunk-idle-reader
-  "The chunked core behind make-byte-idle-reader / make-char-idle-reader /
-   make-idle-reader: a daemon thread blocking-reads up to IDLE-CHUNK-SIZE
+  "The chunked core behind make-char-idle-reader / make-byte-idle-reader:
+   a daemon thread blocking-reads up to IDLE-CHUNK-SIZE
    units into NEW-BUF buffers and hands whole chunks to the consumer through
    a queue. The consumer converts a unit with ELEM and waits for the next
    chunk under a FRESH idle deadline — the clock measures time between
@@ -67,7 +67,7 @@
              positive length returns at least one unit or -1, never 0.
    ELEM    — (fn [buf i]) -> the int at index i (char code / unsigned byte)
 
-   Returns [read stop thread] exactly as make-idle-reader documents."
+   Returns [read stop thread] as make-byte-idle-reader documents."
   [new-buf fill! elem idle-ms signal]
   (let [q (java.util.concurrent.LinkedBlockingQueue.)
         t (Thread.
@@ -120,7 +120,7 @@
 (defn make-char-idle-reader
   "Idle-timeout int reader over a java.io.Reader: a daemon reads chunks of
    chars (READER.read(char[], int, int)), the consumer serves char codes.
-   See make-idle-reader for the [read stop thread] contract."
+   Returns [read stop thread] as make-byte-idle-reader documents."
   [rdr idle-ms signal]
   (make-chunk-idle-reader
    #(char-array %)
@@ -131,43 +131,21 @@
 (defn make-byte-idle-reader
   "Idle-timeout int reader over an InputStream: a daemon reads chunks of
    bytes (INPUT-STREAM.read(byte[], int, int)), the consumer serves unsigned
-   bytes (0-255). See make-idle-reader for the [read stop thread] contract."
+   bytes (0-255).
+
+   Returns [read stop thread]:
+     read   — no-arg fn: next int, -1 at EOF, the read exception when the
+              underlying stream failed, :timeout on stall, :aborted when
+              the cancel signal fired mid-poll
+     stop   — interrupts the daemon so a blocked read releases (required
+              before closing the reader, which deadlocks while a read is
+              in flight on java.net.http streams)
+     thread — the daemon thread, for join-before-close"
   [is idle-ms signal]
   (make-chunk-idle-reader
    #(byte-array %)
    (fn [buf len] (.read ^java.io.InputStream is ^bytes buf 0 len))
    (fn [buf i] (bit-and (aget ^bytes buf i) 0xff))
-   idle-ms signal))
-
-(defn make-idle-reader
-  "Idle-timeout int reader over a no-arg read fn (undici bodyTimeout
-   semantics — the clock measures time between received values and resets on
-   every value). A daemon thread performs the blocking reads and hands values
-   to a queue; the caller polls with the idle deadline, so a stalled stream
-   yields :timeout while clean EOF still yields -1 (EOF is only observable
-   through a blocking read — ready()/available() stay 0 at EOF on
-   java.net.http streams).
-
-   read-fn — no-arg fn returning the next int (char or byte, -1 at EOF) or
-   throwing. This is the single-unit wrapper over the chunked core; stream
-   readers should use the typed constructors above (char/byte), which hand
-   off whole read bursts instead of parking per byte.
-
-   Returns [read stop thread]:
-     read      — no-arg fn: next int, -1 at EOF, the read exception when the
-                 underlying stream failed, :timeout on stall, :aborted when
-                 the cancel signal fired mid-poll
-     stop      — interrupts the daemon so a blocked read releases (required
-                  before closing the reader, which deadlocks while a read is
-                  in flight on java.net.http streams)
-     thread    — the daemon thread, for join-before-close"
-  [read-fn idle-ms signal]
-  (make-chunk-idle-reader
-   #(int-array %)
-   (fn [^ints buf _len]
-     (let [c (read-fn)]
-       (if (neg? c) -1 (do (aset buf 0 c) 1))))
-   (fn [^ints buf i] (aget buf i))
    idle-ms signal))
 
 (defn- strip-trailing-cr

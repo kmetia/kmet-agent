@@ -935,7 +935,8 @@ jolt and ~0.035 on bb (1000 items 3 ms apart, `LinkedBlockingQueue` +
 `Thread/sleep`) — so the per-byte design cost ~40 % of a core at 1 KB/s on
 *both* hosts. The reader now reads up to 8 KiB per handoff
 (`make-char-idle-reader` / `make-byte-idle-reader`), one queue wake per read
-burst; the single-unit `make-idle-reader` is kept as the wrapper. The same
+burst; the single-unit `make-idle-reader` wrapper has since been removed
+(no caller remained). The same
 change fixed `process-bedrock-stream`'s idle arm, which read the
 `[read stop thread]` vector as a `{:read …}` map and NPE'd whenever a bedrock
 idle timeout was set.

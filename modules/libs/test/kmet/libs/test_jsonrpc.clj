@@ -69,6 +69,10 @@
       (.setDaemon true)
       (.start))))
 
+(def ^:private connect-streams
+  "The private stream constructor, mirrored for the in-process tests."
+  #'jsonrpc/connect-streams)
+
 (defn- run-with-conn
   "THUNK runs against a fresh client conn whose peer is a fake server
    speaking FRAMING. FA-HANDLER sees every incoming message plus a send!
@@ -78,7 +82,7 @@
    (let [c2s (pipe-pair)   ;; client → server
          s2c (pipe-pair)]  ;; server → client
      (start-fake! (:in c2s) (:out s2c) framing fa-handler)
-     (let [conn (jsonrpc/connect-streams
+     (let [conn (connect-streams
                  (merge {:in (:in s2c) :out (:out c2s) :framing framing}
                         conn-opts))]
        (try (thunk conn)
@@ -225,7 +229,7 @@
 
                      (not method)
                      (deliver reply (dissoc msg :jsonrpc)))))
-    (let [conn (jsonrpc/connect-streams
+    (let [conn (connect-streams
                 {:in (:in s2c)
                  :out (:out c2s)
                  :on-request (fn [method params]
@@ -272,7 +276,7 @@
 (deftest ^:slow eof-fails-pending-as-transport-dead-not-timeout
   (let [c2s (pipe-pair)
         s2c (pipe-pair)
-        conn (jsonrpc/connect-streams {:in (:in s2c) :out (:out c2s)})]
+        conn (connect-streams {:in (:in s2c) :out (:out c2s)})]
     (try
       (let [f (future
                 (try (jsonrpc/request! conn "slow" {} {:timeout-ms 8000})
@@ -292,7 +296,7 @@
 (deftest request-after-close-throws-immediately
   (let [c2s (pipe-pair)
         s2c (pipe-pair)
-        conn (jsonrpc/connect-streams {:in (:in s2c) :out (:out c2s)})]
+        conn (connect-streams {:in (:in s2c) :out (:out c2s)})]
     (jsonrpc/close! conn)
     (let [e (try (jsonrpc/request! conn "x" {} {:timeout-ms 500})
                  nil (catch Exception e e))]
@@ -317,7 +321,7 @@
           err-out (java.io.PipedOutputStream. err-in)
           c2s (pipe-pair)
           s2c (pipe-pair)
-          conn (jsonrpc/connect-streams {:in (:in s2c) :out (:out c2s) :err err-in})]
+          conn (connect-streams {:in (:in s2c) :out (:out c2s) :err err-in})]
       (try
         (.write err-out (.getBytes "boom: no tmp here\n" "UTF-8"))
         (.flush err-out)
@@ -333,7 +337,7 @@
   (testing "a connection without stderr does not wait for a drain that will never come"
     (let [c2s (pipe-pair)
           s2c (pipe-pair)
-          conn (jsonrpc/connect-streams {:in (:in s2c) :out (:out c2s)})]
+          conn (connect-streams {:in (:in s2c) :out (:out c2s)})]
       (try
         (let [t0 (concurrent/monotonic-ms)]
           (is (empty? (jsonrpc/await-stderr conn 2000)))
@@ -361,7 +365,7 @@
                      (send! {:jsonrpc "2.0" :id id :result nil}))
                    (when (= method "exit")
                      (deliver exit-seen true))))
-    (let [conn (jsonrpc/connect-streams
+    (let [conn (connect-streams
                 {:in (:in s2c) :out (:out c2s)
                  :kill-fn (fn []
                             (reset! killed true)

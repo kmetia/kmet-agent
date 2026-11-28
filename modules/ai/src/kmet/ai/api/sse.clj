@@ -986,7 +986,7 @@
    without a stop reason')."
   [response handler signal & [idle-timeout-ms abort-fn]]
   (let [is (io/input-stream (:body response))
-        ;; make-idle-reader returns [read stop thread]; the non-idle arm
+        ;; the idle readers return [read stop thread]; the non-idle arm
         ;; matches that shape so the loop below is transport-agnostic.
         [read-byte stop thread] (if (and idle-timeout-ms (pos? idle-timeout-ms))
                                   (sse-lib/make-byte-idle-reader is idle-timeout-ms signal)

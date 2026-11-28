@@ -2,8 +2,8 @@
   "Generic crypto helpers for Babashka (no bundled crypto library):
    base64url, a minimal DER reader/writer, private-key parsing (PEM
    PKCS#8/PKCS#1, JWK RSA/EC) and RFC 7515/7519 JWT signing (RS256/ES256).
-   Used by kmet.libs.oauth (the RFC 7523 JWT-bearer grant) and shared with
-   the mcp-adapter extension through the libs layer.
+   Used by kmet.libs.oauth (the RFC 7523 JWT-bearer grant and JWK key
+   parsing) and exposed to extensions through the libs layer.
 
    Why the DER code exists: babashka's fixed class registry lacks
    RSAPrivateCrtKeySpec / ECPrivateKeySpec / ECNamedCurveSpec (Class/forName

@@ -190,14 +190,6 @@
                   parsed)))
             (catch Exception _ nil))))))
 
-(defn write-edn-map!
-  "Write a map to PATH as pretty EDN, under a file lock. Creates parent
-   directories as needed."
-  [path m]
-  (fs/create-dirs (fs/parent path))
-  (with-file-lock (str path ".lock")
-    (fn [] (spit path (pretty-edn m)))))
-
 (defn update-edn-map!
   "Read-modify-write: apply F to the current map on disk, persist the result
    under the file lock, return the new map. The read and write are both

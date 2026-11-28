@@ -259,12 +259,13 @@
     (do (deliver (:stderr-done conn) true)
         nil)))
 
-(defn connect-streams
-  "Connection over already-built streams — the seam tests use instead of a
-   real subprocess. OPTS: :in (InputStream we read from), :out (OutputStream
-   we write to), :framing, :on-notification, :on-request, :err (optional,
-   drained into the tail), :proc (optional), :kill-fn (optional 0-arg fn,
-   default destroys the tree of :proc), :tail-lines."
+(defn- connect-streams
+  "Connection over already-built streams: connect-stdio's transport and the
+   in-process tests that avoid a real subprocess. OPTS: :in (InputStream we
+   read from), :out (OutputStream we write to), :framing, :on-notification,
+   :on-request, :err (optional, drained into the tail), :proc (optional),
+   :kill-fn (optional 0-arg fn, default destroys the tree of :proc),
+   :tail-lines."
   [{:keys [in out framing on-notification on-request proc kill-fn tail-lines err]
     :or {framing :content-length
          on-notification (constantly nil)
@@ -291,10 +292,10 @@
     conn))
 
 (defn connect-stdio
-  "Spawns COMMAND (+ARGS) and connects JSON-RPC over its stdio. OPTS are the
-   connect-streams options minus the streams, plus :command (string or full-
-   argv vector), :args, :env (merged over System/getenv), :cwd. Returns the
-   conn map."
+  "Spawns COMMAND (+ARGS) and connects JSON-RPC over its stdio. OPTS:
+   :command (string or full-argv vector), :args, :env (merged over
+   System/getenv), :cwd, plus the stream options :framing, :on-notification,
+   :on-request, :kill-fn, :tail-lines. Returns the conn map."
   [{:keys [command args env cwd] :as opts}]
   (let [argv (into (if (vector? command) command [command]) args)
         p;; NB: never (apply proc/process argv opts-map) here — apply spreads the
