@@ -275,10 +275,10 @@
         (t/is (= :stop @done-reason))
         (t/is (= {:input_tokens 10 :output_tokens 5 :total_tokens 15
                   :cache_read_input_tokens 2 :cache_write_input_tokens 1
-                  :cost {:input 2.1E-5 :output 7.5E-5 :cache-read 6.0E-7
-                         :cache-write 3.75E-6 :total 1.0034999999999999E-4}}
+                  :cost {:input 2.31E-5 :output 8.25E-5 :cache-read 6.6E-7
+                         :cache-write 4.125E-6 :total 1.10385E-4}}
                  @usage)
-              "bedrock usage gains the per-message cost (sonnet 4.5 rates)")
+              "bedrock usage gains the per-message cost (bedrock sonnet 4.5 rates)")
         (t/testing "the wire payload is ConverseStream-shaped with the system prompt"
           (let [payload (json/parse-string @request-body true)]
             (t/is (= "anthropic.claude-sonnet-4-5-20250929-v1:0" (:modelId payload)))
