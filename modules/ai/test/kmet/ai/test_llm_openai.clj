@@ -324,6 +324,39 @@
              (nth items 4))
           "tool results reference the call_id part")))
 
+(t/deftest test-llm-responses-input-replays-reasoning
+  (let [model (responses-model)
+        item {:type "reasoning" :id "rs_1"
+              :summary [{:type "summary_text" :text "why"}]
+              :encrypted_content "ENC"}
+        assistant {:role :assistant :content [] :thinking "why"
+                   :thinking-signature (json/generate-string item)
+                   :provider :openai :model "gpt-5.4"}
+        msgs [{:role :user :content [{:type :text :text "u"}]} assistant]
+        items (responses-items model msgs)]
+    (t/is (= item (second items))
+          "same-provider-same-model reasoning replays before later text/tools")
+    (t/is (= [{:role "user" :content [{:type "input_text" :text "u"}]}]
+             (responses-items model
+                              [{:role :user :content [{:type :text :text "u"}]}
+                               (dissoc assistant :thinking-signature)]))
+          "without a stored signature there is no reasoning item"))
+  (t/testing "foreign provenance and corrupt signatures degrade to no reasoning"
+    (let [model (responses-model)
+          item {:type "reasoning" :id "rs_1" :encrypted_content "ENC"}
+          assistant {:role :assistant :content [{:type :text :text "answer"}]
+                     :thinking-signature (json/generate-string item)
+                     :provider :openai :model "gpt-5.4"}
+          other-model (assoc assistant :model "gpt-5.5")
+          other-provider (assoc assistant :provider :openai-codex)
+          corrupt (assoc assistant :thinking-signature "not-json")]
+      (doseq [m [other-model other-provider corrupt]]
+        (t/is (not-any? #(= "reasoning" (:type %))
+                        (responses-items model
+                                         [{:role :user :content [{:type :text :text "u"}]}
+                                          m]))
+              (str "no reasoning replay for " (select-keys m [:provider :model])))))))
+
 (t/deftest test-llm-responses-input-non-reasoning-system-role
   (let [model (responses-model {:reasoning false})
         items (responses-items

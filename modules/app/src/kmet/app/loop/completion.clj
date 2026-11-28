@@ -109,8 +109,9 @@
   (let [done-promise (promise)
         thinking-buf (atom "")
         ;; opaque provider signature over the reasoning block (anthropic
-        ;; signature_delta / gemini thoughtSignature) — captured for same-model
-        ;; replay; pi keeps it on the message's thinking content block
+        ;; signature_delta / gemini thoughtSignature / an OpenAI Responses
+        ;; reasoning item) — captured for same-model replay; pi keeps it on the
+        ;; message's thinking content block
         sig-buf (atom nil)
         usage-buf (atom nil)
         [tc-add tc-flush] (make-tc-accumulator)

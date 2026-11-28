@@ -2,7 +2,9 @@
   (:require [clojure.test :as t]
             [clojure.string :as str]
             [kmet.ai.api.sse :as sse]
-            [kmet.ai.hash :as hash]))
+            [kmet.ai.api.shared :as shared]
+            [kmet.ai.hash :as hash]
+            [kmet.libs.json :as json]))
 
 (t/deftest test-parse-openai-event-done
   (t/is (= [{:type :done :stop-reason :stop}]
@@ -225,6 +227,54 @@
                 "{\"response\":{}}"
                 (responses-state))]
       (t/is (= [{:type :error :message "Response ended without a status"}] evts)))))
+
+(t/deftest test-parse-responses-event-reasoning-signature
+  (let [item (str "{\"type\":\"reasoning\",\"id\":\"rs_1\","
+                  "\"summary\":[{\"type\":\"summary_text\",\"text\":\"why\"}],"
+                  "\"encrypted_content\":\"ENC\"}")
+        events (sse/parse-responses-event
+                "response.output_item.done"
+                (str "{\"output_index\":0,\"item\":" item "}")
+                (responses-state))
+        signature (first events)]
+    (t/is (= [:signature] (mapv :type events))
+          "a reasoning output item becomes the opaque replay signature")
+    (t/is (= {:type "reasoning" :id "rs_1"
+              :summary [{:type "summary_text" :text "why"}]
+              :encrypted_content "ENC"}
+             (json/parse-string (:content signature) true))
+          "the whole item rides as JSON, encrypted_content included"))
+  (t/is (= [] (sse/parse-responses-event
+               "response.output_item.done"
+               "{\"output_index\":0,\"item\":{\"type\":\"message\"}}"
+               (responses-state)))
+        "text and tool-call items add no signature"))
+
+(t/deftest test-parse-responses-event-terminal-reasoning-backfill
+  (let [events (sse/parse-responses-event
+                "response.completed"
+                (str "{\"response\":{\"status\":\"completed\",\"output\":["
+                     "{\"type\":\"reasoning\",\"id\":\"rs_1\","
+                     "\"encrypted_content\":\"ENC\"},{\"type\":\"message\"}]}}")
+                (responses-state))]
+    (t/is (= [:signature :done] (mapv :type events))
+          "the terminal output backfills a signature before :done")
+    (t/is (= "ENC" (get (json/parse-string (:content (first events)) true)
+                        :encrypted_content))))
+  (t/is (= [{:type :done :stop-reason :stop}]
+           (sse/parse-responses-event
+            "response.completed"
+            "{\"response\":{\"status\":\"completed\",\"output\":[{\"type\":\"reasoning\",\"id\":\"rs_1\"}]}}"
+            (responses-state)))
+        "a stripped terminal item does not replace the stored signature"))
+
+(t/deftest test-responses-events-handler-signature
+  (let [seen (atom nil)
+        [dispatch] (shared/responses-events-handler
+                    {:on-signature #(reset! seen %)}
+                    {})]
+    (dispatch {:type :signature :content "SIG"})
+    (t/is (= "SIG" @seen) "the shared responses handler forwards the signature")))
 
 (t/deftest test-responses-stream-completes
   (let [body (java.io.ByteArrayInputStream.

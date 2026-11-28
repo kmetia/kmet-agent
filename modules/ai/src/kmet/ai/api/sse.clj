@@ -182,24 +182,45 @@
   [item]
   (str (or (:call_id item) "") "|" (or (:id item) "")))
 
+(defn- responses-reasoning-signature
+  "The reasoning item's opaque replay signature as a :signature event, or nil
+   for another item. pi stores the whole reasoning output item (id, summary,
+   encrypted_content) on the thinking block and sends it back on a
+   same-provider-same-model request; kmet keeps it in the one string
+   :thinking-signature field, so the item rides as JSON."
+  [item]
+  (when (= "reasoning" (:type item))
+    {:type :signature :content (json/generate-string item)}))
+
 (defn- responses-terminal-events
   "Events for the terminal response.completed / response.incomplete events
-   (pi finalizeResponse): the provider-native usage (input_tokens includes
-   cached/cache-write tokens — usage/entry-usage (kmet.ai.usage) subtracts them) and the
-   stop reason. Completed responses with tool-call slots map :stop to
-   :tool-use (pi: output.content has a toolCall). Non-max-output incomplete
-   responses surface as an error (pi: stopReason 'error' + errorMessage).
-   response.done is codex's terminal event (pi mapCodexEvents maps it to
-   response.completed, status normalized — known statuses pass through);
-   unknown/missing statuses error rather than silently ending the stream."
+   (pi finalizeResponse): the reasoning signatures backfilled from the
+   terminal response output (Azure can omit encrypted_content from
+   output_item.done but include it here), the provider-native usage
+   (input_tokens includes cached/cache-write tokens — usage/entry-usage
+   (kmet.ai.usage) subtracts them) and the stop reason. Completed responses with
+   tool-call slots map :stop to :tool-use (pi: output.content has a toolCall).
+   Non-max-output incomplete responses surface as an error (pi: stopReason
+   'error' + errorMessage). response.done is codex's terminal event (pi
+   mapCodexEvents maps it to response.completed, status normalized — known
+   statuses pass through); unknown/missing statuses error rather than silently
+   ending the stream."
   [d state]
   (let [response (:response d)
         status (:status response)
         incomplete-reason (get-in response [:incomplete_details :reason])
         usage (:usage response)
-        tool-calls? (seq (:slots @state))]
+        tool-calls? (seq (:slots @state))
+        ;; Only a terminal item that still carries encrypted_content can
+        ;; backfill a signature; a stripped copy must not replace the one
+        ;; response.output_item.done already stored.
+        signatures (into []
+                         (keep (fn [item]
+                                 (when (:encrypted_content item)
+                                   (responses-reasoning-signature item))))
+                         (:output response))]
     (swap! state assoc :saw-terminal? true)
-    (cond-> []
+    (cond-> signatures
       usage (conj {:type :usage :usage usage})
       (and (= "completed" status) tool-calls?) (conj {:type :done :stop-reason :tool-use})
       (and (= "completed" status) (not tool-calls?)) (conj {:type :done :stop-reason :stop})
@@ -307,10 +328,15 @@
    "response.reasoning_summary_text.delta" (delta-handler :thinking)
    "response.reasoning_summary_part.done" (fn [_ _ _]
                                             [{:type :thinking :content "\n\n"}])
-   ;; Text/thinking/tool-call content already streamed as deltas; the final
-   ;; item only carries the same values (no signature replay in kmet —
-   ;; sessions don't persist signatures).
-   "response.output_item.done" (fn [_ _ _] [])
+   ;; The final item carries the reasoning item's opaque replay signature —
+   ;; pi stores the whole item (id/summary/encrypted_content) on the thinking
+   ;; block for a same-provider-same-model request. Text/tool-call items carry
+   ;; values already streamed as deltas, so they add nothing here.
+   "response.output_item.done" (fn [d _ _]
+                                 (if-let [signature (responses-reasoning-signature
+                                                     (:item d))]
+                                   [signature]
+                                   []))
    "response.output_item.added" responses-item-added
    "response.function_call_arguments.delta" responses-args-delta
    "response.function_call_arguments.done" responses-args-done
@@ -333,17 +359,20 @@
 (defn parse-responses-event
   "Parse one OpenAI Responses SSE (event-name, data) pair into a vector of
    kmet events: :text, :thinking, :tool-call (start, with the id/name),
-   :tool-call-args (argument deltas), :usage, :done (with :stop-reason), or
-   :error. STATE is the processor's atom — it owns the per-output-index
-   tool-call slots (partial JSON accumulation, pi processResponsesStream's
-   outputSlots) and the terminal-event flag.
+   :tool-call-args (argument deltas), :signature (a reasoning item's JSON
+   replay signature), :usage, :done (with :stop-reason), or :error. STATE is
+   the processor's atom — it owns the per-output-index tool-call slots
+   (partial JSON accumulation, pi processResponsesStream's outputSlots) and the
+   terminal-event flag.
 
    Text/thinking content arrives as deltas (response.output_text.delta,
    response.reasoning_*.delta); tool arguments stream via
    response.function_call_arguments.delta with a final .done that may
    extend the accumulated partial. function_call items are created on
    response.output_item.added; the id is `call_id|item_id` (pi), so the
-   tool executor and session replay treat it opaquely.
+   tool executor and session replay treat it opaquely. A reasoning item's
+   response.output_item.done carries the id/summary/encrypted_content that
+   must be sent back on a later store:false request.
 
    The frame kinds are responses-event-handlers, one entry per event name."
   [event data state]

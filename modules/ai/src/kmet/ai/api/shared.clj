@@ -969,7 +969,8 @@
 (defn responses-events-handler
   "The event dispatch shared by the responses-family request builders
    (openai-responses / azure / codex) and the other stream wires (mistral,
-   bedrock, google-vertex): text/thinking/tool-call deltas, done/usage/error.
+   bedrock, google-vertex): text/thinking/signature/tool-call deltas,
+   done/usage/error.
 
    Returns [dispatch finalize]. DISPATCH handles one stream event but
    DEFERS the terminal :done — it only captures the first stop-reason. The
@@ -982,7 +983,8 @@
    deferral is a no-op. FINALIZE emits the deferred on-done once the stream
    processor consumed the whole body (skipped on cancel / error / no
    stop-reason)."
-  [{:keys [on-text on-thinking on-tool-call on-done on-error on-usage]} model-record]
+  [{:keys [on-text on-thinking on-signature on-tool-call on-done on-error on-usage]}
+   model-record]
   (let [stop-reason (atom nil)
         stop-reason-error (atom nil) ;; pi output.errorMessage — the
                                      ;; provider's specific finish-reason
@@ -993,6 +995,7 @@
        (case (:type event)
          :text (when on-text (on-text (:content event)))
          :thinking (when on-thinking (on-thinking (:content event)))
+         :signature (when on-signature (on-signature (:content event)))
          :tool-call (when on-tool-call
                       (on-tool-call {:id (:id event)
                                      :name (:name event)

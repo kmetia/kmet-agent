@@ -81,16 +81,34 @@
         (seq images) "(see attached image)"
         :else "(no tool output)"))))
 
+(defn- responses-reasoning-item
+  "The stored reasoning output item to replay for M, or nil. Only a response
+   produced by the same provider and model carries a valid item id and
+   encrypted_content, so a foreign or legacy signature is ignored. pi
+   convertResponsesMessages replays the whole item before the assistant text
+   and function calls."
+  [model m]
+  (let [signature (:thinking-signature m)]
+    (when (and (seq signature)
+               (:provider m)
+               (= (:provider m) (:provider model))
+               (= (:model m) (:id model)))
+      (try
+        (let [item (json/parse-string signature true)]
+          (when (and (map? item) (= "reasoning" (:type item)))
+            item))
+        (catch Exception _ nil)))))
+
 (defn responses-message-items
   "One agent message → responses input items (possibly none). pi
-   convertResponsesMessages, simplified: no thinking-signature replay (kmet
-   sessions don't persist signatures — omitted reasoning is legal with
-   store: false) and no deferred/grammar tools (kmet always sends its tools
-   up front). Assistant text blocks become message items (stable fallback
-   ids), tool calls become function_call items whose call_id matches the
-   tool result's; cross-provider ids (no `|` separator) replay as call_id
-   only, like pi's different-model path (id omitted avoids the fc_/rs_
-   pairing validation)."
+   convertResponsesMessages: same-provider-same-model reasoning replays as the
+   stored reasoning item before the text and tool calls (the item carries the
+   id and encrypted_content a store:false request needs); there are no
+   deferred/grammar tools (kmet always sends its tools up front). Assistant
+   text blocks become message items (stable fallback ids), tool calls become
+   function_call items whose call_id matches the tool result's; cross-provider
+   ids (no `|` separator) replay as call_id only, like pi's different-model
+   path (id omitted avoids the fc_/rs_ pairing validation)."
   [model m msg-idx]
   (case (name (:role m))
     "tool"
@@ -101,6 +119,8 @@
     "assistant"
     (let [blocks (into []
                        (concat
+                        (when-let [reasoning (responses-reasoning-item model m)]
+                          [reasoning])
                         (for [[i b] (map-indexed vector (:content m))
                               :when (= :text (:type b))]
                           {:type "message" :role "assistant"
