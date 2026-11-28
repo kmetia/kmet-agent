@@ -21,9 +21,9 @@ it accepts anything:
 `--port 0` (the default) asks the OS for a free port. TCP is bound to loopback
 only: phase 1 is one host and one principal — many clients, one identity — and
 there is no flag that exposes the socket on an interface. `--socket` needs a
-host with unix-domain sockets (the babashka and JVM builds have them); where
-there is none (a Jolt build) the server says so on stderr and falls back to TCP
-loopback, so one invocation stays portable.
+host with unix-domain sockets (the babashka and JVM builds have them, and Jolt
+from 0.8.32); where there is none (Jolt before 0.8.32) the server says so on
+stderr and falls back to TCP loopback, so one invocation stays portable.
 
 ## Connecting
 

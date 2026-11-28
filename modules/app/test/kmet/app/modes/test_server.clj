@@ -725,9 +725,9 @@
 
 (deftest a-unix-socket-serves-the-same-protocol
   ;; `--socket` is the second transport: the same hello, the same handshake, the
-  ;; same command language. On a host with no unix-domain sockets (Jolt) the
-  ;; server falls back to TCP port loopback and says so on stderr, so the same
-  ;; invocation is portable.
+  ;; same command language. On a host with no unix-domain sockets (Jolt before
+  ;; 0.8.32) the server falls back to TCP port loopback and says so on stderr,
+  ;; so the same invocation is portable.
   (let [path "target/test-server.sock"]
     (fs/delete-if-exists path)
     (try

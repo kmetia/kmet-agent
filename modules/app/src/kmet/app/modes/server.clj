@@ -58,8 +58,8 @@
    announces as a `:listening` record before it accepts anything; a test reads
    that record, a client reads that record, and neither has to guess. `--socket
    <path>` serves the same protocol on a unix-domain socket where the host has
-   one (`bb`, the JVM) and falls back to TCP loopback with a warning where it
-   does not (Jolt).
+   one (`bb`, the JVM, Jolt from 0.8.32) and falls back to TCP loopback with a
+   warning where it does not (Jolt before 0.8.32).
 
    `--max-sessions` caps how many connections one server serves (0 is no cap),
    `--queue-depth` is each wire's lane capacity, and `--idle-timeout <seconds>`
@@ -306,8 +306,8 @@
 (defn unix-sockets?
   "Can this host open a unix-domain socket? The check *is* the load: the
    capability lives in `kmet.app.modes.server-unix`, whose imports fail on a
-   host without the NIO unix API (Jolt), and the server falls back to TCP
-   loopback there rather than taking the row down."
+   host without the NIO unix API (Jolt before 0.8.32), and the server falls
+   back to TCP loopback there rather than taking the row down."
   []
   (try
     (boolean ((requiring-resolve 'kmet.app.modes.server-unix/available?)))

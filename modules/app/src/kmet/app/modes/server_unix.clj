@@ -3,10 +3,10 @@
 
    This lives in its own namespace because **loading it is the capability
    check**. `java.net.UnixDomainSocketAddress` and the NIO channel API are not
-   on every host kmet runs on — a Jolt build has neither — so the server
-   resolves this namespace only when it is about to open a unix socket and
-   falls back to TCP loopback when the load fails. A static require would take
-   the whole mode row down on the hosts that cannot serve one.
+   on every host kmet runs on — a Jolt build before 0.8.32 has neither — so the
+   server resolves this namespace only when it is about to open a unix socket
+   and falls back to TCP loopback when the load fails. A static require would
+   take the whole mode row down on the hosts that cannot serve one.
 
    The contract is the server's transport shape, so the rest of the row never
    learns which kind of socket it is talking to: `:accept` yields the client's
