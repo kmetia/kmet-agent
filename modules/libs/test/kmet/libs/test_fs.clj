@@ -50,17 +50,17 @@
   ;; A transient failure (Windows AV holding a freshly written file) is
   ;; retried; a persistent one is rethrown once the delays run out.
   (let [calls (atom 0)]
-    (#'kfs/retry-write! "transient"
-                        (fn [] (when (= 1 (swap! calls inc))
-                                 (throw (ex-info "locked" {:type :test}))))
-                        [0 0])
+    (#'kfs/retry-write!
+     (fn [] (when (= 1 (swap! calls inc))
+              (throw (ex-info "locked" {:type :test}))))
+     [0 0])
     (t/is (= 2 @calls) "the failed attempt is retried"))
   (let [calls (atom 0)
         err (try
-              (#'kfs/retry-write! "permanent"
-                                  (fn [] (swap! calls inc)
-                                    (throw (ex-info "denied" {:type :test})))
-                                  [0 0])
+              (#'kfs/retry-write!
+               (fn [] (swap! calls inc)
+                 (throw (ex-info "denied" {:type :test})))
+               [0 0])
               nil
               (catch Exception e e))]
     (t/is (= 3 @calls) "one retry per delay, then give up")

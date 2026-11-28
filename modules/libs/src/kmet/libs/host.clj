@@ -13,8 +13,7 @@
    on Jolt, so the isNaN/isInfinite statics compose it portably. stdout-tty?
    asks System/console like bb and the JVM; only Jolt on Windows still needs
    the native OS check, because its console answers nil there (jolt#1967)."
-  (:require [babashka.fs :as fs]
-            [kmet.libs.log :as log]))
+  (:require [babashka.fs :as fs]))
 
 (defn jolt?
   "True on the Jolt host: jolt defines clojure.core/*jolt-version*;
@@ -51,15 +50,14 @@
    System/console still answers nil there (jolt#1967), so the native shim
    asks kernel32 for the console mode of STD_OUTPUT_HANDLE. The shim is a
    .jolt source — the runtime's own extension — resolved at call time, so
-   neither host loads the other's FFI surface. A shim that cannot load logs
-   and answers false: a missing hint must not break the exit path."
+   neither host loads the other's FFI surface. A shim that cannot load
+   answers false: a missing hint must not break the exit path."
   []
   (if (and (jolt?) (windows?))
     (boolean
      (try
        ((requiring-resolve 'kmet.libs.host-native/stdout-tty?))
-       (catch Exception e
-         (log/log! "host: stdout-tty? native check failed: " (ex-message e))
+       (catch Exception _
          false)))
     (some? (System/console))))
 

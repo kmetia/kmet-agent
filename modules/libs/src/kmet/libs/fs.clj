@@ -18,8 +18,7 @@
    publish steps are therefore retried on a short ladder before the write
    is allowed to fail."
   (:require [clojure.java.io :as io]
-            [babashka.fs :as fs]
-            [kmet.libs.log :as log]))
+            [babashka.fs :as fs]))
 
 (def ^:private write-retry-delays-ms
   "Backoff before each retried write (5 retries, ~0.8s in total): long
@@ -27,25 +26,17 @@
    permission problem still surfaces promptly."
   [25 50 100 200 400])
 
-(defn- log-retry!
-  "Best-effort debug line through the host's logger sink (see
-   `kmet.libs.log`): the lib stays free of kmet.* requires
-   (kmet.libs.test-self-contained)."
-  [what err]
-  (log/log! "fs: retrying " what " after: " (ex-message err)))
-
 (defn- retry-write!
   "Run F, retrying while it throws and delays remain from DELAYS (default
    write-retry-delays-ms). A returned value is final; when the delays run
    out the last failure is rethrown."
-  ([what f] (retry-write! what f write-retry-delays-ms))
-  ([what f delays]
+  ([f] (retry-write! f write-retry-delays-ms))
+  ([f delays]
    (loop [delays delays]
      (let [err (try (f) nil (catch Exception e e))]
        (cond
          (nil? err) nil
-         (seq delays) (do (log-retry! what err)
-                          (Thread/sleep (first delays))
+         (seq delays) (do (Thread/sleep (first delays))
                           (recur (rest delays)))
          :else (throw err))))))
 
@@ -71,8 +62,7 @@
         (cond
           (nil? err) nil
           (not (and (seq delays) (= before (fs/size file)))) (throw err)
-          :else (do (log-retry! (str "append to " file) err)
-                    (Thread/sleep (first delays))
+          :else (do (Thread/sleep (first delays))
                     (recur (rest delays))))))))
 
 (defn publish!
@@ -89,7 +79,7 @@
    (when-let [parent (fs/parent file)]
      (fs/create-dirs parent))
    (let [tmp (str file ".tmp")]
-     (retry-write! (str "write of " tmp) #(write-string! tmp content))
+     (retry-write! #(write-string! tmp content))
      (when prepare (prepare tmp))
-     (retry-write! (str "publish of " file) #(fs/move tmp file {:replace-existing true})))
+     (retry-write! #(fs/move tmp file {:replace-existing true})))
    nil))

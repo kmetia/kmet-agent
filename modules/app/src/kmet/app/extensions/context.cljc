@@ -267,7 +267,6 @@
     kmet.libs.http
     kmet.libs.json
     kmet.libs.jsonrpc
-    kmet.libs.log
     kmet.libs.nrepl
     kmet.libs.oauth
     kmet.libs.path

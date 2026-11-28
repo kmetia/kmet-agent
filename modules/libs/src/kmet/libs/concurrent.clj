@@ -33,21 +33,18 @@
    (`future-call`, `future-cancel`, …) plus `pmap`/`pcalls` for
    consistency. Keeping extensions on an explicit daemon `Thread` makes
    the lifecycle obvious and keeps unload/reload clean. If a nicer
-   primitive is needed later, expose exactly this `spawn` — not `future`."
-  (:require [kmet.libs.log :as log]))
+   primitive is needed later, expose exactly this `spawn` — not `future`.")
 
 (defn spawn
   "Start a daemon thread running `(f)` — the extension-SCI replacement
    for `future` (which is not available in extension contexts).
 
-   Exceptions in `f` are logged through `kmet.libs.log` (installed by the
-   host's diagnostics switch) and otherwise swallowed (extension background
-   work must never kill the host).
+   Exceptions in `f` are swallowed (extension background work must never
+   kill the host).
    Returns the `Thread` (already started, daemon=true)
    so callers that need to `.interrupt` / `.join` it can."
   [f]
-  (let [t (Thread. (fn [] (try (f) (catch Throwable e
-                                     (log/log! "spawn failed" e)))))]
+  (let [t (Thread. (fn [] (try (f) (catch Throwable _ nil))))]
     (.setDaemon t true)
     (.start t)
     t))
@@ -223,7 +220,7 @@
 
    This is the chain an asynchronous teardown needs: the step that must not run
    under a running shutdown goes in F, and the value it answers is the handle
-   the caller waits on. A throw inside F is logged and answers nil — this is
+   the caller waits on. A throw inside F is swallowed and answers nil — this is
    cleanup, not a failure path, and an undelivered handle would hang the
    waiter. A promise nobody ever delivers parks its thread; it is a daemon, and
    the waiters have their own deadlines (`await-all`)."
@@ -233,9 +230,7 @@
       (spawn (fn []
                (deref v)
                (deliver done (try (f)
-                                  (catch Throwable t
-                                    (log/log! "chained teardown failed" t)
-                                    nil)))))
+                                  (catch Throwable _ nil)))))
       done)
     (f)))
 

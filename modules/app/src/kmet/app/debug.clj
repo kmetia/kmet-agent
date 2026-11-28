@@ -10,16 +10,12 @@
    once on stderr, until a write succeeds again; a broken log path can neither
    spam the terminal nor fail the program.
 
-   The switch means *all* diagnostics, not just the log file: it also turns
-   on the session loader's wrong-shape reporting (`kmet.app.session.store`)
-   and installs this namespace's `log` as the `kmet.libs` sink
-   (`kmet.libs.log`), so a retry or a failed native probe in a lower layer
-   reaches the same file. One switch owned in one place, rather than every
-   `--debug` consumer remembering to flip its own."
+   The switch also turns on the session loader's wrong-shape reporting
+   (`kmet.app.session.store`), so one switch owns every diagnostics consumer
+   instead of each remembering to flip its own."
   (:require [babashka.fs :as fs]
             [clojure.string :as str]
             [kmet.app.session.store :as session-store]
-            [kmet.libs.log :as libs-log]
             [kmet.srce.core :as srce]))
 
 (def max-log-bytes
@@ -136,22 +132,16 @@
     (apply log (str (name level) ": ") args)))
 
 (defn enable!
-  "Enable debug logging, the diagnostics it implies, and the `kmet.libs`
-   logger sink."
+  "Enable debug logging and the diagnostics it implies."
   []
   (reset! debug-enabled true)
   (session-store/report-wrong-shapes! true)
-  ;; A thunk, not the fn value: a reload redefines `log`, and the installed
-  ;; sink must reach the current definition.
-  (libs-log/set-sink! (fn [& parts] (apply log parts)))
   (log "─── debug logging enabled ───"))
 
 (defn disable!
-  "Disable debug logging, the diagnostics it implies, and the `kmet.libs`
-   logger sink."
+  "Disable debug logging and the diagnostics it implies."
   []
   (log "─── debug logging disabled ───")
-  (libs-log/clear-sink!)
   (reset! debug-enabled false)
   (session-store/report-wrong-shapes! false))
 

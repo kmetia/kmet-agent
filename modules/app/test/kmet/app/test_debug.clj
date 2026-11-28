@@ -1,12 +1,10 @@
 (ns kmet.app.test-debug
   "Diagnostics logging: the log directory, the size cap that bounds the files,
-   the always-on error log, the `--debug` gate, and the `kmet.libs` sink the
-   switch installs."
+   the always-on error log, and the `--debug` gate."
   (:require [babashka.fs :as fs]
             [clojure.string :as str]
             [clojure.test :refer [deftest is]]
             [kmet.app.debug :as debug]
-            [kmet.libs.log :as libs-log]
             [kmet.test-tmp :as test-tmp]
             [kmet.test-utils :as tu]))
 
@@ -55,7 +53,7 @@
         (debug/disable!)
         (fs/delete-tree dir)))))
 
-(deftest debug-lines-follow-the-switch-and-install-the-libs-sink
+(deftest debug-lines-follow-the-switch
   (let [dir (scratch)]
     (try
       (with-redefs [debug/logs-dir (constantly dir)]
@@ -64,16 +62,12 @@
         (is (not (fs/exists? (debug-file dir)))
             "the debug file is absent until the switch is on")
         (debug/enable!)
-        (libs-log/log! "from-libs")
-        (is (str/includes? (slurp (debug-file dir)) "from-libs")
-            "enable! installs the sink lower layers log through")
         (debug/log "visible")
         (is (str/includes? (slurp (debug-file dir)) "visible"))
         (debug/disable!)
-        (let [after-disable (slurp (debug-file dir))]
-          (libs-log/log! "after-disable")
-          (is (= after-disable (slurp (debug-file dir)))
-              "disable! clears the sink")))
+        (debug/log "after-disable")
+        (is (not (str/includes? (slurp (debug-file dir)) "after-disable"))
+            "disable! stops debug lines"))
       (finally
         (debug/disable!)
         (fs/delete-tree dir)))))

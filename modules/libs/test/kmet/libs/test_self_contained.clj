@@ -173,8 +173,8 @@
                                 (requiring-resolve-targets f))]]
     (is (empty? targets)
         (str f " resolves an upper-layer namespace at runtime: " (vec targets)
-             " — install the host sink (kmet.libs.log) or return the value,"
-             " never require upward"))))
+             " — return the value or do without the diagnostic, never require"
+             " upward"))))
 
 (deftest mcp-does-not-resolve-upward-at-runtime
   ;; The MCP module may reach its own namespaces and the libs layer; a literal
