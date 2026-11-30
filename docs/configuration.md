@@ -85,7 +85,10 @@ built-ins) and `~/.kmet/agent/image-models-cache/` for the image catalog,
 and each cache replaces the corresponding built-in data whenever it is
 strictly newer — so an upgrade shipping newer bundled data wins over a
 stale cache until the next refresh. Reruns with no upstream changes rewrite
-nothing. The image-model catalog lives in
+nothing. Generation never fails the run: fetch failures and missing or invalid
+models are reported as warnings, every provider that can be generated is
+written, and a skipped provider keeps its existing or bundled catalog. The
+image-model catalog lives in
 `modules/ai/src/kmet/ai/image_model_data/image-models.edn`.
 Models, base URLs and defaults are registry data; custom providers, API keys
 and model overrides go in `~/.kmet/agent/models.edn`. OpenAI-completions

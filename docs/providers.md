@@ -163,4 +163,7 @@ kmet --generate-models
 The provider refresh is written to `~/.kmet/agent/models-cache/` and the
 image refresh to `~/.kmet/agent/image-models-cache/`; each takes precedence
 over the corresponding bundled catalog when it is strictly newer. Rerunning
-without an upstream change rewrites nothing.
+without an upstream change rewrites nothing. Generation never fails the run:
+fetch failures and missing or invalid models are reported as warnings, every
+provider that can be generated is written, and a skipped provider keeps its
+existing or bundled catalog.

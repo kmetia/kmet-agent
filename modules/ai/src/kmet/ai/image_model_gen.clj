@@ -13,7 +13,7 @@
 ;; convention). Modalities are vectors (never lazy seqs — the deterministic
 ;; EDN writer would otherwise render object identity). Sorted by id through
 ;; the same writer as the provider catalogs, one :generated-at timestamp.
-;; An empty result is a generation failure.
+;; An empty result writes nothing and warns; generation never aborts.
 ;;
 ;; Run via: bb generate-models   (network, committed catalogs)
 ;;          kmet --generate-models (network, user-level cache)
@@ -130,16 +130,32 @@
 
 (defn generate-and-write!
   "Fetch the OpenRouter image model list and write DIR/image-models.edn.
-   Prints progress; an empty result writes nothing. Returns {:ok true :models
-   models} or {:ok false :errors errors} — callers decide the exit code
-   (`bb generate-models` and `kmet --generate-models` exit 1 on failure)."
+   A fetch failure, empty result or write failure warns and writes nothing;
+   generation never fails the caller. Always returns
+   {:ok true :models models}."
   [dir]
-  (let [models (fetch-openrouter-image-models)]
-    (if (empty? models)
-      (do (println "OpenRouter returned no usable image models — nothing written.")
-          {:ok false :errors ["no usable image models"]})
-      (do (write-catalog! dir models)
-          {:ok true :models models}))))
+  (let [models (try
+                 (fetch-openrouter-image-models)
+                 (catch Exception e
+                   (println (str "Warning: OpenRouter image model fetch failed ("
+                                 (ex-message e) ") — no image models were generated."))
+                   nil))]
+    (cond
+      (nil? models)
+      {:ok true :models []}
+
+      (empty? models)
+      (do (println "Warning: OpenRouter returned no usable image models — nothing written.")
+          {:ok true :models []})
+
+      :else
+      (try
+        (write-catalog! dir models)
+        {:ok true :models models}
+        (catch Exception e
+          (println (str "Warning: writing the image model catalog failed ("
+                        (ex-message e) ")"))
+          {:ok true :models []})))))
 
 (defn validate-committed!
   "Offline validation of the catalog at DIR/image-models.edn (default
@@ -176,8 +192,8 @@
      @errors)))
 
 (defn -main
-  "Fetch the OpenRouter image model list, regenerate the committed catalog,
-   validate. Exits 1 when generation fails."
+  "Fetch the OpenRouter image model list, regenerate the committed catalog.
+   Models that could not be generated are reported as warnings; the exit
+   status stays 0."
   [& _]
-  (when-not (:ok (generate-and-write! data-dir))
-    (System/exit 1)))
+  (generate-and-write! data-dir))

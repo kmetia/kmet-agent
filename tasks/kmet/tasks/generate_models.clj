@@ -23,11 +23,10 @@
         (image-gen/validate-committed!)))
 
 (defn -main
-  "Regenerate the committed provider + image catalogs, validating each. The
-   provider pipeline runs first; exits 1 when either generation fails."
+  "Regenerate the committed provider + image catalogs. The provider pipeline
+   runs first. Models that could not be generated are reported as warnings;
+   the exit status stays 0."
   [& _]
-  (when-not (:ok (gen/generate-and-write! gen/data-dir))
-    (System/exit 1))
-  (when-not (:ok (image-gen/generate-and-write! image-gen/data-dir))
-    (System/exit 1))
+  (gen/generate-and-write! gen/data-dir)
+  (image-gen/generate-and-write! image-gen/data-dir)
   (println "All model catalogs regenerated."))

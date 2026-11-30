@@ -772,3 +772,94 @@
     (t/testing "non-matching model is unchanged"
       (t/is (nil? (:thinking-level-map (apply {:id "some-model" :provider :foo
                                                :api :bar})))))))
+
+;; ─── Warning-only generation (no failing exit status) ──────────────────────
+
+(defn- catalog-model-ids
+  [dir fname]
+  (->> (edn/read-string (slurp (str dir "/" fname)))
+       :models vals (mapcat vals) (map :id) sort vec))
+
+(defn- stub-generation!
+  "Run F with the network fetches and catalog assembly stubbed, so generation
+   semantics can be tested without a live models.dev."
+  [catalogs f]
+  (with-redefs-fn {#'mg/fetch-models-dev (constantly {})
+                   #'mg/fetch-nvidia-nim-model-ids (constantly {})
+                   #'mg/fetch-openrouter-models (constantly [])
+                   #'mg/fetch-ai-gateway-models (constantly [])
+                   #'mg/fetch-commandcode-models (constantly [])
+                   #'mg/fetch-commandcode-prices (constantly nil)
+                   #'mg/generate-models-data (fn [& _] catalogs)}
+    f))
+
+(t/deftest test-fetch-or-warn-falls-back
+  (let [result (atom nil)
+        out (with-out-str
+              (reset! result (#'mg/fetch-or-warn
+                              "test source" :fallback
+                              (fn [] (throw (ex-info "offline" {}))))))]
+    (t/is (= :fallback @result))
+    (t/is (str/includes? out "Warning: test source fetch failed (offline)"))))
+
+(t/deftest test-generate-and-write-keeps-empty-provider-catalog
+  (let [dir (test-tmp/temp-dir! "model-gen-test-")]
+    (try
+      (mg/write-catalogs! dir {:gen-alpha [(gen-model :gen-alpha "a1")]
+                               :gen-beta [(gen-model :gen-beta "b1")]})
+      (let [result (atom nil)
+            out (with-out-str
+                  (reset! result
+                          (stub-generation! {:gen-alpha [(gen-model :gen-alpha "a2")]
+                                             :gen-beta []}
+                                            #(mg/generate-and-write! dir))))]
+        (t/is (:ok @result))
+        (t/is (str/includes? out "Warning: no models were generated for: gen-beta")))
+      (t/is (= ["a2"] (catalog-model-ids dir "gen-alpha.edn"))
+            "generatable providers are written")
+      (t/is (= ["b1"] (catalog-model-ids dir "gen-beta.edn"))
+            "the skipped provider keeps its existing catalog")
+      (t/is (empty? (mg/validate-committed! dir)))
+      (finally
+        (fs/delete-tree dir)))))
+
+(t/deftest test-generate-and-write-keeps-invalid-provider-catalog
+  (let [dir (test-tmp/temp-dir! "model-gen-test-")]
+    (try
+      (mg/write-catalogs! dir {:gen-alpha [(gen-model :gen-alpha "a1")]
+                               :gen-beta [(gen-model :gen-beta "b1")]})
+      (let [invalid (dissoc (gen-model :gen-alpha "a2") :base-url)
+            result (atom nil)
+            out (with-out-str
+                  (reset! result
+                          (stub-generation! {:gen-alpha [invalid]
+                                             :gen-beta [(gen-model :gen-beta "b2")]}
+                                            #(mg/generate-and-write! dir))))]
+        (t/is (:ok @result))
+        (t/is (str/includes? out "Warning: models not generated for gen-alpha"))
+        (t/is (str/includes? out "has no base-url string")))
+      (t/is (= ["a1"] (catalog-model-ids dir "gen-alpha.edn"))
+            "the invalid provider keeps its existing catalog")
+      (t/is (= ["b2"] (catalog-model-ids dir "gen-beta.edn"))
+            "valid providers are still written")
+      (t/is (empty? (mg/validate-committed! dir)))
+      (finally
+        (fs/delete-tree dir)))))
+
+(t/deftest test-generate-and-write-fills-a-fresh-cache-from-bundled-data
+  (let [dir (test-tmp/temp-dir! "model-gen-test-")]
+    (try
+      (let [result (atom nil)
+            out (with-out-str
+                  (reset! result
+                          (stub-generation! {:anthropic []
+                                             :gen-alpha [(gen-model :gen-alpha "a1")]}
+                                            #(mg/generate-and-write! dir))))]
+        (t/is (:ok @result))
+        (t/is (str/includes? out "Warning: no models were generated for: anthropic")))
+      (t/is (seq (catalog-model-ids dir "anthropic.edn"))
+            "a fresh cache is filled from the bundled catalog")
+      (t/is (= ["a1"] (catalog-model-ids dir "gen-alpha.edn")))
+      (t/is (empty? (mg/validate-committed! dir)))
+      (finally
+        (fs/delete-tree dir)))))

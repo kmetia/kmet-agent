@@ -87,11 +87,25 @@
       (finally
         (fs/delete-tree dir)))))
 
-(t/deftest test-generate-and-write-fails-on-empty
+(t/deftest test-generate-and-write-warns-on-empty
   (let [dir (test-tmp/temp-dir! "image-gen-test-")]
     (try
       (with-redefs [gen-image-models/fetch-openrouter-image-models (fn [] [])]
-        (t/is (false? (:ok (gen-image-models/generate-and-write! dir)))))
+        (let [result (gen-image-models/generate-and-write! dir)]
+          (t/is (:ok result))
+          (t/is (= [] (:models result)))))
+      (t/is (not (fs/exists? (fs/path dir "image-models.edn"))))
+      (finally
+        (fs/delete-tree dir)))))
+
+(t/deftest test-generate-and-write-warns-on-fetch-failure
+  (let [dir (test-tmp/temp-dir! "image-gen-test-")]
+    (try
+      (with-redefs [gen-image-models/fetch-openrouter-image-models
+                    (fn [] (throw (ex-info "offline" {:type :http-error})))]
+        (let [result (gen-image-models/generate-and-write! dir)]
+          (t/is (:ok result))
+          (t/is (= [] (:models result)))))
       (t/is (not (fs/exists? (fs/path dir "image-models.edn"))))
       (finally
         (fs/delete-tree dir)))))

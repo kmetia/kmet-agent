@@ -17,24 +17,24 @@
 (defn generate-models!
   "Fetch the current provider and image-model catalogs into the user-level
    caches (models.dev + live sources; `KMET_CODING_AGENT_DIR`-aware) and return
-   the process exit code: 0 when both pipelines wrote, 1 otherwise. A pipeline
-   that throws prints the legacy CLI's `Error:` line and counts as a failure; nothing
-   here loads the world or a registry."
+   0. Generation problems are warnings: a pipeline that throws prints the
+   warning and the other pipeline still runs; nothing here loads the world or a
+   registry."
   []
   (let [agent-dir (cfg/get-agent-dir)
         run (fn [generate target]
-              (try (:ok (generate target))
-                   (catch Exception e
-                     (binding [*out* *err*]
-                       (println "Error:" (ex-message e)))
-                     false)))
-        models-ok (run model-gen/generate-and-write!
-                       (or models/*models-cache-dir*
-                           (models/default-models-cache-dir agent-dir)))
-        images-ok (run image-gen/generate-and-write!
-                       (or image-models/*image-models-cache-dir*
-                           (image-models/default-image-models-cache-dir agent-dir)))]
-    (if (and models-ok images-ok) 0 1)))
+              (try
+                (generate target)
+                (catch Exception e
+                  (binding [*out* *err*]
+                    (println "Warning:" (ex-message e))))))]
+    (run model-gen/generate-and-write!
+         (or models/*models-cache-dir*
+             (models/default-models-cache-dir agent-dir)))
+    (run image-gen/generate-and-write!
+         (or image-models/*image-models-cache-dir*
+             (image-models/default-image-models-cache-dir agent-dir)))
+    0))
 
 (defn- format-token-count
   "pi formatTokenCount — 200000 → \"200K\", 1000000 → \"1M\", 1500000 →

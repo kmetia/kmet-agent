@@ -2604,6 +2604,18 @@
           (seq tlm) (assoc :thinking-level-map tlm)
           (seq compat) (assoc :compat compat))))))
 
+(defn- fetch-or-warn
+  "Run FETCH, returning FALLBACK when it throws. Fetch failures are warnings:
+   generation degrades to the models from the other sources instead of
+   aborting."
+  [source fallback fetch]
+  (try
+    (fetch)
+    (catch Exception e
+      (println (str "Warning: " source " fetch failed (" (ex-message e)
+                    ") — models from it will not be generated."))
+      fallback)))
+
 (defn- fetch-models-dev
   []
   (let [resp (http/get "https://models.dev/api.json"
@@ -2782,6 +2794,15 @@
         (fail! (str pid "/" (first dup)) "model id appears in more than one api group")))
     @errors))
 
+(defn- invalid-providers
+  "Provider-id → strict validation errors for the models generated for it."
+  [catalogs]
+  (into {}
+        (keep (fn [[pid models]]
+                (let [errors (validate-groups! pid (group-models models))]
+                  (when (seq errors) [pid errors]))))
+        catalogs))
+
 (defn- structure-hash
   "sha256 over the canonical sorted {provider -> {model-id -> api}} (pi
    modelDataStructureHash; the offline manifest check hashes the same shape, so
@@ -2844,6 +2865,14 @@
   [catalogs]
   (into {} (for [[pid groups] catalogs]
              [pid (vec (mapcat (fn [[_ ms]] (vals ms)) groups))])))
+
+(defn- catalog-models
+  "Provider → models read from DIR's catalog files, {} when the directory is
+   missing or unreadable."
+  [dir]
+  (try
+    (flatten-catalogs (read-catalogs dir))
+    (catch Exception _ {})))
 
 (defn validate-committed!
   "Offline strict validation of the committed catalog files + manifest
@@ -2947,59 +2976,76 @@
 
 (defn generate-and-write!
   "Full generation pipeline into DIR: fetch models.dev + the live provider
-   catalogs, build + strictly validate every catalog, then write the EDN
-   files + manifest. Prints progress and a per-provider summary; on invalid
-   or empty generations nothing is written and the errors are printed.
-   Returns {:ok true :catalogs catalogs} or {:ok false :errors errors} —
-   callers decide the exit code (`bb generate-models` and
-   `kmet --generate-models` exit 1 on failure)."
+   catalogs, build + validate every catalog, then write the EDN files +
+   manifest. Fetch failures and not-generated models are warnings: every
+   provider that can be generated is written, and a skipped provider keeps its
+   existing or bundled catalog. Always returns {:ok true :catalogs catalogs}."
   [dir]
   (println "Fetching https://models.dev/api.json ...")
-  (let [data (fetch-models-dev)
+  (let [data (fetch-or-warn "models.dev" {} fetch-models-dev)
         nim-ids (do (println "Fetching NVIDIA NIM model ids ...")
-                    (fetch-nvidia-nim-model-ids))
+                    (fetch-or-warn "NVIDIA NIM" {} fetch-nvidia-nim-model-ids))
         openrouter-models (do (println "Fetching OpenRouter models ...")
-                              (fetch-openrouter-models))
+                              (fetch-or-warn "OpenRouter" [] fetch-openrouter-models))
         ai-gateway-models (do (println "Fetching Vercel AI Gateway models ...")
-                              (fetch-ai-gateway-models))
+                              (fetch-or-warn "Vercel AI Gateway" []
+                                             fetch-ai-gateway-models))
         commandcode-fetched (do (println "Fetching CommandCode models ...")
-                                (fetch-commandcode-models))
+                                (fetch-or-warn "CommandCode" [] fetch-commandcode-models))
         commandcode-prices (do (println "Fetching CommandCode prices ...")
-                               (fetch-commandcode-prices))
-        catalogs (generate-models-data data nim-ids openrouter-models
-                                       ai-gateway-models commandcode-fetched
-                                       commandcode-prices)
-        errors (into []
-                     (mapcat (fn [[pid models]]
-                               (validate-groups! pid (group-models models)))
-                             catalogs))
-        empties (for [[pid models] catalogs :when (empty? models)] (name pid))]
+                               (fetch-or-warn "CommandCode prices" nil
+                                              fetch-commandcode-prices))
+        generated (try
+                    (generate-models-data data nim-ids openrouter-models
+                                          ai-gateway-models commandcode-fetched
+                                          commandcode-prices)
+                    (catch Exception e
+                      (println (str "Warning: model catalog assembly failed ("
+                                    (ex-message e) ") — nothing written."))
+                      nil))
+        invalid (invalid-providers generated)
+        empties (for [[pid models] generated :when (empty? models)] pid)
+        fallback (merge (catalog-models data-dir) (catalog-models dir))
+        skipped (into (set (keys invalid)) empties)
+        catalogs (into (array-map)
+                       (for [[pid models] generated]
+                         [pid (if (contains? skipped pid)
+                                (get fallback pid [])
+                                models)]))
+        catalogs (into (array-map) (remove (comp empty? val) catalogs))]
+    (when-not (nil? generated)
+      (doseq [[pid errors] invalid]
+        (println (str "Warning: models not generated for " (name pid)
+                      " — keeping existing or bundled model data:"))
+        (run! #(println "  -" %) errors))
+      (when (seq empties)
+        (println (str "Warning: no models were generated for: "
+                      (str/join ", " (map name empties))
+                      " — keeping existing or bundled model data where present."))))
     (cond
-      (seq errors)
-      (do (println "Invalid generated model data:")
-          (run! #(println "  -" %) errors)
-          {:ok false :errors errors})
-
-      (seq empties)
-      (do (println (str "Provider(s) generated no models: " (str/join ", " empties)
-                        " — models.dev may have dropped or restructured the provider;"))
-          (println "  - fix the script before writing.")
-          {:ok false :errors empties})
+      (or (nil? generated) (empty? catalogs))
+      {:ok true :catalogs {}}
 
       :else
-      (let [written (write-catalogs! dir catalogs)]
-        (if (zero? written)
-          (println "Provider catalogs under" dir "/ already up to date — nothing written.")
-          (println "Generated provider catalogs under" dir "/"))
+      (let [written (try
+                      (write-catalogs! dir catalogs)
+                      (catch Exception e
+                        (println (str "Warning: writing model catalogs failed ("
+                                      (ex-message e) ")"))
+                        nil))]
+        (cond
+          (nil? written) nil
+          (zero? written) (println "Provider catalogs under" dir "/ already up to date — nothing written.")
+          :else (println "Generated provider catalogs under" dir "/"))
         (doseq [[pid models] catalogs]
           (println (format "  %-16s %d models" (name pid) (count models))))
-        (when (pos? written)
+        (when (and written (pos? written))
           (println (str "Manifest written. " written " file(s) changed.")))
         {:ok true :catalogs catalogs}))))
 
 (defn -main
   "Fetch models.dev + the live catalogs, regenerate the committed catalogs
-   + manifest, validate. Exits 1 when generation fails validation."
+   + manifest. Models that could not be generated are reported as warnings;
+   the exit status stays 0."
   [& _]
-  (when-not (:ok (generate-and-write! data-dir))
-    (System/exit 1)))
+  (generate-and-write! data-dir))
