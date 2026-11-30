@@ -7,6 +7,7 @@
   ;; pack-extension! verifies and zips through kmet.app.libs.archive, which both
   ;; hosts provide.
   (:require [babashka.fs :as fs]
+            [clojure.edn :as edn]
             [clojure.java.io :as io]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
@@ -267,6 +268,23 @@
 
 ;; ─── App artifact ─────────────────────────────────────────────────────────
 
+(deftest ^:bb-only external-source-roots-cover-every-local-dependency
+  ;; bb.edn resolves the extracted libraries from sibling checkouts; the
+  ;; payload writer copies those directory roots in explicitly, so a library
+  ;; missing from external-src-markers would ship a binary that cannot load
+  ;; its namespaces (kmet/tui, not just its tests).
+  (let [local-roots (->> (edn/read-string (slurp "bb.edn"))
+                         :deps
+                         (keep (comp :local/root val))
+                         (map fs/canonicalize)
+                         set)
+        packaged (->> (@#'build/external-src-roots)
+                      (map fs/canonicalize)
+                      set)]
+    (doseq [root local-roots]
+      (is (some #(fs/starts-with? % root) packaged)
+          (str root " is not packaged")))))
+
 (def ^:private app-uberjar
   "The app artifact shared by the uberjar content tests — one build instead
    of one per test."
@@ -280,6 +298,8 @@
       (let [entries (set (map (fn [e] (.getName ^java.util.zip.ZipEntry e))
                               (enumeration-seq (.entries zf))))]
         (is (contains? entries "kmet/app/core.clj"))
+        (is (contains? entries "kmet/tui/theme.clj")
+            "the extracted TUI project travels in the payload")
         (is (not-any? #(str/starts-with? % "kmet/tasks/") entries))
         (is (not-any? #(or (str/starts-with? % "kmet/host/test_")
                            (str/starts-with? % "kmet/net/test_")) entries))

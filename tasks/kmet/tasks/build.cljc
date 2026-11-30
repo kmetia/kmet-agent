@@ -105,7 +105,8 @@
 (def ^:private external-src-markers
   "Source files that identify the extracted libraries on the bb classpath."
   ["kmet/loader/core.clj" "kmet/reakt/core.clj" "kmet/hikap/core.clj"
-   "kmet/srce/core.clj" "kmet/tk/core.clj" "kmet/host/concurrent.clj"
+   "kmet/srce/core.clj" "kmet/tk/core.clj" "kmet/tui/core.clj"
+   "kmet/host/concurrent.clj"
    "kmet/net/http.cljc" "kmet/mcp/client.clj" "kmet/ai/llm.clj"
    "kmet/sklop/core.clj"])
 
