@@ -622,6 +622,59 @@
     ;; NVIDIA NIM dropped inkling: OpenRouter still serves it.
     (check "thinkingmachines/inkling" :openrouter "thinkingmachines/inkling")))
 
+(t/deftest test-commandcode-refs-after-2026-11-model-bump
+  "The 2026-11 catalog bump retired four canonical homes: OpenAI deprecated
+   gpt-5.3-codex, Baseten dropped zai-org/GLM-5.2-Fast, and Hugging Face
+   dropped zai-org/GLM-5.1 and stepfun-ai/Step-3.5-Flash. Each ref now points
+   at a catalog that still carries the same weights; Step-3.5-Flash has no
+   canonical left, so its last committed profile is pinned in
+   commandcode-overrides. Every listed ref must resolve against the committed
+   catalogs — a dormant ref that outlives its target would warn when the
+   endpoint lists it again."
+  (let [refs @#'mg/commandcode-canonical-refs
+        overrides @#'mg/commandcode-overrides
+        no-compat @#'mg/commandcode-no-compat-refs
+        catalogs (#'mg/read-catalogs mg/data-dir)
+        find-model (fn [rp rid]
+                     (some (fn [[_ ms]] (get ms rid)) (get catalogs rp)))
+        check (fn [cid rp rid]
+                (t/is (= [rp rid] (get refs cid))
+                      (str cid " must point at " rp " " rid))
+                (let [canonical (find-model rp rid)
+                      cc (get-in catalogs [:commandcode :openai-completions cid])]
+                  (t/is (some? canonical)
+                        (str "the referenced canonical model must exist ("
+                             rp " " rid ")"))
+                  (t/is (some? cc) (str cid " must be listed"))
+                  (t/is (= true (:reasoning cc))
+                        (str cid " must carry thinking support"))
+                  (t/is (= (:max-tokens canonical) (:max-tokens cc))
+                        (str cid " must carry the canonical max-tokens"))
+                  (t/is (= (:input canonical) (:input cc))
+                        (str cid " must carry the canonical input modalities"))))]
+    (check "gpt-5.3-codex" :openrouter "openai/gpt-5.3-codex")
+    (check "zai-org/GLM-5.2-Fast" :baseten "zai-org/GLM-5.2")
+    (check "zai-org/GLM-5.1" :openrouter "z-ai/glm-5.1")
+    (t/is (contains? no-compat "gpt-5.3-codex")
+          "the proxy thinking format is endpoint-bound and must not transfer")
+    (t/is (nil? (get refs "stepfun/Step-3.5-Flash"))
+          "the retired Step-3.5-Flash ref must be gone")
+    (t/is (= {:reasoning true :input [:text] :max-tokens 256000}
+             (get overrides "stepfun/Step-3.5-Flash"))
+          "the last committed profile must stay pinned")
+    (let [cc (get-in catalogs [:commandcode :openai-completions
+                               "stepfun/Step-3.5-Flash"])]
+      (t/is (some? cc) "Step-3.5-Flash must be listed")
+      (t/is (= true (:reasoning cc))
+            "the pinned profile must carry thinking support")
+      (t/is (= 256000 (:max-tokens cc)))
+      (t/is (= [:text] (:input cc)))))
+  (let [catalogs (#'mg/read-catalogs mg/data-dir)]
+    (doseq [[cid [rp rid]] @#'mg/commandcode-canonical-refs]
+      (t/is (some (fn [[_ ms]] (get ms rid)) (get catalogs rp))
+            (str cid " -> " rp " " rid
+                 " must resolve against the committed catalogs")))))
+
 (t/deftest test-commandcode-beam-ref-follows-opencode-rename
   "Cat Jam was the stealth codename for reflection's Beam 1.0: OpenCode
    deprecated the cat-jam-free id in favour of beam-free (same limits and

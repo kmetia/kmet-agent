@@ -1,5 +1,5 @@
 {:schema-version 1
- :generated-at "2026-11-22T21:16:30Z"
+ :generated-at "2026-11-30T20:29:02Z"
  :provider {:id :opencode-go
             :name "OpenCode Go"
             :env-vars ["OPENCODE_API_KEY"]
@@ -93,7 +93,7 @@
     :base-url "https://opencode.ai/zen/go/v1"
     :reasoning true
     :input [:text :image]
-    :cost {:input 2 :output 10 :cache-read 0.1 :cache-write 0}
+    :cost {:input 4 :output 20 :cache-read 0.2 :cache-write 0}
     :context-window 1048576
     :max-tokens 65536}}
   :openai-completions
@@ -255,9 +255,9 @@
              :supports-developer-role false
              :max-tokens-field :max-tokens
              :supports-strict-mode true}}
-   "hy4-flash-free"
-   {:id "hy4-flash-free"
-    :name "Hy4 flash Free"
+   "hy4-flash"
+   {:id "hy4-flash"
+    :name "Hy4 flash"
     :provider :opencode-go
     :api :openai-completions
     :base-url "https://opencode.ai/zen/go/v1"
@@ -270,7 +270,7 @@
                          :off "none"
                          :xhigh nil}
     :input [:text :image]
-    :cost {:input 0 :output 0 :cache-read 0 :cache-write 0}
+    :cost {:input 0.07 :output 0.281 :cache-read 0.003 :cache-write 0}
     :context-window 1048576
     :max-tokens 65536
     :compat {:supports-store false
@@ -293,8 +293,8 @@
                          :xhigh nil}
     :input [:text]
     :cost {:input 0.834 :output 2.501 :cache-read 0.042 :cache-write 0}
-    :context-window 1024000
-    :max-tokens 64000
+    :context-window 1048576
+    :max-tokens 65536
     :compat {:supports-store false
              :supports-developer-role false
              :max-tokens-field :max-tokens
@@ -393,36 +393,6 @@
              :supports-developer-role false
              :max-tokens-field :max-tokens
              :supports-strict-mode true}}
-   "mimo-v2.5"
-   {:id "mimo-v2.5"
-    :name "MiMo V2.5"
-    :provider :opencode-go
-    :api :openai-completions
-    :base-url "https://opencode.ai/zen/go/v1"
-    :reasoning true
-    :input [:text :image]
-    :cost {:input 0.14 :output 0.28 :cache-read 0.0028 :cache-write 0}
-    :context-window 1000000
-    :max-tokens 128000
-    :compat {:supports-store false
-             :supports-developer-role false
-             :max-tokens-field :max-tokens
-             :supports-strict-mode true}}
-   "mimo-v2.5-pro"
-   {:id "mimo-v2.5-pro"
-    :name "MiMo V2.5 Pro"
-    :provider :opencode-go
-    :api :openai-completions
-    :base-url "https://opencode.ai/zen/go/v1"
-    :reasoning true
-    :input [:text]
-    :cost {:input 0.435 :output 0.87 :cache-read 0.003625 :cache-write 0}
-    :context-window 1048576
-    :max-tokens 128000
-    :compat {:supports-store false
-             :supports-developer-role false
-             :max-tokens-field :max-tokens
-             :supports-strict-mode true}}
    "mimo-v2.6-flash"
    {:id "mimo-v2.6-flash"
     :name "MiMo-V2.6-Flash"
@@ -475,20 +445,13 @@
              :supports-developer-role false
              :max-tokens-field :max-tokens
              :supports-strict-mode true}}
-   "step-5-preview"
-   {:id "step-5-preview"
-    :name "Step 5 Preview"
+   "step-5"
+   {:id "step-5"
+    :name "Step 5"
     :provider :opencode-go
     :api :openai-completions
     :base-url "https://opencode.ai/zen/go/v1"
     :reasoning true
-    :thinking-level-map {:high "high"
-                         :low "low"
-                         :max nil
-                         :medium "medium"
-                         :minimal nil
-                         :off nil
-                         :xhigh nil}
     :input [:text :image]
     :cost {:input 1 :output 2.7 :cache-read 0.1 :cache-write 0}
     :context-window 1000000

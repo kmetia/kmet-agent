@@ -1,5 +1,5 @@
 {:schema-version 1
- :generated-at "2026-11-19T11:11:44Z"
+ :generated-at "2026-11-30T20:29:02Z"
  :provider {:id :google
             :name "Google"
             :env-vars ["GEMINI_API_KEY"]
@@ -36,17 +36,6 @@
            :cache-write 0}
     :context-window 1048576
     :max-tokens 65536}
-   "gemini-2.5-computer-use-preview-10-2025"
-   {:id "gemini-2.5-computer-use-preview-10-2025"
-    :name "Gemini 2.5 Computer Use Preview 10-2025"
-    :provider :google
-    :api :google-generative-ai
-    :base-url "https://generativelanguage.googleapis.com/v1beta"
-    :reasoning true
-    :input [:text :image]
-    :cost {:input 1.25 :output 10 :cache-read 0 :cache-write 0}
-    :context-window 128000
-    :max-tokens 64000}
    "gemini-2.5-flash"
    {:id "gemini-2.5-flash"
     :name "Gemini 2.5 Flash"
@@ -120,18 +109,6 @@
     :cost {:input 0.25 :output 1.5 :cache-read 0 :cache-write 0}
     :context-window 65536
     :max-tokens 4096}
-   "gemini-3.1-flash-lite-preview"
-   {:id "gemini-3.1-flash-lite-preview"
-    :name "Gemini 3.1 Flash Lite Preview"
-    :provider :google
-    :api :google-generative-ai
-    :base-url "https://generativelanguage.googleapis.com/v1beta"
-    :reasoning true
-    :thinking-level-map {:off nil}
-    :input [:text :image]
-    :cost {:input 0.25 :output 1.5 :cache-read 0.025 :cache-write 0}
-    :context-window 1048576
-    :max-tokens 65536}
    "gemini-3.1-flash-live-preview"
    {:id "gemini-3.1-flash-live-preview"
     :name "Gemini 3.1 Flash Live Preview"

@@ -1,5 +1,5 @@
 {:schema-version 1
- :generated-at "2026-11-23T12:38:54Z"
+ :generated-at "2026-11-30T20:29:02Z"
  :provider {:id :open-design
             :name "OpenDesign Cloud"
             :env-vars ["OPEN_DESIGN_API_KEY"]
@@ -110,7 +110,7 @@
     :compat {:force-adaptive-thinking true}}
    "deepseek-v4-flash"
    {:id "deepseek-v4-flash"
-    :name "DeepSeek V4 Flash"
+    :name "DeepSeek V4 Flash 0731"
     :provider :open-design
     :api :openai-completions
     :base-url "https://amr-link.open-design.ai/v1"

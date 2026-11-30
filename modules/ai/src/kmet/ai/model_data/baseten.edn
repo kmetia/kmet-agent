@@ -1,37 +1,12 @@
 {:schema-version 1
- :generated-at "2026-11-19T11:11:44Z"
+ :generated-at "2026-11-30T20:29:02Z"
  :provider {:id :baseten
             :name "Baseten"
             :env-vars ["BASETEN_API_KEY"]
             :default-model "zai-org/GLM-5.2"}
  :models
  {:openai-completions
-  {"deepseek-ai/DeepSeek-V4-Flash-0731"
-   {:id "deepseek-ai/DeepSeek-V4-Flash-0731"
-    :name "DeepSeek V4 Flash 0731"
-    :provider :baseten
-    :api :openai-completions
-    :base-url "https://inference.baseten.co/v1"
-    :reasoning true
-    :thinking-level-map {:high "high"
-                         :low "low"
-                         :max "max"
-                         :medium nil
-                         :minimal nil
-                         :off "none"
-                         :xhigh nil}
-    :input [:text]
-    :cost {:input 0.13 :output 0.26 :cache-read 0.028 :cache-write 0}
-    :context-window 1048576
-    :max-tokens 384000
-    :compat {:supports-store false
-             :supports-developer-role false
-             :supports-reasoning-effort true
-             :thinking-format :openai
-             :max-tokens-field :max-tokens
-             :supports-long-cache-retention false
-             :supports-strict-mode true}}
-   "deepseek-ai/DeepSeek-V4-Pro-0813"
+  {"deepseek-ai/DeepSeek-V4-Pro-0813"
    {:id "deepseek-ai/DeepSeek-V4-Pro-0813"
     :name "DeepSeek V4 Pro 0813"
     :provider :baseten
@@ -56,31 +31,6 @@
              :max-tokens-field :max-tokens
              :supports-long-cache-retention false
              :supports-strict-mode true}}
-   "deepseek-ai/DeepSeek-V4.1-Flash"
-   {:id "deepseek-ai/DeepSeek-V4.1-Flash"
-    :name "DeepSeek V4.1 Flash"
-    :provider :baseten
-    :api :openai-completions
-    :base-url "https://inference.baseten.co/v1"
-    :reasoning true
-    :thinking-level-map {:high "high"
-                         :low nil
-                         :max "max"
-                         :medium nil
-                         :minimal nil
-                         :off "none"
-                         :xhigh nil}
-    :input [:text :image]
-    :cost {:input 0.3 :output 1.2 :cache-read 0.007 :cache-write 0}
-    :context-window 1048576
-    :max-tokens 32768
-    :compat {:supports-store false
-             :supports-developer-role false
-             :supports-reasoning-effort true
-             :thinking-format :openai
-             :max-tokens-field :max-tokens
-             :supports-long-cache-retention false
-             :supports-strict-mode true}}
    "deepseek-ai/DeepSeek-V4.1-Flash-1017"
    {:id "deepseek-ai/DeepSeek-V4.1-Flash-1017"
     :name "DeepSeek V4.1 Flash 1017"
@@ -91,10 +41,10 @@
     :thinking-level-map {:high "high"
                          :low "low"
                          :max "max"
-                         :medium "medium"
+                         :medium nil
                          :minimal nil
                          :off "none"
-                         :xhigh nil}
+                         :xhigh "xhigh"}
     :input [:text :image]
     :cost {:input 0.3 :output 1.2 :cache-read 0.007 :cache-write 0}
     :context-window 1048576
@@ -116,10 +66,10 @@
     :thinking-level-map {:high "high"
                          :low "low"
                          :max "max"
-                         :medium "medium"
+                         :medium nil
                          :minimal nil
                          :off "none"
-                         :xhigh nil}
+                         :xhigh "xhigh"}
     :input [:text :image]
     :cost {:input 0.6 :output 2.4 :cache-read 0.014 :cache-write 0}
     :context-window 1048576
@@ -131,24 +81,24 @@
              :max-tokens-field :max-tokens
              :supports-long-cache-retention false
              :supports-strict-mode true}}
-   "deepseek-ai/DeepSeek-V4.1-Flash-Fast"
-   {:id "deepseek-ai/DeepSeek-V4.1-Flash-Fast"
-    :name "DeepSeek V4.1 Flash Fast"
+   "meta-models/muse-spark-open"
+   {:id "meta-models/muse-spark-open"
+    :name "Muse Spark Open"
     :provider :baseten
     :api :openai-completions
     :base-url "https://inference.baseten.co/v1"
     :reasoning true
     :thinking-level-map {:high "high"
-                         :low nil
-                         :max "max"
-                         :medium nil
+                         :low "low"
+                         :max nil
+                         :medium "medium"
                          :minimal nil
-                         :off "none"
-                         :xhigh nil}
+                         :off nil
+                         :xhigh "xhigh"}
     :input [:text :image]
-    :cost {:input 0.6 :output 2.4 :cache-read 0.014 :cache-write 0}
+    :cost {:input 1.25 :output 4.25 :cache-read 0.15 :cache-write 0}
     :context-window 1048576
-    :max-tokens 32768
+    :max-tokens 1048576
     :compat {:supports-store false
              :supports-developer-role false
              :supports-reasoning-effort true
@@ -188,19 +138,27 @@
     :api :openai-completions
     :base-url "https://inference.baseten.co/v1"
     :reasoning true
+    :thinking-level-map {:high "high"
+                         :low "low"
+                         :max "max"
+                         :medium "medium"
+                         :minimal nil
+                         :off "none"
+                         :xhigh nil}
     :input [:text :image]
     :cost {:input 2 :output 10 :cache-read 0.2 :cache-write 0}
     :context-window 1048576
-    :max-tokens 262144
+    :max-tokens 1048576
     :compat {:supports-store false
              :supports-developer-role false
-             :supports-reasoning-effort false
+             :supports-reasoning-effort true
+             :thinking-format :openai
              :max-tokens-field :max-tokens
              :supports-long-cache-retention false
              :supports-strict-mode true}}
-   "nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B"
-   {:id "nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B"
-    :name "Nemotron 3 Ultra"
+   "nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B"
+   {:id "nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B"
+    :name "Nemotron 3.5 Super VL"
     :provider :baseten
     :api :openai-completions
     :base-url "https://inference.baseten.co/v1"
@@ -210,22 +168,24 @@
                          :max nil
                          :medium nil
                          :minimal nil
-                         :off "none"
+                         :off "off"
                          :xhigh nil}
-    :input [:text]
-    :cost {:input 0.6 :output 2.4 :cache-read 0.12 :cache-write 0}
-    :context-window 202800
-    :max-tokens 202800
-    :compat {:supports-store false
-             :supports-developer-role false
-             :supports-reasoning-effort true
-             :thinking-format :openai
-             :max-tokens-field :max-tokens
-             :supports-long-cache-retention false
-             :supports-strict-mode true}}
-   "openai/gpt-oss-120b"
-   {:id "openai/gpt-oss-120b"
-    :name "OpenAI GPT 120B"
+    :input [:text :image]
+    :cost {:input 0.2 :output 0.5 :cache-read 0.04 :cache-write 0}
+    :context-window 1048576
+    :max-tokens 1048576
+    :compat
+    {:supports-store false
+     :supports-developer-role false
+     :supports-reasoning-effort false
+     :thinking-format :baseten
+     :max-tokens-field :max-tokens
+     :supports-long-cache-retention false
+     :supports-strict-mode true
+     :chat-template-args {:enable_thinking {:var "thinking.enabled"}}}}
+   "reflection/Beam-1.0"
+   {:id "reflection/Beam-1.0"
+    :name "Beam"
     :provider :baseten
     :api :openai-completions
     :base-url "https://inference.baseten.co/v1"
@@ -235,12 +195,12 @@
                          :max "max"
                          :medium "medium"
                          :minimal "minimal"
-                         :off "none"
+                         :off nil
                          :xhigh "xhigh"}
     :input [:text]
-    :cost {:input 0.1 :output 0.5 :cache-read 0.1 :cache-write 0}
-    :context-window 128072
-    :max-tokens 128072
+    :cost {:input 0.4 :output 1.2 :cache-read 0.04 :cache-write 0}
+    :context-window 1048576
+    :max-tokens 131072
     :compat {:supports-store false
              :supports-developer-role false
              :supports-reasoning-effort true
@@ -264,33 +224,6 @@
                          :xhigh nil}
     :input [:text :image]
     :cost {:input 1.4 :output 4.4 :cache-read 0.14 :cache-write 0}
-    :context-window 1048576
-    :max-tokens 262144
-    :compat
-    {:supports-store false
-     :supports-developer-role false
-     :supports-reasoning-effort true
-     :thinking-format :baseten
-     :max-tokens-field :max-tokens
-     :supports-long-cache-retention false
-     :supports-strict-mode true
-     :chat-template-args {:enable_thinking {:var "thinking.enabled"}}}}
-   "zai-org/GLM-5.2-Fast"
-   {:id "zai-org/GLM-5.2-Fast"
-    :name "GLM 5.2 Fast"
-    :provider :baseten
-    :api :openai-completions
-    :base-url "https://inference.baseten.co/v1"
-    :reasoning true
-    :thinking-level-map {:high "high"
-                         :low nil
-                         :max "max"
-                         :medium nil
-                         :minimal nil
-                         :off "none"
-                         :xhigh nil}
-    :input [:text :image]
-    :cost {:input 2.1 :output 6.6 :cache-read 0.21 :cache-write 0}
     :context-window 1048576
     :max-tokens 262144
     :compat

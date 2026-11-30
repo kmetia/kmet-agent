@@ -1,5 +1,5 @@
 {:schema-version 1
- :generated-at "2026-11-22T21:16:30Z"
+ :generated-at "2026-11-30T20:29:02Z"
  :provider {:id :amazon-bedrock
             :name "Amazon Bedrock"
             :env-vars []
@@ -276,17 +276,6 @@
     :cost {:input 0.84 :output 3.36 :cache-read 0.21 :cache-write 0.84}
     :context-window 300000
     :max-tokens 10000}
-   "apac.anthropic.claude-sonnet-4-20250514-v1:0"
-   {:id "apac.anthropic.claude-sonnet-4-20250514-v1:0"
-    :name "Claude Sonnet 4 (APAC)"
-    :provider :amazon-bedrock
-    :api :bedrock-converse-stream
-    :base-url "https://bedrock-runtime.us-east-1.amazonaws.com"
-    :reasoning true
-    :input [:text :image]
-    :cost {:input 3 :output 15 :cache-read 0.3 :cache-write 3.75}
-    :context-window 200000
-    :max-tokens 64000}
    "au.anthropic.claude-haiku-4-5-20251001-v1:0"
    {:id "au.anthropic.claude-haiku-4-5-20251001-v1:0"
     :name "Claude Haiku 4.5 (AU)"
@@ -442,6 +431,35 @@
     :cost {:input 0.064 :output 0.256 :cache-read 0.016 :cache-write 0.064}
     :context-window 300000
     :max-tokens 10000}
+   "ca.anthropic.claude-haiku-5-5"
+   {:id "ca.anthropic.claude-haiku-5-5"
+    :name "Claude Haiku 5.5 (Canada)"
+    :provider :amazon-bedrock
+    :api :bedrock-converse-stream
+    :base-url "https://bedrock-runtime.us-east-1.amazonaws.com"
+    :reasoning true
+    :input [:text :image]
+    :cost {:input 0.11
+           :tiers [{:input 0.55 :input-tokens-above 100000 :output 2.75 :cache-read 0.055 :cache-write 0.6875}]
+           :output 0.55
+           :cache-read 0.011
+           :cache-write 0.1375}
+    :context-window 1000000
+    :max-tokens 128000
+    :compat {:supports-strict-mode true}}
+   "ca.anthropic.claude-sonnet-5-5"
+   {:id "ca.anthropic.claude-sonnet-5-5"
+    :name "Claude Sonnet 5.5 (Canada)"
+    :provider :amazon-bedrock
+    :api :bedrock-converse-stream
+    :base-url "https://bedrock-runtime.us-east-1.amazonaws.com"
+    :reasoning true
+    :thinking-level-map {:max "max" :xhigh "xhigh"}
+    :input [:text :image]
+    :cost {:input 2.2 :output 11 :cache-read 0.11 :cache-write 2.75}
+    :context-window 1000000
+    :max-tokens 128000
+    :compat {:supports-strict-mode true}}
    "deepseek.v3-v1:0"
    {:id "deepseek.v3-v1:0"
     :name "DeepSeek-V3.1"
@@ -510,19 +528,6 @@
     :cost {:input 0.92 :output 3.68 :cache-read 0.23 :cache-write 0.92}
     :context-window 300000
     :max-tokens 10000}
-   "eu.anthropic.claude-fable-5"
-   {:id "eu.anthropic.claude-fable-5"
-    :name "Claude Fable 5 (EU)"
-    :provider :amazon-bedrock
-    :api :bedrock-converse-stream
-    :base-url "https://bedrock-runtime.eu-central-1.amazonaws.com"
-    :reasoning true
-    :thinking-level-map {:max "max" :off nil :xhigh "xhigh"}
-    :input [:text :image]
-    :cost {:input 11 :output 55 :cache-read 1.1 :cache-write 13.75}
-    :context-window 1000000
-    :max-tokens 128000
-    :compat {:supports-strict-mode true}}
    "eu.anthropic.claude-haiku-4-5-20251001-v1:0"
    {:id "eu.anthropic.claude-haiku-4-5-20251001-v1:0"
     :name "Claude Haiku 4.5 (EU)"
@@ -628,17 +633,6 @@
     :context-window 1000000
     :max-tokens 128000
     :compat {:supports-strict-mode true}}
-   "eu.anthropic.claude-sonnet-4-20250514-v1:0"
-   {:id "eu.anthropic.claude-sonnet-4-20250514-v1:0"
-    :name "Claude Sonnet 4 (EU)"
-    :provider :amazon-bedrock
-    :api :bedrock-converse-stream
-    :base-url "https://bedrock-runtime.eu-central-1.amazonaws.com"
-    :reasoning true
-    :input [:text :image]
-    :cost {:input 3 :output 15 :cache-read 0.3 :cache-write 3.75}
-    :context-window 200000
-    :max-tokens 64000}
    "eu.anthropic.claude-sonnet-4-5-20250929-v1:0"
    {:id "eu.anthropic.claude-sonnet-4-5-20250929-v1:0"
     :name "Claude Sonnet 4.5 (EU)"
@@ -856,17 +850,6 @@
     :context-window 1000000
     :max-tokens 128000
     :compat {:supports-strict-mode true}}
-   "global.anthropic.claude-sonnet-4-20250514-v1:0"
-   {:id "global.anthropic.claude-sonnet-4-20250514-v1:0"
-    :name "Claude Sonnet 4 (Global)"
-    :provider :amazon-bedrock
-    :api :bedrock-converse-stream
-    :base-url "https://bedrock-runtime.us-east-1.amazonaws.com"
-    :reasoning true
-    :input [:text :image]
-    :cost {:input 3 :output 15 :cache-read 0.3 :cache-write 3.75}
-    :context-window 200000
-    :max-tokens 64000}
    "global.anthropic.claude-sonnet-4-5-20250929-v1:0"
    {:id "global.anthropic.claude-sonnet-4-5-20250929-v1:0"
     :name "Claude Sonnet 4.5 (Global)"
@@ -1233,6 +1216,30 @@
     :cost {:input 2.2 :output 11 :cache-read 0.22 :cache-write 2.75}
     :context-window 1000000
     :max-tokens 128000}
+   "in.moonshotai.kimi-k3"
+   {:id "in.moonshotai.kimi-k3"
+    :name "Kimi K3 (India)"
+    :provider :amazon-bedrock
+    :api :bedrock-converse-stream
+    :base-url "https://bedrock-runtime.us-east-1.amazonaws.com"
+    :reasoning true
+    :input [:text :image]
+    :cost {:input 3.3 :output 16.5 :cache-read 0.33 :cache-write 4.125}
+    :context-window 1048576
+    :max-tokens 128000
+    :compat {:supports-strict-mode true}}
+   "in.moonshotai.kimi-k3.1"
+   {:id "in.moonshotai.kimi-k3.1"
+    :name "Kimi K3.1 Pro Highspeed (India)"
+    :provider :amazon-bedrock
+    :api :bedrock-converse-stream
+    :base-url "https://bedrock-runtime.us-east-1.amazonaws.com"
+    :reasoning true
+    :input [:text :image]
+    :cost {:input 4.4 :output 22 :cache-read 0.22 :cache-write 5.5}
+    :context-window 1048576
+    :max-tokens 1048576
+    :compat {:supports-strict-mode true}}
    "in.openai.gpt-5.6-luna"
    {:id "in.openai.gpt-5.6-luna"
     :name "GPT-5.6 Luna (India)"
@@ -1332,19 +1339,6 @@
     :context-window 1000000
     :max-tokens 128000
     :compat {:supports-strict-mode true}}
-   "jp.anthropic.claude-opus-5"
-   {:id "jp.anthropic.claude-opus-5"
-    :name "Claude Opus 5 (JP)"
-    :provider :amazon-bedrock
-    :api :bedrock-converse-stream
-    :base-url "https://bedrock-runtime.us-east-1.amazonaws.com"
-    :reasoning true
-    :thinking-level-map {:max "max" :xhigh "xhigh"}
-    :input [:text :image]
-    :cost {:input 5.5 :output 27.5 :cache-read 0.55 :cache-write 6.875}
-    :context-window 1000000
-    :max-tokens 128000
-    :compat {:supports-strict-mode true}}
    "jp.anthropic.claude-opus-5-5"
    {:id "jp.anthropic.claude-opus-5-5"
     :name "Claude Opus 5.5 (JP)"
@@ -1380,19 +1374,6 @@
     :thinking-level-map {:max "max"}
     :input [:text :image]
     :cost {:input 3.3 :output 16.5 :cache-read 0.33 :cache-write 4.125}
-    :context-window 1000000
-    :max-tokens 128000
-    :compat {:supports-strict-mode true}}
-   "jp.anthropic.claude-sonnet-5"
-   {:id "jp.anthropic.claude-sonnet-5"
-    :name "Claude Sonnet 5 (JP)"
-    :provider :amazon-bedrock
-    :api :bedrock-converse-stream
-    :base-url "https://bedrock-runtime.us-east-1.amazonaws.com"
-    :reasoning true
-    :thinking-level-map {:max "max" :xhigh "xhigh"}
-    :input [:text :image]
-    :cost {:input 2.2 :output 11 :cache-read 0.22 :cache-write 2.75}
     :context-window 1000000
     :max-tokens 128000
     :compat {:supports-strict-mode true}}
@@ -1676,7 +1657,7 @@
     :thinking-level-map {:xhigh "xhigh"}
     :input [:text :image]
     :cost {:input 2.75 :output 16.5 :cache-read 0.275 :cache-write 0}
-    :context-window 1000000
+    :context-window 1050000
     :max-tokens 128000
     :compat {:supports-strict-mode true}}
    "openai.gpt-5.5"
@@ -1689,7 +1670,7 @@
     :thinking-level-map {:xhigh "xhigh"}
     :input [:text :image]
     :cost {:input 5.5 :output 33 :cache-read 0.55 :cache-write 0}
-    :context-window 1000000
+    :context-window 1050000
     :max-tokens 128000
     :compat {:supports-strict-mode true}}
    "openai.gpt-5.6-luna"
@@ -2075,17 +2056,6 @@
     :cost {:input 0.035 :output 0.14 :cache-read 0.00875 :cache-write 0}
     :context-window 128000
     :max-tokens 10000}
-   "us.amazon.nova-premier-v1:0"
-   {:id "us.amazon.nova-premier-v1:0"
-    :name "Nova Premier (US)"
-    :provider :amazon-bedrock
-    :api :bedrock-converse-stream
-    :base-url "https://bedrock-runtime.us-east-1.amazonaws.com"
-    :reasoning false
-    :input [:text :image]
-    :cost {:input 2.5 :output 12.5 :cache-read 0.625 :cache-write 2.5}
-    :context-window 1000000
-    :max-tokens 10000}
    "us.amazon.nova-pro-v1:0"
    {:id "us.amazon.nova-pro-v1:0"
     :name "Nova Pro (US)"
@@ -2252,17 +2222,6 @@
     :context-window 1000000
     :max-tokens 128000
     :compat {:supports-strict-mode true}}
-   "us.anthropic.claude-sonnet-4-20250514-v1:0"
-   {:id "us.anthropic.claude-sonnet-4-20250514-v1:0"
-    :name "Claude Sonnet 4 (US)"
-    :provider :amazon-bedrock
-    :api :bedrock-converse-stream
-    :base-url "https://bedrock-runtime.us-east-1.amazonaws.com"
-    :reasoning true
-    :input [:text :image]
-    :cost {:input 3 :output 15 :cache-read 0.3 :cache-write 3.75}
-    :context-window 200000
-    :max-tokens 64000}
    "us.anthropic.claude-sonnet-4-5-20250929-v1:0"
    {:id "us.anthropic.claude-sonnet-4-5-20250929-v1:0"
     :name "Claude Sonnet 4.5 (US)"

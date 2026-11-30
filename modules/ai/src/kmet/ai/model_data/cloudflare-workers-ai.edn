@@ -1,58 +1,24 @@
 {:schema-version 1
- :generated-at "2026-11-19T11:11:44Z"
+ :generated-at "2026-11-30T20:29:02Z"
  :provider {:id :cloudflare-workers-ai
             :name "Cloudflare Workers AI"
             :env-vars ["CLOUDFLARE_API_KEY" "CLOUDFLARE_ACCOUNT_ID"]
             :default-model "@cf/moonshotai/kimi-k2.6"}
  :models
  {:openai-completions
-  {"@cf/deepseek-ai/deepseek-v4-flash-0731"
-   {:id "@cf/deepseek-ai/deepseek-v4-flash-0731"
-    :name "DeepSeek V4 Flash 0731"
+  {"@cf/daily-co/phonellm-mini-alpha-2"
+   {:id "@cf/daily-co/phonellm-mini-alpha-2"
+    :name "PhoneLLM Mini Alpha 2"
     :provider :cloudflare-workers-ai
     :api :openai-completions
     :base-url "https://api.cloudflare.com/client/v4/accounts/{CLOUDFLARE_ACCOUNT_ID}/ai/v1"
-    :reasoning true
-    :thinking-level-map {:high "high"
-                         :low nil
-                         :max "max"
-                         :medium nil
-                         :minimal nil
-                         :off "none"
-                         :xhigh nil}
+    :reasoning false
     :input [:text]
-    :cost {:input 0.44 :output 1.32 :cache-read 0.014 :cache-write 0}
-    :context-window 1048576
-    :max-tokens 1048576
+    :cost {:input 0.06 :output 0.24 :cache-read 0 :cache-write 0}
+    :context-window 262140
+    :max-tokens 262140
     :compat {:supports-store false
              :supports-developer-role false
-             :requires-reasoning-content-on-assistant-messages true
-             :thinking-format :deepseek
-             :supports-long-cache-retention false
-             :supports-strict-mode true
-             :send-session-affinity-headers true}}
-   "@cf/deepseek-ai/deepseek-v4-pro-0813"
-   {:id "@cf/deepseek-ai/deepseek-v4-pro-0813"
-    :name "DeepSeek V4 Pro 0813"
-    :provider :cloudflare-workers-ai
-    :api :openai-completions
-    :base-url "https://api.cloudflare.com/client/v4/accounts/{CLOUDFLARE_ACCOUNT_ID}/ai/v1"
-    :reasoning true
-    :thinking-level-map {:high "high"
-                         :low nil
-                         :max "max"
-                         :medium nil
-                         :minimal nil
-                         :off "none"
-                         :xhigh nil}
-    :input [:text]
-    :cost {:input 1.32 :output 3.96 :cache-read 0.044 :cache-write 0}
-    :context-window 1048576
-    :max-tokens 1048576
-    :compat {:supports-store false
-             :supports-developer-role false
-             :requires-reasoning-content-on-assistant-messages true
-             :thinking-format :deepseek
              :supports-long-cache-retention false
              :supports-strict-mode true
              :send-session-affinity-headers true}}
@@ -166,68 +132,6 @@
              :supports-long-cache-retention false
              :supports-strict-mode true
              :send-session-affinity-headers true}}
-   "@cf/moonshotai/kimi-k2.6"
-   {:id "@cf/moonshotai/kimi-k2.6"
-    :name "Kimi K2.6"
-    :provider :cloudflare-workers-ai
-    :api :openai-completions
-    :base-url "https://api.cloudflare.com/client/v4/accounts/{CLOUDFLARE_ACCOUNT_ID}/ai/v1"
-    :reasoning true
-    :thinking-level-map {:high "high"
-                         :low nil
-                         :max nil
-                         :medium nil
-                         :minimal nil
-                         :off "none"
-                         :xhigh nil}
-    :input [:text :image]
-    :cost {:input 0.95 :output 4 :cache-read 0.16 :cache-write 0}
-    :context-window 262144
-    :max-tokens 256000
-    :compat {:supports-store false
-             :supports-developer-role false
-             :supports-long-cache-retention false
-             :supports-strict-mode true
-             :send-session-affinity-headers true}}
-   "@cf/moonshotai/kimi-k2.7-code"
-   {:id "@cf/moonshotai/kimi-k2.7-code"
-    :name "Kimi K2.7 Code"
-    :provider :cloudflare-workers-ai
-    :api :openai-completions
-    :base-url "https://api.cloudflare.com/client/v4/accounts/{CLOUDFLARE_ACCOUNT_ID}/ai/v1"
-    :reasoning true
-    :input [:text :image]
-    :cost {:input 0.95 :output 4 :cache-read 0.19 :cache-write 0}
-    :context-window 262144
-    :max-tokens 262144
-    :compat {:supports-store false
-             :supports-developer-role false
-             :supports-long-cache-retention false
-             :supports-strict-mode true
-             :send-session-affinity-headers true}}
-   "@cf/nvidia/nemotron-3-120b-a12b"
-   {:id "@cf/nvidia/nemotron-3-120b-a12b"
-    :name "Nemotron 3 Super 120B"
-    :provider :cloudflare-workers-ai
-    :api :openai-completions
-    :base-url "https://api.cloudflare.com/client/v4/accounts/{CLOUDFLARE_ACCOUNT_ID}/ai/v1"
-    :reasoning true
-    :thinking-level-map {:high "high"
-                         :low "low"
-                         :max nil
-                         :medium nil
-                         :minimal nil
-                         :off nil
-                         :xhigh nil}
-    :input [:text]
-    :cost {:input 0.5 :output 1.5 :cache-read 0 :cache-write 0}
-    :context-window 256000
-    :max-tokens 256000
-    :compat {:supports-store false
-             :supports-developer-role false
-             :supports-long-cache-retention false
-             :supports-strict-mode true
-             :send-session-affinity-headers true}}
    "@cf/openai/gpt-oss-120b"
    {:id "@cf/openai/gpt-oss-120b"
     :name "GPT OSS 120B"
@@ -269,22 +173,6 @@
     :cost {:input 0.2 :output 0.3 :cache-read 0 :cache-write 0}
     :context-window 128000
     :max-tokens 16384
-    :compat {:supports-store false
-             :supports-developer-role false
-             :supports-long-cache-retention false
-             :supports-strict-mode true
-             :send-session-affinity-headers true}}
-   "@cf/qwen/qwen3-30b-a3b-fp8"
-   {:id "@cf/qwen/qwen3-30b-a3b-fp8"
-    :name "Qwen3 30B A3b fp8"
-    :provider :cloudflare-workers-ai
-    :api :openai-completions
-    :base-url "https://api.cloudflare.com/client/v4/accounts/{CLOUDFLARE_ACCOUNT_ID}/ai/v1"
-    :reasoning true
-    :input [:text]
-    :cost {:input 0.0509 :output 0.335 :cache-read 0 :cache-write 0}
-    :context-window 32768
-    :max-tokens 32768
     :compat {:supports-store false
              :supports-developer-role false
              :supports-long-cache-retention false
@@ -352,29 +240,6 @@
              :supports-long-cache-retention false
              :supports-strict-mode true
              :send-session-affinity-headers true}}
-   "@cf/zai-org/glm-5.2"
-   {:id "@cf/zai-org/glm-5.2"
-    :name "Glm 5.2"
-    :provider :cloudflare-workers-ai
-    :api :openai-completions
-    :base-url "https://api.cloudflare.com/client/v4/accounts/{CLOUDFLARE_ACCOUNT_ID}/ai/v1"
-    :reasoning true
-    :thinking-level-map {:high "high"
-                         :low nil
-                         :max "max"
-                         :medium nil
-                         :minimal nil
-                         :off "none"
-                         :xhigh nil}
-    :input [:text]
-    :cost {:input 1.4 :output 4.4 :cache-read 0.26 :cache-write 0}
-    :context-window 262144
-    :max-tokens 256000
-    :compat {:supports-store false
-             :supports-developer-role false
-             :supports-long-cache-retention false
-             :supports-strict-mode true
-             :send-session-affinity-headers true}}
    "@cf/zai-org/glm-5.3"
    {:id "@cf/zai-org/glm-5.3"
     :name "Glm 5.3"
@@ -391,29 +256,6 @@
                          :xhigh nil}
     :input [:text]
     :cost {:input 1.4 :output 4.4 :cache-read 0.26 :cache-write 0}
-    :context-window 1048576
-    :max-tokens 1048576
-    :compat {:supports-store false
-             :supports-developer-role false
-             :supports-long-cache-retention false
-             :supports-strict-mode true
-             :send-session-affinity-headers true}}
-   "@cf/zai-org/glm-5.3-flash"
-   {:id "@cf/zai-org/glm-5.3-flash"
-    :name "Glm 5.3 Flash"
-    :provider :cloudflare-workers-ai
-    :api :openai-completions
-    :base-url "https://api.cloudflare.com/client/v4/accounts/{CLOUDFLARE_ACCOUNT_ID}/ai/v1"
-    :reasoning true
-    :thinking-level-map {:high "high"
-                         :low "low"
-                         :max "max"
-                         :medium nil
-                         :minimal nil
-                         :off nil
-                         :xhigh nil}
-    :input [:text :image]
-    :cost {:input 0.15 :output 0.5 :cache-read 0.03 :cache-write 0}
     :context-window 1048576
     :max-tokens 1048576
     :compat {:supports-store false

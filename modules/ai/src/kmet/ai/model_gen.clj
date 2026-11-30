@@ -2284,8 +2284,8 @@
    guesses. Identity mapping only -- wire api is NOT transferred (canonical
    :openai is responses-api; CommandCode speaks completions/messages).
    tencent/hy3-paid has no canonical entry anywhere -> conservative defaults;
-   Qwen/Qwen3.6-Max-Preview's canonical was retired upstream, so its profile
-   is pinned in commandcode-overrides."
+   Qwen/Qwen3.6-Max-Preview and stepfun/Step-3.5-Flash's canonicals were
+   retired upstream, so their profiles are pinned in commandcode-overrides."
   (array-map
    "claude-fable-5"                    [:anthropic "claude-fable-5"]
    "claude-haiku-4-5-20251001"         [:anthropic "claude-haiku-4-5-20251001"]
@@ -2309,7 +2309,7 @@
    "google/gemini-3.5-flash-lite"      [:google "gemini-3.5-flash-lite"]
    "google/gemini-3.6-flash"           [:google "gemini-3.6-flash"]
    "google/gemini-3.7-flash"           [:google "gemini-3.7-flash"]
-   "gpt-5.3-codex"                     [:openai "gpt-5.3-codex"]
+   "gpt-5.3-codex"                     [:openrouter "openai/gpt-5.3-codex"]
    "gpt-5.4"                           [:openai "gpt-5.4"]
    "gpt-5.4-mini"                      [:openai "gpt-5.4-mini"]
    "gpt-5.5"                           [:openai "gpt-5.5"]
@@ -2342,25 +2342,24 @@
    "reflection/beam:free"              [:opencode "beam-free"]
    "stealth/cat-jam:free"              [:opencode "beam-free"]
    "sakana/fugu-ultra"                 [:openrouter "sakana/fugu-ultra"]
-   "stepfun/Step-3.5-Flash"            [:huggingface "stepfun-ai/Step-3.5-Flash"]
    "stepfun/Step-3.7-Flash"            [:openrouter "stepfun/step-3.7-flash"]
    "thinkingmachines/inkling"          [:openrouter "thinkingmachines/inkling"]
    "thinkingmachines/inkling-small"    [:openrouter "thinkingmachines/inkling-small"]
    "xai/grok-4.5"                      [:xai "grok-4.5"]
    "xai/grok-4.6"                      [:xai "grok-4.6"]
-   "xiaomi/mimo-v2.5"                  [:xiaomi "mimo-v2.5"]
-   "xiaomi/mimo-v2.5-pro"              [:xiaomi "mimo-v2.5-pro"]
    "zai-org/GLM-5"                     [:huggingface "zai-org/GLM-5"]
-   "zai-org/GLM-5.1"                   [:huggingface "zai-org/GLM-5.1"]
+   "zai-org/GLM-5.1"                   [:openrouter "z-ai/glm-5.1"]
    "zai-org/GLM-5.2"                   [:zai "glm-5.2"]
-   "zai-org/GLM-5.2-Fast"              [:baseten "zai-org/GLM-5.2-Fast"]
+   "zai-org/GLM-5.2-Fast"              [:baseten "zai-org/GLM-5.2"]
    "zai-org/GLM-5.3"                   [:zai "glm-5.3"]))
 
 (def ^:private commandcode-no-compat-refs
   "Ref entries whose :thinking-format is endpoint-bound rather than
-   model-bound (baseten's GLM/Kimi handling; the qwen-token-plan catalog hosts
-   non-Qwen models whose qwen format does not follow the weights)."
-  #{"MiniMaxAI/MiniMax-M2.5"
+   model-bound (baseten's GLM/Kimi handling; the openrouter gpt-5.3-codex
+   proxy; the qwen-token-plan catalog hosts non-Qwen models whose qwen format
+   does not follow the weights)."
+  #{"gpt-5.3-codex"
+    "MiniMaxAI/MiniMax-M2.5"
     "moonshotai/Kimi-K2.5"
     "zai-org/GLM-5"
     "zai-org/GLM-5.1"
@@ -2393,8 +2392,9 @@
    capabilities are endpoint-bound rather than model-bound, and for endpoint
    ids whose canonical catalog home has retired the entry while the endpoint
    still serves it: OpenRouter dropped qwen/qwen3.6-max-preview in the
-   2026-10-12 model bump, so its last committed profile is pinned here
-   (reproducing what the ref used to transfer). The stealth entries pin the
+   2026-10-12 model bump and Hugging Face dropped stepfun-ai/Step-3.5-Flash in
+   the 2026-11 bump, so their last committed profiles are pinned here
+   (reproducing what the refs used to transfer). The stealth entries pin the
    reasoning-content replay their endpoint demands (see
    commandcode-stealth-reasoning-fill): a /model switch drops the previous
    model's thinking, leaving every earlier assistant turn without it."
@@ -2402,6 +2402,9 @@
                                :input [:text]
                                :max-tokens 65536
                                :compat {:thinking-format :openrouter}}
+   "stepfun/Step-3.5-Flash"    {:reasoning true
+                                :input [:text]
+                                :max-tokens 256000}
    "stealth/cat-jam:free" {:compat {:requires-reasoning-content-on-assistant-messages true
                                     :reasoning-content-fill commandcode-stealth-reasoning-fill}}
    "reflection/beam:free" {:compat {:requires-reasoning-content-on-assistant-messages true
@@ -2526,7 +2529,7 @@
    {:id "claude-sonnet-5.5" :ref [:anthropic "claude-sonnet-5-5"] :cost (open-design-cost 2 10 0.2 2.5)}
    ;; DeepSeek
    {:id "deepseek-v4.1-flash" :ref [:deepseek "deepseek-flash"] :cost (open-design-cost 0.3 1.2 0.006 0)}
-   {:id "deepseek-v4-flash" :ref [:qwen-token-plan "deepseek-v4-flash"] :cost (open-design-cost 0.44 1.32 0.014 0)}
+   {:id "deepseek-v4-flash" :ref [:qwen-token-plan "deepseek-v4-flash-0731"] :cost (open-design-cost 0.44 1.32 0.014 0)}
    {:id "deepseek-v4-flash-vision-exp" :ref [:huggingface "deepseek-ai/DeepSeek-V4-Flash-Vision-Exp"] :cost (open-design-cost 0.44 1.32 0.014 0)}
    {:id "deepseek-v4-pro" :ref [:deepseek "deepseek-v4-pro"] :cost (open-design-cost 1.32 3.96 0.044 0)}
    ;; Google

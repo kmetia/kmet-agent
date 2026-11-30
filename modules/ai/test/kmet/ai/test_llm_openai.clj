@@ -488,7 +488,7 @@
                      (catch Exception _ nil))))
             (.setDaemon true)
             (.start))
-        ag (loop/make-agent-state :session sess :provider :opencode-go :model "mimo-v2.5"
+        ag (loop/make-agent-state :session sess :provider :opencode-go :model "mimo-v2.6-flash"
                                   :ctx (:ctx (loop-support/test-ctx))
                                   :base-url (str "http://localhost:" port "/v1/chat/completions"))]
     (try
@@ -503,7 +503,7 @@
                   :cost {:input 9.800000000000001E-5 :output 5.6000000000000006E-5
                          :cache-read 8.4E-7 :cache-write 0.0 :total 1.5484E-4}}
                  (:usage assistant))
-              "the trailing usage chunk reaches the persisted assistant message (mimo-v2.5 rates: 700 input = 0.14/1M, 200 output = 0.28/1M, 300 cache-read = 0.0028/1M)"))
+              "the trailing usage chunk reaches the persisted assistant message (mimo-v2.6-flash rates: 700 input = 0.14/1M, 200 output = 0.28/1M, 300 cache-read = 0.0028/1M)"))
       (finally
         (.close ss)
         (fs/delete-tree dir)))))
