@@ -257,7 +257,7 @@
 (def throwaway-rsa-pkcs8-pem
   "A throwaway PKCS#8 RSA-2048 private key (test-only, generated offline).
    Embedded so tests that only need a valid RSA key don't pay a runtime
-   keygen; the matching SPKI public key is kmet.libs.test-crypto's
+   keygen; the matching SPKI public key is kmet.libs.test-jwt's
    rsa-spki-pem."
   "-----BEGIN PRIVATE KEY-----
 MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQCpdAxfCPdeAsCi

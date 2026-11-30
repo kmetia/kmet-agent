@@ -23,7 +23,7 @@
 (def ^:private wall-clock-allowed
   "Shared library files where the wall clock is compared against
    externally-produced wall-clock data rather than an elapsed duration."
-  #{"modules/libs/src/kmet/libs/crypto.clj"  ; JWT iat/exp claims
+  #{"modules/libs/src/kmet/libs/jwt.clj"  ; JWT iat/exp claims
     "modules/libs/src/kmet/libs/fs.clj"        ; the lock file's own mtime
     "modules/mcp/src/kmet/mcp/auth.clj"})       ; persisted OAuth token expiry (epoch ms)
 

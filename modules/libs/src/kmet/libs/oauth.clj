@@ -14,7 +14,7 @@
    - RFC 7591 dynamic client registration,
    - token endpoint exchange/refresh + RFC 8628 device-authorization start,
    - machine grants: RFC 6749 §4.4 client-credentials and RFC 7523
-     JWT-bearer (JWT signing lives in kmet.libs.crypto — PEM/JWK key
+     JWT-bearer (JWT signing lives in kmet.libs.jwt — PEM/JWK key
      parsing + RS256/ES256).
 
    HTTP goes through kmet.libs.http (the single outbound-HTTP boundary) —
@@ -24,7 +24,7 @@
   (:require [kmet.libs.json :as json]
             [clojure.string :as str]
             [kmet.libs.concurrent :as concurrent]
-            [kmet.libs.crypto :as crypto]
+            [kmet.libs.jwt :as jwt]
             [kmet.libs.http :as http]))
 
 ;; ─── Device-code polling (pi: auth/oauth/device-code.ts) ──────────────────
@@ -135,8 +135,8 @@
 
 (def base64url
   "Base64url without padding (pi: base64urlEncode) — re-exported from
-   kmet.libs.crypto."
-  crypto/base64url)
+   kmet.libs.jwt."
+  jwt/base64url)
 
 (defn generate-pkce
   "PKCE verifier + challenge (pi pkce.ts): verifier = 32 random bytes
@@ -663,7 +663,7 @@
    with a signed JWT assertion (grant_type
    urn:ietf:params:oauth:grant-type:jwt-bearer). OPTS:
      :private-key — PEM string or JWK map (required; see
-       kmet.libs.crypto/parse-private-key)
+       kmet.libs.jwt/parse-private-key)
      :algorithm   — :RS256 (default) | :ES256
      :issuer      — iss claim (required)
      :subject     — sub claim (defaults to :issuer)
@@ -676,12 +676,12 @@
   (when-not (seq issuer)
     (throw (ex-info "OAuth jwt-bearer grant requires :issuer"
                     {:type :oauth-invalid-config})))
-  (let [assertion (crypto/sign-jwt {:algorithm algorithm
-                                    :key private-key
-                                    :claims {"iss" issuer
-                                             "sub" (or subject issuer)
-                                             "aud" (or audience token-endpoint)
-                                             "jti" (random-hex 16)}})
+  (let [assertion (jwt/sign-jwt {:algorithm algorithm
+                                 :key private-key
+                                 :claims {"iss" issuer
+                                          "sub" (or subject issuer)
+                                          "aud" (or audience token-endpoint)
+                                          "jti" (random-hex 16)}})
         form (cond-> {"grant_type" "urn:ietf:params:oauth:grant-type:jwt-bearer"
                       "assertion" assertion}
                (seq client-id) (assoc "client_id" client-id)

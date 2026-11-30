@@ -1,5 +1,5 @@
-(ns kmet.libs.test-crypto
-  "kmet.libs.crypto — base64url, DER-encoded private-key parsing (PEM
+(ns kmet.libs.test-jwt
+  "kmet.libs.jwt — base64url, DER-encoded private-key parsing (PEM
    PKCS#8/PKCS#1, JWK RSA/EC) and JWT signing (RS256/ES256). The PKCS#8
    path is exercised with runtime-generated keys; the PKCS#1/JWK paths
    use embedded throwaway key material (babashka's class registry cannot
@@ -8,7 +8,7 @@
   (:require [kmet.libs.json :as json]
             [clojure.string :as str]
             [clojure.test :as t :refer [deftest is]]
-            [kmet.libs.crypto :as crypto]
+            [kmet.libs.jwt :as jwtlib]
             [kmet.test-utils :as tu]))
 
 ;; ─── Test key fixtures (throwaway RSA-2048 + P-256 keypair, generated
@@ -106,8 +106,8 @@ w753I5QsmUWyeA4oShI/eiyxOZ9MxKU9wd70tHhZVWPC/rEA0PfuypCBOA==
 (defn- jwt-parts
   [jwt]
   (let [[h p s] (str/split jwt #"\." 3)]
-    {:header (json/parse-string (String. (crypto/base64url-decode h) "UTF-8") true)
-     :payload (json/parse-string (String. (crypto/base64url-decode p) "UTF-8") true)
+    {:header (json/parse-string (String. (jwtlib/base64url-decode h) "UTF-8") true)
+     :payload (json/parse-string (String. (jwtlib/base64url-decode p) "UTF-8") true)
      :signature s}))
 
 (defn- signing-input
@@ -119,7 +119,7 @@ w753I5QsmUWyeA4oShI/eiyxOZ9MxKU9wd70tHhZVWPC/rEA0PfuypCBOA==
    back in JWT's raw r||s form and are re-encoded as DER for java's
    verifier."
   [algorithm public-key jwt]
-  (let [raw (crypto/base64url-decode (get (jwt-parts jwt) :signature))
+  (let [raw (jwtlib/base64url-decode (get (jwt-parts jwt) :signature))
         s (java.security.Signature/getInstance algorithm)]
     (.initVerify s public-key)
     (.update s (.getBytes (signing-input jwt) "UTF-8"))
@@ -132,9 +132,9 @@ w753I5QsmUWyeA4oShI/eiyxOZ9MxKU9wd70tHhZVWPC/rEA0PfuypCBOA==
                                    bs)]
                           (BigInteger. 1 bs)))
             der-int (fn [n]
-                      ;; crypto/bigint->bytes already carries the
+                      ;; jwtlib/bigint->bytes already carries the
                       ;; two's-complement sign prefix when needed.
-                      (let [content (crypto/bigint->bytes n)]
+                      (let [content (jwtlib/bigint->bytes n)]
                         (byte-array (concat [(byte 0x02) (byte (alength content))]
                                             content))))
             r-int (der-int (bigint-of 0))
@@ -148,8 +148,8 @@ w753I5QsmUWyeA4oShI/eiyxOZ9MxKU9wd70tHhZVWPC/rEA0PfuypCBOA==
 
 (deftest test-base64url-round-trip
   (let [bytes (.getBytes "hello world" "UTF-8")]
-    (is (= "aGVsbG8gd29ybGQ" (crypto/base64url bytes)))
-    (is (java.util.Arrays/equals bytes (crypto/base64url-decode "aGVsbG8gd29ybGQ")))))
+    (is (= "aGVsbG8gd29ybGQ" (jwtlib/base64url bytes)))
+    (is (java.util.Arrays/equals bytes (jwtlib/base64url-decode "aGVsbG8gd29ybGQ")))))
 
 ;; ─── JWT signing (RFC 7515/7519; RS256 + ES256) ───────────────────────────
 
@@ -158,7 +158,7 @@ w753I5QsmUWyeA4oShI/eiyxOZ9MxKU9wd70tHhZVWPC/rEA0PfuypCBOA==
     (.initialize kg 2048)
     (let [kp (.generateKeyPair kg)
           pem (pem-of "PRIVATE KEY" (.getEncoded (.getPrivate kp)))
-          jwt (crypto/sign-jwt {:key pem
+          jwt (jwtlib/sign-jwt {:key pem
                                 :claims {"iss" "svc" "sub" "svc"
                                          "aud" "https://as.example/token"}})
           {:keys [header payload]} (jwt-parts jwt)]
@@ -174,47 +174,47 @@ w753I5QsmUWyeA4oShI/eiyxOZ9MxKU9wd70tHhZVWPC/rEA0PfuypCBOA==
   (let [kg (java.security.KeyPairGenerator/getInstance "EC")]
     (.initialize kg (java.security.spec.ECGenParameterSpec. "secp256r1"))
     (let [kp (.generateKeyPair kg)
-          jwt (crypto/sign-jwt {:algorithm :ES256
+          jwt (jwtlib/sign-jwt {:algorithm :ES256
                                 :key (pem-of "PRIVATE KEY" (.getEncoded (.getPrivate kp)))
                                 :claims {"iss" "svc"}})
           {:keys [header signature]} (jwt-parts jwt)]
       (is (= "ES256" (:alg header)))
-      (is (= 64 (alength (crypto/base64url-decode signature))))
+      (is (= 64 (alength (jwtlib/base64url-decode signature))))
       (is (verify-signature "SHA256withECDSA" (.getPublic kp) jwt)))))
 
 (deftest test-sign-jwt-rejects-unknown-algorithm
   (is (thrown-with-msg? Exception #"algorithm"
-                        (crypto/sign-jwt {:algorithm :HS256 :key "x" :claims {}}))))
+                        (jwtlib/sign-jwt {:algorithm :HS256 :key "x" :claims {}}))))
 
 ;; ─── Key formats: PKCS#1 / PKCS#8 PEM + JWK (RSA and EC) ──────────────────
 ;; The PKCS#1 and JWK paths exercise the DER-wrap into PKCS#8; the SPKI
 ;; PEMs provide the matching public keys for verification.
 
 (deftest test-pkcs1-rsa-private-key
-  (let [jwt (crypto/sign-jwt {:key rsa-pkcs1-pem :claims {"iss" "svc"}})]
+  (let [jwt (jwtlib/sign-jwt {:key rsa-pkcs1-pem :claims {"iss" "svc"}})]
     (is (verify-signature "SHA256withRSA" (public-key rsa-spki-pem "RSA") jwt))))
 
 (deftest test-pkcs8-rsa-private-key
-  (let [jwt (crypto/sign-jwt {:key rsa-pkcs8-pem :claims {"iss" "svc"}})]
+  (let [jwt (jwtlib/sign-jwt {:key rsa-pkcs8-pem :claims {"iss" "svc"}})]
     (is (verify-signature "SHA256withRSA" (public-key rsa-spki-pem "RSA") jwt))))
 
 (deftest test-pkcs8-ec-private-key
-  (let [jwt (crypto/sign-jwt {:algorithm :ES256 :key ec-pkcs8-pem
+  (let [jwt (jwtlib/sign-jwt {:algorithm :ES256 :key ec-pkcs8-pem
                               :claims {"iss" "svc"}})]
     (is (verify-signature "SHA256withECDSA" (public-key ec-spki-pem "EC") jwt))))
 
 (deftest test-jwk-rsa-private-key
-  (let [jwt (crypto/sign-jwt {:key rsa-jwk :claims {"iss" "svc"}})]
+  (let [jwt (jwtlib/sign-jwt {:key rsa-jwk :claims {"iss" "svc"}})]
     (is (verify-signature "SHA256withRSA" (public-key rsa-spki-pem "RSA") jwt))))
 
 (deftest test-jwk-ec-private-key
-  (let [jwt (crypto/sign-jwt {:algorithm :ES256 :key ec-jwk :claims {"iss" "svc"}})]
+  (let [jwt (jwtlib/sign-jwt {:algorithm :ES256 :key ec-jwk :claims {"iss" "svc"}})]
     (is (verify-signature "SHA256withECDSA" (public-key ec-spki-pem "EC") jwt))))
 
 (deftest test-parse-private-key-rejects-garbage
   (is (thrown-with-msg? Exception #"PEM"
-                        (crypto/parse-private-key "not a key at all")))
+                        (jwtlib/parse-private-key "not a key at all")))
   (is (thrown-with-msg? Exception #"key type"
-                        (crypto/parse-private-key {:kty "OKP" :d "x"})))
+                        (jwtlib/parse-private-key {:kty "OKP" :d "x"})))
   (is (thrown-with-msg? Exception #"private key"
-                        (crypto/parse-private-key nil))))
+                        (jwtlib/parse-private-key nil))))

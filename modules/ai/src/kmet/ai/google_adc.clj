@@ -10,9 +10,9 @@
    cached per credentials file with a 5-minute expiry window (pi's SDK
    caches similarly)."
   (:require [babashka.fs :as fs]
+            [kmet.libs.http :as http]
             [kmet.libs.json :as json]
-            [clojure.string :as str]
-            [kmet.libs.http :as http]))
+            [kmet.libs.jwt :as jwt]))
 
 (def ^:private token-url "https://oauth2.googleapis.com/token")
 (def ^:private cloud-platform-scope "https://www.googleapis.com/auth/cloud-platform")
@@ -36,23 +36,6 @@
   []
   (some? (credentials-path)))
 
-(defn- b64url
-  "Base64url encoding without padding."
-  [bytes]
-  (.encodeToString (.withoutPadding (java.util.Base64/getUrlEncoder)) bytes))
-
-(defn- jwt-sign
-  "RS256 signature over signing-input with a PEM PKCS8 private key."
-  [pem signing-input]
-  (let [pem (str/replace pem #"-----BEGIN [^-]+-----|-----END [^-]+-----|\s" "")
-        der (.decode (java.util.Base64/getMimeDecoder) pem)
-        key (.generatePrivate (java.security.KeyFactory/getInstance "RSA")
-                              (java.security.spec.PKCS8EncodedKeySpec. der))
-        sig (java.security.Signature/getInstance "SHA256withRSA")]
-    (.initSign sig key)
-    (.update sig (.getBytes signing-input "UTF-8"))
-    (.sign sig)))
-
 (defn- parse-token-response
   "POST a form-encoded body to the token endpoint; returns
    {:token str :expires-ms long} or nil when the response carries no token
@@ -74,15 +57,11 @@
    flow: grant type urn:ietf:params:oauth:grant-type:jwt-bearer with a
    cloud-platform-scoped assertion)."
   [cred]
-  (let [now (quot (System/currentTimeMillis) 1000)
-        header (b64url (.getBytes (json/generate-string {:alg "RS256" :typ "JWT"}) "UTF-8"))
-        claims (b64url (.getBytes (json/generate-string {:iss (:client_email cred)
-                                                         :scope cloud-platform-scope
-                                                         :aud token-url
-                                                         :iat now
-                                                         :exp (+ now 3600)}) "UTF-8"))
-        signing-input (str header "." claims)
-        assertion (str signing-input "." (b64url (jwt-sign (:private_key cred) signing-input)))
+  (let [assertion (jwt/sign-jwt {:algorithm :RS256
+                                 :key (:private_key cred)
+                                 :claims {:iss (:client_email cred)
+                                          :scope cloud-platform-scope
+                                          :aud token-url}})
         form (str "grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer&assertion=" assertion)]
     (parse-token-response form)))
 

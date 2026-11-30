@@ -8,7 +8,7 @@
   (:require [kmet.libs.json :as json]
             [clojure.string :as str]
             [clojure.test :as t :refer [deftest is]]
-            [kmet.libs.crypto :as crypto]
+            [kmet.libs.jwt :as jwtlib]
             [kmet.libs.oauth :as oauth]
             [kmet.test-utils :as tu]))
 
@@ -313,18 +313,18 @@
   (is (thrown-with-msg? Exception #"client id"
                         (oauth/client-credentials-token "https://as.example/token" {}))))
 
-;; ─── JWT-bearer grant (RFC 7523; signing lives in kmet.libs.crypto) ──────
+;; ─── JWT-bearer grant (RFC 7523; signing lives in kmet.libs.jwt) ────────
 
 (defn- jwt-parts
   [jwt]
   (let [[h p s] (str/split jwt #"\." 3)]
-    {:header (json/parse-string (String. (crypto/base64url-decode h) "UTF-8") true)
-     :payload (json/parse-string (String. (crypto/base64url-decode p) "UTF-8") true)
+    {:header (json/parse-string (String. (jwtlib/base64url-decode h) "UTF-8") true)
+     :payload (json/parse-string (String. (jwtlib/base64url-decode p) "UTF-8") true)
      :signature s}))
 
 (deftest test-jwt-bearer-token
   ;; An embedded throwaway key: this test only needs a valid RSA PEM —
-  ;; signature verification is kmet.libs.test-crypto's job, so a runtime
+  ;; signature verification is kmet.libs.test-jwt's job, so a runtime
   ;; keygen would only add RSA key generation here.
   (let [pem tu/throwaway-rsa-pkcs8-pem
         captured (atom nil)]

@@ -266,7 +266,7 @@
     kmet.app.libs.ranking
     kmet.app.libs.text
     kmet.libs.concurrent
-    kmet.libs.crypto
+    kmet.libs.jwt
     kmet.libs.edn-store
     kmet.libs.fs
     kmet.libs.http
