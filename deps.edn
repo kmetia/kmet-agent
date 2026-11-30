@@ -80,17 +80,17 @@
         ;; mcp-adapter extension; app's own src does not require it, so the
         ;; module is a root edge rather than an app dependency.
         kmet/mcp {:git/url "https://github.com/kmetia/mcp.git"
-                  :git/sha "0444172ad5c970d71ca4023b6bd34f66e29505dc"}
+                  :git/sha "8638af00ab71399fb7ea64be50523ebbc61631be"}
         ;; The app's module edges are pinned here too, so the packager's
         ;; sibling-checkout check covers every extracted project; the app
         ;; dependency carries the same coordinates for consumers outside this
         ;; repository.
         kmet/host {:git/url "https://github.com/kmetia/host.git"
-                   :git/sha "760dd3ad1ed29b6eaec6a9e42cce4fd635d43bf1"}
+                   :git/sha "2e2adb1bac6acf818d5ff943c76baf5a32c14c7e"}
         kmet/net {:git/url "https://github.com/kmetia/net.git"
-                  :git/sha "e934dcb57dbc0ed5fe11234b1aaaf838f12733bc"}
+                  :git/sha "b7bdcca442b44c27e950c1322880e12178fc1584"}
         kmet/ai {:git/url "https://github.com/kmetia/ai.git"
-                 :git/sha "0ef4d3741039c257e74e43b995bbf4fd476f2183"}
+                 :git/sha "9323b1bcad0dc08e223521ef8169018d16152904"}
         kmet/sklop {:git/url "https://github.com/kmetia/sklop.git"
                     :git/sha "e2c6cc162e5019b175241556df855c423661de70"}
 
@@ -108,7 +108,7 @@
         kmet/srce {:git/url "https://github.com/kmetia/srce.git"
                    :git/sha "b3e78d4a70385d71237a517421345cc01ba09c27"}
         kmet/tui {:git/url "https://github.com/kmetia/tui.git"
-                  :git/sha "cebc0ce887f68bbab8e6fcfa49775f59453d1ac1"}
+                  :git/sha "74c69a8d97f97371215a0a924f7780224ff80ef7"}
 
         ;; The app module root. babashka uses bb.edn's flat :paths; a JVM
         ;; classpath resolves the external projects through those coordinates.
