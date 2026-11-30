@@ -6,9 +6,9 @@
             [clojure.string :as str]
             [clojure.test :as t]
             [kmet.app.tools.script :as script]
-            [kmet.libs.concurrent :as concurrent]
-            [kmet.libs.http :as http]
-            [kmet.libs.process :as kprocess]
+            [kmet.host.concurrent :as concurrent]
+            [kmet.net.http :as http]
+            [kmet.host.process :as kprocess]
             [kmet.test-http-server :as http-server]
             [kmet.test-tmp :as test-tmp]))
 

@@ -5,7 +5,7 @@
    predicate."
   (:require [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
-            [kmet.libs.concurrent :as concurrent]
+            [kmet.host.concurrent :as concurrent]
             [kmet.extensions.lsp-adapter.detect :as detect]
             [kmet.extensions.lsp-adapter.runtime :as runtime]
             [kmet.extensions.lsp-adapter.test-util :as tu]))

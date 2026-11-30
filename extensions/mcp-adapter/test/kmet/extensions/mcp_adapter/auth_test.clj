@@ -6,7 +6,7 @@
    ^:slow oauth suite."
   (:require [clojure.test :refer [deftest is testing]]
             [kmet.mcp.auth :as mcp-auth]
-            [kmet.libs.oauth :as oauth-lib]
+            [kmet.net.oauth :as oauth-lib]
             [kmet.extensions.mcp-adapter.auth :as auth]
             [kmet.extensions.mcp-adapter.test-util :as tu]))
 

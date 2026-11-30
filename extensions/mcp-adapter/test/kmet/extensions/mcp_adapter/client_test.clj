@@ -7,7 +7,7 @@
   (:require [babashka.process :as proc]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
-            [kmet.libs.json :as json]
+            [kmet.net.json :as json]
             [kmet.mcp.client :as mcp]
             [kmet.mcp.transport :as transport]
             [kmet.mcp.transport.http :as mcp-http]

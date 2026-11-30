@@ -2,7 +2,7 @@
   "Shared helpers for the app's entry-point tests."
   (:require [babashka.fs :as fs]
             [kmet.app.config :as cfg]
-            [kmet.libs.concurrent :as concurrent]
+            [kmet.host.concurrent :as concurrent]
             [kmet.ai.llm :as llm]
             [kmet.ai.models :as models]
             [kmet.app.core :as core]

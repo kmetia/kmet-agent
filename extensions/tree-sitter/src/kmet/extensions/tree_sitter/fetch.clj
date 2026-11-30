@@ -13,7 +13,7 @@
             [clojure.string :as str]
             [kmet.extensions.tree-sitter.paths :as paths]
             [kmet.app.libs.archive :as archive]
-            [kmet.libs.http :as http])
+            [kmet.net.http :as http])
   (:import [java.security MessageDigest]))
 
 (defn binary-release

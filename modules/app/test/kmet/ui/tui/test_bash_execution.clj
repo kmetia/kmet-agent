@@ -2,7 +2,7 @@
   (:require [clojure.string :as str]
             [clojure.test :as t]
             [kmet.ui.tui.bash-execution :as be]
-            [kmet.libs.concurrent :as concurrent]
+            [kmet.host.concurrent :as concurrent]
             [kmet.tui.components.spinner :as spinner]
             [kmet.tui.core :as core]
             [kmet.hikap.component :as component]

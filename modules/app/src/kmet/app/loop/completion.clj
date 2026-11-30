@@ -5,12 +5,12 @@
    normalizes the result; resolve-api-key prefers the dynamic :get-api-key
    hook (pi: config.getApiKey) over the provider key."
   (:require [clojure.string :as str]
-            [kmet.libs.json :as json]
+            [kmet.net.json :as json]
             [kmet.ai.message :as ai-message]
             [kmet.app.llm :as llm]
             [kmet.app.loop-guard :as loop-guard]
             [kmet.app.retry :as retry]
-            [kmet.libs.concurrent :as concurrent]
+            [kmet.host.concurrent :as concurrent]
             [kmet.app.loop.message :as message]
             [kmet.app.loop.state :as state]
             [kmet.app.extensions.core :as extensions]
@@ -121,7 +121,7 @@
         ;; the guard's cancel rides on call-signal, an OR-view the stream
         ;; transport derefs each line (SSE) / before each poll (curl),
         ;; while tool futures keep the run-level agent signal untouched.
-        ;; Read-only (kmet.libs.concurrent/or-signal) — the transport only
+        ;; Read-only (kmet.host.concurrent/or-signal) — the transport only
         ;; derefs it, never reset!/add-watch.
         guard-trip (atom false)
         call-signal (concurrent/or-signal (:signal agent) guard-trip)

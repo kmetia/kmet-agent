@@ -2,11 +2,11 @@
   "OpenAI Completions wire API (pi: api/openai-completions.ts)."
   (:require
    [clojure.string :as str]
-   [kmet.libs.json :as json]
+   [kmet.net.json :as json]
    [kmet.ai.http :as ai-http]
    [kmet.ai.api.sse :as sse]
    [kmet.ai.models :as models]
-   [kmet.libs.http :refer [transport-error-message]]
+   [kmet.net.http :refer [transport-error-message]]
    [kmet.ai.api.shared :as shared :refer [apply-anthropic-cache-control bridge-tool-results clamp-prompt-cache-key copilot-dynamic-headers endpoint-url max-tokens-key openai-compat-cache-control openai-messages openai-messages-with-reasoning openai-thinking-params resolved-openai-compat on-payload request-headers responses-events-handler tool->openai-schema effective-total-timeout-ms headers-timeout-ms]]))
 
 (defn openai-tool-support

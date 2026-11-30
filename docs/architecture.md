@@ -19,7 +19,10 @@ is the current map. Temporary analysis notes (`perf.md`, `upstream-bugs.md`,
 
 ```
 modules/
-├── libs/   — generic, self-contained helpers        (kmet.libs.*)
+├── host/   — portable host floor: files, processes,  (kmet.host.*)
+│             EDN store and concurrency
+├── net/    — HTTP/JSON boundaries, SSE/JSON-RPC and   (kmet.net.*)
+│             OAuth/JWT auth
 ├── mcp/    — MCP client, transports and OAuth policy (kmet.mcp.*)
 ├── ai/     — provider/auth library                  (kmet.ai.*)
 ├── sklop/  — composition: rows, bundles, profiles    (kmet.sklop.*; sklop README)
@@ -34,22 +37,24 @@ exceptions: `kmet.loader.*`, `kmet.reakt.*`, `kmet.hikap.*`, `kmet.srce.*`,
 the `:jvm` alias) and checked out as `../loader`, `../reakt`, `../hikap`,
 `../srce`, `../tk` and `../tui` in dev.
 
-A module's namespaces sit under the root it is named for: `libs` holds
-`kmet.libs.*`, `mcp` holds `kmet.mcp.*`, `ai` holds `kmet.ai.*`. `app` is the
-one module with two prefixes: its business tree is `kmet.app.*`, and
+A module's namespaces sit under the root it is named for: `host` holds
+`kmet.host.*`, `net` holds `kmet.net.*`, `mcp` holds `kmet.mcp.*`, `ai` holds
+`kmet.ai.*`. `app` is the one module with two prefixes: its business tree
+is `kmet.app.*`, and
 `kmet.ui.*` is the TUI front end that merged into it (it was the `ui` module).
 
 Ranks are the manifest's layering guard (`kmet.test-module-deps`): a module
 may depend only on strictly lower-ranked ones, and a *namespace* may require
-only a file in a strictly lower-ranked module — `libs` 0, `mcp` 1, `ai` 1,
-`sklop` 2, `app` 3. The external `kmet.loader.*`, `kmet.reakt.*`,
+only a file in a strictly lower-ranked module — `host` 0, `net` 1, `mcp` 2,
+`ai` 2, `sklop` 3, `app` 4. The external `kmet.loader.*`, `kmet.reakt.*`,
 `kmet.hikap.*`, `kmet.srce.*`, `kmet.tk.*` and `kmet.tui.*` libraries are pinned
 below all of them. A leaf that both the app's
-business code and the components read therefore lives in `libs`, never in
-either of them. The exception is `kmet.app.libs.*`: app-domain helpers that
-extensions also need. It stays app-ranked for the guard, may require only
-`kmet.libs.*` and its own subtree, and is the one app prefix the extension
-context shares (`extension.md` § allowed namespaces).
+business code and the components read therefore lives in `host` (or `net`
+when it is a wire/auth boundary), never in either of them. The exception
+is `kmet.app.libs.*`: app-domain helpers that extensions also need. It stays
+app-ranked for the guard, may require only `kmet.host.*` and `kmet.net.*` and
+its own subtree, and is the one app prefix the extension context shares
+(`extension.md` § allowed namespaces).
 Themes are the TUI's now: `kmet.tui.theme` is loaded by the TUI row and read by
 the widgets and extensions, while app business code no longer reaches it.
 
@@ -79,7 +84,7 @@ injected beside it, and `kmet.app.extensions` is its runtime.
 
 ### The app tree (`modules/app/src/kmet/app`)
 
-One application, top of the module ladder (rank 3) and holding its front end.
+One application, top of the module ladder (rank 4) and holding its front end.
 Its parts, coarse to fine:
 
 ```
@@ -555,9 +560,9 @@ probe and no real use, and is gone;
   fixed bundled-extension set (`kmet.app.extensions.libs`) is shared by value
   the way an extension context gets it. Scripts pre-bind `fs`, `str`, `set`,
   `edn`, `walk`, `json` (`clojure.data.json`) and `p`
-  (`babashka.process`), and `fetch` is the HTTP verb; the `kmet.libs`
-  ports stay available to extension contexts but are not require-able from a
-  script. `:load-fn` refuses the rest, so requiring any other kmet
+  (`babashka.process`), and `fetch` is the HTTP verb; the `kmet.host` and
+  `kmet.net` ports stay available to extension contexts but are not
+  require-able from a script. `:load-fn` refuses the rest, so requiring any other kmet
   namespace is the named boundary error. Classes are the host's whole table
   on bb, Jolt's modeled classes on Jolt, and an explicit
   `java.lang`/`java.io`/`java.util` subset on the JVM. A `def` in one call is
@@ -628,7 +633,7 @@ probe and no real use, and is gone;
   with SCI's `:interrupt-fn`. `:timeout` is seconds (absent or 0 = no deadline,
   bash's semantics); Escape and the script's own abort (timeout/output-limit)
   both feed the bridge's signal, which is the read-only OR of the run's and the
-  script's (`kmet.libs.concurrent/or-signal`), so an inner call is cancelled by
+  script's (`kmet.host.concurrent/or-signal`), so an inner call is cancelled by
   either. The caller polls the signal whether or not a deadline is set, so
   Escape returns the call after the grace rather than after the model's
   timeout. A pool task checks that signal before the call starts and again

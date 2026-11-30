@@ -26,7 +26,7 @@
 
    **One waiter, many readers — and one writer per wire.** Each connection has a
    reader thread parked in `readLine`, and that thread may not touch the kernel:
-   it hands the line to the server's `kmet.libs.concurrent` queue and goes back
+   it hands the line to the server's `kmet.host.concurrent` queue and goes back
    to reading. One server thread takes from that queue, so it is the only thread
    that creates, serves or disposes an agent. The queue's single consumer is the
    contract, not a courtesy — two takers would race its handed-out slot — and
@@ -38,7 +38,7 @@
    run's own thread, so `send!` only offers them to a per-connection lane and a
    single writer thread puts them on the socket: a client that stops reading
    costs its own buffer, never the turn. A full lane drops its **oldest** record
-   and counts it (`kmet.libs.concurrent/bounded-queue`), and the writer announces
+   and counts it (`kmet.host.concurrent/bounded-queue`), and the writer announces
    what it lost with `{:type :stream-gap :dropped n}` before the next record —
    dropping the newest would corrupt a message silently, and a visible gap is
    what tells the client to resync with `:get-state`. A drop is announced only
@@ -82,7 +82,7 @@
             [kmet.app.modes.rpc :as rpc]
             [kmet.app.permissions :as permissions]
             [kmet.app.session.runtime :as runtime]
-            [kmet.libs.concurrent :as concurrent]
+            [kmet.host.concurrent :as concurrent]
             [kmet.srce.core :as srce]))
 
 ;; ── limits ────────────────────────────────────────────────────────────────

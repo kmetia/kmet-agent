@@ -5,7 +5,7 @@
    helpers the search, status and tool-proxy namespaces share. core.clj owns
    the state atom and the connection lifecycle; nothing here connects."
   (:require [clojure.string :as str]
-            [kmet.libs.concurrent :as concurrent]
+            [kmet.host.concurrent :as concurrent]
             [kmet.extensions.mcp-adapter.metadata :as metadata]
             [kmet.extensions.mcp-adapter.names :as names]))
 

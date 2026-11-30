@@ -14,9 +14,9 @@
             [kmet.extensions.lsp-adapter.tools :as tools]
             [kmet.extension :as ext]
             [kmet.srce.core :as srce]
-            [kmet.libs.concurrent :as concurrent]
+            [kmet.host.concurrent :as concurrent]
             [kmet.app.libs.path :as path]
-            [kmet.libs.edn-store :as edn-store]
+            [kmet.host.edn-store :as edn-store]
             [kmet.tui.theme :as theme]))
 
 (def ^:private state-atom (atom nil))

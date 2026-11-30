@@ -2,7 +2,7 @@
   "Anthropic messages: auth-token (Authorization: Bearer) support, parallel tool
    calls, and Kimi's adaptive thinking end-to-end."
   (:require [clojure.test :as t]
-            [kmet.libs.json :as json]
+            [kmet.net.json :as json]
             [clojure.string :as str]
             [kmet.ai.auth :as auth]
             [kmet.ai.config-value :as dynamic-value]

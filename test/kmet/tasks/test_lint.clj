@@ -108,8 +108,8 @@
   (is (= (str (fs/file "target/jolt-lint" "jolt" "src" "jolt" "kmet" "providers.clj"))
          (@mirror-path jolt "jolt/src/jolt/kmet/providers.clj")))
   (testing "a mirror copy maps back to its source"
-    (is (= "src/kmet/libs/http.cljc"
-           (@mirror-source jolt (@mirror-path jolt "src/kmet/libs/http.cljc")))))
+    (is (= "src/kmet/net/http.cljc"
+           (@mirror-source jolt (@mirror-path jolt "src/kmet/net/http.cljc")))))
   (testing "no mirror for a file outside the project — projecting one would
             write back through a `..` segment"
     (is (nil? (@mirror-source jolt "target/jolt-lint/../../x.cljc")))

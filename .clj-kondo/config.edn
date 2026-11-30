@@ -21,8 +21,8 @@
  ;; run each scenario under every HTTP transport mode — analyze them as
  ;; plain deftests so the defined test vars resolve.
  :lint-as {kmet.srce.core/defplugin clojure.core/def
-           kmet.libs.test-http/deftest-transports clojure.test/deftest
-           kmet.libs.test-http/deftest-curl clojure.test/deftest
+           kmet.net.test-http/deftest-transports clojure.test/deftest
+           kmet.net.test-http/deftest-curl clojure.test/deftest
            ;; the GUI tests' recording adapter binds like let ([rec nil]
            ;; body); the macro is defined in kmet.tk.test-support, away
            ;; from its call sites, so the metadata alone is not enough on

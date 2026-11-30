@@ -18,7 +18,7 @@
    process value. The application supplies its own table and source policy
    (`kmet.app.profiles`, `kmet.app.catalog` and `kmet.app.runtime` are kmet's)."
   (:require [clojure.string :as str]
-            [kmet.libs.concurrent :as concurrent]
+            [kmet.host.concurrent :as concurrent]
             [kmet.srce.core :as srce]))
 
 (def ^:private patch-keys

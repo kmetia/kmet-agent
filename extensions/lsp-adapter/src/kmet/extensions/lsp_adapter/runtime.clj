@@ -9,9 +9,9 @@
    (spawn or handshake error, stderr tail attached). Session switches touch
    nothing here — servers are workspace-scoped; /reload rebuilds."
   (:require [babashka.fs :as fs]
-            [kmet.libs.concurrent :as concurrent]
-            [kmet.libs.jsonrpc :as jrpc]
-            [kmet.libs.process :as process]
+            [kmet.host.concurrent :as concurrent]
+            [kmet.net.jsonrpc :as jrpc]
+            [kmet.host.process :as process]
             [kmet.extensions.lsp-adapter.detect :as detect]
             [kmet.extensions.lsp-adapter.lsp :as lsp]))
 

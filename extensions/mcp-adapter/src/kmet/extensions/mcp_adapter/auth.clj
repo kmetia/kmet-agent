@@ -2,7 +2,7 @@
   "OAuth adapter for HTTP MCP servers (§7.8 of the design contract — pi:
    mcp-auth.ts / mcp-oauth-provider.ts / oauth-handler.ts /
    mcp-auth-flow.ts / mcp-callback-server.ts, adapted onto the generic
-   machinery in kmet.libs.oauth).
+   machinery in kmet.net.oauth).
 
    Thin adapter: the interactive flow's host side (the browser/callback
    server race, the manual-paste prompt, status text) lives here; the
@@ -11,7 +11,7 @@
    registration incl. the SEP-837 application_type, PKCE request/response
    handling with the RFC 9207 `iss` check, the device flow, and the
    request-auth header provider. The extension cannot require kmet.ai.*,
-   so the generic machinery lives in kmet.libs.oauth (RFC 8414 discovery,
+   so the generic machinery lives in kmet.net.oauth (RFC 8414 discovery,
    RFC 7591 DCR, PKCE loopback + RFC 8628 device flows, token
    exchange/refresh).
 
@@ -32,7 +32,7 @@
             [clojure.string :as str]
             [kmet.extensions.mcp-adapter.config :as config]
             [kmet.mcp.auth :as mcp-auth]
-            [kmet.libs.oauth :as oauth-lib]))
+            [kmet.net.oauth :as oauth-lib]))
 
 ;; ─── kmet.mcp.auth re-exports ────────────────────────────────────────
 ;; The policy, discovery, flow steps, request-auth and store machinery

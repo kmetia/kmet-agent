@@ -9,7 +9,7 @@
             [clojure.java.io :as io]
             [clojure.string :as str]
             [kmet.app.session.store :as store]
-            [kmet.libs.edn-store :as eds])
+            [kmet.host.edn-store :as eds])
   (:import [java.io InputStreamReader]))
 
 (defn- session-file-candidates

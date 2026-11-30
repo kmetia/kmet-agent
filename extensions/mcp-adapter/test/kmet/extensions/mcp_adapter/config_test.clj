@@ -9,7 +9,7 @@
   (:require [babashka.fs :as fs]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
-            [kmet.libs.json :as json]
+            [kmet.net.json :as json]
             [kmet.extensions.mcp-adapter.config :as config]
             [kmet.extensions.mcp-adapter.test-util :as tu]))
 

@@ -144,7 +144,7 @@ the process install — which is why a connection must not take the slot.
 
 ## Not doing
 
-- Forking the repo, or rewriting `kmet.libs.*` / `kmet.ai.*` / `kmet.tui.*` /
+- Forking the repo, or rewriting `kmet.host.*` / `kmet.net.*` / `kmet.ai.*` / `kmet.tui.*` /
   `kmet.tk.*` / `kmet.loader.*`.
 - Multi-user accounts, quotas or an ACL model in phase 1 (one principal, a
   documented decision).

@@ -35,7 +35,7 @@
             [kmet.app.prompts :as prompts]
             [kmet.app.project-context :as context]
             [kmet.app.libs.host :as host]
-            [kmet.libs.process :as process]
+            [kmet.host.process :as process]
             [kmet.reakt.core :as reakt]
             [kmet.app.extensions.core :as extensions]
             [kmet.ui.tui.theme-controller :as theme-ctrl]

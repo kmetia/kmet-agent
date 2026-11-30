@@ -41,9 +41,9 @@
                          [kmet.ai.models :as models]
                          [kmet.app.config :as cfg]))))))
   (testing "prefix-list entries expand to full namespaces"
-    (is (= '#{kmet.libs.a kmet.libs.b.c kmet.libs.d}
+    (is (= '#{kmet.host.a kmet.host.b.c kmet.host.d}
            (changed/ns-requires
-            '(ns foo (:require (kmet.libs [a :as x] [b.c :as y] d)))))))
+            '(ns foo (:require (kmet.host [a :as x] [b.c :as y] d)))))))
   (testing "non-kmet requires are ignored, non-ns forms yield nil"
     (is (= '#{} (changed/ns-requires '(ns foo (:require [clojure.string :as str])))))
     (is (nil? (changed/ns-requires '(defn foo [] 1))))))
@@ -90,15 +90,15 @@
 (deftest affected-lint-file-closure
   (testing "a changed file, its dependents, and their transitive dependencies are linted together
             (clj-kondo resolves qualified vars across the files of one invocation only)"
-    (let [files (set (changed/affected-lint-files-by ["modules/libs/src/kmet/libs/process.clj"]))]
-      (is (contains? files "modules/libs/src/kmet/libs/process.clj")
+    (let [files (set (changed/affected-lint-files-by ["modules/host/src/kmet/host/process.clj"]))]
+      (is (contains? files "modules/host/src/kmet/host/process.clj")
           "the changed file is linted")
       (is (contains? files "modules/app/src/kmet/app/extensions/core.cljc")
           "a dependent is linted (its call sites see a changed signature)")
       (is (contains? files "modules/app/src/kmet/app/extensions/context.cljc")
           "a dependency of the dependent is linted (its vars must resolve)")))
   (testing "unrelated namespaces stay out"
-    (let [files (set (changed/affected-lint-files-by ["modules/libs/src/kmet/libs/process.clj"]))]
+    (let [files (set (changed/affected-lint-files-by ["modules/host/src/kmet/host/process.clj"]))]
       (is (not (contains? files "extensions/review/src/kmet/extensions/review/prompts.clj"))))))
 
 (deftest project-files-skips-ignored-trees

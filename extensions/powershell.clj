@@ -28,7 +28,7 @@
             [kmet.extension :as ext]
             [kmet.srce.core :as srce]
             [kmet.ui.tui.tool-renderers :as renderers]
-            [kmet.libs.process :as process]))
+            [kmet.host.process :as process]))
 
 ;; ─── pi constants ──────────────────────────────────────────────────────────
 

@@ -1,12 +1,12 @@
 (ns kmet.ai.api.azure-openai-responses
   "Azure OpenAI responses wire API (pi: api/azure-openai-responses.ts)."
   (:require
-   [kmet.libs.json :as json]
+   [kmet.net.json :as json]
    [kmet.ai.http :as ai-http]
    [kmet.ai.api.sse :as sse]
    [clojure.string :as str]
    [kmet.ai.api.openai-responses :refer [responses-payload]]
-   [kmet.libs.http :refer [transport-error-message]]
+   [kmet.net.http :refer [transport-error-message]]
    [kmet.ai.api.shared :refer [getenv on-payload request-headers responses-events-handler effective-total-timeout-ms headers-timeout-ms]]))
 
 (defn normalize-azure-base-url

@@ -9,7 +9,7 @@
             [clojure.java.io :as io]
             [clojure.string :as str]
             [kmet.app.session.schema :as session-schema]
-            [kmet.libs.fs :as kfs])
+            [kmet.host.fs :as kfs])
   (:import [java.io InputStreamReader]))
 
 ;; ─── Diagnostics ───────────────────────────────────────────────────────────
@@ -99,7 +99,7 @@
 (defn- publish-file!
   "Atomically write the session file: the header line followed by the
    entries, via temp file + rename so a crash mid-write can't corrupt the
-   file (pi: temp-file publication; kmet.libs.fs/publish! creates the
+   file (pi: temp-file publication; kmet.host.fs/publish! creates the
    session dir). Callers must hold the session lock."
   [session entries]
   (kfs/publish! (:file session)

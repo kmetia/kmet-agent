@@ -26,7 +26,7 @@
             [kmet.ui.tui.dialogs :as dialogs]
             [kmet.ui.tui.dock :as dock]
             [kmet.ui.tui.session-selector :refer [show-session-selector]]
-            [kmet.libs.process :as process]
+            [kmet.host.process :as process]
             [kmet.app.libs.text :as text]
             [kmet.reakt.core :as reakt]
             [kmet.ui.tui.interactive.layout :as layout]

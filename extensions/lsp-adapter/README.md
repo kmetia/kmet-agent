@@ -11,7 +11,7 @@ structural sibling of `extensions/mcp-adapter`.
 ln -s "$PWD/extensions/lsp-adapter" ~/.kmet/agent/extensions/lsp-adapter
 ```
 
-Restart or `/reload`. Requires the shared lib `kmet.libs.jsonrpc` (shipped
+Restart or `/reload`. Requires the shared lib `kmet.net.jsonrpc` (shipped
 in-repo, no extra deps).
 
 ## Built-in servers

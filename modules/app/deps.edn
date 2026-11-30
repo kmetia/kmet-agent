@@ -1,8 +1,8 @@
 {:paths ["src" "test"]
- ;; Rank 3: the application, the top of the ladder — it holds the front end,
+ ;; Rank 4: the application, the top of the ladder — it holds the front end,
  ;; so it sits above the component backend (`kmet.tui`, a root dependency) the
  ;; widgets build on. Its sources require only lower-ranked modules (kmet.sklop.*,
- ;; kmet.libs.*, kmet.ai.*) and the pinned kmet.loader, kmet.reakt, kmet.hikap,
+ ;; kmet.host.*, kmet.net.*, kmet.ai.*) and the pinned kmet.loader, kmet.reakt, kmet.hikap,
  ;; kmet.srce and kmet.tui dependencies, plus third-party code; the module may
  ;; never require a module at its own rank or above. babashka/process is the version rule's git describe.
  ;;
@@ -55,8 +55,8 @@
  ;; what fills the one input a service owns (kmet.app.skills/build-system-prompt
  ;; is kmet1's process-bound wrapper).
  ;;
- ;; The session layer brings the library edges it uses: libs for fs/edn-store,
- ;; ai for the usage tallies, and the two Maven siblings those need. The tool
+ ;; The session layer brings the library edges it uses: host for fs/edn-store,
+ ;; net for HTTP/JSON, ai for the usage tallies, and the Maven siblings those need. The tool
  ;; layer added sci (its sandbox mints contexts); every other edge it needed was
  ;; already here. The host added kmet/hikap: its ABI registers tag aliases.
  ;;
@@ -71,7 +71,8 @@
  ;; .loop-guard) came with them because they reach nothing above app. The pins
  ;; match the root deps.edn / bb.edn ones; kmet.test-module-deps holds every
  ;; manifest to one coordinate.
- :deps {kmet/libs {:local/root "../libs"}
+ :deps {kmet/host {:local/root "../host"}
+        kmet/net {:local/root "../net"}
         kmet/sklop {:local/root "../sklop"}
         kmet/ai {:local/root "../ai"}
         ;; kmet/mcp is a root dependency (root deps.edn): the extension host
@@ -90,7 +91,7 @@
         org.clojure/spec.alpha {:mvn/version "0.6.249"}
         org.clojure/tools.reader {:mvn/version "1.6.0"}
         ;; script.cljc requires clojure.data.json directly for the json alias
-        ;; and fetch; libs declares it too, but a direct require needs its own
+        ;; and fetch; net declares it too, but a direct require needs its own
         ;; coordinate here (test-module-deps).
         org.clojure/data.json {:mvn/version "2.5.2"}
         ;; SCI: the tool layer's sandbox (tools/codemode) mints its own

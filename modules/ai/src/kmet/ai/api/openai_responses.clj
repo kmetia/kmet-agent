@@ -1,13 +1,13 @@
 (ns kmet.ai.api.openai-responses
   "OpenAI Responses wire API (pi: api/openai-responses.ts + openai-responses-shared.ts)."
   (:require
-   [kmet.libs.json :as json]
+   [kmet.net.json :as json]
    [kmet.ai.http :as ai-http]
    [kmet.ai.api.sse :as sse]
    [clojure.string :as str]
    [kmet.ai.constrained-sampling :as cs]
    [kmet.ai.models :as models]
-   [kmet.libs.http :refer [transport-error-message]]
+   [kmet.net.http :refer [transport-error-message]]
    [kmet.ai.hash :as hash]
    [kmet.ai.message :refer [content-text image-block?]]
    [kmet.ai.api.shared :as shared :refer [clamp-prompt-cache-key copilot-dynamic-headers endpoint-url on-payload request-headers resolved-openai-compat responses-events-handler effective-total-timeout-ms headers-timeout-ms]]))

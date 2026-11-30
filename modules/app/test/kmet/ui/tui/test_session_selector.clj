@@ -14,7 +14,7 @@
             [kmet.hikap.component :as component]
             [kmet.tui.protocols :as protocols]
             [kmet.tui.utils :as u]
-            [kmet.libs.concurrent :as concurrent]
+            [kmet.host.concurrent :as concurrent]
             [kmet.test-tmp :as test-tmp]))
 
 (defn- now-ms [] (System/currentTimeMillis))

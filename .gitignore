@@ -53,7 +53,7 @@ Thumbs.db
 /.kmet/patch.edn
 
 # Tool caches (clojure-lsp, clj-kondo analysis) — root and any nested
-# root a lazily-attached LSP server picks (e.g. src/kmet/libs)
+# root a lazily-attached LSP server picks (e.g. src/kmet/net)
 /.lsp/
 /.clj-kondo/imports/
 /.clj-kondo/inline-configs/

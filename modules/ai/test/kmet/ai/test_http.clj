@@ -6,7 +6,7 @@
   (:require
    [clojure.test :as t]
    [kmet.ai.http :as ai-http]
-   [kmet.libs.http :as http]))
+   [kmet.net.http :as http]))
 
 (t/deftest test-request-applies-header-and-response-hooks
   (let [sent (atom nil)

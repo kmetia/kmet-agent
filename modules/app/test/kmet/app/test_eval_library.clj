@@ -11,7 +11,7 @@
             [kmet.app.session.core :as session]
             [kmet.app.test-eval-support :as support]
             [kmet.app.tools.script :as script]
-            [kmet.libs.concurrent :as concurrent]
+            [kmet.host.concurrent :as concurrent]
             [kmet.app.libs.nrepl :as nrepl]
             [kmet.test-tmp :as test-tmp]))
 

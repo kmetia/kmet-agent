@@ -3,7 +3,7 @@
    extensions. The extension contract lives in kmet.extension — extensions
    depend on that namespace plus the shared library layers kmet.tui.*
    (the generic TUI layer; the port of pi's @earendil-works/pi-tui),
-   kmet.libs.* (generic, self-contained utilities) and kmet.reakt.* /
+   kmet.host.* / kmet.net.* (generic, self-contained utilities) and kmet.reakt.* /
    kmet.hikap.* (the framework modules they compose) — all shared by
    reference; this runtime wires the api capabilities to the registries
    and the interactive/loop surfaces.
@@ -79,7 +79,7 @@
             [kmet.app.config :as cfg]
             [kmet.app.debug :as debug]
             [kmet.hikap.alias :as alias]
-            [kmet.libs.concurrent :as concurrent]
+            [kmet.host.concurrent :as concurrent]
             [kmet.loader.core :as loader]
             ;; Jolt only: pulls the fixed bundled extension set into the
             ;; app's require closure (jolt dist AOT-compiles it). bb/JVM
@@ -1661,7 +1661,7 @@
               ;; SCI contexts (dep-source wins over the host classpath) and
               ;; fails there on classes the GraalVM image does not expose;
               ;; the bundled implementation is not injected either — use a
-              ;; kmet.libs.* seam or a pure-Clojure alternative. Libs whose
+              ;; kmet.host.*/kmet.net.* seam or a pure-Clojure alternative. Libs whose
               ;; bundled port replaces the artifact wholesale were dropped
               ;; from the closure already (bundled-artifacts).
               #?(:bb
@@ -1674,7 +1674,7 @@
                               "which babashka bundles natively — its Maven copy"
                               "cannot run under SCI and the bundled one is not"
                               "shared with extension contexts; use the relevant"
-                              "kmet.libs.* seam."))))
+                              "kmet.host.*/kmet.net.* seam."))))
               (reset! (:loader ext) l)
               (if artifact
                 (do

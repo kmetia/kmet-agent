@@ -6,7 +6,7 @@
             [babashka.process :as p]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
-            [kmet.libs.json :as json]
+            [kmet.net.json :as json]
             [kmet.extensions.mcp-adapter.output-guard :as guard]
             [kmet.extensions.mcp-adapter.test-util :as tu]))
 

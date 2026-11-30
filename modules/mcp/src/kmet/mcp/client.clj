@@ -16,7 +16,7 @@
    request!/notify! touches :last-used so the idle reaper can disconnect
    unused servers."
   (:require [clojure.string :as str]
-            [kmet.libs.concurrent :as concurrent]
+            [kmet.host.concurrent :as concurrent]
             [kmet.mcp.transport :as transport]
             [kmet.mcp.transport.http :as http]
             [kmet.mcp.transport.stdio :as stdio]))

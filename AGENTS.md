@@ -103,7 +103,7 @@ user-facing); implementation notes sit beside their source. `perf.md`,
 - Avoid Java interop: `babashka.fs` for files, `babashka.process` for
   subprocesses, `clojure.string` for strings and `clojure.java.io` where
   appropriate; no `java.io.*`/`java.nio.file.*` imports and no Java type hints.
-- All outbound HTTP goes through `kmet.libs.http`; no other namespace may
+- All outbound HTTP goes through `kmet.net.http`; no other namespace may
   require `babashka.http-client` or spawn `curl`.
 - Name the host in reader conditionals: `:bb` for Babashka, `:jolt` for Jolt,
   never `:clj` (it matches both). Use `#?(:jolt X :default Y)` for a host
@@ -127,7 +127,7 @@ user-facing); implementation notes sit beside their source. `perf.md`,
 
 ### Time and durations
 
-Durations and deadlines go through `kmet.libs.concurrent/monotonic-ms`;
+Durations and deadlines go through `kmet.host.concurrent/monotonic-ms`;
 timeouts, sleep slices, backoff, idle reaping, elapsed counters. The wall
 clock steps (NTP, Android radio time, VM resume), so a duration measured on it
 fires early or stalls; never mix the two clocks in one deadline. The TUI timer
@@ -148,7 +148,7 @@ cross-process cache TTLs.
 - Call a facility where it lives; never re-implement it next to the caller.
   `kmet.tui.core` re-exports protocol-dispatching accessors so upper layers
   never open-code a `(satisfies? …)` dispatch with a field fallback;
-  `kmet.libs.*` owns its generic helpers the same way.
+  `kmet.host.*` and `kmet.net.*` own their generic helpers the same way.
 - A variant means extending the lower layer (or nearest shared namespace); a
   second implementation is a bug even when it works. The layer map is in
   [`docs/architecture.md`](docs/architecture.md); the dispatcher list is in

@@ -37,7 +37,7 @@ unregistered** afterwards. A `shutdown` that cannot finish inline returns an
 fiber and the record still go immediately (nothing ever sees a half-unloaded
 extension), and only the extension's own code — its namespaces and jars, which
 a running `shutdown` may still be executing from — is released when the promise
-settles. `kmet.libs.concurrent/after` is the chain for it.
+settles. `kmet.host.concurrent/after` is the chain for it.
 
 A composition can mount an installed extension as a row (`:ext/<id>`, see
 [`docs/profiles.md`](../../../../docs/profiles.md#extensions-as-rows)); the
@@ -100,12 +100,12 @@ What an extension may require is a fixed, enforced list:
   extension can define plugins, provide services and use the ctx tree directly.
   Only this one namespace is shared; the `kmet.srce.*` sub-namespaces stay
   host machinery.
-- The shared layers `kmet.tui.*`, `kmet.app.libs.*`, `kmet.libs.*`,
+- The shared layers `kmet.tui.*`, `kmet.app.libs.*`, `kmet.host.*`, `kmet.net.*`,
   `kmet.mcp.*` and the `kmet.reakt.*` / `kmet.hikap.*` framework modules,
   shared by reference with the host (there is nothing to reimplement; the
   authoring guide's § Building UI covers the component library).
   `kmet.app.libs.*` is app-owned but self-contained: it may require only
-  `kmet.libs.*` and its own subtree.
+  `kmet.host.*`, `kmet.net.*` and its own subtree.
 - The shared renderer namespaces `kmet.ui.tui.tool-renderers`,
   `kmet.ui.tui.key-hint` and `kmet.app.keybindings`.
 - `clojure.*` and `babashka.*` builtins, and the fixed bundled set below.
@@ -119,9 +119,9 @@ and the loader `kmet.loader*` (host machinery) — fails the load with an
 explicit error.
 
 Two capabilities are routed rather than free, because they cross the host
-boundary: outbound HTTP goes through `kmet.libs.http` (requiring
+boundary: outbound HTTP goes through `kmet.net.http` (requiring
 `babashka.http-client` fails the load), and background work through
-`kmet.libs.concurrent/spawn` (the SCI host contexts have no
+`kmet.host.concurrent/spawn` (the SCI host contexts have no
 `future`/`pmap`/`pcalls`). Both are covered — options, examples and
 rationale — in the authoring guide
 ([`docs/extensions.md`](../../../../docs/extensions.md)).
@@ -149,7 +149,7 @@ The set is enumerated in `kmet.app.extensions.libs`:
 Plus the libraries shared from the host itself: `clojure.*` (`core.async`
 and `rrb-vector` included), `babashka.fs`, `babashka.process`, and the kmet
 layers (`kmet.extension`, `kmet.tui.*`, `kmet.app.libs.*`,
-`kmet.libs.*`, `kmet.mcp.*`, `kmet.reakt.*`, `kmet.hikap.*` and the shared
+`kmet.host.*`, `kmet.net.*`, `kmet.mcp.*`, `kmet.reakt.*`, `kmet.hikap.*` and the shared
 renderer namespaces).
 
 The host FFI is shared the same way: `babashka.ffi` on babashka and the JVM
@@ -168,13 +168,13 @@ Everything else babashka bundles (cheshire, clj-yaml, http-kit, selmer,
 transit, hiccup, timbre, nextjournal.markdown, bencode, …) is **not** part of
 the portable surface: those are neither injected nor source-evaluable under
 SCI — Java-backed copies fail on classes the native image does not expose —
-and Jolt has no copies at all. Use `kmet.libs.json`, `kmet.libs.http` and
+and Jolt has no copies at all. Use `kmet.net.json`, `kmet.net.http` and
 `kmet.tui.markdown` instead; YAML is not part of the shared layer.
 
 Script contexts (`codemode` and `eval`) pre-bind `json`
 (`clojure.data.json`), `p` (`babashka.process`) and the Clojure vocabulary, and
-use `fetch` for HTTP; the `kmet.libs` ports above are not require-able from a
-script.
+use `fetch` for HTTP; the `kmet.host` and `kmet.net` ports above are not
+require-able from a script.
 
 ## Runtime lifecycle
 

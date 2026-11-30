@@ -22,14 +22,14 @@
    (kmet.ui.tui.interactive) — this namespace never touches the TUI.
 
    The generic machinery (device-code poll, PKCE, loopback callback server,
-   RFC 8414/7591/8628 helpers) lives in kmet.libs.oauth — the shared seam
+   RFC 8414/7591/8628 helpers) lives in kmet.net.oauth — the shared seam
    with the mcp-adapter extension; this namespace keeps the provider flows
    and thin delegations (the private aliases below preserve the vars the
    tests with-redef)."
-  (:require [kmet.libs.json :as json]
+  (:require [kmet.net.json :as json]
             [clojure.string :as str]
-            [kmet.libs.http :as http]
-            [kmet.libs.oauth :as oauth-lib]))
+            [kmet.net.http :as http]
+            [kmet.net.oauth :as oauth-lib]))
 
 ;; ─── Records (pi: types.ts OAuthAuth) ──────────────────────────────────────
 
@@ -41,29 +41,29 @@
                       to-auth         ;; (fn [credential] → {:api-key str :base-url str?})
                       ])
 
-;; ─── Device-code polling — state machine in kmet.libs.oauth ───────────────
+;; ─── Device-code polling — state machine in kmet.net.oauth ───────────────
 
 (def ^:private cancel-message "Login cancelled")
 
 (defn- abortable-sleep
   "Sleep MS ms, aborting early when SIGNAL (an atom) turns truthy; then throw
    \"Login cancelled\" (pi abortableSleep). Checks in 100ms slices so cancel
-   is never blocked by a long sleep. Delegates to kmet.libs.oauth; kept as a
+   is never blocked by a long sleep. Delegates to kmet.net.oauth; kept as a
    var here so the tests can with-redef it through the poll wrapper."
   [ms signal]
   (oauth-lib/abortable-sleep ms signal))
 
 (defn poll-oauth-device-code-flow
   "RFC 8628 device-code polling (pi pollOAuthDeviceCodeFlow) — see
-   kmet.libs.oauth. The :sleep option is wired to this namespace's
+   kmet.net.oauth. The :sleep option is wired to this namespace's
    abortable-sleep var so with-redefs in tests keep working."
   [opts]
   (oauth-lib/poll-oauth-device-code-flow (assoc opts :sleep abortable-sleep)))
 
-;; ─── PKCE (pi: auth/oauth/pkce.ts) — machinery in kmet.libs.oauth ────────
+;; ─── PKCE (pi: auth/oauth/pkce.ts) — machinery in kmet.net.oauth ────────
 
 (def generate-pkce
-  "PKCE verifier + challenge (pi pkce.ts) — kmet.libs.oauth/generate-pkce."
+  "PKCE verifier + challenge (pi pkce.ts) — kmet.net.oauth/generate-pkce."
   oauth-lib/generate-pkce)
 
 (defn- random-hex
@@ -71,7 +71,7 @@
   [n]
   (oauth-lib/random-hex n))
 
-;; ─── OAuth callback server + login pages — machinery in kmet.libs.oauth ──
+;; ─── OAuth callback server + login pages — machinery in kmet.net.oauth ──
 ;; Babashka has no bundled HTTP server, so the one-shot loopback callback is
 ;; a plain java.net.ServerSocket: read one HTTP request, answer it, close.
 
@@ -87,18 +87,18 @@
 
 (def start-callback-server
   "One-shot HTTP callback server (pi: node http.createServer in the loopback
-   OAuth flows) — kmet.libs.oauth/start-callback-server. PORT 0 binds an
+   OAuth flows) — kmet.net.oauth/start-callback-server. PORT 0 binds an
    ephemeral port."
   oauth-lib/start-callback-server)
 
 (defn- parse-authorization-input
-  "pi parseAuthorizationInput (anthropic/codex) — kmet.libs.oauth."
+  "pi parseAuthorizationInput (anthropic/codex) — kmet.net.oauth."
   [input]
   (oauth-lib/parse-authorization-input input))
 
 (defn- wait-for-callback-or-manual
   "Race the callback server's CODE-P promise against a manual-paste prompt
-   (pi) — kmet.libs.oauth/wait-for-callback-or-manual."
+   (pi) — kmet.net.oauth/wait-for-callback-or-manual."
   [interaction code-p prompt-map timeout-ms]
   (oauth-lib/wait-for-callback-or-manual interaction code-p prompt-map timeout-ms))
 

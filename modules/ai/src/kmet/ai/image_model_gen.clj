@@ -23,8 +23,8 @@
   (:require [babashka.fs :as fs]
             [clojure.edn :as edn]
             [kmet.ai.edn-writer :as edn-w]
-            [kmet.libs.http :as http]
-            [kmet.libs.json :as json]))
+            [kmet.net.http :as http]
+            [kmet.net.json :as json]))
 
 (def openrouter-base-url "https://openrouter.ai/api/v1")
 

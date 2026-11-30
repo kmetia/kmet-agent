@@ -20,11 +20,11 @@
 
 (ns kmet.ai.model-gen
   (:require [babashka.fs :as fs]
-            [kmet.libs.json :as json]
+            [kmet.net.json :as json]
             [clojure.edn :as edn]
             [clojure.string :as str]
             [kmet.ai.edn-writer :as edn-w]
-            [kmet.libs.http :as http]))
+            [kmet.net.http :as http]))
 
 ;; ─── Provider metadata (kmet decisions, not derivable from models.dev) ─────
 

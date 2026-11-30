@@ -4,8 +4,8 @@
   (:require [clojure.string :as str]
             [babashka.fs :as fs]
             [babashka.process :as proc]
-            [kmet.libs.concurrent :as concurrent]
-            [kmet.libs.process :as process]
+            [kmet.host.concurrent :as concurrent]
+            [kmet.host.process :as process]
             [kmet.app.libs.host :as host]
             [kmet.app.debug :as debug]
             [kmet.app.tools.bash-output :as bash-out]))

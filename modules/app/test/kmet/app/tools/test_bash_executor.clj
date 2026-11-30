@@ -10,8 +10,8 @@
             [clojure.edn :as edn]
             [babashka.fs :as fs]
             [babashka.process :as sh]
-            [kmet.libs.concurrent :as concurrent]
-            [kmet.libs.process :as process]
+            [kmet.host.concurrent :as concurrent]
+            [kmet.host.process :as process]
             [kmet.app.tools.bash-executor :as exec]))
 
 (defn- execute!

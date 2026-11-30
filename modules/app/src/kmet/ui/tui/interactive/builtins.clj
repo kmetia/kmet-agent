@@ -49,7 +49,7 @@
             [kmet.ui.tui.tools-selector :as tools-selector]
             [kmet.tui.clipboard :as clipboard]
             [kmet.app.project-context :as context]
-            [kmet.libs.process :as process]
+            [kmet.host.process :as process]
             [kmet.tui.terminal-escape :as lib-term]
             [kmet.ui.tui.interactive.auth :as auth]
             [kmet.ui.tui.interactive.resources :as resources]

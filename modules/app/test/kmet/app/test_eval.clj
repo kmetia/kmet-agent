@@ -13,7 +13,7 @@
             [kmet.app.eval.tool :as eval-tool]
             [kmet.app.tools.registry :as tools]
             [kmet.app.tools.script :as script]
-            [kmet.libs.concurrent :as concurrent]
+            [kmet.host.concurrent :as concurrent]
             [kmet.test-tmp :as test-tmp]
             [kmet.test-utils :as tu]))
 

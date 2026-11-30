@@ -6,7 +6,7 @@
   (:require [babashka.fs :as fs]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
-            [kmet.libs.jsonrpc :as jrpc]
+            [kmet.net.jsonrpc :as jrpc]
             [kmet.extensions.lsp-adapter.lsp :as lsp]
             [kmet.extensions.lsp-adapter.test-util :as tu]))
 
@@ -50,12 +50,12 @@
               :imports '{StringBuilder java.lang.StringBuilder
                          Thread java.lang.Thread}
               :namespaces {'babashka.fs (ns-publics 'babashka.fs)
-                           'kmet.libs.jsonrpc (ns-publics 'kmet.libs.jsonrpc)}})]
+                           'kmet.net.jsonrpc (ns-publics 'kmet.net.jsonrpc)}})]
     ;; establish the aliases inside the ctx's default ns — never eval an
     ;; (ns ...) form here: nested sci contexts share the global current-ns
     (sci-eval ctx '(require '[clojure.string :as str]
                             '[babashka.fs :as fs]
-                            '[kmet.libs.jsonrpc :as jrpc]))
+                            '[kmet.net.jsonrpc :as jrpc]))
     (doseq [f forms] (sci-eval ctx f))
     (testing "path->uri answers inside the sandbox"
       (let [cwd (str (fs/cwd))

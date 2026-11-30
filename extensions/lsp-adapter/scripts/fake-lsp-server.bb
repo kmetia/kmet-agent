@@ -1,6 +1,6 @@
 #!/usr/bin/env bb
 ;; Minimal content-length-framed LSP server for lsp-adapter validation.
-;; Self-contained except for kmet.libs.json, whose source roots it adds from
+;; Self-contained except for kmet.net.json, whose source roots it adds from
 ;; the checkout it lives in (the client runs it with its cwd set to the
 ;; workspace root, where repo-relative classpaths do not resolve — the script
 ;; path is absolute, and the app's sources live under modules/<module>/src).
@@ -18,7 +18,7 @@
   (doseq [dir (fs/glob root "modules/*/src")]
     (when (fs/directory? dir)
       (bcp/add-classpath (str dir)))))
-(require '[kmet.libs.json :as json]
+(require '[kmet.net.json :as json]
          '[clojure.string :as str])
 
 (def marker (first *command-line-args*))

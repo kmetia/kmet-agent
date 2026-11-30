@@ -16,7 +16,7 @@
   (:require [babashka.fs :as fs]
             [clojure.string :as str]
             [kmet.ai.aws-sigv4 :as aws-sigv4]
-            [kmet.libs.edn-store :as cred]
+            [kmet.host.edn-store :as cred]
             [kmet.ai.config-value :as dynamic-value]
             [kmet.ai.slots :as slots]
             [kmet.ai.google-adc :as google-adc]))

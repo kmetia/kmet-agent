@@ -1,5 +1,6 @@
 {:paths ["src" "test" "../../test"
-         "../../modules/libs/src"
+         "../../modules/host/src"
+         "../../modules/net/src"
          "../../modules/mcp/src"
          "../../modules/ai/src"
          "../../modules/sklop/src" "../../modules/app/src"]
@@ -9,8 +10,8 @@
         kmet/srce {:local/root "../../../srce"}
         kmet/tk {:local/root "../../../tk"}
         kmet/tui {:local/root "../../../tui"}
-        ;; tests load the module trees, whose kmet.libs.http requires the
-        ;; kmet.libs.json seam → clojure.data.json — bb >= 1.13.224 bundles
+        ;; tests load the module trees, whose kmet.net.http requires the
+        ;; kmet.net.json seam → clojure.data.json — bb >= 1.13.224 bundles
         ;; it (the built-in wins), declared for a standalone classpath and
         ;; version-aligned with the root deps.edn.
         org.clojure/data.json {:mvn/version "2.5.2"}

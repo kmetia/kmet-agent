@@ -3,7 +3,7 @@
    on (psi: the extension-api contract; pi: the `pi` object passed to the
    extension factory). Extensions may also use the shared library layers
    kmet.tui.* (generic TUI components; pi: @earendil-works/pi-tui) and
-   kmet.libs.* / kmet.reakt.* / kmet.hikap.* (generic, self-contained
+   kmet.host.* / kmet.net.* / kmet.reakt.* / kmet.hikap.* (generic, self-contained
    utilities and the framework modules they compose) — injected by
    reference, never re-evaluated. Everything else in kmet.* is off-limits.
 

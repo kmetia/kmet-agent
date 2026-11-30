@@ -4,7 +4,7 @@
    with no live connections."
   (:require [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
-            [kmet.libs.concurrent]
+            [kmet.host.concurrent]
             [kmet.mcp.client :as mcp-client]
             [kmet.mcp.transport :as transport]
             [kmet.extensions.mcp-adapter.test-util :as tu]
@@ -132,14 +132,14 @@
                             :ensure-connected-fn (fn [_] (swap! attempts inc) nil)
                             :disconnect-fn (fn [_] nil)))]
         (reset! (get-in @st [:servers "fs" :failed-at])
-                (- (kmet.libs.concurrent/monotonic-ms) 5000))
+                (- (kmet.host.concurrent/monotonic-ms) 5000))
         (let [r (proxy/execute st {:tool "read_file"})]
           (testing "a lazy use inside the backoff window fails without a retry"
             (is (true? (:is-error r)))
             (is (zero? @attempts))))
         (testing "outside the window the connect is attempted again"
           (reset! (get-in @st [:servers "fs" :failed-at])
-                  (- (kmet.libs.concurrent/monotonic-ms) 90000))
+                  (- (kmet.host.concurrent/monotonic-ms) 90000))
           (proxy/execute st {:tool "read_file"})
           (is (= 1 @attempts)))))))
 

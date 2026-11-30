@@ -58,7 +58,7 @@ surface differ enough that a profile would fight the app.
 - No multi-user principals in v1.
 - No second registry beside srce services. No row flag or service key without a
   reader.
-- No copying of `kmet.libs.*`, `kmet.ai.*`, `kmet.srce.*`, `kmet.tui.*` or
+- No copying of `kmet.host.*` / `kmet.net.*`, `kmet.ai.*`, `kmet.srce.*`, `kmet.tui.*` or
   `kmet.tk.*`; depend on the whole projects.
 - No reuse of `kmet.ui.*`; its TUI is bound to in-process app services.
 
@@ -73,7 +73,8 @@ would couple kmetic to kmet's history; do not use it).
 | project | role |
 |---|---|
 | `kmet/srce` | the ctx kernel: services, inject, fibers, effects, events |
-| `kmet/libs` | http, json, sse, oauth, edn-store, concurrent, log, process, mcp, clj-edit, ranking |
+| `kmet/host` | files, processes, EDN store, concurrency |
+| `kmet/net` | HTTP, JSON, SSE, JSON-RPC, OAuth, JWT |
 | `kmet/ai` | providers, auth, models, message and usage contracts |
 | `kmet/tui` | TUI components/renderer, used by the TUI client |
 | `kmet/tk` | Tk backend, used by the GUI client |
@@ -108,15 +109,16 @@ loader.
 
 ### Prerequisites: two extractions in kmet
 
-1. **Extract `kmet.libs` as a whole project.** It is rank 0 and guarded as
-   extractable. Move the tree unchanged; move `test_terminal` to `tui` (the only
-   cross-edge in its test tree); move its guards (self-contained, sandbox-safe,
-   HTTP boundary, time boundary, exit) with it.
-2. **Extract `kmet.ai` against that tag.** It already passes
+1. **Extract `kmet.host` and `kmet.net` as projects.** `host` is rank 0 and
+   guarded as extractable; `net` is rank 1 over it. Move both trees unchanged;
+   move `test_terminal` to `tui` (the only cross-edge in the test tree); move
+   their guards (self-contained, sandbox-safe, HTTP boundary, time boundary,
+   exit) with them.
+2. **Extract `kmet.ai` against those tags.** It already passes
    `test_self_contained`; move its catalogs and the generate/check tasks with
    it, and make `data-dir` relative to the new project root.
-3. Start kmetic against both tags; dev uses sibling `../libs` and `../ai`
-   checkouts.
+3. Start kmetic against those tags; dev uses sibling `../host`, `../net` and
+   `../ai` checkouts.
 
 The checks that must not be forgotten when those two leave: root `deps.edn`
 pins and `:dev` roots, `bb.edn` paths, `modules.edn`, the five extension
@@ -345,8 +347,8 @@ the server; Jolt lacks them and falls back to TCP loopback.
 | step | deliverable | acceptance |
 |---|---|---|
 | 0 | `PROTOCOL.md` + conformance skeleton | a fake client replays a fake run |
-| 1 | `kmet/libs` extracted and tagged | three hosts green; kmet `bb dist` |
-| 2 | `kmet/ai` extracted against the libs tag | self-contained guard; catalogs move |
+| 1 | `kmet/host` and `kmet/net` extracted and tagged | three hosts green; kmet `bb dist` |
+| 2 | `kmet/ai` extracted against the host/net tags | self-contained guard; catalogs move |
 | 3 | kmetic skeleton: rows, plugin mount, eval, session, stdio | prompt → eval → response headless |
 | 4 | server: socket, auth, session registry, lazy agents, multi-attach | two sessions in two directories run concurrently; attach replays each independently; reconnect mid-run; gap recovery |
 | 5 | TUI client | real transcript over the wire; approval round-trip |
@@ -360,7 +362,7 @@ the server; Jolt lacks them and falls back to TCP loopback.
 - **File/CC budget from commit one**: no source file over ~500 LOC, no function
   over CC 10. kmet is paying for this guard at 90k SLOC; it is free at 5k.
 - **Require guard**: every `kmet.*` require is a whole-project prefix
-  (`kmet.srce.*`, `kmet.libs.*`, `kmet.ai.*`, `kmet.tui.*`, `kmet.tk.*`); any
+  (`kmet.srce.*`, `kmet.host.*` / `kmet.net.*`, `kmet.ai.*`, `kmet.tui.*`, `kmet.tk.*`); any
   `kmet.app.*` or `kmet.ui.*` fails. Rename the fork to `kmetic.*` so the guard
   is trivial.
 - **Plugin contract test**: a conformance plugin uses only `kmetic.plugin`.
@@ -417,8 +419,8 @@ consumer.
 
 **Keep from kmet:** the srce kernel and the row model; the design-record habit
 (including a "Not doing" section); the test gates and changed-file loop; the
-append-only session log; the eval sandbox and result ring; `kmet.libs` and
-`kmet.ai` as whole projects.
+append-only session log; the eval sandbox and result ring; `kmet.host`,
+`kmet.net` and `kmet.ai` as whole projects.
 
 **Drop:** the extension host and ABI, the loader dependency, profiles/bundles/
 patches/catalog, themes, the god files, and the assumption that the front end is

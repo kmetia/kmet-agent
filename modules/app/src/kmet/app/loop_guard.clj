@@ -8,7 +8,7 @@
    kmet-specific — no pi counterpart (research: MukundaKatta/tool-loop-guard,
    isr4el-silv4/loop-guard, ollama-loop-guard)."
   (:require [clojure.string :as str]
-            [kmet.libs.json :as json]))
+            [kmet.net.json :as json]))
 
 (def ^:private loop-guard-exempt-tools
   "Tools that never trip the repeat-loop guard regardless of repetition

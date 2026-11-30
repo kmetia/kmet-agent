@@ -26,13 +26,13 @@
   (:require #?@(:bb [[babashka.classpath :as bcp]])
             [babashka.fs :as fs]
             [babashka.process :as p]
-            [kmet.libs.json :as json]
+            [kmet.net.json :as json]
             [clojure.edn :as edn]
             [clojure.java.io :as io]
             [clojure.string :as str]
             [kmet.app.libs.archive :as archive]
             [kmet.app.libs.host :as host]
-            [kmet.libs.http :as http]
+            [kmet.net.http :as http]
             [kmet.app.version :as version-lib]
             [kmet.tasks.modules :as modules]))
 

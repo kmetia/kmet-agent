@@ -12,7 +12,7 @@
             [kmet.app.loop :as loop]
             [kmet.app.loop.test-support :as support]
             [kmet.app.runtime :as runtime]
-            [kmet.libs.json :as json]
+            [kmet.net.json :as json]
             [kmet.srce.core :as srce]
             [kmet.app.tools.registry :as tools-registry]))
 

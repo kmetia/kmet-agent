@@ -9,7 +9,7 @@
    ensure a live connection. Every mode returns the kmet tool result
    shape {:content str :is-error bool}."
   (:require [clojure.string :as str]
-            [kmet.libs.json :as json]
+            [kmet.net.json :as json]
             [kmet.mcp.client :as mcp]
             [kmet.mcp.transport :as transport]
             [kmet.mcp.transport.http :as mcp-http]

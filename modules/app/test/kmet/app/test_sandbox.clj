@@ -18,7 +18,7 @@
             [kmet.app.runtime :as app-runtime]
             [kmet.app.sandbox :as sandbox]
             [kmet.app.tools.registry :as tools]
-            [kmet.libs.json :as json]
+            [kmet.net.json :as json]
             [kmet.srce.core :as srce]
             [kmet.test-tmp :as test-tmp]))
 

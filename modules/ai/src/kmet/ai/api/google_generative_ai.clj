@@ -1,12 +1,12 @@
 (ns kmet.ai.api.google-generative-ai
   "Google Generative AI (Gemini) wire API (pi: api/google-generative-ai.ts)."
   (:require
-   [kmet.libs.json :as json]
+   [kmet.net.json :as json]
    [kmet.ai.http :as ai-http]
    [kmet.ai.api.sse :as sse]
    [clojure.string :as str]
    [kmet.ai.constrained-sampling :as cs]
-   [kmet.libs.http :refer [transport-error-message]]
+   [kmet.net.http :refer [transport-error-message]]
    [kmet.ai.message :refer [content-text image-block?]]
    [kmet.ai.api.shared :refer [endpoint-url google-supports-strict-tool-sampling? on-payload request-headers tool->google-schema effective-total-timeout-ms headers-timeout-ms usage-with-cost]]))
 

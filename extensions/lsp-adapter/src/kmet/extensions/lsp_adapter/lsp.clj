@@ -1,11 +1,11 @@
 (ns kmet.extensions.lsp-adapter.lsp
-  "LSP protocol layer over kmet.libs.jsonrpc: initialize handshake,
+  "LSP protocol layer over kmet.net.jsonrpc: initialize handshake,
    conservative client capabilities, the server→client request/notification
    policy, and document-sync message builders. Pure protocol — connection
    ownership lives in runtime."
   (:require [babashka.fs :as fs]
             [clojure.string :as str]
-            [kmet.libs.jsonrpc :as jrpc]))
+            [kmet.net.jsonrpc :as jrpc]))
 
 (def ^:private uri-path-unreserved
   "Bytes left verbatim in a file URI path: RFC 3986 unreserved characters

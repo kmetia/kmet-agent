@@ -23,7 +23,7 @@
             [kmet.app.events :as events]
             [kmet.app.runtime :as app-runtime]
             [kmet.app.session.runtime :as runtime]
-            [kmet.libs.json :as json]
+            [kmet.net.json :as json]
             [kmet.srce.core :as srce]
             [kmet.test-tmp :as test-tmp]))
 

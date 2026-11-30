@@ -15,8 +15,8 @@
             [clojure.string :as str]
             [kmet.app.session.store :as store]
             [kmet.app.version :as version]
-            [kmet.libs.concurrent :as concurrent]
-            [kmet.libs.process :as kprocess]
+            [kmet.host.concurrent :as concurrent]
+            [kmet.host.process :as kprocess]
             [kmet.tasks.bench.metrics :as metrics]
             [kmet.tasks.bench.report :as report]))
 

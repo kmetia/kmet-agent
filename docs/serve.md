@@ -90,7 +90,7 @@ call resolves against a path nobody meant.
 | `--idle-timeout <s>` | 1800 | a connection silent this long, with no run in flight, is released and its agent disposed; `0` never reaps. |
 
 Durations are measured on the monotonic clock
-(`kmet.libs.concurrent/monotonic-ms`), and a run in flight is never reaped:
+(`kmet.host.concurrent/monotonic-ms`), and a run in flight is never reaped:
 only a quiet, idle connection is.
 
 ## A slow client, and the gap

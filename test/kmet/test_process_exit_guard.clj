@@ -5,8 +5,7 @@
    that calls `System/exit`; the mode rows report a status, and an extension
    gets a degraded capability rather than the process. The same rule keeps
    the TUI testable (a test cannot survive an exit) and keeps teardown
-   reachable. The two model generators are `-main` functions shipped as
-   developer tools, so they are the named exceptions.
+   reachable.
 
    A test would not catch this by failing — it would kill the runner — which
    is why the rule is a source scan."
@@ -17,9 +16,7 @@
 (def ^:private entry-exits
   "The files whose `System/exit` is an entry point's (or a developer tool's
    own `-main`)."
-  #{"modules/app/src/kmet/app/core.clj"
-    "modules/ai/src/kmet/ai/model_gen.clj"
-    "modules/ai/src/kmet/ai/image_model_gen.clj"})
+  #{"modules/app/src/kmet/app/core.clj"})
 
 (defn- src-files
   "Every Clojure source file under a module's src tree, repo-relative and

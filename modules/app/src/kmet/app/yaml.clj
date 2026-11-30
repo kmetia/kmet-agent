@@ -3,8 +3,8 @@
    package + utils/frontmatter.js). Self-contained, babashka-compatible
    (stdlib only).
 
-   Combines the former kmet.libs.yaml-lite (parsing) and
-   kmet.libs.frontmatter (--- delimiter extraction) into a single module —
+   Combines the former yaml-lite (parsing) and frontmatter (--- delimiter
+   extraction) helpers into a single module —
    frontmatter is a thin wrapper over the parser.
 
    Supports: top-level maps, plain scalars (strings, booleans incl. case

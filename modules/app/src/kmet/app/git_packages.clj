@@ -25,7 +25,7 @@
   (:require [babashka.fs :as fs]
             [babashka.process :as p]
             [clojure.string :as str]
-            [kmet.libs.process :as process]))
+            [kmet.host.process :as process]))
 
 ;; ─── URL parsing (pi: utils/git.ts) ───────────────────────────────────────
 

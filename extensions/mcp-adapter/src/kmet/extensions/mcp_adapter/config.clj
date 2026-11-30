@@ -26,9 +26,9 @@
    discovery + extractServers) — JSON host files only (codex config.toml has
    no TOML reader in bb; its config.json path is covered)."
   (:require [babashka.fs :as fs]
-            [kmet.libs.fs :as kfs]
-            [kmet.libs.edn-store :as eds]
-            [kmet.libs.json :as json]
+            [kmet.host.fs :as kfs]
+            [kmet.host.edn-store :as eds]
+            [kmet.net.json :as json]
             [clojure.string :as str]))
 
 (defn- parse-error!

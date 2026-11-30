@@ -12,7 +12,7 @@
   (:require [babashka.fs :as fs]
             [clojure.string :as str]
             [kmet.app.eval.definitions :as defs]
-            [kmet.libs.fs :as kfs]))
+            [kmet.host.fs :as kfs]))
 
 (def header
   "The first line of every library file."

@@ -23,14 +23,14 @@
             [kmet.app.compaction.vcc :as vcc]
             [kmet.app.debug :as debug]
             [kmet.app.retry :as retry]
-            [kmet.libs.concurrent :as concurrent]
+            [kmet.host.concurrent :as concurrent]
             [kmet.app.loop.state :as state]
             [kmet.app.loop.completion :as completion]
             [kmet.app.loop.stages :as loop-stages]
             [kmet.app.session.core :as session]
             [kmet.app.extensions.core :as extensions]
             [kmet.ai.models :as models]
-            [kmet.libs.http :as libs-http]
+            [kmet.net.http :as libs-http]
             [kmet.app.config :as cfg]))
 
 (defn reset-compaction-blocked!

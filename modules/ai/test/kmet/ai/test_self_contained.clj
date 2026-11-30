@@ -1,6 +1,6 @@
 (ns kmet.ai.test-self-contained
   "Guard: every kmet.ai.* namespace must be self-contained — no requires on
-   app, tui, modes, or sibling ai namespaces beyond kmet.libs.*. This is the
+   app, tui, modes, or sibling ai namespaces beyond kmet.host.* / kmet.net.*. This is the
    structural boundary of the provider/auth subsystem (pi: packages/ai is a
    standalone library the agent depends on; the agent never feeds back into
    it)."
@@ -37,10 +37,11 @@
          (filter #(str/starts-with? % "kmet."))
          (remove #(or (= % "kmet.ai")
                       (str/starts-with? % "kmet.ai.")
-                      (str/starts-with? % "kmet.libs."))))))
+                      (str/starts-with? % "kmet.host.")
+                      (str/starts-with? % "kmet.net."))))))
 
 (deftest ai-is-self-contained
   (doseq [f (ai-files)]
     (let [deps (foreign-kmet-requires f)]
       (is (empty? deps)
-          (str f " must only require kmet.libs.*, found: " deps)))))
+          (str f " must only require kmet.host.* and kmet.net.*, found: " deps)))))

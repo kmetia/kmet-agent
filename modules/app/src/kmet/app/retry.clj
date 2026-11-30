@@ -11,7 +11,7 @@
    auto-retry (base-delay-ms * 2^(attempt-1), capped at max-agent-delay-ms)
    and the whole-request deadline's idle-fallback / explicit-disable rule."
   (:require [clojure.string :as str]
-            [kmet.libs.concurrent :as concurrent]))
+            [kmet.host.concurrent :as concurrent]))
 
 ;; ─── Error classification (pi: retry.ts / overflow.ts) ────────────────────
 

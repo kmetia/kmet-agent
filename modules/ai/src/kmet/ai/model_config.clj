@@ -23,7 +23,7 @@
             [clojure.string :as str]
             [babashka.fs :as fs]
             [kmet.ai.auth :as auth]
-            [kmet.libs.edn-store :as eds]))
+            [kmet.host.edn-store :as eds]))
 
 (defonce config-atom (atom {:providers {} :accounts {} :error nil}))
 

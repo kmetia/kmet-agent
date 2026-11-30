@@ -2,7 +2,7 @@
   "MCP HTTP transports: streamable-HTTP (§7.3) and the legacy HTTP+SSE
    binding (§7.4).
 
-   Streamable-HTTP: per-request POST (kmet.libs.http, :as :stream);
+   Streamable-HTTP: per-request POST (kmet.net.http, :as :stream);
    initialize captures Mcp-Session-Id, and later POSTs carry the negotiated
    MCP-Protocol-Version; responses are parsed by content type
    (application/json or text/event-stream). A modern conn sends no session
@@ -25,11 +25,11 @@
   (:require [clojure.core.async :as async]
             [clojure.java.io :as io]
             [clojure.string :as str]
-            [kmet.libs.concurrent :as concurrent]
-            [kmet.libs.http :as http]
-            [kmet.libs.json :as json]
+            [kmet.host.concurrent :as concurrent]
+            [kmet.net.http :as http]
+            [kmet.net.json :as json]
             [kmet.mcp.transport :as transport]
-            [kmet.libs.sse :as sse]))
+            [kmet.net.sse :as sse]))
 
 (def ^:private spawn concurrent/spawn)
 
@@ -420,7 +420,7 @@
 
 (def ^:private timeout-exception-classes
   "JVM exception class names that mean the transport timed out. Classified
-   by name like kmet.libs.http's network-exception-classes, so the check
+   by name like kmet.net.http's network-exception-classes, so the check
    stays portable across hosts."
   #{"HttpTimeoutException" "SocketTimeoutException"})
 

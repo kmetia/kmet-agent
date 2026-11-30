@@ -33,10 +33,10 @@
             [kmet.app.tools.util :as tool-util]
             [kmet.app.tools.write :as write-tool]
             [kmet.app.libs.clj-edit :as clj-edit]
-            [kmet.libs.concurrent :as concurrent]
+            [kmet.host.concurrent :as concurrent]
             [kmet.app.libs.host :as host]
-            [kmet.libs.http :as http]
-            [kmet.libs.process :as kprocess]
+            [kmet.net.http :as http]
+            [kmet.host.process :as kprocess]
             [kmet.srce.core :as srce]
             [rewrite-clj.node :as n]
             [rewrite-clj.parser :as p]
@@ -266,7 +266,7 @@
 (defn- combined-signal
   "The cancel signal a script's inner calls observe: true when the run's
    cancel signal (Escape) fired or the script itself aborted
-   (timeout/output-limit). Read-only (kmet.libs.concurrent/or-signal) — tools
+   (timeout/output-limit). Read-only (kmet.host.concurrent/or-signal) — tools
    poll it (bash's poller kills the process tree), and the bridge checks it
    before a call starts and again after the chain settled, so an aborted
    script's queued calls never run. A normally finished script leaves it
@@ -860,7 +860,7 @@
   "Why NAMESPACE is outside the sandbox's script surface: an excluded kmet or
    host-internal namespace, a host namespace that was not copied when the
    sandbox was built, or a library outside the allowed roots. The removed
-   kmet.libs ports name their replacement."
+   kmet.host/kmet.net ports name their replacement."
   [namespace]
   (let [n (str namespace)]
     (cond
@@ -868,12 +868,13 @@
       "the sandbox has no tools namespace"
       (= n "babashka.nrepl")
       "the sandbox excludes the host's nREPL server namespace"
-      (= n "kmet.libs.json")
-      "the kmet.libs.json port was removed; use the json alias"
-      (= n "kmet.libs.http")
-      "the kmet.libs.http port was removed; use fetch"
-      (str/starts-with? n "kmet.libs.")
-      "the kmet.libs ports were removed"
+      (= n "kmet.net.json")
+      "the kmet.net.json port was removed; use the json alias"
+      (= n "kmet.net.http")
+      "the kmet.net.http port was removed; use fetch"
+      (or (str/starts-with? n "kmet.host.")
+          (str/starts-with? n "kmet.net."))
+      "the kmet.host/kmet.net ports were removed"
       (str/starts-with? n "kmet.")
       "kmet's own namespaces are excluded"
       (or (str/starts-with? n "clojure.")
@@ -1179,7 +1180,7 @@
              :else body))))
 
 (defn fetch-response
-  "Fetch URL through kmet.libs.http. OPTS: :method (default :get), :headers,
+  "Fetch URL through kmet.net.http. OPTS: :method (default :get), :headers,
    :body (a map is JSON-encoded), :as (:string default, or :json), :throw?
    (default false; true throws on HTTP >= 400), :timeout (seconds; default
    120 s), :follow-redirects. A map body gets Content-Type: application/json

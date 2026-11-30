@@ -29,7 +29,7 @@
 ;; Usage: bb fake-oauth-server.bb [port]
 ;; Prints "PORT <n>" on stdout.
 ;; Locate the kmet source tree (the fakes run as bare bb children with no
-;; -cp) so JSON can go through kmet.libs.json like everywhere else. App code
+;; -cp) so JSON can go through kmet.net.json like everywhere else. App code
 ;; lives under modules/<module>/src — there is no repo-root `src`.
 (require '[babashka.fs :as fs]
          '[babashka.classpath :as bcp])
@@ -37,7 +37,7 @@
   (doseq [dir (fs/glob root "modules/*/src")]
     (when (fs/directory? dir)
       (bcp/add-classpath (str dir)))))
-(require '[kmet.libs.json :as json]
+(require '[kmet.net.json :as json]
          '[clojure.string :as str]
          '[clojure.java.io :as io])
 
@@ -238,7 +238,7 @@
                        ;; three round trips, and a host stall (or a wall-clock
                        ;; step, before the monotonic deadline fix) used to
                        ;; abort a healthy flow at 60s. The timeout paths are
-                       ;; unit-tested in kmet.libs.test-oauth.
+                       ;; unit-tested in kmet.net.test-oauth.
                        :expires_in 300}))
 
       :else (http-response 404 "not found"))))

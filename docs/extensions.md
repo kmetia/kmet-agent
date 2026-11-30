@@ -41,7 +41,7 @@ repo layout it uses), and [rpc.md](rpc.md) (extension UI over RPC).
 A `shutdown` that has work to finish asynchronously returns an undelivered
 promise instead of blocking the owner thread: the extension's registrations and
 record still go immediately, and its namespaces and jars are released once the
-promise settles (`kmet.libs.concurrent/after` chains on it).
+promise settles (`kmet.host.concurrent/after` chains on it).
 
 An extension **is** a plugin: the loader mounts the `plugin` var, `:apply`
 receives the extension's ctx and capability map, and everything registered
@@ -232,7 +232,7 @@ underscores, dots → slashes; `.clj` → `.cljc` → `.bb` fallback):
 
 ```clojure
 ;; deps.edn (optional)
-{:deps {cheshire/cheshire {:mvn/version "11.5.3"}}} ;; or just use kmet.libs.json
+{:deps {cheshire/cheshire {:mvn/version "11.5.3"}}} ;; or just use kmet.net.json
 ```
 
 The manifest names the extension's **plugin** — `:plugin`, a qualified var
@@ -414,7 +414,7 @@ not author-visible:
 
 An extension directory may declare its own library dependencies in a
 `deps.edn`; the extension's `ns` form can then require them normally
-(`[clojure.data.json :as json]` or simply `[kmet.libs.json :as json]`). kmet
+(`[clojure.data.json :as json]` or simply `[kmet.net.json :as json]`). kmet
 resolves the declared dependencies — the complete transitive closure — and
 serves them **only to that extension's evaluation context**. The isolation
 rules, the shared namespaces and the host-FFI carve-out are in the contract
@@ -450,23 +450,23 @@ in the contract reference's
 - Libraries babashka implements natively (cheshire, clj-yaml, http-kit,
   selmer, ...) usually cannot be replaced by their raw Maven versions — the
   Java classes are missing or not registered for reflection — and are not
-  in the set; kmet warns when an extension pins one. Use the `kmet.libs.*`
-  seams instead. The `clojure.data.xml` family is not provided either: an
+  in the set; kmet warns when an extension pins one. Use the `kmet.host.*` /
+  `kmet.net.*` seams instead. The `clojure.data.xml` family is not provided either: an
   extension needing it declares a Maven dep, served by Jolt's native
   loader (its Maven copy uses `definline`, which SCI rejects).
 - Single-file extensions (plain `.clj` files, no directory) cannot carry a
   `deps.edn` — they can use the fixed set and the shared libraries, and
   nothing else.
 
-## Outbound HTTP (`kmet.libs.http`)
+## Outbound HTTP (`kmet.net.http`)
 
-All outbound HTTP from an extension goes through `kmet.libs.http` — the
+All outbound HTTP from an extension goes through `kmet.net.http` — the
 single proxy-aware boundary shared by reference with the host. Requiring
 `babashka.http-client` directly fails the load with an actionable error.
 
 ```clojure
 (ns my-ext.main
-  (:require [kmet.libs.http :as http]))
+  (:require [kmet.net.http :as http]))
 
 (http/get "https://api.example.com/status" {:timeout-ms 5000})
 ;; => {:status 200 :headers {...} :body "..."}
@@ -483,19 +483,19 @@ single proxy-aware boundary shared by reference with the host. Requiring
 - Transport failures throw `{:type :transport-error}`; errors carry stable
   retryable message tokens ("network error" for connect/DNS/timeout/RST).
 
-## Background work (`kmet.libs.concurrent/spawn`)
+## Background work (`kmet.host.concurrent/spawn`)
 
 Under the SCI host contexts (bb and the JVM, and a `:sci`-only extension on
 Jolt) extension code runs without `future`/`pmap`/`pcalls` — SCI is a pure
 interpreter with no bundled `Executor`, while `babashka` injects `future`
 only at the host level (`sci/init {:namespaces {'clojure.core {'future …}}}`).
 `kmet` deliberately does **not** forward it; use the whitelisted helper
-`kmet.libs.concurrent/spawn` (the same daemon-`Thread` helper the shipped
+`kmet.host.concurrent/spawn` (the same daemon-`Thread` helper the shipped
 adapters already copied):
 
 ```clojure
 (ns my-ext.main
-  (:require [kmet.libs.concurrent :as concurrent]))
+  (:require [kmet.host.concurrent :as concurrent]))
 
 (concurrent/spawn (fn [] (try (do-work) (catch Throwable _ nil))))
 ;; => Thread (started, daemon=true); exceptions swallowed, interrupt/join via the returned Thread
@@ -511,7 +511,7 @@ adapters already copied):
   convention there rather than an enforced absence (a `:sci` fallback
   context on Jolt has the same absence as bb); the lifecycle reasoning is the
   same, because `unload` still cannot stop work you started. Keep `Thread`
-  use through `kmet.libs.concurrent/spawn` — don't construct `Thread.`
+  use through `kmet.host.concurrent/spawn` — don't construct `Thread.`
   directly in extensions.
 
 ## Building UI

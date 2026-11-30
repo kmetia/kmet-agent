@@ -26,7 +26,7 @@
   (:require [clojure.string :as str]
             [kmet.app.events :as events]
             [kmet.app.extensions.rows :as extension-rows]
-            [kmet.libs.concurrent :as concurrent]
+            [kmet.host.concurrent :as concurrent]
             [kmet.sklop.core :as sklop]
             [kmet.srce.core :as srce]))
 

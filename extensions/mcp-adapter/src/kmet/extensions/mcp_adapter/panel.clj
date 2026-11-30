@@ -11,7 +11,7 @@
    TextDialog — scrollable text output for search/list (the flash is a
    single line). make-prompt-dialog — the OAuth flow's input prompt."
   (:require [clojure.string :as str]
-            [kmet.libs.concurrent :as concurrent]
+            [kmet.host.concurrent :as concurrent]
             [kmet.tui.core :as tui]
             [kmet.tui.keys :as keys]
             [kmet.tui.keybindings :as kb]

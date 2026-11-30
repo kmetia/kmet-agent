@@ -10,7 +10,7 @@
             [kmet.ai.api.openai-responses :as responses]
             [kmet.ai.models :as m]
             [kmet.app.tools.registry :as tools]
-            [kmet.libs.concurrent :as concurrent]
+            [kmet.host.concurrent :as concurrent]
             [kmet.test-utils :as tu]))
 
 ;; ─── Module loads ─────────────────────────────────────────────────────────

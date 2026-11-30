@@ -11,7 +11,7 @@
    line."
   (:require [clojure.string :as str]
             [kmet.app.keybindings :as app-kb]
-            [kmet.libs.process :as process]
+            [kmet.host.process :as process]
             [kmet.tui.hikap :as hiccup]
             [kmet.tui.keybindings :as tui-kb]
             [kmet.tui.theme :as theme]))

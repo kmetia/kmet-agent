@@ -7,7 +7,7 @@
    delivers, so a test can observe the deferred release without racing it; the
    default delivers from a spawned thread."
   (:require [kmet.extension :as ext]
-            [kmet.libs.concurrent :as concurrent]))
+            [kmet.host.concurrent :as concurrent]))
 
 (defn init [api]
   (ext/register-command! api

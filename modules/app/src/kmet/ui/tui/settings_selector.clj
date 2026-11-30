@@ -10,7 +10,7 @@
    base-delay-ms, applied live to the agent), the repeat-loop guard
    (settings.edn :loop-guard — enabled / threshold, plus the thinking
    repeat guard toggle), the HTTP transport row (:platform http-client vs
-   :curl, applied live to kmet.libs.http), and a theme row."
+   :curl, applied live to kmet.net.http), and a theme row."
   (:require [kmet.app.session.runtime :as runtime]
             [kmet.ui.tui.theme-controller :as theme-ctrl]
             [kmet.ai.models :as models]
@@ -22,7 +22,7 @@
             [kmet.ui.tui.model-selector :as model-selector]
             [kmet.ui.tui.theme-submenu :as theme-submenu]
             [kmet.app.config :as cfg]
-            [kmet.libs.http :as http]
+            [kmet.net.http :as http]
             [kmet.tui.terminal-image :as timg]
             [kmet.tui.components.expandable-text :as expandable-text]
             [kmet.hikap.core :as engine]

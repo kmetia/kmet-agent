@@ -5,7 +5,7 @@
    results report \"(no results)\"."
   (:require [babashka.fs :as fs]
             [clojure.string :as str]
-            [kmet.libs.jsonrpc :as jrpc]
+            [kmet.net.jsonrpc :as jrpc]
             [kmet.extensions.lsp-adapter.lsp :as lsp]
             [kmet.extensions.lsp-adapter.runtime :as runtime]))
 

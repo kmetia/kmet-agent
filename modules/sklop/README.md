@@ -44,7 +44,7 @@ Consume it from this repository as a path dependency, next to the kernel:
 
 ```clojure
 {:deps {kmet/srce  {:local/root "/path/to/srce"}
-        kmet/libs  {:local/root "/path/to/kmet-agent/modules/libs"}
+        kmet/host  {:local/root "/path/to/kmet-agent/modules/host"}
         kmet/sklop {:local/root "/path/to/kmet-agent/modules/sklop"}}}
 ```
 

@@ -78,7 +78,7 @@ Real source tree (`parse-string-all` over the kmet tree, warm Jolt cache):
   IO, corpus size or GC.
 - Real-world impact: `rewrite-clj.parser/parse-string-all` is 78% of
   `kmet.app.test-submit-guard`'s Jolt time (3.57 s of 4.56 s) and ~51% of
-  `kmet.libs.test-self-contained` (0.86 s of 1.71 s). The rest of the latter
+  `kmet.test-self-contained` (0.86 s of 1.71 s). The rest of the latter
   is rewrite-clj node traversal, so ~95% of that namespace's Jolt time is
   rewrite-clj.
 - Not a first-run/AOT artifact: the reported Jolt numbers are the second,

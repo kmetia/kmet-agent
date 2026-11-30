@@ -9,7 +9,7 @@
             [kmet.app.session.core :as session]
             [kmet.app.test-eval-support :as support]
             [kmet.app.tools.registry :as tools]
-            [kmet.libs.fs :as kfs]
+            [kmet.host.fs :as kfs]
             [kmet.test-tmp :as test-tmp]))
 
 (defn- write-scoped!

@@ -6,7 +6,7 @@
             [babashka.fs :as fs]
             [kmet.app.config :as cfg]
             [kmet.app.tools.shell :as shell]
-            [kmet.libs.http :as http]
+            [kmet.net.http :as http]
             [kmet.ai.auth :as auth]
             [kmet.test-utils :as tu :refer [slash]]
             [kmet.test-tmp :as test-tmp]))
@@ -486,7 +486,7 @@
 
 (t/deftest test-load-config-applies-http-transport
   ;; load-config is the startup choke point — it applies the merged
-  ;; :http-transport to the runtime knob (kmet.libs.http/set-transport!)
+  ;; :http-transport to the runtime knob (kmet.net.http/set-transport!)
   (try
     (http/set-transport! :curl)
     (cfg/load-config :no-env? true :no-settings? true)

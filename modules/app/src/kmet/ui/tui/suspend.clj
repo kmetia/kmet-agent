@@ -5,7 +5,7 @@
    shell resumes us — the tui-suspend!/tui-resume! pair the external-editor
    flow already uses."
   (:require [kmet.ui.tui.chat-history :as chat-history]
-            [kmet.libs.process :as process]
+            [kmet.host.process :as process]
             [kmet.tui.core :as tui]))
 
 (defn handle-suspend

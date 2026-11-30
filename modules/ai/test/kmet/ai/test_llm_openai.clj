@@ -3,7 +3,7 @@
    copilot headers), and the Codex/Azure responses variants, each with its mock-
    server end-to-end."
   (:require [clojure.test :as t]
-            [kmet.libs.json :as json]
+            [kmet.net.json :as json]
             [clojure.string :as str]
             [babashka.fs :as fs]
             [kmet.ai.auth :as auth]

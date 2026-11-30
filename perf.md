@@ -73,7 +73,7 @@ its per-character loop (slower than the regex itself on a long OSC) for
 `str/index-of`. Styled-line tracker: jolt 40.5 → 4.2 µs, bb 15.8 → 6.8; a
 12k-string exhaustive corpus now pins every scanner against the regex (§20).**
 
-**§21 profiles the markdown tokenizer (`kmet.libs.markdown/parse`) and removes
+**§21 profiles the markdown tokenizer (the former libs `markdown/parse`) and removes
 four costs from the whole-message re-parse: the per-character inline loop now
 chunks plain runs between a stateful matcher's specials, the URL/email gates
 check real candidates instead of first characters, code blocks accumulate
@@ -928,7 +928,7 @@ same-machine A/Bs against the previous commit (`target/watching-ab.clj`,
 ## 15. SSE streaming CPU (2026-10-10, phone, `jolt v0.8.20-15-g1c6da859`, bb 1.13.225)
 
 The "Jolt burns a core while streaming" report was kmet's own reader, not the
-host: `kmet.libs.sse/make-idle-reader` handed the stream across a
+host: `kmet.net.sse/make-idle-reader` handed the stream across a
 `LinkedBlockingQueue` **one byte at a time**, so a 1 KB/s response paid ~1000
 park/wake cycles per second. A parked handoff measures ~0.045 ticks/item on
 jolt and ~0.035 on bb (1000 items 3 ms apart, `LinkedBlockingQueue` +
@@ -979,7 +979,7 @@ v0.8.21 closed the two perf tickets §14/§15 filed upstream —
 the modeled class hierarchy, [PR #1302](https://github.com/jolt-lang/jolt/pull/1302))
 and [#1303](https://github.com/jolt-lang/jolt/issues/1303) (a timed `poll`
 on a non-empty `LinkedBlockingQueue`, [PR #1305](https://github.com/jolt-lang/jolt/pull/1305))
-— and kmet dropped the companion work (aedfae90: `kmet.libs.sse`'s
+— and kmet dropped the companion work (aedfae90: `kmet.net.sse`'s
 untimed-poll-first, the reakt comments' stale cost claims). This section
 re-runs the affected harnesses on the same Termux/aarch64 phone (`jolt
 v0.8.21`, `bb` 1.13.225) and records what moved. Method and caveats are
@@ -1482,7 +1482,7 @@ precedent).
 `md/parse` is the whole-message re-parse §6.3 has carried since the first
 profiles (assistant text and thinking re-parse per streamed delta and theme
 switch), and the inline tokenizer was still a per-character loop. This pass
-profiled `kmet.libs.markdown` itself and removed four independent costs,
+profiled the former libs markdown tokenizer itself and removed four independent costs,
 all output-identical. A/B probe: `target/mdbench/final_ab.clj` against a
 frozen copy of HEAD's parser (`mdbench.orig-markdown`), same process,
 alternating rounds, medians:
@@ -1589,7 +1589,7 @@ copy stays as the reference: ~780,000 random/fragment strings on bb and
 ~220,000 on jolt across eight seeds (the final code was re-checked with
 seeds 3/5/11/42/99, hard strings to 300 chars) produce equal ASTs
 (0 mismatches), and the existing 74
-`kmet.libs.test-markdown` tests pass on both hosts (145 assertions, run
+the former libs markdown tests pass on both hosts (145 assertions, run
 directly under jolt's `clojure.test`). Three tests pin the cases the fuzz
 exercised: an email starting after a marker char (`~~user@example.com`),
 multiple emails per line, and case-insensitive/mid-word URL schemes.

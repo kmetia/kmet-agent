@@ -7,7 +7,7 @@
    ~/.pi/agent/keybindings.json) and are loaded by create-agent-keybindings-manager."
   (:require [babashka.fs :as fs]
             [kmet.app.config :as cfg]
-            [kmet.libs.edn-store :as eds]))
+            [kmet.host.edn-store :as eds]))
 
 ;; ─── App keybinding definitions ──────────────────────────────────────────
 ;; Extends the TUI definitions with agent-specific actions.

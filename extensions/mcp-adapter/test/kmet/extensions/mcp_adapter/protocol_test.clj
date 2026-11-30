@@ -7,8 +7,8 @@
             [clojure.java.io :as io]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
-            [kmet.libs.http :as http]
-            [kmet.libs.json :as json]
+            [kmet.net.http :as http]
+            [kmet.net.json :as json]
             [kmet.extensions.mcp-adapter.test-util :as tu]))
 
 (def ^:private modern-version "2026-07-28")

@@ -4,7 +4,7 @@
             [kmet.ai.api.sse :as sse]
             [kmet.ai.api.shared :as shared]
             [kmet.ai.hash :as hash]
-            [kmet.libs.json :as json]))
+            [kmet.net.json :as json]))
 
 (t/deftest test-parse-openai-event-done
   (t/is (= [{:type :done :stop-reason :stop}]

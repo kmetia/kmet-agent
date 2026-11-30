@@ -26,7 +26,7 @@
             [kmet.extensions.mcp-adapter.setup :as setup]
             [kmet.extension :as ext]
             [kmet.srce.core :as srce]
-            [kmet.libs.concurrent :as concurrent]
+            [kmet.host.concurrent :as concurrent]
             [kmet.mcp.client :as mcp]
             [kmet.mcp.transport :as transport]
             [kmet.tui.theme :as theme]))
@@ -243,8 +243,9 @@
 
 (defn- log-debug!
   "Best-effort opt-in debug logging. kmet.agent.debug is not part of the shared
-   extension context (only kmet.extension, kmet.tui.*, kmet.app.libs.* and
-   kmet.libs.* are injected there), so resolve it at runtime the way the review
+   extension context (only kmet.extension, kmet.tui.*, kmet.app.libs.*,
+   kmet.host.* and kmet.net.* are injected there), so resolve it at runtime the
+   way the review
    extension does, and stay silent where it is unreachable."
   [& parts]
   (try

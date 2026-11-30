@@ -4,7 +4,7 @@
    spawn — so a fresh cached state drives each assertion."
   (:require [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
-            [kmet.libs.concurrent :as concurrent]
+            [kmet.host.concurrent :as concurrent]
             [kmet.extensions.mcp-adapter.status :as status]
             [kmet.extensions.mcp-adapter.test-util :as tu]))
 

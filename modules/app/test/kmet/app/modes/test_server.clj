@@ -18,7 +18,7 @@
             [kmet.app.modes.server :as server-mode]
             [kmet.app.session.core :as session]
             [kmet.app.test-support :as support :refer [with-mode-run]]
-            [kmet.libs.concurrent :as concurrent]
+            [kmet.host.concurrent :as concurrent]
             [kmet.test-tmp :as test-tmp])
   (:import [java.net InetSocketAddress Socket]
            [java.net StandardProtocolFamily UnixDomainSocketAddress]

@@ -8,7 +8,7 @@
             [clojure.test :as t :refer [testing]]
             [clojure.edn :as edn]
             [babashka.fs :as fs]
-            [kmet.libs.http :as http]
+            [kmet.net.http :as http]
             [kmet.ai.auth :as auth]
             [kmet.app.commands :as commands]
             [kmet.ui.tui.dock :as dock]
@@ -21,7 +21,7 @@
             [kmet.ui.tui.interactive.builtins :as builtins]
             [kmet.ui.tui.interactive.auth :as interactive-auth]
             [kmet.test-utils :as tu]
-            [kmet.libs.concurrent :as concurrent]
+            [kmet.host.concurrent :as concurrent]
             [kmet.test-tmp :as test-tmp]))
 
 ;; The /login tests install the interactive builtins on the app tree; clear

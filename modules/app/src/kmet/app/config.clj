@@ -7,8 +7,8 @@
             [kmet.ai.auth :as auth]
             [kmet.app.config-schema :as config-schema]
             [kmet.app.debug :as debug]
-            [kmet.libs.http :as http]
-            [kmet.libs.edn-store :as eds]))
+            [kmet.net.http :as http]
+            [kmet.host.edn-store :as eds]))
 
 ;; ─── Defaults ───────────────────────────────────────────────────────────────
 
@@ -385,7 +385,7 @@
    only the given field is merged into the current file content, nested keys
    merged leaf-wise). PATH is a key path (e.g. [:thinking-mode]); only
    that leaf is merged, so unrelated keys survive. Delegates to
-   kmet.libs.edn-settings/save-edn-setting!."
+   kmet.host.edn-store/save-edn-setting!."
   [path value]
   (eds/save-edn-setting! (global-settings-path) path value))
 
@@ -430,7 +430,7 @@
    :project (:resources (read-project-settings-map))})
 
 (defn get-http-transport
-  "Outbound HTTP transport mode (see kmet.libs.http/set-transport!):
+  "Outbound HTTP transport mode (see kmet.net.http/set-transport!):
    :platform (default) — babashka.http-client where possible, curl
    fallback when proxy type requires it (SOCKS/https-scheme); :curl — every
    request through curl. Invalid values fall back to :platform."

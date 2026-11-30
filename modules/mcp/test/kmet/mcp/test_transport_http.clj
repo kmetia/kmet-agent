@@ -8,7 +8,7 @@
             [clojure.java.io :as io]
             [clojure.string :as str]
             [clojure.test :as t :refer [deftest is testing]]
-            [kmet.libs.json :as json]
+            [kmet.net.json :as json]
             [kmet.mcp.transport :as transport]
             [kmet.mcp.transport.http :as http]))
 

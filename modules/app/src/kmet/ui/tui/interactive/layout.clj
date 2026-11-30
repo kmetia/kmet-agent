@@ -3,7 +3,7 @@
    handler and build-layout's widget tree, session wiring, and input
    listeners."
   (:require [kmet.app.debug :as debug]
-            [kmet.libs.concurrent :as concurrent]
+            [kmet.host.concurrent :as concurrent]
             [kmet.app.config :as cfg]
             [kmet.tui.core :as tui]
             [kmet.tui.hikap :as hiccup]

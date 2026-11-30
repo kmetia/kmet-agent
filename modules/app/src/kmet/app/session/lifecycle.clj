@@ -28,7 +28,7 @@
    [kmet.app.session.core :as session]
    [kmet.app.session.runtime :as runtime]
    [kmet.app.skills :as skills]
-   [kmet.libs.concurrent :as concurrent]))
+   [kmet.host.concurrent :as concurrent]))
 
 (defn- refresh-prompt-cwd!
   "Point the system prompt's <cwd> section at CWD (the

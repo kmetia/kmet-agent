@@ -6,7 +6,7 @@
             [clojure.test :as t]
             [kmet.app.test-eval-support :as support]
             [kmet.app.tools.registry :as tools]
-            [kmet.libs.concurrent :as concurrent]))
+            [kmet.host.concurrent :as concurrent]))
 
 (defn- register!
   [env id sources-fn]
@@ -97,7 +97,7 @@
     (register! env :bad-macro (fn [_] {:macros {'user {'nope (fn [_ _] nil)}}}))
     (register! env :bad-key (fn [_] {:ns {'eval {'library 1}}}))
     (register! env :bad-fixed (fn [_] {:ns {'tools {'call 1}}}))
-    (register! env :bad-http (fn [_] {:ns {'kmet.libs.http {'get 1}}}))
+    (register! env :bad-http (fn [_] {:ns {'kmet.net.http {'get 1}}}))
     (register! env :bad-command (fn [_] {:commands {:list {:run (fn [_] nil)}}}))
     (register! env :bad-move (fn [_] {:commands {:move {:run (fn [_] nil)}}}))
     (register! env :bad-describe

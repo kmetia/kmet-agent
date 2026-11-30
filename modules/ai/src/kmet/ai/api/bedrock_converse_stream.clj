@@ -1,13 +1,13 @@
 (ns kmet.ai.api.bedrock-converse-stream
   "AWS Bedrock ConverseStream wire API (pi: api/bedrock-converse-stream.ts)."
   (:require
-   [kmet.libs.json :as json]
+   [kmet.net.json :as json]
    [kmet.ai.http :as ai-http]
    [kmet.ai.api.sse :as sse]
    [clojure.string :as str]
    [kmet.ai.aws-sigv4 :as aws-sigv4]
    [kmet.ai.constrained-sampling :as cs]
-   [kmet.libs.http :refer [transport-error-message]]
+   [kmet.net.http :refer [transport-error-message]]
    [kmet.ai.message :refer [content-text image-block?]]
    [kmet.ai.models :refer [clamp-reasoning thinking-budgets]]
    [kmet.ai.api.shared :refer [anthropic-adaptive-effort getenv min-answer-tokens on-payload request-headers responses-events-handler effective-total-timeout-ms headers-timeout-ms]]))

@@ -7,7 +7,7 @@
    [kmet.ai.attribution :as attribution]
    [kmet.ai.auth :as auth]
    [kmet.ai.config-value :as dynamic-value]
-   [kmet.libs.json :as json]
+   [kmet.net.json :as json]
    [kmet.ai.message :as message]
    [kmet.ai.models :as models]
    [kmet.ai.usage :as usage]
@@ -31,7 +31,7 @@
     payload))
 
 ;; ─── Transport error classification ───────────────────────────────────────
-;; Moved into kmet.libs.http (the single HTTP boundary owns the transport
+;; Moved into kmet.net.http (the single HTTP boundary owns the transport
 ;; error contract); re-exported here so every caller gets the stable
 ;; retryable error tokens regardless of transport.
 

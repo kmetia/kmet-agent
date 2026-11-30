@@ -1,6 +1,6 @@
 (ns kmet.extensions.tree-sitter.grammars-test
   (:require [babashka.fs :as fs]
-            [kmet.libs.json :as json]
+            [kmet.net.json :as json]
             [clojure.string :as str]
             [clojure.test :refer [are deftest is testing]]
             [kmet.extensions.tree-sitter.fetch :as fetch]

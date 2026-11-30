@@ -23,7 +23,7 @@
             [kmet.ai.models :as m]
             [kmet.ai.auth :as auth]
             [kmet.app.loop.state :as loop-state]
-            [kmet.libs.http :as http]
+            [kmet.net.http :as http]
             [kmet.tui.terminal-image :as timg]
             [kmet.app.session.core :as session]
             [kmet.app.session.export :as session-export]

@@ -9,7 +9,7 @@
             [kmet.ai.auth :as auth]
             [kmet.ai.image-model-gen :as gen-image-models]
             [kmet.ai.image-models :as im]
-            [kmet.libs.http :as http]
+            [kmet.net.http :as http]
             [kmet.test-tmp :as test-tmp]))
 
 (defn- validate-committed!

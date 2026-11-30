@@ -88,7 +88,7 @@ never ship.
   body), namespaced `kmet.extensions.<name>` (the file's stem). They cannot
   carry a `deps.edn`, so they may only use `kmet.extension`, `kmet.srce.core`
   plus the shared
-  `kmet.tui.*` / `kmet.app.libs.*` / `kmet.libs.*` library layers,
+  `kmet.tui.*` / `kmet.app.libs.*` / `kmet.host.*` / `kmet.net.*` library layers,
   the shared renderer
   namespaces (`kmet.ui.tui.tool-renderers`, `kmet.ui.tui.key-hint`,
   `kmet.app.keybindings`),

@@ -2,7 +2,7 @@
   "Project test gates: run test suites and return findings by category."
   (:require [babashka.process :as p]
             [clojure.string :as str]
-            [kmet.libs.process :as process]))
+            [kmet.host.process :as process]))
 
 (defn- gate*
   "Run project test gates and return every finding grouped by category.

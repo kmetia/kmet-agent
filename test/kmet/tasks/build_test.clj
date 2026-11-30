@@ -194,7 +194,7 @@
         (fs/delete-tree src)))))
 
 (deftest ^:bb-only version-is-the-artifact-form-of-the-checkout-version
-  ;; the rule (and its describe shapes) is kmet.libs.test-version's; the
+  ;; the rule (and its describe shapes) is kmet.test-version's; the
   ;; packager names artifacts with its v-stripped form
   (with-redefs [version-lib/checkout-version (constantly "v1.2.3-4-gabc1234")]
     (is (= "1.2.3-4-gabc1234" (build/version))))
@@ -281,7 +281,8 @@
                               (enumeration-seq (.entries zf))))]
         (is (contains? entries "kmet/app/core.clj"))
         (is (not-any? #(str/starts-with? % "kmet/tasks/") entries))
-        (is (not-any? #(str/starts-with? % "kmet/libs/test_") entries))
+        (is (not-any? #(or (str/starts-with? % "kmet/host/test_")
+                           (str/starts-with? % "kmet/net/test_")) entries))
         (is (not-any? #(str/starts-with? % "kmet/test_") entries))
         (is (not (contains? entries "kmet/tasks/test_main.clj")))))))
 

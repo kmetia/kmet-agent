@@ -7,7 +7,7 @@
   (:require [clojure.test :as t :refer [deftest is testing]]
             [kmet.ui.tui.chat-history :as chat-history]
             [kmet.ui.tui.suspend :as suspend]
-            [kmet.libs.process :as process]
+            [kmet.host.process :as process]
             [kmet.tui.core :as tui]))
 
 (deftest test-suspend-releases-the-terminal-around-the-stop

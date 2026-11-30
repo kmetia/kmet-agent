@@ -40,7 +40,7 @@
             [clojure.string :as str]
             [kmet.tasks.changed :as changed]
             [kmet.tasks.modules :as modules]
-            [kmet.libs.json :as json]))
+            [kmet.net.json :as json]))
 
 ;; ─── reader views ─────────────────────────────────────────────────────────
 

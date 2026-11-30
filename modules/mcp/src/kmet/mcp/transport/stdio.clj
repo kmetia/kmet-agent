@@ -1,5 +1,5 @@
 (ns kmet.mcp.transport.stdio
-  "MCP stdio transport (§7.2) on top of kmet.libs.jsonrpc. The shared
+  "MCP stdio transport (§7.2) on top of kmet.net.jsonrpc. The shared
    JSON-RPC session owns the wire — line-delimited framing, id allocation,
    pending responses, server-request replies and the stderr tail — and this
    namespace adds only MCP policy and process management:
@@ -22,10 +22,10 @@
    streamable-HTTP transport delivers them on the response thread, so
    handlers must not block — the extension's list_changed resync spawns)."
   (:require [clojure.string :as str]
-            [kmet.libs.concurrent :as concurrent]
-            [kmet.libs.jsonrpc :as jrpc]
+            [kmet.host.concurrent :as concurrent]
+            [kmet.net.jsonrpc :as jrpc]
             [kmet.mcp.transport :as transport]
-            [kmet.libs.process :as process]))
+            [kmet.host.process :as process]))
 
 ;; ─── MCP policy ───────────────────────────────────────────────────────────
 

@@ -20,7 +20,7 @@
 ;; the classpath. Global namespaces the extension may touch — kmet.extension
 ;; (the contract), clojure.*, babashka.*, the host FFI (babashka.ffi or
 ;; jolt.ffi), and the shared library layers
-;; kmet.tui.* (pi: @earendil-works/pi-tui), kmet.libs.* (generic
+;; kmet.tui.* (pi: @earendil-works/pi-tui), kmet.host.*, kmet.net.* (generic
 ;; self-contained utilities), kmet.mcp.* (the MCP client) and the
 ;; kmet.reakt.*/kmet.hikap.* framework modules — are injected as shared
 ;; references, never re-evaluated, so
@@ -96,7 +96,7 @@
    clj-commons/clj-yaml (flatland defrecord over a protocol), http-kit
    (unregistered org.httpkit classes), selmer (java.sql.Time). Extensions
    should omit them from deps.edn and use the bundled copy — JSON, YAML and
-   HTTP have the kmet.libs.json/yaml/http seams. Plain Maven libs bb happens
+   HTTP have the kmet.net.json/yaml/http seams. Plain Maven libs bb happens
    to preload whose copies run fine, and libs injected as bundled ports
    under clojure.*/rewrite-clj/edamame (shared-namespace? handles those, see
    bundled-artifacts for the closure exclusion), are deliberately not
@@ -245,10 +245,12 @@
 
 (def ^:private libs-library-namespaces
   "The shared library layer whitelisted into extension contexts: the
-   app-owned kmet.app.libs.* helpers, the generic kmet.libs.* helpers and the
+   app-owned `kmet.app.libs.*` helpers, the generic `kmet.host.*` and
+   `kmet.net.*` helpers and the
    kmet.reakt.*/kmet.hikap.* framework modules they compose. Every namespace
-   is self-contained (kmet.libs.test-self-contained enforces kmet.libs.* and
-   kmet.app.libs.*; the frameworks likewise require only lower-ranked code),
+   is self-contained (`kmet.test-self-contained` enforces `kmet.host.*`,
+   `kmet.net.*` and `kmet.app.libs.*`; the frameworks likewise require only
+   lower-ranked code),
    so the whole layer is whitelisted. Required once here
    so they exist when a per-extension context is built — injection is by
    reference, never re-evaluated, so any protocols they define keep their
@@ -264,17 +266,17 @@
     kmet.app.libs.path
     kmet.app.libs.ranking
     kmet.app.libs.text
-    kmet.libs.concurrent
-    kmet.libs.jwt
-    kmet.libs.edn-store
-    kmet.libs.fs
-    kmet.libs.http
-    kmet.libs.json
-    kmet.libs.jsonrpc
-    kmet.libs.oauth
-    kmet.libs.process
-    kmet.libs.sse
-    ;; the framework modules the libs compose
+    kmet.host.concurrent
+    kmet.net.jwt
+    kmet.host.edn-store
+    kmet.host.fs
+    kmet.net.http
+    kmet.net.json
+    kmet.net.jsonrpc
+    kmet.net.oauth
+    kmet.host.process
+    kmet.net.sse
+    ;; the framework modules they compose
     kmet.reakt.core
     kmet.reakt.weak
     kmet.hikap.alias
@@ -283,8 +285,8 @@
 
 (def ^:private mcp-library-namespaces
   "The MCP client module's namespaces shared with extension contexts. The
-   module is a rank-1 layer above libs; the mcp-adapter extension consumes it
-   through the same shared-library allowlist as kmet.libs.*. Required once
+   module is a rank-2 layer above host/net; the mcp-adapter extension consumes it
+   through the same shared-library allowlist as kmet.host.*, kmet.net.*. Required once
    here so they exist when a per-extension context is built; the drift guard
    in kmet.app.extensions.test-libs keeps this list and the source tree in
    sync."
@@ -524,11 +526,11 @@
 
 (def ^:private library-layer-roots
   "The namespace roots of the shared library layers: the app-owned
-   kmet.app.libs.* helpers extensions also need, the generic kmet.libs.*
-   helpers, the kmet.mcp.* client module and the framework modules they
+   kmet.app.libs.* helpers extensions also need, the generic `kmet.host.*`
+   and `kmet.net.*` helpers, the kmet.mcp.* client module and the framework modules they
    compose — kmet.reakt.* (the reactive engine) and kmet.hikap.* (the hiccup
    engine). Each is a self-contained whole, so the root prefix is the rule."
-  ["kmet.app.libs." "kmet.libs." "kmet.mcp." "kmet.reakt." "kmet.hikap."])
+  ["kmet.app.libs." "kmet.host." "kmet.net." "kmet.mcp." "kmet.reakt." "kmet.hikap."])
 
 (defn- library-layer?
   "Is namespace name N in one of the shared library layers? (see tui-layer?)"
@@ -605,7 +607,7 @@
    shared-context): kmet.extension (the contract), the clojure.*/babashka.*
    builtins (incl. slurp/spit, which SCI's builtin clojure.core lacks but
    bb's env has), and the shared library layers kmet.tui.* and the
-   kmet.libs.* / kmet.mcp.* / kmet.reakt.* / kmet.hikap.* stack.
+   kmet.host.* / kmet.net.* / kmet.mcp.* / kmet.reakt.* / kmet.hikap.* stack.
    The loader (kmet.loader.*) lives outside this tree — host machinery,
    deliberately not extension-visible. clojure.java.io/resource is the host
    lookup here; an extension's artifact-scoped resource fn is merged onto
@@ -886,7 +888,7 @@
    (OWNS-NS?, a
    path-derived predicate — those resolve regardless of their prefix),
    or requires babashka.http-client directly (outbound HTTP must
-   go through kmet.libs.http). Without this the error would be silent:
+   go through kmet.net.http). Without this the error would be silent:
    sci's require machinery NPEs on a load-fn failure and swallows the
    original exception."
   [ext-name ns-form tui-namespaces libs-namespaces owns-ns?]
@@ -947,7 +949,7 @@
           (throw (ex-info
                   (str "Extension " ext-name " requires " lib
                        " — not part of the shared library layers"
-                       " (kmet.libs.*, kmet.mcp.*, kmet.reakt.*, kmet.hikap.*)")
+                       " (kmet.host.*, kmet.net.*, kmet.mcp.*, kmet.reakt.*, kmet.hikap.*)")
                   {:extension ext-name :ns lib})))
 
         ;; the srce kernel is shared by reference (its public entry point
@@ -957,11 +959,11 @@
         nil
 
         ;; direct outbound HTTP is not available to extensions — the
-        ;; proxy-aware kmet.libs.http boundary is shared by reference
+        ;; proxy-aware kmet.net.http boundary is shared by reference
         (= s "babashka.http-client")
         (throw (ex-info
                 (str "Extension " ext-name " requires babashka.http-client"
-                     " — extensions must use kmet.libs.http (the proxy-aware"
+                     " — extensions must use kmet.net.http (the proxy-aware"
                      " outbound-HTTP boundary) instead")
                 {:extension ext-name :ns lib}))
 
@@ -970,7 +972,7 @@
         (throw (ex-info
                 (str "Extension " ext-name " requires " lib
                      " — extensions may depend only on kmet.extension, kmet.tui.*,"
-                     " kmet.app.libs.*, kmet.libs.*, kmet.mcp.*, kmet.reakt.*,"
+                     " kmet.app.libs.*, kmet.host.*, kmet.net.*, kmet.mcp.*, kmet.reakt.*,"
                      " kmet.hikap.* and kmet.srce.core")
                 {:extension ext-name :ns lib}))))))
 
@@ -985,7 +987,7 @@
 
 (defn- shared-libs-namespaces
   "The set of loaded namespace symbols in the shared library layers
-   (kmet.app.libs.*, kmet.libs.*, kmet.mcp.*, kmet.reakt.*, kmet.hikap.* —
+   (kmet.app.libs.*, kmet.host.*, kmet.net.*, kmet.mcp.*, kmet.reakt.*, kmet.hikap.* —
    what the context injection shares with extensions)."
   []
   (set (keep (fn [ns-obj]
@@ -1209,14 +1211,14 @@
 
                   (library-layer? (str ns-sym))
                   (str "Extension " ext-name " requires " ns-sym
-                       " — the shared library layers (kmet.app.libs.*, kmet.libs.*,"
+                       " — the shared library layers (kmet.app.libs.*, kmet.host.*, kmet.net.*,"
                        " kmet.mcp.*, kmet.reakt.*, kmet.hikap.*) are shared by"
                        " reference and were not loaded when this context was built")
 
                   (str/starts-with? (str ns-sym) "kmet.")
                   (str "Extension " ext-name " requires " ns-sym
                        " — extensions may depend only on kmet.extension, kmet.tui.*,"
-                       " kmet.app.libs.*, kmet.libs.*, kmet.mcp.*, kmet.reakt.*,"
+                       " kmet.app.libs.*, kmet.host.*, kmet.net.*, kmet.mcp.*, kmet.reakt.*,"
                        " kmet.hikap.* and kmet.srce.core")
 
                   :else
@@ -1638,7 +1640,7 @@
   "Build the isolated loader for one extension on the selected backend
    (LOADER-KIND :sci/:jolt — see select-loader-kind). Both backends get the
    same contract (the contract namespace + builtins + kmet.tui.* and the
-   kmet.libs.*/kmet.mcp.*/kmet.reakt.*/kmet.hikap.* layers; the loader itself
+   kmet.host.*/kmet.net.*/kmet.mcp.*/kmet.reakt.*/kmet.hikap.* layers; the loader itself
    deliberately excluded) and the same extension sources
    and dep closure — they differ in what that means: injected namespace maps
    and a source provider under SCI, the filtered host root and real source

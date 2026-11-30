@@ -666,7 +666,7 @@
         (t/is (some? (:error result)))
         (t/is (str/includes? (:error result)
                              (str "may depend only on kmet.extension, kmet.tui.*,"
-                                  " kmet.app.libs.*, kmet.libs.*, kmet.mcp.*,"
+                                  " kmet.app.libs.*, kmet.host.*, kmet.net.*, kmet.mcp.*,"
                                   " kmet.reakt.*, kmet.hikap.* and kmet.srce.core")))))
     (testing "the loader is host machinery — not shared, not requireable"
       (let [result (load "loader-ns"
@@ -693,15 +693,15 @@
         (t/is (str/includes? (:error result)
                              "not part of the kmet.tui.* library shared with extensions"))))
     (testing "a shared-library typo is rejected (sci would NPE silently)"
-      (let [result (load "lib-typo" "(ns bad-lib-typo (:require [kmet.libs.hashh :as h]))\n(defn init [api] nil)\n")]
+      (let [result (load "lib-typo" "(ns bad-lib-typo (:require [kmet.host.hashh :as h]))\n(defn init [api] nil)\n")]
         (t/is (some? (:error result)))
         (t/is (str/includes? (:error result)
                              "not part of the shared library layers"))))
     (testing "valid kmet.tui.* requires load and share the real library"
       (let [result (load "tui" "(ns good-tui\n  (:require [kmet.tui.components.text :as text]\n            [kmet.tui.protocols :as protocols]))\n(defn init [api]\n  (let [c (text/make-text \"hi\")]\n    (when-not (vector? (protocols/render c 20))\n      (throw (ex-info \"render failed\" {})))))\n")]
         (t/is (nil? (:error result)) (str "loaded: " (:error result)))))
-    (testing "valid kmet.libs.* requires load and share the real library"
-      (let [result (load "lib" "(ns good-lib\n  (:require [kmet.app.libs.host :as host]\n            [kmet.libs.json :as json]))\n(defn init [api]\n  (let [s (host/runtime-name)]\n    (when-not (string? s)\n      (throw (ex-info \"host failed\" {})))))\n")]
+    (testing "valid kmet.host.*, kmet.net.* requires load and share the real library"
+      (let [result (load "lib" "(ns good-lib\n  (:require [kmet.app.libs.host :as host]\n            [kmet.net.json :as json]))\n(defn init [api]\n  (let [s (host/runtime-name)]\n    (when-not (string? s)\n      (throw (ex-info \"host failed\" {})))))\n")]
         (t/is (nil? (:error result)) (str "loaded: " (:error result)))))
     (testing "kmet.app.libs.archive loads from SCI and extracts zips (no ZipFile interop in extensions)"
       (let [dir (test-tmp/temp-dir! "test-ext-archive-")
@@ -724,13 +724,13 @@
     (testing "the whitelisted built-in renderer namespace loads and shares direct vars"
       (let [result (load "renderer" "(ns good-renderer\n  (:require [kmet.ui.tui.tool-renderers :as renderers]))\n(defn init [_api]\n  (when-not (fn? renderers/render-edit-call)\n    (throw (ex-info \"renderer failed\" {}))))\n")]
         (t/is (nil? (:error result)) (str "loaded: " (:error result)))))
-    (testing "kmet.libs.http loads and works from SCI (the outbound-HTTP boundary)"
-      (let [result (load "http-lib" "(ns good-http-lib\n  (:require [kmet.libs.http :as http]))\n(defn init [api]\n  (when-not (fn? http/request)\n    (throw (ex-info \"http failed\" {}))))\n")]
+    (testing "kmet.net.http loads and works from SCI (the outbound-HTTP boundary)"
+      (let [result (load "http-lib" "(ns good-http-lib\n  (:require [kmet.net.http :as http]))\n(defn init [api]\n  (when-not (fn? http/request)\n    (throw (ex-info \"http failed\" {}))))\n")]
         (t/is (nil? (:error result)) (str "loaded: " (:error result)))))
     (testing "direct babashka.http-client requires are rejected with an actionable error"
       (let [result (load "http-direct" "(ns bad-http-direct\n  (:require [babashka.http-client :as http]))\n(defn init [api] nil)\n")]
         (t/is (some? (:error result)))
-        (t/is (str/includes? (:error result) "kmet.libs.http")
+        (t/is (str/includes? (:error result) "kmet.net.http")
               "the rejection names the proxy-aware boundary")))
     (testing "the host FFI namespace is shared (babashka.ffi / jolt.ffi)"
       (@#'ext-context/host-requires!)

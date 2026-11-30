@@ -1,0 +1,6 @@
+{:paths ["src" "test"]
+ ;; Rank 0: the portable host floor — time/queue primitives, durable file
+ ;; writes, the EDN store and process-tree management. It requires no sibling
+ ;; module and no network library; net and everything above sit on it.
+ :deps {babashka/fs {:mvn/version "0.5.34"}
+        babashka/process {:mvn/version "0.6.25"}}}

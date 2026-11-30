@@ -1,9 +1,9 @@
 (ns kmet.mcp.test-transport-stdio
-  "The stdio transport is MCP policy over kmet.libs.jsonrpc: these tests
+  "The stdio transport is MCP policy over kmet.net.jsonrpc: these tests
    pin the policy (ping replies, progress routing, error translation) and
    one ^:slow end-to-end run against a real subprocess."
   (:require [clojure.test :as t :refer [deftest is testing]]
-            [kmet.libs.jsonrpc :as jrpc]
+            [kmet.net.jsonrpc :as jrpc]
             [kmet.mcp.client :as mcp]
             [kmet.mcp.transport :as transport]
             [kmet.mcp.transport.stdio :as stdio]))
@@ -81,7 +81,7 @@
   (let [conn {:stderr-tail (atom ["bad interpreter"])}]
     (testing "timeout"
       (let [e (translate-exception conn
-                                   (ex-info "timed out" {:type :kmet.libs.jsonrpc/timeout
+                                   (ex-info "timed out" {:type :kmet.net.jsonrpc/timeout
                                                          :id 9 :method "tools/call"})
                                    "tools/call" 120000)]
         (is (= :mcp-error (:type (ex-data e))))
@@ -90,7 +90,7 @@
     (testing "server error"
       (let [e (translate-exception conn
                                    (ex-info "jsonrpc error"
-                                            {:type :kmet.libs.jsonrpc/request-error
+                                            {:type :kmet.net.jsonrpc/request-error
                                              :error {:code -32000 :message "nope"}})
                                    "tools/call" 1000)]
         (is (= "MCP error -32000: nope" (ex-message e)))
@@ -98,7 +98,7 @@
         (is (= "nope" (:message (ex-data e))))))
     (testing "transport death carries the stderr tail"
       (let [e (translate-exception conn
-                                   (ex-info "dead" {:type :kmet.libs.jsonrpc/transport-dead})
+                                   (ex-info "dead" {:type :kmet.net.jsonrpc/transport-dead})
                                    "tools/call" 1000)]
         (is (= :mcp-error (:type (ex-data e))))
         (is (re-find #"process exited while waiting for tools/call" (ex-message e)))
@@ -117,7 +117,7 @@
           e (with-redefs [jrpc/notify! (fn [_ method params]
                                          (swap! sent conj [method params]))]
               (translate-exception conn
-                                   (ex-info "timed out" {:type :kmet.libs.jsonrpc/timeout
+                                   (ex-info "timed out" {:type :kmet.net.jsonrpc/timeout
                                                          :id 7 :method "tools/call"})
                                    "tools/call" 300))]
       (is (= [["notifications/cancelled" {:requestId 7
@@ -132,7 +132,7 @@
       (with-redefs [jrpc/notify! (fn [_ method params]
                                    (swap! sent conj [method params]))]
         (translate-exception conn
-                             (ex-info "timed out" {:type :kmet.libs.jsonrpc/timeout
+                             (ex-info "timed out" {:type :kmet.net.jsonrpc/timeout
                                                    :id 8 :method "tools/call"})
                              "tools/call" 300))
       (is (= [["notifications/cancelled"
@@ -269,7 +269,7 @@
                                  (swap! sent conj [method params]))]
       (let [e (translate-exception conn
                                    (ex-info "cancelled"
-                                            {:type :kmet.libs.jsonrpc/cancelled
+                                            {:type :kmet.net.jsonrpc/cancelled
                                              :id 9 :method "tools/call"})
                                    "tools/call" 1000)]
         (is (= :mcp-error (:type (ex-data e))))
@@ -280,7 +280,7 @@
         (reset! sent [])
         (let [e (translate-exception conn
                                      (ex-info "cancelled"
-                                              {:type :kmet.libs.jsonrpc/cancelled
+                                              {:type :kmet.net.jsonrpc/cancelled
                                                :method "tools/call"})
                                      "tools/call" 1000)]
           (is (true? (:cancelled (ex-data e))))

@@ -1,5 +1,6 @@
 {:paths ["src" "test" "../../test"
-         "../../modules/libs/src"
+         "../../modules/host/src"
+         "../../modules/net/src"
          "../../modules/mcp/src"
          "../../modules/ai/src"
          "../../modules/sklop/src" "../../modules/app/src"]
@@ -9,7 +10,7 @@
         kmet/srce {:local/root "../../../srce"}
         kmet/tk {:local/root "../../../tk"}
         kmet/tui {:local/root "../../../tui"}
-        ;; the module trees require kmet.libs.json (clojure.data.json, bundled
+        ;; the module trees require kmet.net.json (clojure.data.json, bundled
         ;; by bb >= 1.13.224 but declared for a standalone classpath) and
         ;; malli at load time; pinned at the root deps.edn versions.
         org.clojure/data.json {:mvn/version "2.5.2"}

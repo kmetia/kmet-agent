@@ -1,13 +1,13 @@
 (ns kmet.ai.api.openai-codex-responses
   "OpenAI Codex Responses wire API (pi: api/openai-codex-responses.ts)."
   (:require
-   [kmet.libs.json :as json]
+   [kmet.net.json :as json]
    [kmet.ai.http :as ai-http]
    [kmet.ai.api.sse :as sse]
    [clojure.string :as str]
    [kmet.ai.models :as models]
    [kmet.ai.api.openai-responses :refer [responses-input responses-tools]]
-   [kmet.libs.http :refer [transport-error-message]]
+   [kmet.net.http :refer [transport-error-message]]
    [kmet.ai.message :refer [content-text]]
    [kmet.ai.api.shared :refer [clamp-prompt-cache-key on-payload request-headers responses-events-handler effective-total-timeout-ms headers-timeout-ms resolved-openai-compat]]))
 

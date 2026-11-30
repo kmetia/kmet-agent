@@ -1,5 +1,6 @@
 {:paths ["src" "test" "../../test"
-         "../../modules/libs/src"
+         "../../modules/host/src"
+         "../../modules/net/src"
          "../../modules/mcp/src"
          "../../modules/ai/src"
          "../../modules/sklop/src" "../../modules/app/src"]

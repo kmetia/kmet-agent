@@ -19,7 +19,7 @@
 ;; Usage: bb fake-mcp-server.bb [--era modern]  (speaks JSON-RPC over
 ;; stdin/stdout)
 ;; Locate the kmet source tree (the fakes run as bare bb children with no
-;; -cp) so JSON can go through kmet.libs.json like everywhere else. App code
+;; -cp) so JSON can go through kmet.net.json like everywhere else. App code
 ;; lives under modules/<module>/src — there is no repo-root `src`.
 (require '[babashka.fs :as fs]
          '[babashka.classpath :as bcp])
@@ -27,7 +27,7 @@
   (doseq [dir (fs/glob root "modules/*/src")]
     (when (fs/directory? dir)
       (bcp/add-classpath (str dir)))))
-(require '[kmet.libs.json :as json]
+(require '[kmet.net.json :as json]
          '[clojure.string :as str])
 
 ;; ─── era ─────────────────────────────────────────────────────────────────

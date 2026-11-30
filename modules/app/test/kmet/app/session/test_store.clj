@@ -9,7 +9,7 @@
             [babashka.fs :as fs]
             [kmet.app.session.core :as s]
             [kmet.app.session.test-support :as support]
-            [kmet.libs.fs :as kfs]
+            [kmet.host.fs :as kfs]
             [kmet.test-utils :as tu :refer [slash]]
             [kmet.test-tmp :as test-tmp]))
 
@@ -120,7 +120,7 @@
     (t/is (not (fs/exists? (:file session))) "no file was created")))
 
 (t/deftest test-session-write-round-trips-utf8
-  ;; The byte-stream writer behind kmet.libs.fs/publish! is explicitly UTF-8,
+  ;; The byte-stream writer behind kmet.host.fs/publish! is explicitly UTF-8,
   ;; matching the reader; non-ASCII message content survives save + reload.
   (let [dir (test-tmp/temp-dir! "test-sess-utf8-")
         sess (s/create-session dir)

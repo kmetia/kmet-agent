@@ -3,7 +3,7 @@
 
    A session, a UI provider or a mode is a child context in the ctx tree
    (`docs/architecture.md`), not a registration on one process node. The store that did
-   that (`kmet.libs.scope`) and the shim that resolved *the* root
+   that (`kmet.host.scope`) and the shim that resolved *the* root
    (`kmet.agent.app-runtime`) are deleted, so their names are tripwires here:
    a name that no longer exists is exactly what a reintroduction has to type.
    The ban is by name, in the modules that share the ctx tree — the kernel,
@@ -23,7 +23,7 @@
 
 (def ^:private store-namespaces
   "the legacy CLI's process-global state: the root-ctx resolver and the retired store."
-  '#{kmet.agent.app-runtime kmet.agent.runtime kmet.libs.scope})
+  '#{kmet.agent.app-runtime kmet.agent.runtime kmet.host.scope})
 
 (defn- sources
   "Every source file in the existing app modules."

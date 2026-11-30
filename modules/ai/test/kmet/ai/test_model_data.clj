@@ -9,14 +9,14 @@
    network."
   (:require [babashka.fs :as fs]
             [clojure.edn :as edn]
-            [kmet.libs.json :as json]
+            [kmet.net.json :as json]
             [clojure.string :as str]
             [clojure.test :as t]
             [kmet.ai.api.shared :as shared]
             [kmet.ai.edn-writer :as edn-w]
             [kmet.ai.model-gen :as mg]
-            [kmet.libs.concurrent :as concurrent]
-            [kmet.libs.http :as http]
+            [kmet.host.concurrent :as concurrent]
+            [kmet.net.http :as http]
             [kmet.tasks.generate-models :as gen-models]
             [kmet.test-tmp :as test-tmp]))
 

@@ -32,7 +32,7 @@
    process one where it lives — `kmet.app.registry/current` — which is what
    the retired arity-less façade did."
   (:require [clojure.string :as str]
-            [kmet.libs.json :as json]
+            [kmet.net.json :as json]
             [kmet.app.profiles :as profiles]
             [kmet.app.registry :as registry]
             [kmet.app.tools.tool :as tool]

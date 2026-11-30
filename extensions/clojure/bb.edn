@@ -1,7 +1,9 @@
 {:paths ["src" "test" "../../test"
-         "../../modules/libs/src"
+         "../../modules/host/src"
+         "../../modules/net/src"
          "../../modules/mcp/src"
-         "../../modules/libs/test"
+         "../../modules/host/test"
+         "../../modules/net/test"
          "../../modules/ai/src"
          "../../modules/sklop/src" "../../modules/app/src"
          "../../modules/app/test"]
@@ -17,7 +19,7 @@
                                 :exclusions [rewrite-clj/rewrite-clj]}
         parinferish/parinferish {:mvn/version "0.8.0"}
         ;; clojure-edit loads kmet.ui.tui.tool-renderers,
-        ;; whose kmet.libs.json seam requires
+        ;; whose kmet.net.json seam requires
         ;; clojure.data.json — bb >= 1.13.224 bundles it (the built-in wins),
         ;; declared here for a standalone classpath and version-aligned with
         ;; the root deps.edn.

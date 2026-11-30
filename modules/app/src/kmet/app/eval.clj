@@ -62,7 +62,7 @@
             [kmet.app.tools.util :as tool-util]
             [kmet.app.libs.clj-edit :as clj-edit]
             [kmet.app.libs.clj-eval :as clj-eval]
-            [kmet.libs.concurrent :as concurrent]
+            [kmet.host.concurrent :as concurrent]
             [kmet.app.libs.text :as text]
             [kmet.srce.core :as srce]
             [sci.core :as sci]))
@@ -657,7 +657,8 @@
     (or (contains? system-namespaces ns)
         (str/starts-with? (str ns) "clojure.")
         (str/starts-with? (str ns) "babashka.")
-        (str/starts-with? (str ns) "kmet.libs."))))
+        (str/starts-with? (str ns) "kmet.host.")
+        (str/starts-with? (str ns) "kmet.net."))))
 
 (defn- env-verb-disabled?
   "Is the canonical verb NAME turned off in ENV's selection?"
@@ -958,7 +959,7 @@
 (def ^:private reserved-source-aliases
   "Names the standard sandbox aliases, namespace roots and eval verbs."
   #{"fs" "str" "set" "edn" "walk" "json" "p" "tools"
-    "clojure" "babashka" "kmet.libs" "core" "clj" "eval" "user"
+    "clojure" "babashka" "kmet.host" "kmet.net" "core" "clj" "eval" "user"
     "help" "describe" "library" "sources" "index" "save" "forget"
     "patch" "edit-form" "move" "result"})
 
@@ -968,7 +969,8 @@
   (or (contains? reserved-source-aliases alias)
       (str/starts-with? alias "clojure.")
       (str/starts-with? alias "babashka.")
-      (str/starts-with? alias "kmet.libs.")
+      (str/starts-with? alias "kmet.host.")
+      (str/starts-with? alias "kmet.net.")
       (contains? #{"rewrite-clj" "cljfmt" "edamame" "parinferish"} alias)))
 
 (defn- public-source-alias

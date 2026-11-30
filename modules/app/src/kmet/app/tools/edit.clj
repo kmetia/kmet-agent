@@ -10,7 +10,7 @@
   (:require [clojure.string :as str]
             [clojure.java.io :as io]
             [babashka.fs :as fs]
-            [kmet.libs.json :as json]
+            [kmet.net.json :as json]
             [kmet.app.libs.edit-diff :as edit-diff]
             [kmet.app.tools.mutation :as mutation]
             [kmet.app.tools.registry :as registry]

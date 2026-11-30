@@ -69,8 +69,8 @@
    in, so this namespace never requires a transport."
   (:require [clojure.core.async :as async]
             [clojure.string :as str]
-            [kmet.libs.concurrent :as concurrent]
-            [kmet.libs.json :as json]))
+            [kmet.host.concurrent :as concurrent]
+            [kmet.net.json :as json]))
 
 (def default-request-timeout-ms
   "Per-request timeout when the caller passes none."

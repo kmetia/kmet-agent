@@ -345,7 +345,8 @@
     (t/is (str/includes? text "Aliases: fs -> babashka.fs"))
     (t/is (str/includes? text "json -> clojure.data.json"))
     (t/is (str/includes? text "p -> babashka.process"))
-    (t/is (not (str/includes? text "kmet.libs")))
+    (t/is (not (str/includes? text "kmet.host")))
+    (t/is (not (str/includes? text "kmet.net")))
     (t/is (str/includes? text "clojure.core: SCI's own core"))
     (doseq [n babashka-names]
       (t/is (str/includes? text n) n))

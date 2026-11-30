@@ -2,12 +2,12 @@
   "Anthropic messages wire API (pi: api/anthropic-messages.ts)."
   (:require
    [kmet.ai.auth :as auth]
-   [kmet.libs.json :as json]
+   [kmet.net.json :as json]
    [kmet.ai.http :as ai-http]
    [kmet.ai.api.sse :as sse]
    [clojure.string :as str]
    [kmet.ai.models :as models]
-   [kmet.libs.http :refer [transport-error-message]]
+   [kmet.net.http :refer [transport-error-message]]
    [kmet.ai.message :refer [image-block?]]
    [kmet.ai.api.shared :as shared :refer [anthropic-thinking copilot-dynamic-headers endpoint-url on-payload request-headers tool->anthropic-schema effective-total-timeout-ms headers-timeout-ms usage-with-cost]]))
 

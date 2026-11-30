@@ -12,7 +12,7 @@ frontier packages `packages/chord`, `packages/durable`, `packages/env`,
 > this document is the gap analysis, not a path index.
 
 Kmet side: `modules/agent` (`kmet.agent.*`), `modules/ai` (`kmet.ai.*`),
-`modules/libs`; the loader (`kmet.loader.*`), reakt (`kmet.reakt.*`), hikap
+`modules/host` (`kmet.host.*`) and `modules/net` (`kmet.net.*`); the loader (`kmet.loader.*`), reakt (`kmet.reakt.*`), hikap
 (`kmet.hikap.*`), srce (`kmet.srce.*`), tk (`kmet.tk.*`) and tui
 (`kmet.tui.*`) are separate projects.
 
@@ -362,7 +362,7 @@ Missing (pi v1.3.0 `docs/settings.md`):
 | `markdown.codeBlockIndent`, `markdown.mermaid` | markdown rendering |
 | `transport`, `websocketConnectTimeoutMs` | provider transport selection (`sse` / `websocket` / `websocket-cached` / `auto`) — kmet's `/settings` "HTTP transport" row is a different axis (`http-client`/`curl`) |
 | `cacheWarming` | prompt cache warming (`off` / `streaming` / `idle`, pi #9668 / `core/cache-warmer.ts`) — no kmet counterpart |
-| `httpProxy` | proxy URL applied as HTTP(S)_PROXY (kmet reads proxy env vars only — `libs/http.cljc`) |
+| `httpProxy` | proxy URL applied as HTTP(S)_PROXY (kmet reads proxy env vars only — `net/http.cljc`) |
 | `warnings.anthropicExtraUsage` | Anthropic subscription extra-usage warning |
 | `quietStartup` | disable verbose printing at startup |
 | `doubleEscapeAction` | double-escape behavior: `tree` / `fork` / `none` |

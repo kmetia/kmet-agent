@@ -10,7 +10,7 @@
   (:require [clojure.string :as str]
             [babashka.fs :as fs]
             [kmet.app.session.core :as session]
-            [kmet.libs.fs :as kfs]))
+            [kmet.host.fs :as kfs]))
 
 (defn parse-path-argument
   "Pi: getPathCommandArgument — strip surrounding quotes, else take the

@@ -13,7 +13,7 @@
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
             [kmet.mcp.auth :as auth]
-            [kmet.libs.oauth :as oauth]
+            [kmet.net.oauth :as oauth]
             [kmet.test-tmp :as test-tmp]))
 
 (defn- temp-dir []

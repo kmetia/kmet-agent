@@ -10,9 +10,9 @@
    cached per credentials file with a 5-minute expiry window (pi's SDK
    caches similarly)."
   (:require [babashka.fs :as fs]
-            [kmet.libs.http :as http]
-            [kmet.libs.json :as json]
-            [kmet.libs.jwt :as jwt]))
+            [kmet.net.http :as http]
+            [kmet.net.json :as json]
+            [kmet.net.jwt :as jwt]))
 
 (def ^:private token-url "https://oauth2.googleapis.com/token")
 (def ^:private cloud-platform-scope "https://www.googleapis.com/auth/cloud-platform")

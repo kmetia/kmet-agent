@@ -60,7 +60,7 @@
             [kmet.app.invocation :as invocation]
             [kmet.app.profiles :as profiles]
             [kmet.app.runtime :as runtime]
-            [kmet.libs.edn-store :as eds]
+            [kmet.host.edn-store :as eds]
             [kmet.sklop.core :as sklop]
             [kmet.srce.core :as srce]))
 

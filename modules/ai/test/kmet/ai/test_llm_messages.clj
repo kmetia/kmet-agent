@@ -7,7 +7,7 @@
             [clojure.string :as str]
             [kmet.app.loop.message :as message]
             [kmet.app.retry :as retry]
-            [kmet.libs.http :as libs-http]
+            [kmet.net.http :as libs-http]
             [kmet.ai.api.shared :as shared]
             [kmet.ai.api.anthropic-messages :as anthropic]
             [kmet.ai.api.google-generative-ai :as google]

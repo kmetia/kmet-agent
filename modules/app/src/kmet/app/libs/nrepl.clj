@@ -26,7 +26,7 @@
    cancel predicate that closes the connection."
   (:require [babashka.fs :as fs]
             [clojure.string :as str]
-            [kmet.libs.concurrent :as concurrent]))
+            [kmet.host.concurrent :as concurrent]))
 
 ;; ═══════════════════════════════════════════════════════════════════════════════
 ;; bencode: encode

@@ -225,7 +225,7 @@
 
 (defn ns-requires
   "The kmet.* namespace symbols NS-FORM requires. Handles vector entries,
-   prefix-list entries (`(kmet.libs [a :as x] b)`) and bare symbols.
+   prefix-list entries (`(kmet.host [a :as x] b)`) and bare symbols.
    Returns #{} for a valid ns form without a :require clause (the namespace
    still joins the graph), nil for non-ns forms."
   [ns-form]
@@ -258,7 +258,7 @@
   "The require graph (ns → set of required kmet.* nss) and ns → file path,
    from every .clj file under the source roots. Extension namespaces join the
    graph so changes to the extension contract (kmet.extension, kmet.tui.*,
-   kmet.libs.*) pull dependent extension files into the lint closure.
+   kmet.host.*, kmet.net.*) pull dependent extension files into the lint closure.
    Cached per source-tree stamp: the affected-* helpers scan repeatedly in
    one process (bb test-changed/test-ext-changed and their tests) and the
    read/parse is the expensive part."

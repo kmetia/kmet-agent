@@ -61,15 +61,16 @@
 (deftest artifact-roots-drop-test-tooling-and-extension-trees
   (testing "a resolved classpath ships no test tree, no tasks/ and no
             extension project's src — the staged bundled tree ships instead"
-    (is (= ["modules/libs/src" "target/kmet-bundled"]
+    (is (= ["modules/host/src" "modules/net/src" "target/kmet-bundled"]
            (modules/artifact-roots
-            ["modules/libs/src" "modules/libs/test"
+            ["modules/host/src" "modules/host/test"
+             "modules/net/src" "modules/net/test"
              "extensions/clojure/src" "extensions/clojure/test"
              "test" "tasks" "target/kmet-bundled"])))
     (testing "absolute roots answer the same"
-      (is (= ["/repo/modules/libs/src"]
+      (is (= ["/repo/modules/host/src" "/repo/modules/net/src"]
              (modules/artifact-roots
-              ["/repo/modules/libs/src" "/repo/extensions/clojure/src"
+              ["/repo/modules/host/src" "/repo/modules/net/src" "/repo/extensions/clojure/src"
                "/repo/test" "/repo/tasks"]))))
     (testing "the classpath order is the jar's order"
       (is (= ["a/src" "b/src"] (modules/artifact-roots ["a/src" "b/src"]))))))

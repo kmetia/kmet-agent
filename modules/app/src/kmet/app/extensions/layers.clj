@@ -39,8 +39,8 @@
             [kmet.app.config :as cfg]
             [kmet.app.extensions.rows :as rows]
             [kmet.app.profiles :as profiles]
-            [kmet.libs.edn-store :as eds]
-            [kmet.libs.fs :as kfs]
+            [kmet.host.edn-store :as eds]
+            [kmet.host.fs :as kfs]
             [kmet.sklop.core :as sklop]))
 
 (defn- layer-error

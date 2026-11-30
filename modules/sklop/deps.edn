@@ -1,5 +1,5 @@
 {:paths ["src" "test"]
- ;; Rank 2: composition over the kernel. Its sources require the external
- ;; kmet.srce.core and kmet.libs.concurrent; the application supplies the
+ ;; Rank 3: composition over the kernel. Its sources require the external
+ ;; kmet.srce.core and kmet.host.concurrent; the application supplies the
  ;; source policy, the committed table and the boot/teardown around it.
- :deps {kmet/libs {:local/root "../libs"}}}
+ :deps {kmet/host {:local/root "../host"}}}

@@ -20,7 +20,7 @@
             [kmet.ai.models :as models]
             [kmet.ai.registry :as registry]
             [kmet.ai.catalog-cache :as catalog-cache]
-            [kmet.libs.http :as http]))
+            [kmet.net.http :as http]))
 
 ;; ─── Records (pi types.ts ImagesModel / images-models.ts ImagesProvider) ──
 

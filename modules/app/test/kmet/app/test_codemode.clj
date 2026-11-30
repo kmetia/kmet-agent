@@ -12,7 +12,7 @@
             [kmet.app.tools.registry :as tools]
             [kmet.app.tools.script :as script]
             [kmet.app.tools.util :as tool-util]
-            [kmet.libs.concurrent :as concurrent]
+            [kmet.host.concurrent :as concurrent]
             [kmet.app.libs.host :as host]
             [kmet.test-utils :as tu]
             [kmet.test-tmp :as test-tmp]))
@@ -305,13 +305,13 @@
            (:content (run "(require '[edamame.core :as e]) (core/emit (e/parse-string \"[1 2 3]\"))")))))
 
 (t/deftest test-codemode-standard-json-alias
-  ;; the json alias is clojure.data.json; the kmet.libs port is gone
+  ;; the json alias is clojure.data.json; the kmet.net.json port is gone
   (t/is (= "true" (:content (run "(core/emit (fn? json/read-str))"))))
   (t/is (= "true" (:content (run "(core/emit (fn? json/write-str))")))))
 
-(t/deftest test-codemode-kmet-libs-ports-are-removed
-  (doseq [[ns-sym hint] [["kmet.libs.json" "json alias"]
-                         ["kmet.libs.http" "fetch"]]]
+(t/deftest test-codemode-kmet-ports-are-removed
+  (doseq [[ns-sym hint] [["kmet.net.json" "json alias"]
+                         ["kmet.net.http" "fetch"]]]
     (let [r (run (str "(require '" ns-sym ")"))]
       (t/is (:is-error r) ns-sym)
       (t/is (str/includes? (:content r) hint) ns-sym))))
@@ -814,18 +814,18 @@
     (t/is (str/includes? (:content r) "cannot load namespace")
           "the sandbox's own boundary error, not SCI's generic one")
     (t/is (str/includes? (:content r) "kmet's own namespaces are excluded")))
-  (let [r (run "(require 'kmet.libs.json)")]
+  (let [r (run "(require 'kmet.net.json)")]
     (t/is (:is-error r))
     (t/is (str/includes? (:content r) "json alias")
           "the removed JSON port points at its replacement"))
-  (let [r (run "(require 'kmet.libs.http)")]
+  (let [r (run "(require 'kmet.net.http)")]
     (t/is (:is-error r))
     (t/is (str/includes? (:content r) "fetch")
           "the removed HTTP port points at its replacement"))
-  (let [r (run "(require 'kmet.libs.edn-store)")]
+  (let [r (run "(require 'kmet.host.edn-store)")]
     (t/is (:is-error r))
-    (t/is (str/includes? (:content r) "kmet.libs ports were removed")
-          "other kmet.libs namespaces get the generic replacement hint"))
+    (t/is (str/includes? (:content r) "kmet.host/kmet.net ports were removed")
+          "other kmet.host/kmet.net namespaces get the generic replacement hint"))
   (let [r (run "(require 'cheshire.core)")]
     (t/is (:is-error r))
     (t/is (str/includes? (:content r) "outside the sandbox's namespace roots"))
@@ -840,7 +840,7 @@
   ;; the sandbox is self-describing: all-ns lists its surface, ns-publics its vars
   (let [r (run (str "(core/emit [(contains? (set (map str (all-ns))) \"clojure.data.json\")"
                     "        (contains? (set (map str (all-ns))) \"cljfmt.core\")"
-                    "        (contains? (set (map str (all-ns))) \"kmet.libs.json\")"
+                    "        (contains? (set (map str (all-ns))) \"kmet.net.json\")"
                     "        (contains? (set (map str (all-ns))) \"kmet.app.tools.registry\")"
                     "        (contains? (set (map str (all-ns))) \"babashka.fs\")"
                     "        (pos? (count (ns-publics 'babashka.fs)))])"))]

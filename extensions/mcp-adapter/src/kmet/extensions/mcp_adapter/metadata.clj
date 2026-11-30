@@ -28,7 +28,7 @@
    list_changed resync racing a foreground connect."
   (:require [babashka.fs :as fs]
             [kmet.extensions.mcp-adapter.config :as config]
-            [kmet.libs.edn-store :as eds]))
+            [kmet.host.edn-store :as eds]))
 
 (def ^:private cache-version 1)
 (def ^:private max-age-ms (* 7 24 60 60 1000))

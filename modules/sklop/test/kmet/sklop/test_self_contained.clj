@@ -1,7 +1,7 @@
 (ns kmet.sklop.test-self-contained
   "Guard: sklop stays an assembly layer, not an application. Its namespaces
    may require kmet.sklop.*, the public kernel surface (kmet.srce.core) and
-   rank-0 helpers (kmet.libs.*); anything else would make the module depend on
+   rank-0 helpers (kmet.host.*); anything else would make the module depend on
    a layer it is supposed to sit above."
   (:require [babashka.fs :as fs]
             [clojure.string :as str]
@@ -26,7 +26,7 @@
          (filter #(str/starts-with? % "kmet."))
          (remove #(or (str/starts-with? % "kmet.sklop.")
                       (= % "kmet.srce.core")
-                      (str/starts-with? % "kmet.libs."))))))
+                      (str/starts-with? % "kmet.host."))))))
 
 (deftest sklop-requires-only-the-kernel-and-rank-0-helpers
   (is (seq (sklop-files)) "the guard found the module sources")

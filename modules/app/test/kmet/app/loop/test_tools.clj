@@ -5,7 +5,7 @@
             [clojure.string :as str]
             [babashka.fs :as fs]
             [kmet.ai.llm :as llm]
-            [kmet.libs.json :as json]
+            [kmet.net.json :as json]
             [kmet.app.tools.tool :as tool]
             [kmet.app.tools.registry :as tools-registry]
             [kmet.app.session.core :as session]

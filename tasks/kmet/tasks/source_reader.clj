@@ -1,6 +1,6 @@
 (ns kmet.tasks.source-reader
   "Read source files without loading them — the architecture guards' shared
-   reader (kmet.libs.test-self-contained, kmet.libs.test-scope-self-contained,
+   reader (kmet.test-self-contained, kmet.test-scope-self-contained,
    kmet.ai.test-self-contained, kmet.test-layer-guard).
 
    Reader conditionals resolve to THIS host's branch — the view the running

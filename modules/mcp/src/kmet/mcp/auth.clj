@@ -3,7 +3,7 @@
 
    Phase 2 home for what the extension's auth namespace used to hold: the
    generic mechanics (RFC 8414 discovery, RFC 7591 DCR, PKCE loopback and
-   RFC 8628 device flows, token exchange/refresh) live in kmet.libs.oauth;
+   RFC 8628 device flows, token exchange/refresh) live in kmet.net.oauth;
    this namespace owns the MCP-specific policy built on them — RFC 8707
    resource canonicalization, the RFC 9728 `WWW-Authenticate` challenge
    record, scope/resource selection, the credential store (:file and
@@ -23,9 +23,9 @@
             [clojure.edn :as edn]
             [clojure.java.io :as io]
             [clojure.string :as str]
-            [kmet.libs.edn-store :as eds]
+            [kmet.host.edn-store :as eds]
             [kmet.mcp.transport :as transport]
-            [kmet.libs.oauth :as oauth]))
+            [kmet.net.oauth :as oauth]))
 
 ;; ─── RFC 8707 resource indicator + RFC 9728 scope challenge ───────────────
 
@@ -1082,7 +1082,7 @@
 (defn store-tokens!
   "Normalize and persist a token response for a server under :tokens,
    keeping the rest of its entry (client info). TOKENS is the
-   kmet.libs.oauth response shape {:access :refresh :expires-in :scope}.
+   kmet.net.oauth response shape {:access :refresh :expires-in :scope}.
 
    The two-argument form leaves the issuer binding as it is (an unstamped
    pre-upgrade entry); the three-argument form keys the tokens to the

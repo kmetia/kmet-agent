@@ -4,13 +4,13 @@
    streamGenerateContent SSE formats, the Anthropic messages stream format,
    the OpenAI Responses event format, and the AWS Bedrock ConverseStream
    binary event-stream framing. The generic SSE framing primitives live in
-   kmet.libs.sse."
+   kmet.net.sse."
   (:require [clojure.string :as str]
             [clojure.java.io :as io]
             [kmet.ai.hash :as hash]
             [kmet.ai.message :as message]
-            [kmet.libs.json :as json]
-            [kmet.libs.sse :as sse-lib]))
+            [kmet.net.json :as json]
+            [kmet.net.sse :as sse-lib]))
 
 (defn- openai-stop-reason
   "pi mapStopReason (openai-completions.ts): stop/end → :stop,

@@ -4,10 +4,10 @@
    endpoint mocked and a real RSA key verifying the JWT signature."
   (:require [clojure.test :as t]
             [babashka.fs :as fs]
-            [kmet.libs.json :as json]
+            [kmet.net.json :as json]
             [clojure.string :as str]
             [kmet.ai.google-adc :as adc]
-            [kmet.libs.http :as http]
+            [kmet.net.http :as http]
             [kmet.test-tmp :as test-tmp]))
 
 (defn- generate-keypair

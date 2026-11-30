@@ -3,7 +3,7 @@
    streaming end-to-end."
   (:require [clojure.test :as t]
             [kmet.ai.hash :as hash]
-            [kmet.libs.json :as json]
+            [kmet.net.json :as json]
             [clojure.string :as str]
             [kmet.ai.auth :as auth]
             [kmet.ai.aws-sigv4 :as aws-sigv4]

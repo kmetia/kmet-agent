@@ -31,7 +31,7 @@ tickets.
 Closed by [PR #191](https://github.com/babashka/process/pull/191) (merged
 2026-11-27, master `d75a595`) and released in v0.6.26 as the
 `babashka.process/pid` function. Process maps still expose only the
-underlying `:proc` object, so `kmet.libs.process/process-pid` is the
+underlying `:proc` object, so `kmet.host.process/process-pid` is the
 host-side workaround because `(.pid (:proc p))` is not callable from SCI
 extension contexts. The helper stays until bb and a Jolt release vendor
 v0.6.26: bb 1.13.230 and the Jolt v0.8.32 release (process at `43bdd65`,

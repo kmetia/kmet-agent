@@ -145,4 +145,4 @@
     (let [{:keys [requires]} (ns-info "modules/ai/src/kmet/ai/http.clj")
           deps (filter #(str/starts-with? (str %) "kmet.ai") requires)]
       (is (empty? deps)
-          (str "kmet.ai.http must stay a decorator over kmet.libs.http, found: " (vec deps))))))
+          (str "kmet.ai.http must stay a decorator over kmet.net.http, found: " (vec deps))))))

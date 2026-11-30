@@ -20,7 +20,7 @@
             [kmet.app.session.context :as context]
             [kmet.app.session.core :as session]
             [kmet.app.tools.util :as tool-util]
-            [kmet.libs.json :as json]
+            [kmet.net.json :as json]
             [kmet.srce.core :as srce]))
 
 (def ^:private max-summary-chars 12000)

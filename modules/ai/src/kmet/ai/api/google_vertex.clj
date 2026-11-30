@@ -2,7 +2,7 @@
   "Google Vertex AI wire API (pi: api/google-vertex.ts — gemini-2.5+ style
    streamGenerateContent via the regional endpoint)."
   (:require
-   [kmet.libs.json :as json]
+   [kmet.net.json :as json]
    [kmet.ai.http :as ai-http]
    [kmet.ai.google-adc :as google-adc]
    [kmet.ai.auth :as auth]
@@ -10,7 +10,7 @@
    [clojure.string :as str]
    [kmet.ai.constrained-sampling :as cs]
    [kmet.ai.api.google-generative-ai :refer [google-messages google-thinking-config]]
-   [kmet.libs.http :refer [transport-error-message]]
+   [kmet.net.http :refer [transport-error-message]]
    [kmet.ai.api.shared :refer [getenv google-supports-strict-tool-sampling? on-payload request-headers responses-events-handler tool->google-schema effective-total-timeout-ms headers-timeout-ms]]))
 
 (def vertex-base-url
