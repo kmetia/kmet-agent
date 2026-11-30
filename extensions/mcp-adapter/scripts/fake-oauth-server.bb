@@ -30,11 +30,14 @@
 ;; Prints "PORT <n>" on stdout.
 ;; Locate the kmet source tree (the fakes run as bare bb children with no
 ;; -cp) so JSON can go through kmet.net.json like everywhere else. App code
-;; lives under modules/<module>/src — there is no repo-root `src`.
+;; lives under modules/app/src; the extracted libraries are the sibling
+;; checkouts' ../<name>/src trees.
 (require '[babashka.fs :as fs]
          '[babashka.classpath :as bcp])
 (let [root (fs/path (fs/parent *file*) ".." ".." "..")]
-  (doseq [dir (fs/glob root "modules/*/src")]
+  (doseq [dir (concat (fs/glob root "modules/*/src")
+                      (map #(fs/path root ".." % "src")
+                           ["host" "net" "mcp" "ai" "sklop"]))]
     (when (fs/directory? dir)
       (bcp/add-classpath (str dir)))))
 (require '[kmet.net.json :as json]

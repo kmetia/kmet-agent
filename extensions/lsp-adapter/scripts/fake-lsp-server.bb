@@ -3,7 +3,8 @@
 ;; Self-contained except for kmet.net.json, whose source roots it adds from
 ;; the checkout it lives in (the client runs it with its cwd set to the
 ;; workspace root, where repo-relative classpaths do not resolve — the script
-;; path is absolute, and the app's sources live under modules/<module>/src).
+;; path is absolute, and the sources live under modules/app/src and the
+;; sibling ../<name>/src trees.)
 ;;
 ;; Exercises the client: initialize handshake, a server->client
 ;; workspace/configuration probe whose reply writes the marker file passed
@@ -15,7 +16,9 @@
 (require '[babashka.fs :as fs]
          '[babashka.classpath :as bcp])
 (let [root (fs/path (fs/parent *file*) ".." ".." "..")]
-  (doseq [dir (fs/glob root "modules/*/src")]
+  (doseq [dir (concat (fs/glob root "modules/*/src")
+                      (map #(fs/path root ".." % "src")
+                           ["host" "net" "mcp" "ai" "sklop"]))]
     (when (fs/directory? dir)
       (bcp/add-classpath (str dir)))))
 (require '[kmet.net.json :as json]
