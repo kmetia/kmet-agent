@@ -1,9 +1,9 @@
 {:paths ["src" "test" "../../test"
-         "../../modules/host/src"
-         "../../modules/net/src"
-         "../../modules/mcp/src"
-         "../../modules/ai/src"
-         "../../modules/sklop/src" "../../modules/app/src"]
+         "../../../host/src"
+         "../../../net/src"
+         "../../../mcp/src"
+         "../../../ai/src"
+         "../../../sklop/src" "../../modules/app/src"]
  :deps {kmet/loader {:local/root "../../../loader"}
         kmet/reakt {:local/root "../../../reakt"}
         kmet/hikap {:local/root "../../../hikap"}

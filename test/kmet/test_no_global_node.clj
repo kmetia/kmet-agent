@@ -19,7 +19,7 @@
 
 (def ^:private new-module-srcs
   "The modules that share the ctx tree."
-  ["../srce/src" "modules/sklop/src" "modules/app/src"])
+  ["../srce/src" "../sklop/src" "modules/app/src"])
 
 (def ^:private store-namespaces
   "the legacy CLI's process-global state: the root-ctx resolver and the retired store."

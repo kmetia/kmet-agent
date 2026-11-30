@@ -10,33 +10,19 @@
 ;; coordinates (the host's own artifacts excepted).
 ;; Extension projects are not workspace modules: each is an independently
 ;; loadable extension with its own bb.edn test entry (and, when it needs
-;; library deps, a deps.edn). The loader, reakt, hikap, srce, tk and tui are
-;; the external edges: pinned kmet/* dependencies (tk in the :jvm alias), with
-;; their sibling checkouts used as local roots in bb.edn and the :dev alias.
+;; library deps, a deps.edn). The loader, reakt, hikap, srce, tk, tui, host,
+;; net, mcp, ai and sklop are the external edges: pinned kmet/* dependencies in
+;; deps.edn, with their sibling checkouts used as local roots in bb.edn and the
+;; :dev alias.
 {:modules
- [{:name "host" :src "modules/host/src" :test "modules/host/test" :rank 0}
-  ;; The outbound/wire layer: the HTTP and JSON boundaries, SSE/JSON-RPC
-  ;; framing and the OAuth/JWT auth primitives. It sits on host and below the
-  ;; MCP client, the providers and the app.
-  {:name "net" :src "modules/net/src" :test "modules/net/test" :rank 1}
-  ;; The MCP client: protocol core, stdio/HTTP transports and OAuth policy.
-  ;; It sits above host/net and below the app; the mcp-adapter extension
-  ;; consumes it through the shared library allowlist.
-  {:name "mcp" :src "modules/mcp/src" :test "modules/mcp/test" :rank 2}
-  {:name "ai" :src "modules/ai/src" :test "modules/ai/test" :rank 2}
-  ;; The composition layer above the kernel: rows, bundles, profiles, patches,
-  ;; cards and mounts. It owns the language; the app supplies the table, the
-  ;; source policy and boot/teardown (modules/sklop/README.md).
-  {:name "sklop" :src "modules/sklop/src" :test "modules/sklop/test" :rank 3}
-  ;; The kmet2 application: shared services, the session layer, the extension
-  ;; host (architecture.md § Composition), and the front end. The TUI's widgets,
-  ;; selectors and mode row are `kmet.ui.*` under `modules/app/src/kmet/ui` —
-  ;; the module that was `ui` until it merged here; the layer guard rules on
-  ;; that subtree by path. Every other namespace is kmet.app.* (landing 11
-  ;; renamed the ones whose lifts had kept kmet1's names); kmet.extension is
-  ;; the ABI and keeps its name.
-  {:name "app" :src "modules/app/src" :test "modules/app/test" :rank 4}
-]
+ [;; The kmet2 application: shared services, the session layer, the extension
+   ;; host (architecture.md § Composition), and the front end. The TUI's widgets,
+   ;; selectors and mode row are `kmet.ui.*` under `modules/app/src/kmet/ui` —
+   ;; the module that was `ui` until it merged here; the layer guard rules on
+   ;; that subtree by path. Every other namespace is kmet.app.* (landing 11
+   ;; renamed the ones whose lifts had kept kmet1's names); kmet.extension is
+   ;; the ABI and keeps its name.
+   {:name "app" :src "modules/app/src" :test "modules/app/test" :rank 4}]
 
  :extension-root "extensions"
  ;; :test-hosts [:bb] marks a test tree whose every test var is ^:bb-only: the
@@ -50,11 +36,9 @@
    :test-hosts [:bb]}
   {:name "mcp-adapter" :src "extensions/mcp-adapter/src" :test "extensions/mcp-adapter/test"}
   {:name "lsp-adapter" :src "extensions/lsp-adapter/src" :test "extensions/lsp-adapter/test"}]
-
  ;; Classpath roots beyond the module and extension trees; :test marks the root
  ;; that holds tests (the runner scans module test dirs, this root, and the
  ;; extension test dirs).
  :roots [{:path "test" :test true} {:path "tasks"}]
-
  ;; jolt's :jolt/build :embed packager roots beside the module sources.
  :jolt-embed-extra ["target/kmet-version" "target/kmet-bundled"]}

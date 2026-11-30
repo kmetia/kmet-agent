@@ -24,10 +24,10 @@
             [rewrite-clj.parser :as p]))
 
 (def ^:private source-roots
-  "The trees an app kernel mutation can live in: the app the server embeds,
-   the composition module it mounts through, and the front end a terminal
-   runs."
-  ["modules/app/src" "modules/sklop/src"])
+  "The trees an app kernel mutation can live in: the app the server embeds and
+   the front end a terminal runs. The composition language (sklop) is a
+   separate project; its mount primitive is guarded there."
+  ["modules/app/src"])
 
 (def ^:private structural-mutators
   "The `kmet.srce.core` calls that run plugin code, and are therefore the
@@ -42,11 +42,7 @@
 
    File (repo-relative) → fn name → the reason. Adding a call means adding a
    reason; deleting one means deleting it here."
-  {"modules/sklop/src/kmet/sklop/core.clj"
-   {"plugin!"
-    "`mount-rows!`: the composition's mount primitive. The app's `kmet.app.runtime/mount-rows!` calls it with the app's source resolver; `boot`, a preset and an extension row all reach it on the thread that owns the root. A tool thread that mounted would be the bug this guard is for; none does."}
-
-   "modules/app/src/kmet/app/runtime.clj"
+  {"modules/app/src/kmet/app/runtime.clj"
    {"dispose-subtree!"
     "`shutdown!`: the composition tearing itself down after its mode row stopped serving, on the same thread that booted it."}
 
@@ -149,8 +145,7 @@
       "every scanned tree exists — the guard cannot silently narrow")
   (is (seq (source-files)) "the walk finds sources")
   (testing "the walk reads real call sites with their lines, and does not read prose"
-    (doseq [[file expected] {"modules/app/src/kmet/app/runtime.clj" #{"dispose-subtree!"}
-                             "modules/sklop/src/kmet/sklop/core.clj" #{"plugin!"}}]
+    (doseq [[file expected] {"modules/app/src/kmet/app/runtime.clj" #{"dispose-subtree!"}}]
       (let [sites (call-sites file)]
         (is (= expected (into #{} (map :fn) sites))
             (str file "'s call sites"))
@@ -181,7 +176,7 @@
               [f reason] fns]
         (is (and (string? reason) (not (str/blank? reason)))
             (str file "/" f " has a reason"))))
-    (is (= 6 (reduce + (map count (vals owner-sites))))
+    (is (= 5 (reduce + (map count (vals owner-sites))))
         "the ledger's own size; a mutation moved or added updates the map")))
 
 (deftest a-tool-thread-submits

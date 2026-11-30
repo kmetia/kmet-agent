@@ -9,15 +9,15 @@
   (testing "src files map to namespaces (underscores become dashes)"
     (is (= 'kmet.app.core (changed/path->ns "modules/app/src/kmet/app/core.clj")))
     (is (= 'kmet.ui.tui.model-selector (changed/path->ns "modules/app/src/kmet/ui/tui/model_selector.clj")))
-    (is (= 'kmet.ai.api.openai-completions (changed/path->ns "modules/ai/src/kmet/ai/api/openai_completions.clj")))
+    (is (= 'kmet.app.model-resolver (changed/path->ns "modules/app/src/kmet/app/model_resolver.clj")))
     (is (= 'kmet.app.libs.text (changed/path->ns "modules/app/src/kmet/app/libs/text.clj"))))
   (testing "test files map to test namespaces"
     (is (= 'kmet.app.loop.test-turn (changed/path->ns "modules/app/test/kmet/app/loop/test_turn.clj")))
     (is (= 'kmet.app.libs.test-text (changed/path->ns "modules/app/test/kmet/app/libs/test_text.clj"))))
   (testing "task files map through their own root (tasks/, not src/)"
     (is (= 'kmet.tasks.build (changed/path->ns "tasks/kmet/tasks/build.cljc")))
-    (is (= 'kmet.tasks.generate-models
-           (changed/path->ns "tasks/kmet/tasks/generate_models.clj")))
+    (is (= 'kmet.tasks.lint
+           (changed/path->ns "tasks/kmet/tasks/lint.clj")))
     (is (= 'kmet.tasks.test-lint (changed/path->ns "test/kmet/tasks/test_lint.clj"))))
   (testing "extension files map to their canonical namespaces"
     (is (= 'kmet.extensions.grep-tool (changed/path->ns "extensions/grep-tool.clj")))
@@ -49,16 +49,15 @@
     (is (nil? (changed/ns-requires '(defn foo [] 1))))))
 
 (deftest affected-test-namespaces
-  (testing "a source change reaches direct and transitive test dependents across layers"
-    (let [nss (set (changed/affected-test-nss-by '[kmet.ai.models]))]
-      (is (contains? nss 'kmet.ai.test-models))
-      (is (contains? nss 'kmet.ai.test-provider-composer))
-      (is (contains? nss 'kmet.app.test-model-resolver))))
+  (testing "a source change reaches direct and transitive test dependents"
+    (let [nss (set (changed/affected-test-nss-by '[kmet.app.model-resolver]))]
+      (is (contains? nss 'kmet.app.test-model-resolver))
+      (is (contains? nss 'kmet.app.test-session-runtime))))
   (testing "a changed source keeps its paired test without a require edge"
     (is (contains? (set (changed/affected-test-nss-by '[kmet.app.modes.print]))
                    'kmet.app.modes.test-print)))
   (testing "an affected source keeps its paired test without a require edge"
-    (is (contains? (set (changed/affected-test-nss-by '[kmet.ai.models]))
+    (is (contains? (set (changed/affected-test-nss-by '[kmet.app.model-resolver]))
                    'kmet.app.test-compaction)))
   (testing "changing a test namespace includes itself"
     (let [nss (set (changed/affected-test-nss-by '[kmet.tasks.test-clean]))]
@@ -77,7 +76,7 @@
     (is (contains? (set (changed/affected-test-nss-by '[kmet.tasks.clean]))
                    'kmet.tasks.test-clean)))
   (testing "unrelated namespaces stay out"
-    (let [nss (set (changed/affected-test-nss-by '[kmet.ai.models]))]
+    (let [nss (set (changed/affected-test-nss-by '[kmet.app.model-resolver]))]
       (is (not (contains? nss 'kmet.app.libs.test-archive)))))
   (testing "extension source and test namespaces pair directly"
     (let [nss (set (changed/affected-test-nss-by '[kmet.extensions.clojure.eval-tool]))]
@@ -90,15 +89,15 @@
 (deftest affected-lint-file-closure
   (testing "a changed file, its dependents, and their transitive dependencies are linted together
             (clj-kondo resolves qualified vars across the files of one invocation only)"
-    (let [files (set (changed/affected-lint-files-by ["modules/host/src/kmet/host/process.clj"]))]
-      (is (contains? files "modules/host/src/kmet/host/process.clj")
+    (let [files (set (changed/affected-lint-files-by ["modules/app/src/kmet/app/loop/message.clj"]))]
+      (is (contains? files "modules/app/src/kmet/app/loop/message.clj")
           "the changed file is linted")
-      (is (contains? files "modules/app/src/kmet/app/extensions/core.cljc")
+      (is (contains? files "modules/app/src/kmet/app/loop.clj")
           "a dependent is linted (its call sites see a changed signature)")
-      (is (contains? files "modules/app/src/kmet/app/extensions/context.cljc")
+      (is (contains? files "modules/app/src/kmet/app/loop/state.clj")
           "a dependency of the dependent is linted (its vars must resolve)")))
   (testing "unrelated namespaces stay out"
-    (let [files (set (changed/affected-lint-files-by ["modules/host/src/kmet/host/process.clj"]))]
+    (let [files (set (changed/affected-lint-files-by ["modules/app/src/kmet/app/loop/message.clj"]))]
       (is (not (contains? files "extensions/review/src/kmet/extensions/review/prompts.clj"))))))
 
 (deftest project-files-skips-ignored-trees

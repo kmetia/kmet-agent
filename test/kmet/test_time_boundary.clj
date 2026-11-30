@@ -23,12 +23,12 @@
 (def ^:private wall-clock-allowed
   "Shared library files where the wall clock is compared against
    externally-produced wall-clock data rather than an elapsed duration."
-  #{"modules/net/src/kmet/net/jwt.clj"   ; JWT iat/exp claims
-    "modules/host/src/kmet/host/fs.clj"  ; the lock file's own mtime
-    "modules/mcp/src/kmet/mcp/auth.clj"})       ; persisted OAuth token expiry (epoch ms)
+  #{"../net/src/kmet/net/jwt.clj"   ; JWT iat/exp claims
+    "../host/src/kmet/host/fs.clj"  ; the lock file's own mtime
+    "../mcp/src/kmet/mcp/auth.clj"})       ; persisted OAuth token expiry (epoch ms)
 
 (def ^:private library-source-roots
-  ["modules/host/src/kmet/host" "modules/net/src/kmet/net" "modules/mcp/src/kmet/mcp"])
+  ["../host/src/kmet/host" "../net/src/kmet/net" "../mcp/src/kmet/mcp"])
 
 (defn- lib-files
   "Every shared-library source file (.clj/.cljc) under the library module

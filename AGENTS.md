@@ -26,7 +26,8 @@ global.**
 |------|-------------------------|
 | Application layout, composition, services and contributor workflow | [`docs/architecture.md`](docs/architecture.md); open seams and declined options in [`modules/app/src/kmet/design.md`](modules/app/src/kmet/design.md) |
 | Kernel: ctx tree, services, inject, fibers, effects, events | [`srce`](https://github.com/kmetia/srce) — separate project; `../srce` in dev, pinned in `deps.edn` |
-| Composition: rows, bundles, profiles, patches, cards and mounting | [`modules/sklop/README.md`](modules/sklop/README.md) |
+| Composition: rows, bundles, profiles, patches, cards and mounting | [`sklop`](https://github.com/kmetia/sklop) — separate project; `../sklop` in dev, pinned in `deps.edn` |
+| Host, net, mcp and ai libraries | [`host`](https://github.com/kmetia/host), [`net`](https://github.com/kmetia/net), [`mcp`](https://github.com/kmetia/mcp), [`ai`](https://github.com/kmetia/ai) — separate projects; `../<name>` in dev, pinned in `deps.edn` |
 | Agent efficiency benchmark (eval vs bash, prompt/guideline/tool variants) | [`scripts/bench/README.md`](scripts/bench/README.md) |
 | TUI, components, Hiccup, reactivity, input, and rendering | [`tui`](https://github.com/kmetia/tui) — separate project; `../tui` in dev, pinned in `deps.edn` |
 | Tk backend and its widget sample (`kmet.tk.*`, `kmet.gui-sample.*`) | [`tk`](https://github.com/kmetia/tk) — separate project; `../tk` in dev, pinned in the `:jvm` alias |
@@ -51,14 +52,16 @@ user-facing); implementation notes sit beside their source. `perf.md`,
 - `bb clean` removes build output and caches (`--dry-run` lists them;
   `jolt clean` is the equivalent); `bb tasks` lists summaries and
   `bb <task> --help` full usage.
-- The loader, reakt, hikap, srce, tk and tui (`kmet.loader.*`, `kmet.reakt.*`,
-  `kmet.hikap.*`, `kmet.srce.*`, `kmet.tk.*`, `kmet.tui.*`) are separate
-  projects. Development uses the sibling `../loader`, `../reakt`, `../hikap`,
-  `../srce`, `../tk` and `../tui` checkouts: `bb` and the Jolt tasks resolve them from `bb.edn`, the
-  JVM dev aliases from `deps.edn`'s `:dev`;
-  direct `jolt` invocations that read `deps.edn` take `-A:dev` (for example
-  `jolt -A:dev nrepl-server 7802`). The default `deps.edn` coordinates are the
-  pinned GitHub commits.
+- The loader, reakt, hikap, srce, tk, tui, host, net, mcp, ai and sklop
+  (`kmet.loader.*`, `kmet.reakt.*`, `kmet.hikap.*`, `kmet.srce.*`,
+  `kmet.tk.*`, `kmet.tui.*`, `kmet.host.*`, `kmet.net.*`, `kmet.mcp.*`,
+  `kmet.ai.*`, `kmet.sklop.*`) are separate projects. Development uses the
+  sibling `../loader`, `../reakt`, `../hikap`, `../srce`, `../tk`, `../tui`,
+  `../host`, `../net`, `../mcp`, `../ai` and `../sklop` checkouts: `bb` and the
+  Jolt tasks resolve them from `bb.edn`, the JVM dev aliases from `deps.edn`'s
+  `:dev`; direct `jolt` invocations that read `deps.edn` take `-A:dev` (for
+  example `jolt -A:dev nrepl-server 7802`). The default `deps.edn` coordinates
+  are the pinned GitHub commits.
 - nREPL: `bb nrepl` (7801, no port file), `bb nrepl-jvm [port]` (7803) and
   `jolt -A:dev nrepl-server 7802`; JVM/Jolt share `.nrepl-port`, so pass a port
   when both run (see [`docs/architecture.md`](docs/architecture.md) § Development
@@ -67,8 +70,9 @@ user-facing); implementation notes sit beside their source. `perf.md`,
   `bb test-ext-changed`, `bb lint-changed`, `bb format-check-changed` (or
   `bb format-changed`).
 - `bb check` verifies source namespaces. Never hand-edit generated catalogs:
-  `bb generate-models`/`bb check-model-data` (and `kmet --generate-models` for
-  user caches), and `bb generate-catalog`/`bb check-catalog` for
+  `bb generate-models`/`bb check-model-data` run in the sibling `../ai`
+  checkout (the tasks delegate), and `kmet --generate-models` writes the user
+  caches; `bb generate-catalog`/`bb check-catalog` cover
   [`docs/composition.md`](docs/composition.md).
 
 ### Interactive development

@@ -17,12 +17,7 @@
  ;; directory. The overlay replaces this pattern (un-excluding jolt/, whose
  ;; provider-lib mirror is under target/jolt-lint/jolt/).
  :cljc {:features [:clj]}
- ;; test_http's deftest-transports/deftest-curl wrap clojure.test/deftest to
- ;; run each scenario under every HTTP transport mode — analyze them as
- ;; plain deftests so the defined test vars resolve.
  :lint-as {kmet.srce.core/defplugin clojure.core/def
-           kmet.net.test-http/deftest-transports clojure.test/deftest
-           kmet.net.test-http/deftest-curl clojure.test/deftest
            ;; the GUI tests' recording adapter binds like let ([rec nil]
            ;; body); the macro is defined in kmet.tk.test-support, away
            ;; from its call sites, so the metadata alone is not enough on

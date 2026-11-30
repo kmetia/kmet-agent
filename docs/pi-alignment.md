@@ -11,9 +11,10 @@ frontier packages `packages/chord`, `packages/durable`, `packages/env`,
 > `kmet.ui.*` names. [`architecture.md`](architecture.md) is the current map;
 > this document is the gap analysis, not a path index.
 
-Kmet side: `modules/agent` (`kmet.agent.*`), `modules/ai` (`kmet.ai.*`),
-`modules/host` (`kmet.host.*`) and `modules/net` (`kmet.net.*`); the loader (`kmet.loader.*`), reakt (`kmet.reakt.*`), hikap
-(`kmet.hikap.*`), srce (`kmet.srce.*`), tk (`kmet.tk.*`) and tui
+Kmet side: the app module (`kmet.app.*`, `kmet.ui.*`); ai
+(`kmet.ai.*`), host (`kmet.host.*`), net (`kmet.net.*`), mcp (`kmet.mcp.*`),
+sklop (`kmet.sklop.*`), loader (`kmet.loader.*`), reakt (`kmet.reakt.*`),
+hikap (`kmet.hikap.*`), srce (`kmet.srce.*`), tk (`kmet.tk.*`) and tui
 (`kmet.tui.*`) are separate projects.
 
 Goal: enumerate what pi exposes that kmet does not, so a "full alignment" pass has a
@@ -266,7 +267,7 @@ arg parsing. Still missing:
 `--append-system-prompt`, `-t/--thinking` (pi 1.3 moved `-t` to `--tools`, so
 kmet spells the tool flag `--tools` only — see below), `-d/--debug`,
 `-h/--help`, `-v/--version`, `--generate-models`, `@files`, and positional
-messages (`modules/agent/src/kmet/agent/core.clj` vs pi `cli/args.ts`).
+messages (`modules/app/src/kmet/app/core.clj` vs pi `cli/args.ts`).
 Missing, by pi's cli.md groups:
 
 | flag | purpose |

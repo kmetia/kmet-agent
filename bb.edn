@@ -3,7 +3,7 @@
  ;; implementation lives there (see AGENTS.md § File layout). Both hosts
  ;; resolve kmet.tasks.* from it, and neither artifact carries it — the
  ;; uberjar walks src/, jolt's :jolt/build :embed does too.
- :paths ["modules/host/src" "modules/host/test" "modules/net/src" "modules/net/test" "modules/mcp/src" "modules/mcp/test" "modules/ai/src" "modules/ai/test" "modules/sklop/src" "modules/sklop/test" "modules/app/src" "modules/app/test" "test" "tasks" "extensions/clojure/src" "extensions/clojure/test" "extensions/tree-sitter/src" "extensions/tree-sitter/test" "extensions/review/src" "extensions/review/test" "extensions/mcp-adapter/src" "extensions/mcp-adapter/test" "extensions/lsp-adapter/src" "extensions/lsp-adapter/test"]
+ :paths ["modules/app/src" "modules/app/test" "test" "tasks" "extensions/clojure/src" "extensions/clojure/test" "extensions/tree-sitter/src" "extensions/tree-sitter/test" "extensions/review/src" "extensions/review/test" "extensions/mcp-adapter/src" "extensions/mcp-adapter/test" "extensions/lsp-adapter/src" "extensions/lsp-adapter/test"]
  :deps {;; babashka is the dev host: the extracted libraries are sibling checkouts.
         kmet/loader {:local/root "../loader"}
         kmet/reakt {:local/root "../reakt"}
@@ -11,6 +11,11 @@
         kmet/srce {:local/root "../srce"}
         kmet/tk {:local/root "../tk"}
         kmet/tui {:local/root "../tui"}
+        kmet/host {:local/root "../host"}
+        kmet/net {:local/root "../net"}
+        kmet/mcp {:local/root "../mcp"}
+        kmet/ai {:local/root "../ai"}
+        kmet/sklop {:local/root "../sklop"}
         dev.weavejester/cljfmt {:mvn/version "0.16.6"}
         ;; babashka >= 1.13.224 bundles data.json (2.5.2 as of 1.13.229) and
         ;; the built-in wins over any declared copy; pinned at the bundled
@@ -121,18 +126,12 @@
   check-pins {:doc "Verify every sibling checkout HEAD matches its deps.edn :git/sha\n\nSame check `bb dist` runs before packaging; a mismatch, missing checkout or dirty tree exits 1."
               :requires ([kmet.tasks.build :as build])
               :task (help/with-help (build/check-dependency-pins! false))}
-  generate-models {:doc "Regenerate the committed provider + image model catalogs (network)\n\nProvider catalogs come from models.dev + the live sources; the image catalog from OpenRouter. Either failure exits 1."
-                   :requires ([kmet.tasks.generate-models :as gen-models])
-                   :task (help/with-help (gen-models/-main))}
-  check-model-data {:doc "Offline validation of committed provider + image catalogs + manifest"
-                    :requires ([kmet.tasks.generate-models :as gen-models])
-                    :task (help/with-help
-                            (let [errors (gen-models/validate-all!)]
-                              (if (seq errors)
-                                (do (println "Invalid model data:")
-                                    (doseq [e errors] (println "  -" e))
-                                    (System/exit 1))
-                                (println "Committed model data is valid."))))}
+  generate-models {:doc "Regenerate the committed provider + image model catalogs (network)\n\nRuns in the sibling ../ai checkout, which owns the catalogs; provider catalogs come from models.dev + the live sources, the image catalog from OpenRouter. Either failure exits 1."
+                   :requires ([babashka.process :as p])
+                   :task (help/with-help (p/shell {:dir "../ai"} "bb" "generate-models"))}
+  check-model-data {:doc "Offline validation of committed provider + image catalogs + manifest\n\nRuns in the sibling ../ai checkout, which owns the catalogs."
+                    :requires ([babashka.process :as p])
+                    :task (help/with-help (p/shell {:dir "../ai"} "bb" "check-model-data"))}
   generate-catalog {:doc "Regenerate the committed composition catalog (docs/composition.md)\n\nBundles and profiles from the built-in table, the tool surface from a minimal boot; deterministic, so the diff is the change."
                     :requires ([kmet.app.composition-gen :as catalog-gen])
                     :task (help/with-help (println "Wrote" (catalog-gen/write!)))}

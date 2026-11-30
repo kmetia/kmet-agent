@@ -71,12 +71,14 @@ keys below are ignored (`/config` edits the live `:resources` selection).
 
 ## Provider catalogs
 
-`kmet` reads its provider catalog from `modules/ai/src/kmet/ai/model_data/*.edn`
+`kmet` reads its provider catalog from the `ai` project's
+`src/kmet/ai/model_data/*.edn`
 (41 providers: opencode-go, deepseek, anthropic, google, groq, cerebras,
 openrouter, nvidia, moonshotai, qwen-token-plan, minimax, fireworks,
 vercel-ai-gateway, open-design, zai, together, baseten, kimi-coding,
 cloudflare, mistral, google-vertex, amazon-bedrock, ...; generated from
-models.dev + live catalogs — `bb generate-models`).
+models.dev + live catalogs — `bb generate-models` in the sibling `../ai`
+checkout, which the `bb generate-models` task here delegates to).
 A user-level cache can be refreshed without touching the repo:
 `kmet --generate-models` runs the same generators
 into `~/.kmet/agent/models-cache/` for the provider catalogs (one
@@ -89,7 +91,7 @@ nothing. Generation never fails the run: fetch failures and missing or invalid
 models are reported as warnings, every provider that can be generated is
 written, and a skipped provider keeps its existing or bundled catalog. The
 image-model catalog lives in
-`modules/ai/src/kmet/ai/image_model_data/image-models.edn`.
+`src/kmet/ai/image_model_data/image-models.edn` in that project.
 Models, base URLs and defaults are registry data; custom providers, API keys
 and model overrides go in `~/.kmet/agent/models.edn`. OpenAI-completions
 wire compatibility (thinking format, max-tokens field, reasoning

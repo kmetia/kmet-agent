@@ -260,7 +260,7 @@
         (testing "the jar has the generated entry, the runner and the tests"
           (is (contains? entries "kmet/tasks/test_main.clj"))
           (is (contains? entries "kmet/tasks/runner.clj"))
-          (is (contains? entries "kmet/ai/test_sse.clj"))
+          (is (contains? entries "kmet/test_self_contained.clj"))
           (is (contains? entries "kmet/app/core.clj")))
         (testing "the entry point is the test runner"
           (is (str/includes? manifest "Main-Class: kmet.tasks.test-main")))))))

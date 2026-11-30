@@ -122,8 +122,7 @@ to the code and people who own it. The longer etymology is in
 ## Project layout
 
 ```text
-modules/        — application modules and libraries (app, ai, libs);
-                  each is a standalone classpath root
+modules/        — the application module (app); a standalone classpath root
 extensions/     — bundled opt-in extensions and single-file tools
 jolt/           — Jolt provider scaffolding
 docs/           — user guides and references
@@ -132,11 +131,13 @@ tasks/          — development and packaging tasks
 scripts/        — repo tooling (git hooks, repros, capture and benchmark helpers)
 ```
 
-The loader, reakt, hikap, srce, tk and tui (`kmet.loader.*`, `kmet.reakt.*`,
-`kmet.hikap.*`, `kmet.srce.*`, `kmet.tk.*`, `kmet.tui.*`) are separate
-projects: `deps.edn` pins their commits (tk in the `:jvm` alias), and
-development uses the sibling `../loader`, `../reakt`, `../hikap`, `../srce`,
-`../tk` and `../tui` checkouts.
+The loader, reakt, hikap, srce, tk, tui, host, net, mcp, ai and sklop
+(`kmet.loader.*`, `kmet.reakt.*`, `kmet.hikap.*`, `kmet.srce.*`,
+`kmet.tk.*`, `kmet.tui.*`, `kmet.host.*`, `kmet.net.*`, `kmet.mcp.*`,
+`kmet.ai.*`, `kmet.sklop.*`) are separate projects: `deps.edn` pins their
+commits (tk in the `:jvm` alias), and development uses the sibling `../loader`,
+`../reakt`, `../hikap`, `../srce`, `../tk`, `../tui`, `../host`, `../net`,
+`../mcp`, `../ai` and `../sklop` checkouts.
 
 Implementation and development references sit beside the source they describe
 — for example, the kernel design notes — and

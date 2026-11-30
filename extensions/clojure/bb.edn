@@ -1,11 +1,11 @@
 {:paths ["src" "test" "../../test"
-         "../../modules/host/src"
-         "../../modules/net/src"
-         "../../modules/mcp/src"
-         "../../modules/host/test"
-         "../../modules/net/test"
-         "../../modules/ai/src"
-         "../../modules/sklop/src" "../../modules/app/src"
+         "../../../host/src"
+         "../../../net/src"
+         "../../../mcp/src"
+         "../../../host/test"
+         "../../../net/test"
+         "../../../ai/src"
+         "../../../sklop/src" "../../modules/app/src"
          "../../modules/app/test"]
  :deps {;; the extracted libraries are sibling checkouts; the app and module
         ;; trees require them, and the release classpath pins the same coordinates.

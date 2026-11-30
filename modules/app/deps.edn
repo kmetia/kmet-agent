@@ -1,10 +1,10 @@
 {:paths ["src" "test"]
- ;; Rank 4: the application, the top of the ladder — it holds the front end,
- ;; so it sits above the component backend (`kmet.tui`, a root dependency) the
- ;; widgets build on. Its sources require only lower-ranked modules (kmet.sklop.*,
- ;; kmet.host.*, kmet.net.*, kmet.ai.*) and the pinned kmet.loader, kmet.reakt, kmet.hikap,
- ;; kmet.srce and kmet.tui dependencies, plus third-party code; the module may
- ;; never require a module at its own rank or above. babashka/process is the version rule's git describe.
+ ;; The application, the top of the ladder — it holds the front end, so it
+ ;; sits above the component backend (`kmet.tui`, a root dependency) the
+ ;; widgets build on. Its sources require the external host, net, sklop and ai
+ ;; projects and the pinned kmet.loader, kmet.reakt, kmet.hikap, kmet.srce and
+ ;; kmet.tui dependencies, plus third-party code. babashka/process is the
+ ;; version rule's git describe.
  ;;
  ;; The front end lives here too (it was the `ui` module, rank 3, until it
  ;; merged). `modules/app/src/kmet/ui` holds the TUI's widgets, selectors, tool
@@ -71,10 +71,14 @@
  ;; .loop-guard) came with them because they reach nothing above app. The pins
  ;; match the root deps.edn / bb.edn ones; kmet.test-module-deps holds every
  ;; manifest to one coordinate.
- :deps {kmet/host {:local/root "../host"}
-        kmet/net {:local/root "../net"}
-        kmet/sklop {:local/root "../sklop"}
-        kmet/ai {:local/root "../ai"}
+ :deps {kmet/host {:git/url "https://github.com/kmetia/host.git"
+                    :git/sha "760dd3ad1ed29b6eaec6a9e42cce4fd635d43bf1"}
+        kmet/net {:git/url "https://github.com/kmetia/net.git"
+                   :git/sha "65fb857fd85030ddea59be4f685978d9a661ed43"}
+        kmet/sklop {:git/url "https://github.com/kmetia/sklop.git"
+                     :git/sha "e2c6cc162e5019b175241556df855c423661de70"}
+        kmet/ai {:git/url "https://github.com/kmetia/ai.git"
+                  :git/sha "598afb226962c499d691577f05901e9142bace0a"}
         ;; kmet/mcp is a root dependency (root deps.edn): the extension host
         ;; runtime-requires it through the shared-library allowlist, but no app
         ;; namespace requires it statically, so it is not an app module edge.

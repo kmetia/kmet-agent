@@ -38,15 +38,15 @@
 (def ^:private host-files
   "Every kmet.host.* source file. Memoized: the guards read the same tree
    repeatedly and it does not change during a run."
-  (memoize #(source-files "modules/host/src/kmet/host")))
+  (memoize #(source-files "../host/src/kmet/host")))
 
 (def ^:private net-files
   "Every kmet.net.* source file. Memoized for the same reason."
-  (memoize #(source-files "modules/net/src/kmet/net")))
+  (memoize #(source-files "../net/src/kmet/net")))
 
 (def ^:private mcp-files
   "Every kmet.mcp.* source file. Memoized for the same reason."
-  (memoize #(source-files "modules/mcp/src/kmet/mcp")))
+  (memoize #(source-files "../mcp/src/kmet/mcp")))
 
 (def ^:private app-lib-files
   "Every kmet.app.libs.* source file — the app-owned helpers shared into

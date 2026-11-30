@@ -19,42 +19,37 @@ is the current map. Temporary analysis notes (`perf.md`, `upstream-bugs.md`,
 
 ```
 modules/
-├── host/   — portable host floor: files, processes,  (kmet.host.*)
-│             EDN store and concurrency
-├── net/    — HTTP/JSON boundaries, SSE/JSON-RPC and   (kmet.net.*)
-│             OAuth/JWT auth
-├── mcp/    — MCP client, transports and OAuth policy (kmet.mcp.*)
-├── ai/     — provider/auth library                  (kmet.ai.*)
-├── sklop/  — composition: rows, bundles, profiles    (kmet.sklop.*; sklop README)
 └── app/    — the application + its TUI front end   (kmet.app.*, kmet.ui.*)
 ```
 
-`modules.edn` is the workspace manifest: it lists the module trees and the
+`modules.edn` is the workspace manifest: it lists the app module and the
 extra source roots, and the tasks read it instead of repeating the paths
-(`kmet.tasks.modules`). The loader, reakt, hikap, srce, tk and tui are the
-exceptions: `kmet.loader.*`, `kmet.reakt.*`, `kmet.hikap.*`, `kmet.srce.*`,
-`kmet.tk.*` and `kmet.tui.*` are separate projects, pinned in `deps.edn` (tk in
-the `:jvm` alias) and checked out as `../loader`, `../reakt`, `../hikap`,
-`../srce`, `../tk` and `../tui` in dev.
+(`kmet.tasks.modules`). The loader, reakt, hikap, srce, tk, tui, host, net, mcp,
+ai and sklop are the exceptions: `kmet.loader.*`, `kmet.reakt.*`, `kmet.hikap.*`,
+`kmet.srce.*`, `kmet.tk.*`, `kmet.tui.*`, `kmet.host.*`, `kmet.net.*`,
+`kmet.mcp.*`, `kmet.ai.*` and `kmet.sklop.*` are separate projects, pinned in
+`deps.edn` (host, net, ai and sklop through the app dependency; mcp as a root
+edge; tk in the `:jvm` alias) and checked out as `../loader`, `../reakt`,
+`../hikap`, `../srce`, `../tk`, `../tui`, `../host`, `../net`, `../mcp`, `../ai`
+and `../sklop` in dev.
 
-A module's namespaces sit under the root it is named for: `host` holds
-`kmet.host.*`, `net` holds `kmet.net.*`, `mcp` holds `kmet.mcp.*`, `ai` holds
-`kmet.ai.*`. `app` is the one module with two prefixes: its business tree
-is `kmet.app.*`, and
-`kmet.ui.*` is the TUI front end that merged into it (it was the `ui` module).
+`app` is the one module with two prefixes: its business tree is `kmet.app.*`,
+and `kmet.ui.*` is the TUI front end that merged into it (it was the `ui`
+module). The external projects own one prefix each (`kmet.host.*`, `kmet.net.*`,
+`kmet.mcp.*`, `kmet.ai.*`, `kmet.sklop.*`).
 
-Ranks are the manifest's layering guard (`kmet.test-module-deps`): a module
-may depend only on strictly lower-ranked ones, and a *namespace* may require
-only a file in a strictly lower-ranked module — `host` 0, `net` 1, `mcp` 2,
-`ai` 2, `sklop` 3, `app` 4. The external `kmet.loader.*`, `kmet.reakt.*`,
-`kmet.hikap.*`, `kmet.srce.*`, `kmet.tk.*` and `kmet.tui.*` libraries are pinned
-below all of them. A leaf that both the app's
-business code and the components read therefore lives in `host` (or `net`
-when it is a wire/auth boundary), never in either of them. The exception
-is `kmet.app.libs.*`: app-domain helpers that extensions also need. It stays
-app-ranked for the guard, may require only `kmet.host.*` and `kmet.net.*` and
-its own subtree, and is the one app prefix the extension context shares
-(`extension.md` § allowed namespaces).
+Ranks are the manifest's layering guard (`kmet.test-module-deps`):
+`app` is the only workspace module (rank 4), and a *namespace* may require only
+a file in a strictly lower-ranked module. The external `kmet.loader.*`,
+`kmet.reakt.*`, `kmet.hikap.*`, `kmet.srce.*`, `kmet.tk.*`, `kmet.tui.*`,
+`kmet.host.*`, `kmet.net.*`, `kmet.mcp.*`, `kmet.ai.*` and `kmet.sklop.*`
+libraries are pinned below it. A leaf that both the app's business code and the
+components read therefore lives in `host` (or `net` when it is a wire/auth
+boundary), never in either of them. The exception is `kmet.app.libs.*`:
+app-domain helpers that extensions also need. It stays app-ranked for the guard,
+may require only `kmet.host.*` and `kmet.net.*` and its own subtree, and is the
+one app prefix the extension context shares (`extension.md` § allowed
+namespaces).
 Themes are the TUI's now: `kmet.tui.theme` is loaded by the TUI row and read by
 the widgets and extensions, while app business code no longer reaches it.
 
@@ -68,14 +63,17 @@ the floor — `org.babashka/ffi` (the JVM's standalone FFI, added by the `:jvm`
 alias; babashka and Jolt supply their own) and `org.babashka/sci` (the
 loader's caller-supplied backend artifact, loader.md §6.5). A library pinned
 in more than one manifest must carry the same coordinate everywhere, which
-keeps the repeated pins from drifting. Test-only libraries belong to the test
+keeps the repeated pins from drifting. The app's external module edges
+(`kmet/host`, `kmet/net`, `kmet/ai`, `kmet/sklop`) are checked in the same
+table, so a require without a declaration and a declaration nothing requires
+both fail. Test-only libraries belong to the test
 project (`deps.edn`'s `:dev` alias; babashka bundles the ones the suites use
 and Jolt vendors them): a module `deps.edn` is a `:local/root` dependency, and
 tools.deps never applies a dependency's aliases, so a test alias there could
-not reach a test classpath. Test trees are still cross-cutting (`libs`'
-tests require `tui`) and often point upward; the classpath is their union, so they
-use modules no module `deps.edn` declares. It reads both hosts' reader
-branches, so a `#?(:jolt …)` require counts.
+not reach a test classpath. Test trees are still cross-cutting (the app's
+tests require `tui` and the external libraries) and often point upward; the
+classpath is their union, so they use libraries no module `deps.edn` declares.
+The guard reads both hosts' reader branches, so a `#?(:jolt …)` require counts.
 
 The extension contract sits above the app tree, beside it:
 `modules/app/src/kmet/extension.clj` (`kmet.extension`) is the contract
@@ -84,7 +82,7 @@ injected beside it, and `kmet.app.extensions` is its runtime.
 
 ### The app tree (`modules/app/src/kmet/app`)
 
-One application, top of the module ladder (rank 4) and holding its front end.
+One application, the only workspace module (rank 4), holding its front end.
 Its parts, coarse to fine:
 
 ```

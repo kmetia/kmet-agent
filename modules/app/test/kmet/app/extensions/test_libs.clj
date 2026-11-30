@@ -61,9 +61,9 @@
   (let [roots [["kmet.tui" "../tui/src/kmet/tui"]
                ;; the library modules: their namespaces are shared by the app
                ;; and the extension contexts
-               ["" "modules/host/src"]
-               ["" "modules/net/src"]
-               ["" "modules/mcp/src"]
+               ["" "../host/src"]
+               ["" "../net/src"]
+               ["" "../mcp/src"]
                ["kmet.app.libs" "modules/app/src/kmet/app/libs"]
                ["kmet.hikap" "../hikap/src/kmet/hikap"]
                ["kmet.reakt" "../reakt/src/kmet/reakt"]]]

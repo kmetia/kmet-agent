@@ -37,7 +37,7 @@
  ;; extensions/<name>/src layout, so io/resource reads a bundled extension at
  ;; the same path in a binary as in a checkout. A
  ;; missing root embeds nothing — the runtime then offers no bundled set.
- :jolt/build {:embed ["modules/host/src" "modules/net/src" "modules/mcp/src" "modules/ai/src" "modules/sklop/src" "modules/app/src" "target/kmet-version" "target/kmet-bundled"]
+ :jolt/build {:embed ["modules/app/src" "target/kmet-version" "target/kmet-bundled"]
                ;; Runtime-only requires the static scan cannot see. clojure.core.async's
                ;; overlay (alts!!, mult, …) is loaded by the extension host; babashka.cli
                ;; and babashka.tasks are loaded by the eval/codemode sandbox
@@ -79,11 +79,26 @@
         ;; The extension host loads the MCP client by reference for the bundled
         ;; mcp-adapter extension; app's own src does not require it, so the
         ;; module is a root edge rather than an app dependency.
-        kmet/mcp {:local/root "modules/mcp"}
+        kmet/mcp {:git/url "https://github.com/kmetia/mcp.git"
+                  :git/sha "df870f10f1c3df19c5ae3336560fc894a8b716b3"}
+        ;; The app's module edges are pinned here too, so the packager's
+        ;; sibling-checkout check covers every extracted project; the app
+        ;; dependency carries the same coordinates for consumers outside this
+        ;; repository.
+        kmet/host {:git/url "https://github.com/kmetia/host.git"
+                   :git/sha "760dd3ad1ed29b6eaec6a9e42cce4fd635d43bf1"}
+        kmet/net {:git/url "https://github.com/kmetia/net.git"
+                  :git/sha "65fb857fd85030ddea59be4f685978d9a661ed43"}
+        kmet/ai {:git/url "https://github.com/kmetia/ai.git"
+                 :git/sha "598afb226962c499d691577f05901e9142bace0a"}
+        kmet/sklop {:git/url "https://github.com/kmetia/sklop.git"
+                    :git/sha "e2c6cc162e5019b175241556df855c423661de70"}
 
         ;; kmet.loader, kmet.reakt, kmet.hikap, kmet.srce and kmet.tui are
         ;; their own projects, pinned here for JVM and packaged classpaths; the
         ;; :dev alias and bb.edn use the sibling checkouts while developing.
+        ;; host, net, ai and sklop are the app's module edges (pinned above for
+        ;; the packager); mcp is a root edge.
         kmet/loader {:git/url "https://github.com/kmetia/loader.git"
                      :git/sha "a5015459a68c89535558d4908a4ff698e0fc7d97"}
         kmet/reakt {:git/url "https://github.com/kmetia/reakt.git"
@@ -95,11 +110,12 @@
         kmet/tui {:git/url "https://github.com/kmetia/tui.git"
                   :git/sha "cebc0ce887f68bbab8e6fcfa49775f59453d1ac1"}
 
-        ;; The module roots: app → (host, net, ai, sklop) plus the mcp →
-        ;; host/net root edge above. babashka uses bb.edn's flat :paths; a JVM
-        ;; classpath resolves the same sources through these local roots. The loader, reakt, hikap, srce and tui
-        ;; are the external edges pinned above; tk is external too and pinned
-        ;; in the :jvm alias below. All of them use sibling checkouts in :dev.
+        ;; The app module root. babashka uses bb.edn's flat :paths; a JVM
+        ;; classpath resolves the external projects through those coordinates.
+        ;; The loader, reakt, hikap, srce, tui, host, net, mcp, ai and sklop are
+        ;; the external edges pinned above or in the app dependency; tk is
+        ;; external too and pinned in the :jvm alias below. All of them use
+        ;; sibling checkouts in :dev.
         ;; babashka.fs / babashka.process are deliberately NOT deps: babashka
         ;; bundles them, and jolt vendors the same namespaces (built-in,
         ;; resolving ahead of any deps.edn copy). A Maven copy is redundant on
@@ -254,7 +270,12 @@
                         kmet/hikap {:local/root "../hikap"}
                         kmet/srce {:local/root "../srce"}
                         kmet/tk {:local/root "../tk"}
-                        kmet/tui {:local/root "../tui"}}
+                        kmet/tui {:local/root "../tui"}
+                        kmet/host {:local/root "../host"}
+                        kmet/net {:local/root "../net"}
+                        kmet/mcp {:local/root "../mcp"}
+                        kmet/ai {:local/root "../ai"}
+                        kmet/sklop {:local/root "../sklop"}}
         :extra-deps {babashka/fs {:mvn/version "0.5.34"}
                      babashka/process {:mvn/version "0.6.25"}}}
   ;; The JVM nREPL server (`bb nrepl-jvm`). Dev-only like :build — the app

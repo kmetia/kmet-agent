@@ -177,7 +177,12 @@
    namespaces it owns), so declaring one fails with a message naming the table
    to extend; `host-provided-libs` excepts the two a module needs no
    declaration for."
-  {'babashka/fs              #{"babashka.fs"}
+  {'kmet/host                #{"kmet.host"}
+   'kmet/net                 #{"kmet.net"}
+   'kmet/mcp                 #{"kmet.mcp"}
+   'kmet/ai                  #{"kmet.ai"}
+   'kmet/sklop               #{"kmet.sklop"}
+   'babashka/fs              #{"babashka.fs"}
    'babashka/process         #{"babashka.process"}
    'org.babashka/http-client #{"babashka.http-client"}
    'org.babashka/ffi         #{"babashka.ffi"}

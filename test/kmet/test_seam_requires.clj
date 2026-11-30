@@ -45,7 +45,7 @@
 
 (t/deftest ai-never-reaches-up
   (testing "kmet.ai requires nothing from the app layer (pi: pi-ai has no pi-agent-core dependency)"
-    (doseq [f (source-files ["modules/ai/src"])
+    (doseq [f (source-files ["../ai/src"])
             :let [{:keys [ns requires]} (ns-info f)
                   up (filter #(str/starts-with? (str %) "kmet.app") requires)]
             :when (seq up)]
@@ -56,7 +56,7 @@
             (the agent-dir override, the settings/provider knobs) is the app's,
             so a library namespace that names one has started owning the host's
             state root again — see kmet.app.config/get-agent-dir"
-    (doseq [f (source-files ["modules/ai/src"])
+    (doseq [f (source-files ["../ai/src"])
             :let [named (->> (re-seq #"KMET_[A-Z_]+" (slurp f))
                              (map first)
                              distinct
@@ -110,7 +110,7 @@
   (testing "a wire module is named by kmet.ai.wires alone — the dispatcher never grows a dispatch
             (wire-to-wire requires are composition: azure/vertex/codex reuse the
             responses and google helpers)"
-    (doseq [f (source-files ["modules/ai/src"])
+    (doseq [f (source-files ["../ai/src"])
             :let [{:keys [ns requires]} (ns-info f)
                   wires (filter wire-require? requires)
                   allowed? (or (= ns 'kmet.ai.wires)
@@ -121,7 +121,7 @@
 
 (t/deftest dispatcher-names-no-wire
   (testing "kmet.ai.llm reaches the builders through kmet.ai.wires, nothing else"
-    (let [{:keys [requires]} (ns-info "modules/ai/src/kmet/ai/llm.clj")
+    (let [{:keys [requires]} (ns-info "../ai/src/kmet/ai/llm.clj")
           direct (filter wire-require? requires)]
       (is (empty? direct)
           (str "kmet.ai.llm must require kmet.ai.wires, found direct wire deps: " (vec direct))))))
@@ -142,7 +142,7 @@
 
 (t/deftest http-decorator-is-a-pure-decorator
   (testing "kmet.ai.http takes its hooks as arguments and requires nothing from kmet.ai"
-    (let [{:keys [requires]} (ns-info "modules/ai/src/kmet/ai/http.clj")
+    (let [{:keys [requires]} (ns-info "../ai/src/kmet/ai/http.clj")
           deps (filter #(str/starts-with? (str %) "kmet.ai") requires)]
       (is (empty? deps)
           (str "kmet.ai.http must stay a decorator over kmet.net.http, found: " (vec deps))))))
