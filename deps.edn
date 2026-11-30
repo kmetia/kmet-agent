@@ -80,7 +80,7 @@
         ;; mcp-adapter extension; app's own src does not require it, so the
         ;; module is a root edge rather than an app dependency.
         kmet/mcp {:git/url "https://github.com/kmetia/mcp.git"
-                  :git/sha "df870f10f1c3df19c5ae3336560fc894a8b716b3"}
+                  :git/sha "0444172ad5c970d71ca4023b6bd34f66e29505dc"}
         ;; The app's module edges are pinned here too, so the packager's
         ;; sibling-checkout check covers every extracted project; the app
         ;; dependency carries the same coordinates for consumers outside this
@@ -88,9 +88,9 @@
         kmet/host {:git/url "https://github.com/kmetia/host.git"
                    :git/sha "760dd3ad1ed29b6eaec6a9e42cce4fd635d43bf1"}
         kmet/net {:git/url "https://github.com/kmetia/net.git"
-                  :git/sha "65fb857fd85030ddea59be4f685978d9a661ed43"}
+                  :git/sha "e934dcb57dbc0ed5fe11234b1aaaf838f12733bc"}
         kmet/ai {:git/url "https://github.com/kmetia/ai.git"
-                 :git/sha "598afb226962c499d691577f05901e9142bace0a"}
+                 :git/sha "0ef4d3741039c257e74e43b995bbf4fd476f2183"}
         kmet/sklop {:git/url "https://github.com/kmetia/sklop.git"
                     :git/sha "e2c6cc162e5019b175241556df855c423661de70"}
 
