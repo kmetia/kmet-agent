@@ -44,12 +44,8 @@
 (deftest stdout-tty?-answers-on-this-host
   (testing "the predicate is safe to call on every host"
     (is (boolean? (host/stdout-tty?))))
-  (if (and (host/jolt?) (host/windows?))
-    (testing "Jolt on Windows still uses the native shim until jolt#1967"
-      (is (some? (requiring-resolve 'kmet.app.libs.host-native/stdout-tty?))
-          "kmet.app.libs.host-native resolves as a .jolt source"))
-    (testing "everywhere else System/console answers"
-      (is (= (some? (System/console)) (host/stdout-tty?))))))
+  (testing "System/console answers"
+    (is (= (some? (System/console)) (host/stdout-tty?)))))
 
 (deftest finite?-parity
   (is (true? (host/finite? 1)))

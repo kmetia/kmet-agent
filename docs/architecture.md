@@ -108,9 +108,8 @@ kmet/app/
 │                         request/respond pair
 ├── libs/               — app-owned helpers shared with extensions (archive,
 │                         clj-edit, clj-eval, edit-diff, host, nrepl, path,
-│                         ranking, text), plus host-native (the Jolt/Windows
-│                         shim, kept out of the allowlist); the allowlisted
-│                         set is self-contained
+│                         ranking, text); the allowlisted set is
+│                         self-contained
 ├── session/            — the log (core, store, listing, context, stats, tree,
 │                         schema, export, backend), the runtime
 │                         (`runtime.clj`: state, lifecycle, submission chain,

@@ -1,12 +1,14 @@
 # upstream-bugs — reported upstream issues
 
-Upstream issues tracked by kmet: open, or fixed upstream with a workaround still
-in place.
+Upstream issues tracked by kmet: open, or fixed upstream with a workaround or
+compatibility note still in place.
 
-The latest `babashka.process` release is v0.6.26 (2026-11-30); the installed
-bb 1.13.230 and Jolt v0.8.32 both vendor a build without `pid` or `:force`.
-Last checked on 2026-11-30 with the installed Jolt `v0.8.32-21-g1df34413`
-(Linux).
+The latest `babashka.process` release is v0.6.26 (tag `cb3db75`, released to
+Clojars 2026-11-30); it adds `babashka.process/pid` and `destroy-tree`'s
+`{:force true}`. bb 1.13.230 and the Jolt v0.8.32 release vendor a build
+without either; upstream `main` and the installed Jolt
+`v0.8.32-36-g921af941` vendor v0.6.26. Last checked on 2026-11-30 with that
+Jolt build (Linux).
 
 The latest tagged release is
 [Jolt v0.8.32](https://github.com/jolt-lang/jolt/releases/tag/v0.8.32)
@@ -27,12 +29,13 @@ tickets.
 ### [babashka/process#188](https://github.com/babashka/process/issues/188) — public `pid` accessor
 
 Closed by [PR #191](https://github.com/babashka/process/pull/191) (merged
-2026-11-27, master `d75a595`) and released in v0.6.26. `babashka.process`
-process maps exposed only the underlying `:proc` object, so
-`kmet.libs.process/process-pid` is the host-side workaround because
-`(.pid (:proc p))` is not callable from SCI extension contexts. The helper
-stays until bb and Jolt vendor v0.6.26: bb 1.13.230 and Jolt v0.8.32 (process
-at `43bdd65`, 2026-04-25) still expose no `:pid`.
+2026-11-27, master `d75a595`) and released in v0.6.26 as the
+`babashka.process/pid` function. Process maps still expose only the
+underlying `:proc` object, so `kmet.libs.process/process-pid` is the
+host-side workaround because `(.pid (:proc p))` is not callable from SCI
+extension contexts. The helper stays until bb and a Jolt release vendor
+v0.6.26: bb 1.13.230 and the Jolt v0.8.32 release (process at `43bdd65`,
+2026-04-25) lack it; upstream `main` and the installed build have it.
 
 ### [babashka/process#190](https://github.com/babashka/process/issues/190) — `:force` option for `destroy-tree`
 
@@ -40,23 +43,24 @@ Closed by [PR #194](https://github.com/babashka/process/pull/194) (merged
 2026-11-27, master `3a33686`) and released in v0.6.26. `destroy-tree` only
 sent graceful `.destroy` to the process and its `ProcessHandle` descendants;
 `:force` sends a forced kill. Kmet's `kill-process-tree!` keeps the
-forced/group-kill path for cancellation and for the hosts whose bundled
-process predates v0.6.26; the common force-tree case can use the upstream
-option once bb and Jolt bundle it.
+forced/group-kill path for cancellation and for bb 1.13.230, which still
+predates v0.6.26; Jolt `main` and the installed build now vendor it, so the
+upstream option can follow a Jolt release and the bb bump.
 
-## Live issues
+## Fixed upstream, workaround dropped
 
 ### [jolt#1967](https://github.com/jolt-lang/jolt/issues/1967) — `System/console` is always nil on Windows
 
-Open (Backlog) since 2026-11-30. Jolt's `System/console` matches the JVM on
-POSIX from v0.8.28 (commit `8ea23e22`): non-nil only when stdin and stdout are
-both terminals. On Windows it still answers nil because `jolt-c-isatty` is
-disabled there and `system-console` checks it unconditionally.
+Closed as completed on 2026-11-30 by
+[PR #1969](https://github.com/jolt-lang/jolt/pull/1969) (merge `921af941`),
+which answers the Windows branch through `GetConsoleMode` (`cf4b255b9`).
+Jolt's `System/console` has matched the JVM on POSIX since v0.8.28 (commit
+`8ea23e22`); the fix is in upstream `main` and the installed Jolt
+`v0.8.32-36-g921af941`, but not the v0.8.32 release. Kmet's Jolt/Windows
+shim was dropped with it, so `stdout-tty?` answers false on Windows on a
+Jolt build before the fix.
 
-`kmet.app.libs.host/stdout-tty?` uses `System/console` on bb, the JVM and Jolt
-POSIX, and falls back to the `kmet.app.libs.host-native` shim only for Jolt on
-Windows (`GetStdHandle` + `GetConsoleMode`). Delete the shim and its
-`host-backend-namespaces` exemption once #1967 is fixed in a released Jolt.
+## Live issues
 
 ### [jolt#1031](https://github.com/jolt-lang/jolt/issues/1031) — SCI host protocols on Jolt (`IVar/getRawRoot`)
 

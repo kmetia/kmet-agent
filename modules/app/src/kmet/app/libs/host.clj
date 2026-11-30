@@ -11,8 +11,8 @@
    platform-specific branches (the terminal backend pick, app seams) share
    windows?. finite? is the same kind of shim: Double/isFinite is unshimmed
    on Jolt, so the isNaN/isInfinite statics compose it portably. stdout-tty?
-   asks System/console like bb and the JVM; only Jolt on Windows still needs
-   the native OS check, because its console answers nil there (jolt#1967)."
+   asks System/console on every host; Jolt answers it like the JVM on POSIX
+   from v0.8.28, and on Windows once jolt#1967 is in the running build."
   (:require [babashka.fs :as fs]))
 
 (defn jolt?
@@ -44,22 +44,13 @@
 (defn stdout-tty?
   "True when standard output is attached to a terminal (pi:
    process.stdout.isTTY) — the condition behind the exit resume hint, so a
-   redirected stdout never collects it. bb, the JVM and Jolt answer from
-   System/console (non-nil exactly when stdin and stdout are attached; Jolt
-   has matched this since v0.8.28). Jolt on Windows is the exception: its
-   System/console still answers nil there (jolt#1967), so the native shim
-   asks kernel32 for the console mode of STD_OUTPUT_HANDLE. The shim is a
-   .jolt source — the runtime's own extension — resolved at call time, so
-   neither host loads the other's FFI surface. A shim that cannot load
-   answers false: a missing hint must not break the exit path."
+   redirected stdout never collects it. Every host answers from
+   System/console, which is non-nil exactly when stdin and stdout are
+   attached; Jolt has matched the JVM on POSIX since v0.8.28 and on Windows
+   once jolt#1967 is in the running build. A Jolt build without that fix
+   answers false on Windows."
   []
-  (if (and (jolt?) (windows?))
-    (boolean
-     (try
-       ((requiring-resolve 'kmet.app.libs.host-native/stdout-tty?))
-       (catch Exception _
-         false)))
-    (some? (System/console))))
+  (some? (System/console)))
 
 (defn runtime-name
   "Name of the hosting runtime: \"jolt\", \"babashka\", or \"clojure\" (the
