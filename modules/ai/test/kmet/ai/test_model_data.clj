@@ -846,19 +846,22 @@
       (finally
         (fs/delete-tree dir)))))
 
-(t/deftest test-generate-and-write-fills-a-fresh-cache-from-bundled-data
+(t/deftest test-generate-and-write-fills-a-fresh-cache-from-bundled-resources
   (let [dir (test-tmp/temp-dir! "model-gen-test-")]
     (try
-      (let [result (atom nil)
-            out (with-out-str
-                  (reset! result
-                          (stub-generation! {:anthropic []
-                                             :gen-alpha [(gen-model :gen-alpha "a1")]}
-                                            #(mg/generate-and-write! dir))))]
-        (t/is (:ok @result))
-        (t/is (str/includes? out "Warning: no models were generated for: anthropic")))
+      ;; The source-tree data-dir is absent in a packaged run; the bundled
+      ;; fallback must come from the classpath resources, not that path.
+      (with-redefs [mg/data-dir (str dir "/no-such-bundled-dir")]
+        (let [result (atom nil)
+              out (with-out-str
+                    (reset! result
+                            (stub-generation! {:anthropic []
+                                               :gen-alpha [(gen-model :gen-alpha "a1")]}
+                                              #(mg/generate-and-write! dir))))]
+          (t/is (:ok @result))
+          (t/is (str/includes? out "Warning: no models were generated for: anthropic"))))
       (t/is (seq (catalog-model-ids dir "anthropic.edn"))
-            "a fresh cache is filled from the bundled catalog")
+            "a fresh cache is filled from the bundled resource catalog")
       (t/is (= ["a1"] (catalog-model-ids dir "gen-alpha.edn")))
       (t/is (empty? (mg/validate-committed! dir)))
       (finally

@@ -22,6 +22,7 @@
   (:require [babashka.fs :as fs]
             [kmet.net.json :as json]
             [clojure.edn :as edn]
+            [clojure.java.io :as io]
             [clojure.string :as str]
             [kmet.ai.edn-writer :as edn-w]
             [kmet.net.http :as http]))
@@ -270,8 +271,9 @@
               :compat deepseek-compat)])
 
 (def data-dir
-  "Committed catalog directory, relative to the project root (the bb tasks run
-   from there)."
+  "Committed catalog directory, relative to the project root (the bb tasks and
+   committed-data validation run from there). The packaged `--generate-models`
+   path never reads it: bundled catalogs are classpath resources."
   "modules/ai/src/kmet/ai/model_data")
 
 ;; ─── Small helpers ─────────────────────────────────────────────────────────
@@ -2866,6 +2868,31 @@
   (into {} (for [[pid groups] catalogs]
              [pid (vec (mapcat (fn [[_ ms]] (vals ms)) groups))])))
 
+(def ^:private catalog-resource-dir
+  "Bundled catalog resources, read through io/resource so a dev checkout,
+   the uberjar and a built image resolve the same entries."
+  "kmet/ai/model_data")
+
+(defn- bundled-catalog-models
+  "Provider → models read from the bundled classpath resources, {} when the
+   manifest or a catalog is missing or unreadable. The manifest supplies the
+   file list because a jar cannot be listed like a directory. Packaged runs
+   use this fallback: their source-tree data-dir does not exist."
+  []
+  (try
+    (let [manifest (-> (io/resource (str catalog-resource-dir "/manifest.edn"))
+                       slurp
+                       edn/read-string)
+          files (sort (remove #{"manifest.edn"} (keys (:files manifest))))]
+      (->> files
+           (keep (fn [f]
+                   (when-let [r (io/resource (str catalog-resource-dir "/" f))]
+                     (let [data (edn/read-string (slurp r))]
+                       [(get-in data [:provider :id]) (:models data)]))))
+           (into (array-map))
+           (flatten-catalogs)))
+    (catch Exception _ {})))
+
 (defn- catalog-models
   "Provider → models read from DIR's catalog files, {} when the directory is
    missing or unreadable."
@@ -2979,7 +3006,8 @@
    catalogs, build + validate every catalog, then write the EDN files +
    manifest. Fetch failures and not-generated models are warnings: every
    provider that can be generated is written, and a skipped provider keeps its
-   existing or bundled catalog. Always returns {:ok true :catalogs catalogs}."
+   catalog in DIR, else the bundled one (classpath resources). Always returns
+   {:ok true :catalogs catalogs}."
   [dir]
   (println "Fetching https://models.dev/api.json ...")
   (let [data (fetch-or-warn "models.dev" {} fetch-models-dev)
@@ -3005,7 +3033,7 @@
                       nil))
         invalid (invalid-providers generated)
         empties (for [[pid models] generated :when (empty? models)] pid)
-        fallback (merge (catalog-models data-dir) (catalog-models dir))
+        fallback (merge (bundled-catalog-models) (catalog-models dir))
         skipped (into (set (keys invalid)) empties)
         catalogs (into (array-map)
                        (for [[pid models] generated]
