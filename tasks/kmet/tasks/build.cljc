@@ -21,7 +21,7 @@
    off babashka, where the packagers are kmet.tasks.build-jolt (jolt
    AOT-compiles instead of appending an uberjar) and kmet.tasks.build-jvm (the
    JVM uberjar). The namespace itself loads on every host so those two can
-   share the classpath-free halves — pack-extension! (kmet.libs.archive) and
+   share the classpath-free halves — pack-extension! (kmet.app.libs.archive) and
    stage-bundled-extensions! (fs + slurp/spit)."
   (:require #?@(:bb [[babashka.classpath :as bcp]])
             [babashka.fs :as fs]
@@ -30,8 +30,8 @@
             [clojure.edn :as edn]
             [clojure.java.io :as io]
             [clojure.string :as str]
-            [kmet.libs.archive :as archive]
-            [kmet.libs.host :as host]
+            [kmet.app.libs.archive :as archive]
+            [kmet.app.libs.host :as host]
             [kmet.libs.http :as http]
             [kmet.app.version :as version-lib]
             [kmet.tasks.modules :as modules]))
@@ -431,7 +431,7 @@
         (http/close! resp)))))
 
 (defn- extract-archive!
-  "Extract a .tar.gz (tar CLI) or .zip (kmet.libs.archive, so windows
+  "Extract a .tar.gz (tar CLI) or .zip (kmet.app.libs.archive, so windows
    targets unpack without unzip installed) into dir; returns path of the bb
    executable inside."
   [{:keys [ext bin-name]} archive dir]
@@ -683,7 +683,7 @@ exec \"$LD\" --library-path \"$PREFIX/glibc/lib\" \"$BIN\"%s \"$@\"
    companion launcher ({:exe E :launcher L}) or an explicit :files coll of
    {:name NAME :file FILE :executable? BOOL} whose NAME is relative to the
    folder (the JVM jar ships kmetc.jar with its launchers). In-process
-   through kmet.libs.archive/write-zip! — no external zip program — on every
+   through kmet.app.libs.archive/write-zip! — no external zip program — on every
    host. Returns ZIP."
   [zip {:keys [exe launcher files]}]
   (when-not (fs/regular-file? license-path)
@@ -751,7 +751,7 @@ exec \"$LD\" --library-path \"$PREFIX/glibc/lib\" \"$BIN\"%s \"$@\"
   "Run the freshly built current-host artifact. An app artifact: --list-models
    must list the embedded catalogs (exit 0), and both entries' --version must
    report the same version the artifact was built as — the baked
-   kmet/version.txt, not a checkout. A --test artifact: `--test kmet.libs.test-archive` must run that
+   kmet/version.txt, not a checkout. A --test artifact: `--test kmet.app.libs.test-archive` must run that
    namespace from an empty work dir (exit 0 and the Testing header), proving
    the runner and its tests travel in the artifact. Skipped for cross-built
    platforms."
@@ -769,11 +769,11 @@ exec \"$LD\" --library-path \"$PREFIX/glibc/lib\" \"$BIN\"%s \"$@\"
                      (apply p/shell {:out :string :err :string :continue true
                                      :dir (str dir)} cmd args))]
            (try
-             (println "smoke test:" cmd "--test kmet.libs.test-archive")
-             (let [res (run "--test" "kmet.libs.test-archive")]
+             (println "smoke test:" cmd "--test kmet.app.libs.test-archive")
+             (let [res (run "--test" "kmet.app.libs.test-archive")]
                (if (and (zero? (:exit res))
-                        (str/includes? (:out res) "Testing kmet.libs.test-archive"))
-                 (println "smoke test passed: the packaged runner ran kmet.libs.test-archive")
+                        (str/includes? (:out res) "Testing kmet.app.libs.test-archive"))
+                 (println "smoke test passed: the packaged runner ran kmet.app.libs.test-archive")
                  (do (println (:err res))
                      (throw (ex-info (str "smoke test failed for " artifact
                                           " — the artifact did not run the test runner")

@@ -13,7 +13,7 @@
                                        stack-for]]
             [kmet.app.eval.files :as eval-files]
             [kmet.app.eval.library :refer [library-entry]]
-            [kmet.libs.clj-edit :as clj-edit]))
+            [kmet.app.libs.clj-edit :as clj-edit]))
 
 (defn- source-siblings
   "Other names named by RECORD's own source form (a multi-name `declare`)."

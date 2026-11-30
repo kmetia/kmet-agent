@@ -1,22 +1,22 @@
 ;; kmet.extensions.clojure.eval-tool — clojure_eval, nREPL evaluation for kmet.
 ;;
-;; The execution and result shape live in kmet.libs.clj-eval, shared with the
+;; The execution and result shape live in kmet.app.libs.clj-eval, shared with the
 ;; eval sandbox's clj/nrepl-eval verb; this namespace is the tool record,
 ;; schema and renderers.
 
 (ns kmet.extensions.clojure.eval-tool
   "clojure_eval — evaluate Clojure code in a running nREPL server."
   (:require [clojure.string :as str]
-            [kmet.libs.clj-eval :as clj-eval]
-            [kmet.libs.nrepl :as nrepl]
-            [kmet.libs.text :as text]
+            [kmet.app.libs.clj-eval :as clj-eval]
+            [kmet.app.libs.nrepl :as nrepl]
+            [kmet.app.libs.text :as text]
             [kmet.tui.theme :as theme]
             [kmet.ui.tui.tool-renderers :as renderers]))
 
 ;; ─── Tool execute ─────────────────────────────────────────────────────────
 
 (defn execute
-  "Tool entry point: delegate to kmet.libs.clj-eval/evaluate. The contextual
+  "Tool entry point: delegate to kmet.app.libs.clj-eval/evaluate. The contextual
    4-arity receives the run's abort signal and the extension context — its
    :cwd scopes port-file discovery."
   ([args] (clj-eval/evaluate args nil))

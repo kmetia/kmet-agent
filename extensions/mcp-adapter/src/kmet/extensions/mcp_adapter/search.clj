@@ -1,6 +1,6 @@
 (ns kmet.extensions.mcp-adapter.search
   "mcp proxy search (§9.3): the metadata cache read through the shared ranker
-   (`kmet.libs.ranking`, the pi search-ranking.ts port — weighted
+   (`kmet.app.libs.ranking`, the pi search-ranking.ts port — weighted
    name/description/server/keyword scoring with searchKeywords boosts), plus
    regex mode and the paged result rendering. Reads the metadata cache only (no
    spawn); `tool_search` ranks the same way over the tools that are not
@@ -8,7 +8,7 @@
   (:require [clojure.string :as str]
             [kmet.extensions.mcp-adapter.catalog :as catalog]
             [kmet.extensions.mcp-adapter.names :as names]
-            [kmet.libs.ranking :as ranking]))
+            [kmet.app.libs.ranking :as ranking]))
 
 (def ^:private max-regex-query-length 256)
 

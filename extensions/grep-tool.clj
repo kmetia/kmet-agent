@@ -18,7 +18,7 @@
             [babashka.fs :as fs]
             [kmet.extension :as ext]
             [kmet.srce.core :as srce]
-            [kmet.libs.path :as path]
+            [kmet.app.libs.path :as path]
             [kmet.ui.tui.tool-renderers :as renderers]))
 
 (def ^:private max-matches

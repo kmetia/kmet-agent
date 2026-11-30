@@ -6,7 +6,7 @@
             [babashka.process :as proc]
             [kmet.libs.concurrent :as concurrent]
             [kmet.libs.process :as process]
-            [kmet.libs.host :as host]
+            [kmet.app.libs.host :as host]
             [kmet.app.debug :as debug]
             [kmet.app.tools.bash-output :as bash-out]))
 

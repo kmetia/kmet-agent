@@ -20,7 +20,7 @@
             [babashka.process :as process]
             [clojure.string :as str]
             [clojure.test :as t :refer [deftest is testing]]
-            [kmet.libs.host :as host]))
+            [kmet.app.libs.host :as host]))
 
 (def ^:private driver
   "Staged pty driver: forks `<launcher> start` in a pty, writes each stage's

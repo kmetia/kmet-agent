@@ -11,12 +11,12 @@
             [clojure.java.io :as io]
             [babashka.fs :as fs]
             [kmet.libs.json :as json]
-            [kmet.libs.edit-diff :as edit-diff]
+            [kmet.app.libs.edit-diff :as edit-diff]
             [kmet.app.tools.mutation :as mutation]
             [kmet.app.tools.registry :as registry]
             [kmet.app.tools.tool :as tool]
             [kmet.app.tools.util :as tool-util]
-            [kmet.libs.path :as path]
+            [kmet.app.libs.path :as path]
             [kmet.srce.core :as srce]))
 
 (defn title

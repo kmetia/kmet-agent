@@ -53,8 +53,8 @@ POSIX from v0.8.28 (commit `8ea23e22`): non-nil only when stdin and stdout are
 both terminals. On Windows it still answers nil because `jolt-c-isatty` is
 disabled there and `system-console` checks it unconditionally.
 
-`kmet.libs.host/stdout-tty?` uses `System/console` on bb, the JVM and Jolt
-POSIX, and falls back to the `kmet.libs.host-native` shim only for Jolt on
+`kmet.app.libs.host/stdout-tty?` uses `System/console` on bb, the JVM and Jolt
+POSIX, and falls back to the `kmet.app.libs.host-native` shim only for Jolt on
 Windows (`GetStdHandle` + `GetConsoleMode`). Delete the shim and its
 `host-backend-namespaces` exemption once #1967 is fixed in a released Jolt.
 

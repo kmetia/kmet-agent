@@ -71,6 +71,12 @@
    {'report-wrong-shape
     "The one `--debug` switch's per-load diagnostic, owned by `kmet.app.debug`; a session loads on whichever thread asked for it and the switch is process-wide."}
 
+   "modules/app/src/kmet/app/libs/nrepl.clj"
+   {'id-counter
+    "The nREPL request-id sequence: ids on one connection must not repeat within a process, and a reload must not restart the sequence."
+    'session-store
+    "The in-memory nREPL sessions keyed by host:port. The client deliberately keeps no session files, so every caller of one endpoint shares the process's session."}
+
    "modules/app/src/kmet/app/tools/script.cljc"
    {'bridge-queue
     "The bridge's worker pool — a thread *bound*, not a setting (9b's written decision): the worker count caps concurrent tool executions process-wide, and everything per-run travels in the submission's `:bindings`."}
@@ -137,7 +143,7 @@
 (deftest the-guard-sees-the-trees-it-guards
   (is (every? fs/directory? source-root)
       "every scanned tree exists — the guard cannot silently narrow")
-  (is (= 24 (count (mapcat (fn [[file cells]] (map (fn [n] [file n]) (keys cells)))
+  (is (= 26 (count (mapcat (fn [[file cells]] (map (fn [n] [file n]) (keys cells)))
                            process-cells)))
       "the ledger's own size; a cell added or removed updates the map")
   (testing "the scan finds the cells the ledger lists"

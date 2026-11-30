@@ -1,10 +1,10 @@
-(ns kmet.libs.test-nrepl
-  "Tests for the nREPL client (kmet.libs.nrepl): the bencode
+(ns kmet.app.libs.test-nrepl
+  "Tests for the nREPL client (kmet.app.libs.nrepl): the bencode
    codec, message accumulation, and a fake in-process nREPL server for the
    socket/session/eval path."
   (:require [babashka.fs :as fs]
             [clojure.test :as t :refer [deftest is testing]]
-            [kmet.libs.nrepl :as nrepl]))
+            [kmet.app.libs.nrepl :as nrepl]))
 
 ;; ─── Codec helpers ─────────────────────────────────────────────────────────
 

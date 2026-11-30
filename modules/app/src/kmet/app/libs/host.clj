@@ -1,4 +1,4 @@
-(ns kmet.libs.host
+(ns kmet.app.libs.host
   "Which runtime hosts this kmet process, plus the portable runtime predicates
    that paper over host differences.
 
@@ -56,7 +56,7 @@
   (if (and (jolt?) (windows?))
     (boolean
      (try
-       ((requiring-resolve 'kmet.libs.host-native/stdout-tty?))
+       ((requiring-resolve 'kmet.app.libs.host-native/stdout-tty?))
        (catch Exception _
          false)))
     (some? (System/console))))

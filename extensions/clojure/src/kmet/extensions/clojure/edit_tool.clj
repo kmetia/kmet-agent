@@ -1,10 +1,10 @@
 ;; clojure-edit — Structure-aware Clojure form editing for kmet.
 ;;
-;; The operation lives in the shared `kmet.libs.clj-edit` engine; this
+;; The operation lives in the shared `kmet.app.libs.clj-edit` engine; this
 ;; namespace keeps the tool's schema, renderer and title.
 
 (ns kmet.extensions.clojure.edit-tool
-  (:require [kmet.libs.clj-edit :as clj-edit]
+  (:require [kmet.app.libs.clj-edit :as clj-edit]
             [kmet.ui.tui.tool-renderers :as renderers]))
 
 (defn title

@@ -3,7 +3,7 @@
             [clojure.test :as t :refer [deftest is testing]]
             [babashka.fs :as fs]
             [kmet.tui.core :as core]
-            [kmet.libs.host :as host]
+            [kmet.app.libs.host :as host]
             [kmet.app.session.core :as s]
             [kmet.ui.tui.footer :as ft]
             [kmet.ui.tui.footer-data-provider :as fdp]

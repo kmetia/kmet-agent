@@ -15,7 +15,7 @@
    No separator line — the two content lines are the footer (pi parity)."
   (:require [clojure.string :as str]
             [babashka.fs :as fs]
-            [kmet.libs.host :as host]
+            [kmet.app.libs.host :as host]
             [kmet.tui.utils :as u]
             [kmet.tui.theme :as theme]
             [kmet.ui.tui.footer-data-provider :as fdp]

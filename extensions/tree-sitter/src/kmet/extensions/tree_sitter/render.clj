@@ -13,7 +13,7 @@
             [kmet.tui.components.spacer :as spacer]
             [kmet.tui.components.text :as text]
             [kmet.tui.highlight :as hl]
-            [kmet.libs.path :as path]
+            [kmet.app.libs.path :as path]
             [kmet.tui.theme :as theme]
             [kmet.tui.utils :as utils]))
 

@@ -399,7 +399,7 @@ QWdiAKmzt6MfYOx22Q50Fqk=
 
 (t/deftest test-strip-ansi-host-equivalence
   ;; The TUI strips ANSI with a hand-rolled scanner on every host; the regex
-  ;; helper lives in kmet.libs.text for app code. The scanner must accept
+  ;; helper lives in kmet.app.libs.text for app code. The scanner must accept
   ;; exactly the regex's language — including the sequences the regex does
   ;; NOT match (private-parameter CSI, unterminated OSC, a lone ESC), which
   ;; must stay in the output as literal text. The test regex is an independent

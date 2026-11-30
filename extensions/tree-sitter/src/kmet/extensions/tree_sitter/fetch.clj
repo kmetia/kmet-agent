@@ -2,7 +2,7 @@
   "Download + verify primitives for the tree-sitter extension.
    All remote artifacts are sha256-checked against the shipped manifest
    before they land at their destination (temp file -> atomic move).
-   Release assets are zips; extraction is kmet.libs.archive (shared by
+   Release assets are zips; extraction is kmet.app.libs.archive (shared by
    reference from the host, so no Java interop — unavailable in the
    extension SCI context — and no external tar/unzip is needed on any
    target platform)."
@@ -12,7 +12,7 @@
             [clojure.java.io :as io]
             [clojure.string :as str]
             [kmet.extensions.tree-sitter.paths :as paths]
-            [kmet.libs.archive :as archive]
+            [kmet.app.libs.archive :as archive]
             [kmet.libs.http :as http])
   (:import [java.security MessageDigest]))
 
@@ -132,7 +132,7 @@
         (http/close! resp)))))
 (defn extract-zip!
   "Extract every file entry of zip-path under dest-dir via the shared
-   kmet.libs.archive (no Java interop in the extension SCI context).
+   kmet.app.libs.archive (no Java interop in the extension SCI context).
    Returns the seq of extracted paths (no permission preservation —
    callers chmod as needed)."
   [zip-path dest-dir]

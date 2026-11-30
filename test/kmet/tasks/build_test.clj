@@ -4,7 +4,7 @@
   ;; their vars carry ^:bb-only: kmet.tasks.runner runs them under bb and skips
   ;; them on the jolt host, whose packager is kmet.tasks.build-jolt (see
   ;; kmet.tasks.build-jolt-test). The pack-extension tests are not marked —
-  ;; pack-extension! verifies and zips through kmet.libs.archive, which both
+  ;; pack-extension! verifies and zips through kmet.app.libs.archive, which both
   ;; hosts provide.
   (:require [babashka.fs :as fs]
             [clojure.java.io :as io]

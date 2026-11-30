@@ -8,7 +8,7 @@
             [kmet.app.skills :as skills]
             [kmet.app.prompts :as prompts]
             [kmet.app.extensions.core :as extensions]
-            [kmet.libs.path :as path]))
+            [kmet.app.libs.path :as path]))
 
 ;; ─── Loaded resources (pi: showLoadedResources) ────────────────────────────
 

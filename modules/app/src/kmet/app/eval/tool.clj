@@ -21,7 +21,7 @@
             [kmet.app.tools.session-recall :as session-recall]
             [kmet.app.tools.tool :as tool]
             [kmet.app.tools.util :as tool-util]
-            [kmet.libs.text :as text]
+            [kmet.app.libs.text :as text]
             [kmet.srce.core :as srce]))
 
 (defn title

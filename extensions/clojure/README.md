@@ -10,7 +10,7 @@ Clojure-aware tools for kmet, ported from [clojure-mcp](https://github.com/bhaum
 Structure-aware form editing. Finds Clojure definitions by type and name, then replaces or inserts around them.
 
 The tools here are the model-facing schemas and renderers over
-`kmet.libs.clj-edit`. The same engine backs eval's direct `clj/edit-form`,
+`kmet.app.libs.clj-edit`. The same engine backs eval's direct `clj/edit-form`,
 `clj/replace-sexp` and `clj/paren-repair` verbs, which do not require this
 extension; when it is selected, an eval script can also reach it through
 `tools/clojure_edit`, `tools/clojure_edit_replace_sexp` and
@@ -107,7 +107,7 @@ clojure_paren_repair:
 - Unified diff of the changes
 
 `clojure_edit` and `clojure_edit_replace_sexp` reject unbalanced delimiters
-in replacement/match content via the shared `kmet.libs.clj-edit` pipeline — pass
+in replacement/match content via the shared `kmet.app.libs.clj-edit` pipeline — pass
 complete, balanced forms. Use `clojure_paren_repair` to fix a file whose
 delimiters are broken.
 
@@ -116,8 +116,8 @@ delimiters are broken.
 Evaluate Clojure code in a running nREPL server. The server must already be
 running: `bb nrepl`, `clj -M:nrepl`, `lein repl`, or the project's REPL.
 
-The evaluation path lives in `kmet.libs.clj-eval` over the nREPL client in
-`kmet.libs.nrepl`, shared with the eval tool's direct `clj/nrepl-eval`
+The evaluation path lives in `kmet.app.libs.clj-eval` over the nREPL client in
+`kmet.app.libs.nrepl`, shared with the eval tool's direct `clj/nrepl-eval`
 verb. The tool is therefore optional when the eval row is selected.
 
 ```
@@ -169,7 +169,7 @@ clojure_eval:
 `nrepl/bencode` — even declared through a `deps.edn` — fails SCI source
 evaluation (`definline`, `clojure.lang` imports). The shared library therefore
 carries a small pure-Clojure bencode codec and socket client in
-`kmet.libs.nrepl`. No `deps.edn` means the shipped extension stays loadable in
+`kmet.app.libs.nrepl`. No `deps.edn` means the shipped extension stays loadable in
 `jolt dist` builds.
 
 ## Skill
@@ -197,7 +197,7 @@ Editing guidelines pulled on demand when working with Clojure files. Covers:
 
 `clojure_edit_replace_sexp`, `clojure_paren_repair` and `clojure_eval` are
 deferred: when they are not declared, load them with `tool_search` first. The
-eval bridge shares `kmet.libs.clj-edit` and `kmet.libs.clj-eval` with the
+eval bridge shares `kmet.app.libs.clj-edit` and `kmet.app.libs.clj-eval` with the
 tools and is reached through the `eval` tool's environment.
 
 ## Dependencies
@@ -207,7 +207,7 @@ No `deps.edn` — everything is served by kmet's fixed bundled set
 hosts:
 
 - cljfmt 0.16.6 — code formatting (`cljfmt.edn` discovery and its `#re`
-  reader live in `kmet.libs.clj-edit`, so `cljfmt.config` is only loaded for its
+  reader live in `kmet.app.libs.clj-edit`, so `cljfmt.config` is only loaded for its
   `default-config` var)
 - rewrite-clj 1.3.58 — form parsing/zippers
 - edamame — delimiter error detection

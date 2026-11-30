@@ -12,7 +12,7 @@
                         [kmet.tui.macros :refer [defcomponent]]
                         [kmet.tui.theme :as theme]
                         [kmet.tui.utils :as u]
-                        [kmet.libs.path :as path]
+                        [kmet.app.libs.path :as path]
                         [kmet.extensions.lsp-adapter.detect :as detect]
                         [kmet.extensions.lsp-adapter.runtime :as runtime]))
 

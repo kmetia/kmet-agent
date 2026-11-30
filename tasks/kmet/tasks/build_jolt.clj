@@ -529,7 +529,7 @@
    --debug and the --list-models smoke args, require exit 0, and assert an
    enabled bundled directory and single-file resources loaded through Jolt's
    native roots; then require --version to report the version the artifact was baked
-   as. A --test artifact: `--test kmet.libs.test-archive` must run that
+   as. A --test artifact: `--test kmet.app.libs.test-archive` must run that
    namespace (exit 0 and the Testing header) — the suite is statically
    required into the AOT image, so a run from the empty dir proves it was
    compiled in, not read from disk. Only the host's own platform can run here.
@@ -560,11 +560,11 @@
       (try
         (if test?
           (do
-            (println "smoke test:" cmd "--test kmet.libs.test-archive")
-            (let [res (run "--test" "kmet.libs.test-archive")]
+            (println "smoke test:" cmd "--test kmet.app.libs.test-archive")
+            (let [res (run "--test" "kmet.app.libs.test-archive")]
               (if (and (zero? (:exit res))
-                       (str/includes? (:out res) "Testing kmet.libs.test-archive"))
-                (println "smoke test passed: the packaged runner ran kmet.libs.test-archive")
+                       (str/includes? (:out res) "Testing kmet.app.libs.test-archive"))
+                (println "smoke test passed: the packaged runner ran kmet.app.libs.test-archive")
                 (do (binding [*out* *err*] (println (:err res)))
                     (throw (ex-info (str "smoke test failed for " artifact
                                          " — the artifact did not run the compiled test runner")

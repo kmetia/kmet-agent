@@ -14,7 +14,7 @@
                         [kmet.tui.components.text :as text]
                         [kmet.tui.theme :as theme]
                         [kmet.tui.utils :as utils]
-                        [kmet.libs.path :as path]))
+                        [kmet.app.libs.path :as path]))
 
 ;; ─── Small helpers ────────────────────────────────────────────────────────
 

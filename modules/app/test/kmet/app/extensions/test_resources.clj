@@ -5,7 +5,7 @@
             [clojure.string :as str]
             [clojure.java.io :as io]
             [babashka.fs :as fs]
-            [kmet.libs.host :as host]
+            [kmet.app.libs.host :as host]
             [kmet.ai.models :as models]
             [kmet.app.extensions.core :as extensions]
             [kmet.app.extensions.context :as ext-context]
@@ -666,8 +666,8 @@
         (t/is (some? (:error result)))
         (t/is (str/includes? (:error result)
                              (str "may depend only on kmet.extension, kmet.tui.*,"
-                                  " kmet.libs.*, kmet.mcp.*, kmet.reakt.*,"
-                                  " kmet.hikap.* and kmet.srce.core")))))
+                                  " kmet.app.libs.*, kmet.libs.*, kmet.mcp.*,"
+                                  " kmet.reakt.*, kmet.hikap.* and kmet.srce.core")))))
     (testing "the loader is host machinery — not shared, not requireable"
       (let [result (load "loader-ns"
                          (str "(ns bad-loader (:require [kmet.loader.core :as ldr]))\n"
@@ -701,13 +701,13 @@
       (let [result (load "tui" "(ns good-tui\n  (:require [kmet.tui.components.text :as text]\n            [kmet.tui.protocols :as protocols]))\n(defn init [api]\n  (let [c (text/make-text \"hi\")]\n    (when-not (vector? (protocols/render c 20))\n      (throw (ex-info \"render failed\" {})))))\n")]
         (t/is (nil? (:error result)) (str "loaded: " (:error result)))))
     (testing "valid kmet.libs.* requires load and share the real library"
-      (let [result (load "lib" "(ns good-lib\n  (:require [kmet.libs.host :as host]\n            [kmet.libs.json :as json]))\n(defn init [api]\n  (let [s (host/runtime-name)]\n    (when-not (string? s)\n      (throw (ex-info \"host failed\" {})))))\n")]
+      (let [result (load "lib" "(ns good-lib\n  (:require [kmet.app.libs.host :as host]\n            [kmet.libs.json :as json]))\n(defn init [api]\n  (let [s (host/runtime-name)]\n    (when-not (string? s)\n      (throw (ex-info \"host failed\" {})))))\n")]
         (t/is (nil? (:error result)) (str "loaded: " (:error result)))))
-    (testing "kmet.libs.archive loads from SCI and extracts zips (no ZipFile interop in extensions)"
+    (testing "kmet.app.libs.archive loads from SCI and extracts zips (no ZipFile interop in extensions)"
       (let [dir (test-tmp/temp-dir! "test-ext-archive-")
             result (load "archive" (str "(ns good-archive\n  (:require [babashka.fs :as fs]\n"
                                         "            [clojure.java.io :as io]\n"
-                                        "            [kmet.libs.archive :as archive]))\n"
+                                        "            [kmet.app.libs.archive :as archive]))\n"
                                         "(defn init [_api]\n"
                                         "  (let [tmpdir \"" dir "\"\n"
                                         "        zip (str (fs/path tmpdir \"arc-test.zip\"))\n"

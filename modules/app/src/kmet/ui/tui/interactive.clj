@@ -27,7 +27,7 @@
             [kmet.ui.tui.dock :as dock]
             [kmet.ui.tui.session-selector :refer [show-session-selector]]
             [kmet.libs.process :as process]
-            [kmet.libs.text :as text]
+            [kmet.app.libs.text :as text]
             [kmet.reakt.core :as reakt]
             [kmet.ui.tui.interactive.layout :as layout]
             [kmet.ui.tui.interactive.session-admin :as session-admin]

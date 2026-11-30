@@ -31,7 +31,7 @@
             [kmet.app.extensions.rows :as ext-rows]
             [kmet.app.packages :as pkgs]
             [kmet.app.tools.registry :as tool-registry]
-            [kmet.libs.path :as path]
+            [kmet.app.libs.path :as path]
             [kmet.tui.theme :as th]
             [kmet.tui.utils :as u]
             [kmet.ui.tui.grouped-selector :as grouped]))

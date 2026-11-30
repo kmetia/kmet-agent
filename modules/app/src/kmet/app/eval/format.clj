@@ -2,7 +2,7 @@
   "Small formatting helpers shared by the eval listings: the interface text
    for a definition or a source-contributed verb."
   (:require [clojure.string :as str]
-            [kmet.libs.text :as text]))
+            [kmet.app.libs.text :as text]))
 
 (defn arglists-text
   "The printed arglists with a leading space, or nil when there are none."

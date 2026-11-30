@@ -1,4 +1,4 @@
-(ns kmet.libs.ranking
+(ns kmet.app.libs.ranking
   "Weighted field ranking for tool-like documents — the port of pi's
    `search-ranking.ts` that `mcp search` and `tool_search` share.
 

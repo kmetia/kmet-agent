@@ -1,4 +1,4 @@
-(ns kmet.libs.path
+(ns kmet.app.libs.path
   "Shared helpers for filesystem exploration used by opt-in search tools."
   (:require [babashka.fs :as fs]
             [clojure.string :as str]))

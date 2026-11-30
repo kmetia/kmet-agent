@@ -3,7 +3,8 @@
          "../../modules/mcp/src"
          "../../modules/libs/test"
          "../../modules/ai/src"
-         "../../modules/sklop/src" "../../modules/app/src"]
+         "../../modules/sklop/src" "../../modules/app/src"
+         "../../modules/app/test"]
  :deps {;; the extracted libraries are sibling checkouts; the app and module
         ;; trees require them, and the release classpath pins the same coordinates.
         kmet/loader {:local/root "../../../loader"}
@@ -27,12 +28,12 @@
  :tasks
  {test {:doc "Run clojure extension tests (args: test namespace names)"
         :task (let [nss (or (some->> *command-line-args* (map symbol))
-                            '[kmet.libs.test-clj-edit
-                              kmet.libs.test-clj-eval
+                            '[kmet.app.libs.test-clj-edit
+                              kmet.app.libs.test-clj-eval
                               kmet.extensions.clojure.edit-tool-test
                               kmet.extensions.clojure.sexp-tool-test
                               kmet.extensions.clojure.paren-repair-test
-                              kmet.libs.test-nrepl
+                              kmet.app.libs.test-nrepl
                               kmet.extensions.clojure.eval-tool-test])]
                 (doseq [ns-sym nss]
                   (require ns-sym))

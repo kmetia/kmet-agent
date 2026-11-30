@@ -81,7 +81,7 @@
                   nil
                   (catch Exception e e))]
       (is (some? ex) (str "expected rejection for entry " name))
-      (is (= :kmet.libs.archive/zip-slip (:type (ex-data ex))))
+      (is (= :kmet.app.libs.archive/zip-slip (:type (ex-data ex))))
       (is (not (fs/exists? (fs/path tmp "evil.txt")))))))
 
 (deftest ^:bb-only binary-release-test

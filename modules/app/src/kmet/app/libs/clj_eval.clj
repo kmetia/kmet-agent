@@ -4,13 +4,13 @@
 ;; delimiter repair is reported instead of silently correcting the model's
 ;; code.
 
-(ns kmet.libs.clj-eval
+(ns kmet.app.libs.clj-eval
   "nREPL evaluation shared by the clojure extension's clojure_eval tool and
    eval's clj/nrepl-eval verb: target discovery, delimiter repair, and the
    model-facing result shape."
   (:require [clojure.string :as str]
-            [kmet.libs.clj-edit :as clj-edit]
-            [kmet.libs.nrepl :as nrepl]))
+            [kmet.app.libs.clj-edit :as clj-edit]
+            [kmet.app.libs.nrepl :as nrepl]))
 
 ;; ─── Args ─────────────────────────────────────────────────────────────────
 

@@ -1,4 +1,4 @@
-(ns kmet.libs.edit-diff
+(ns kmet.app.libs.edit-diff
   "Edit matching, display-diff, and line-diff helpers shared by the built-in
    edit tool, its renderer, and extensions.
    The display diff format is line-numbered and intended for terminal rendering.

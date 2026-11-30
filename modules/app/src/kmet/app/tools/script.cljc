@@ -32,9 +32,9 @@
             [kmet.app.tools.read :as read-tool]
             [kmet.app.tools.util :as tool-util]
             [kmet.app.tools.write :as write-tool]
-            [kmet.libs.clj-edit :as clj-edit]
+            [kmet.app.libs.clj-edit :as clj-edit]
             [kmet.libs.concurrent :as concurrent]
-            [kmet.libs.host :as host]
+            [kmet.app.libs.host :as host]
             [kmet.libs.http :as http]
             [kmet.libs.process :as kprocess]
             [kmet.srce.core :as srce]
@@ -1466,7 +1466,7 @@
    `core` namespace (the registry's cwd/emit/spawn/read/write/edit/bash
    verbs, which call the tool implementations, not the tool bridge), the
    direct `clj/edit-form`, `clj/replace-sexp` and `clj/paren-repair` verbs
-   (which call `kmet.libs.clj-edit` directly), and — unless the caller opted
+   (which call `kmet.app.libs.clj-edit` directly), and — unless the caller opted
    out with `:tools? false` — the `tools` namespace (discovery, dispatch,
    the result readers and one var per active tool).
    The functions read `*call-state*` at call time, so a kept context's

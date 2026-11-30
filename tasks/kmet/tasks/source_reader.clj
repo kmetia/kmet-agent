@@ -10,7 +10,7 @@
    :read-cond default resolves to #{:clj} on every host, which would silently
    check the :default branch instead of bb's on babashka."
   (:require [clojure.java.io :as io]
-            [kmet.libs.host :as host]))
+            [kmet.app.libs.host :as host]))
 
 (defn reader-features
   "The reader-conditional features of the running host."

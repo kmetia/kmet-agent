@@ -1,10 +1,10 @@
-(ns kmet.libs.test-archive
-  ;; Zip read/write tests for kmet.libs.archive (java.util.zip on both
+(ns kmet.app.libs.test-archive
+  ;; Zip read/write tests for kmet.app.libs.archive (java.util.zip on both
   ;; hosts).
   (:require [babashka.fs :as fs]
             [clojure.java.io :as io]
             [clojure.test :refer [deftest is testing]]
-            [kmet.libs.archive :as archive]))
+            [kmet.app.libs.archive :as archive]))
 
 (defn- make-zip!
   "Write a zip with {entry-name content-string} entries; returns its path."

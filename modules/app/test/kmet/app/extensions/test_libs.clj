@@ -24,7 +24,7 @@
    loads host resources at namespace load, so host-requires!'s eager require
    cannot pull it on every host."
   '#{kmet.tui.clipboard-win         ;; user32/kernel32 FFI at namespace load
-     kmet.libs.host-native          ;; Jolt/Windows console shim (.jolt source)
+     kmet.app.libs.host-native          ;; Jolt/Windows console shim (.jolt source)
      kmet.tui.terminal-jline        ;; imports org.jline.* (bb/JVM only)
      kmet.tui.terminal-native-unix  ;; Jolt/Unix backend (.jolt source)
      kmet.tui.terminal-native-win}) ;; Jolt/Windows backend (.jolt source)
@@ -64,6 +64,7 @@
                ;; and the extension contexts
                ["" "modules/libs/src"]
                ["" "modules/mcp/src"]
+               ["kmet.app.libs" "modules/app/src/kmet/app/libs"]
                ["kmet.hikap" "../hikap/src/kmet/hikap"]
                ["kmet.reakt" "../reakt/src/kmet/reakt"]]]
     (into #{}

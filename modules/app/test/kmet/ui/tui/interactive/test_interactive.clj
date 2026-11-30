@@ -34,7 +34,7 @@
             [kmet.app.skills :as skills]
             [kmet.app.prompts :as prompts]
             [kmet.app.project-context :as context]
-            [kmet.libs.host :as host]
+            [kmet.app.libs.host :as host]
             [kmet.libs.process :as process]
             [kmet.reakt.core :as reakt]
             [kmet.app.extensions.core :as extensions]

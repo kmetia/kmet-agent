@@ -5,12 +5,12 @@
             [clojure.java.io :as io]
             [babashka.fs :as fs]
             [kmet.libs.json :as json]
-            [kmet.libs.path :as path]
-            [kmet.libs.text :as text]
+            [kmet.app.libs.path :as path]
+            [kmet.app.libs.text :as text]
             [kmet.tui.theme :as theme]
             [kmet.tui.utils :as utils]
             [kmet.tui.terminal-image :as timg]
-            [kmet.libs.edit-diff :as edit-diff]
+            [kmet.app.libs.edit-diff :as edit-diff]
             [kmet.tui.highlight :as hl]
             [kmet.ui.tui.key-hint :as key-hint]
             [kmet.ui.tui.skill-message :as skill-message]
@@ -327,7 +327,7 @@
    resolved-path (absolute: the file the tool will actually touch), edits —
    vector of {:old-text str :new-text str}.
    Uses the same BOM/line-ending normalization and exact-then-fuzzy matching
-   as the edit tool (kmet.libs.edit-diff) so preview and result are
+   as the edit tool (kmet.app.libs.edit-diff) so preview and result are
    byte-comparable and error messages match.
    Returns {:success? bool :diff str :diff-lines [\"+123 content\" ...] :error str?}
    with :diff-lines [] when the edit produces no visible diff (whitespace-only change)."

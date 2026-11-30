@@ -5,7 +5,7 @@
   (:require [clojure.test :as t :refer [testing]]
             [clojure.string :as str]
             [babashka.fs :as fs]
-            [kmet.libs.host :as host]
+            [kmet.app.libs.host :as host]
             [kmet.app.extensions.core :as extensions]
             [kmet.app.registries :as registries]
             [kmet.app.commands :as commands]

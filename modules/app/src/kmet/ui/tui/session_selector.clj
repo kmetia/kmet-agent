@@ -31,7 +31,7 @@
             [kmet.ui.tui.subs :as s]
             [kmet.app.debug :as debug]
             [kmet.reakt.core :as r]
-            [kmet.libs.path :as path]
+            [kmet.app.libs.path :as path]
             [kmet.tui.components.input :as input]
             [kmet.tui.core :as tui]
             [kmet.tui.fuzzy :as fuzzy]

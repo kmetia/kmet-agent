@@ -1,11 +1,11 @@
 (ns kmet.extensions.clojure.eval-tool-test
   "Tests for the clojure_eval tool wrapper: ctx forwarding, renderers and
    registration. The shared evaluation behavior is tested in
-   kmet.libs.test-clj-eval."
+   kmet.app.libs.test-clj-eval."
   (:require [clojure.string :as str]
             [clojure.test :as t :refer [deftest is testing]]
             [kmet.extensions.clojure.eval-tool :as eval-tool]
-            [kmet.libs.nrepl :as nrepl]
+            [kmet.app.libs.nrepl :as nrepl]
             [kmet.tui.theme :as theme]
             [kmet.tui.core :as core]
             [kmet.tui.utils :as utils]))

@@ -8,7 +8,7 @@
             [babashka.fs :as fs]
             [kmet.app.config :as cfg]
             [kmet.app.session.core :as session]
-            [kmet.libs.host :as host]
+            [kmet.app.libs.host :as host]
             [kmet.ui.tui.interactive.state :as state]))
 
 (defn- persisted-session

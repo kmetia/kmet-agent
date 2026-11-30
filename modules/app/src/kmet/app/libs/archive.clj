@@ -1,4 +1,4 @@
-(ns kmet.libs.archive
+(ns kmet.app.libs.archive
   "Zip reading and writing shared by the build packagers (kmet.tasks.build,
    kmet.tasks.build-jolt), extensions (e.g. the tree-sitter CLI download)
    and extension artifact loading.

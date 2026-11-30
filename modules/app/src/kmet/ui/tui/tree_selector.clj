@@ -23,7 +23,7 @@
             [kmet.ui.tui.dock :as dock]
             [kmet.app.config :as cfg]
             [kmet.tui.clipboard :as clipboard]
-            [kmet.libs.path :as path]
+            [kmet.app.libs.path :as path]
             [kmet.tui.components.input :as input]
             [kmet.tui.hikap :as h]
             [kmet.tui.core :as tui]

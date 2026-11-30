@@ -1,8 +1,8 @@
-(ns kmet.libs.test-text
+(ns kmet.app.libs.test-text
   "Unit tests for the shared text helpers (quiet titles, call-line heads,
    edit distance and nearest words)."
   (:require [clojure.test :as t :refer [deftest is testing]]
-            [kmet.libs.text :as text]))
+            [kmet.app.libs.text :as text]))
 
 (deftest first-nonblank-line-test
   (testing "the first line carrying content, skipping leading blank lines"

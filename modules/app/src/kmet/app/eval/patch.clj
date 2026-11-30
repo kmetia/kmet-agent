@@ -5,7 +5,7 @@
    is selected by its exact recorded source, and the first structurally equal
    subform inside that form is replaced. Sibling definitions and the file's
    `(ns …)` form are never candidates."
-  (:require [kmet.libs.clj-edit :as clj-edit]
+  (:require [kmet.app.libs.clj-edit :as clj-edit]
             [rewrite-clj.node :as n]
             [rewrite-clj.parser :as p]))
 

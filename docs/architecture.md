@@ -46,7 +46,10 @@ only a file in a strictly lower-ranked module — `libs` 0, `mcp` 1, `ai` 1,
 `kmet.hikap.*`, `kmet.srce.*`, `kmet.tk.*` and `kmet.tui.*` libraries are pinned
 below all of them. A leaf that both the app's
 business code and the components read therefore lives in `libs`, never in
-either of them.
+either of them. The exception is `kmet.app.libs.*`: app-domain helpers that
+extensions also need. It stays app-ranked for the guard, may require only
+`kmet.libs.*` and its own subtree, and is the one app prefix the extension
+context shares (`extension.md` § allowed namespaces).
 Themes are the TUI's now: `kmet.tui.theme` is loaded by the TUI row and read by
 the widgets and extensions, while app business code no longer reaches it.
 
@@ -70,8 +73,9 @@ use modules no module `deps.edn` declares. It reads both hosts' reader
 branches, so a `#?(:jolt …)` require counts.
 
 The extension contract sits above the app tree, beside it:
-`modules/app/src/kmet/extension.clj` (`kmet.extension`) is the one kmet
-namespace an extension may depend on; `kmet.app.extensions` is its runtime.
+`modules/app/src/kmet/extension.clj` (`kmet.extension`) is the contract
+namespace; the shared layers and the app-owned `kmet.app.libs.*` subtree are
+injected beside it, and `kmet.app.extensions` is its runtime.
 
 ### The app tree (`modules/app/src/kmet/app`)
 
@@ -102,6 +106,11 @@ kmet/app/
 │                         discovery), rows.clj (an `:ext/<id>` source),
 │                         layers.clj (the ambient patch.edn layers), and the UI
 │                         request/respond pair
+├── libs/               — app-owned helpers shared with extensions (archive,
+│                         clj-edit, clj-eval, edit-diff, host, nrepl, path,
+│                         ranking, text), plus host-native (the Jolt/Windows
+│                         shim, kept out of the allowlist); the allowlisted
+│                         set is self-contained
 ├── session/            — the log (core, store, listing, context, stats, tree,
 │                         schema, export, backend), the runtime
 │                         (`runtime.clj`: state, lifecycle, submission chain,
@@ -287,7 +296,7 @@ to know the roles.
 `:models`, `:config` and `:auth` stay libraries on purpose: the model catalog
 is files, credentials are read before a ctx exists, and a provider is registered
 with `register-model-provider!` — a registry concern, not the request.
-`:workspace`/`:fs` need no service either (`kmet.libs.path` resolves against
+`:workspace`/`:fs` need no service either (`kmet.app.libs.path` resolves against
 `(:cwd ctx)` and the run binds `*cwd*`), and `:subprocess` is the tool layer's
 own spawn.
 
@@ -429,13 +438,13 @@ declares its family's entry point directly (`clojure_edit`,
 `list_symbols`/`find_definition`) and contributes its refinements as one
 `:deferred` source, so a default composition declares 6 schemas fewer and
 announces the two sources instead. The clojure extension's edit-family tool records are
-schema/render wrappers over the shared `kmet.libs.clj-edit` engine; the same
+schema/render wrappers over the shared `kmet.app.libs.clj-edit` engine; the same
 engine backs the sandbox's direct `clj/edit-form`, `clj/replace-sexp` and
 `clj/paren-repair` verbs and is reachable through the `tools` bridge
 (`tools/clojure_edit`, `tools/clojure_edit_replace_sexp`,
 `tools/clojure_paren_repair`) when the extension is selected. Its
 `clojure_eval` tool is likewise a schema/render wrapper: the evaluation path
-is `kmet.libs.clj-eval` over `kmet.libs.nrepl`, which an eval call exposes
+is `kmet.app.libs.clj-eval` over `kmet.app.libs.nrepl`, which an eval call exposes
 directly as `clj/nrepl-eval`. The advertised set is a session fact. The selection mutation (`set-active-tools!`)
 records the live selection with `sync-tool-declarations!`;
 the loop reconciles the recorded loadout before every request with
@@ -481,7 +490,7 @@ recorded.
 
 **`tool_search`** (`kmet.app.tools.search`, the `:tool/tool_search` row) is the
 tool that closes the loop: it ranks the searchable tools that are not declared
-yet with `kmet.libs.ranking` — the same scorer `mcp search` reads the MCP cache
+yet with `kmet.app.libs.ranking` — the same scorer `mcp search` reads the MCP cache
 with — and loads every match, so the next request declares them. Its
 description is a constant (registering a source never rewrites a cached schema)
 and it is `:model-only`, because a script that could call it would change what
@@ -757,9 +766,9 @@ mounted source whose values live
 under `ext.<id>` is called as `<id>/verb` (`mcp/search`) while its values keep
 their internal `ext.<id>` home. The
 clojure extension's tools wrap the shared
-`kmet.libs.clj-edit` engine; an eval script can use the direct `clj/edit-form`,
+`kmet.app.libs.clj-edit` engine; an eval script can use the direct `clj/edit-form`,
 `clj/replace-sexp` and `clj/paren-repair` verbs without the extension. The
-`clojure_eval` tool shares `kmet.libs.clj-eval` with the direct
+`clojure_eval` tool shares `kmet.app.libs.clj-eval` with the direct
 `clj/nrepl-eval` verb, so nREPL evaluation likewise needs no extension. The
 eval tool's description and `(help)` name the shared script surface
 (aliases, require-able namespaces and bundled libs) without depending on

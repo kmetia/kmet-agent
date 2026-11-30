@@ -4,7 +4,7 @@
 
    A `:deferred` tool (or a `:sandbox` source's tool) is callable from a script
    without being declared to the model. `tool_search` ranks the searchable,
-   not-yet-declared tools with `kmet.libs.ranking` — the same scorer `mcp
+   not-yet-declared tools with `kmet.app.libs.ranking` — the same scorer `mcp
    search` reads its cache with — and *loads* every match it returns, so the
    next request declares them (`kmet.app.loop.state/declared-tools-for`). pi:
    `extensions/tool-search/tool.ts`.
@@ -17,7 +17,7 @@
   (:require [clojure.string :as str]
             [kmet.app.tools.registry :as registry]
             [kmet.app.tools.tool :as tool]
-            [kmet.libs.ranking :as ranking]
+            [kmet.app.libs.ranking :as ranking]
             [kmet.srce.core :as srce]))
 
 (def tool-search-name

@@ -15,7 +15,7 @@
             [kmet.extension :as ext]
             [kmet.srce.core :as srce]
             [kmet.libs.concurrent :as concurrent]
-            [kmet.libs.path :as path]
+            [kmet.app.libs.path :as path]
             [kmet.libs.edn-store :as edn-store]
             [kmet.tui.theme :as theme]))
 

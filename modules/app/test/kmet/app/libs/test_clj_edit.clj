@@ -1,10 +1,10 @@
-(ns kmet.libs.test-clj-edit
+(ns kmet.app.libs.test-clj-edit
   "Tests for the shared Clojure editing engine."
   (:require [clojure.test :as t :refer [deftest testing is]]
             [clojure.string :as str]
             [babashka.fs :as fs]
-            [kmet.libs.clj-edit :as util]
-            [kmet.libs.edit-diff :as edit-diff]
+            [kmet.app.libs.clj-edit :as util]
+            [kmet.app.libs.edit-diff :as edit-diff]
             [rewrite-clj.node :as node]
             [rewrite-clj.parser :as p]
             [rewrite-clj.zip :as z]))

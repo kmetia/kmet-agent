@@ -1,11 +1,11 @@
-(ns kmet.libs.test-clj-eval
-  "Tests for the shared nREPL evaluator (kmet.libs.clj-eval):
+(ns kmet.app.libs.test-clj-eval
+  "Tests for the shared nREPL evaluator (kmet.app.libs.clj-eval):
    argument validation, discovery failure, result formatting, and the
    repair/timeout notices."
   (:require [clojure.string :as str]
             [clojure.test :as t :refer [deftest is]]
-            [kmet.libs.clj-eval :as clj-eval]
-            [kmet.libs.nrepl :as nrepl]))
+            [kmet.app.libs.clj-eval :as clj-eval]
+            [kmet.app.libs.nrepl :as nrepl]))
 
 (defn- run
   "Evaluate ARGS through the shared evaluator."

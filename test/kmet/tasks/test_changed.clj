@@ -10,10 +10,10 @@
     (is (= 'kmet.app.core (changed/path->ns "modules/app/src/kmet/app/core.clj")))
     (is (= 'kmet.ui.tui.model-selector (changed/path->ns "modules/app/src/kmet/ui/tui/model_selector.clj")))
     (is (= 'kmet.ai.api.openai-completions (changed/path->ns "modules/ai/src/kmet/ai/api/openai_completions.clj")))
-    (is (= 'kmet.libs.text (changed/path->ns "modules/libs/src/kmet/libs/text.clj"))))
+    (is (= 'kmet.app.libs.text (changed/path->ns "modules/app/src/kmet/app/libs/text.clj"))))
   (testing "test files map to test namespaces"
     (is (= 'kmet.app.loop.test-turn (changed/path->ns "modules/app/test/kmet/app/loop/test_turn.clj")))
-    (is (= 'kmet.libs.test-text (changed/path->ns "modules/libs/test/kmet/libs/test_text.clj"))))
+    (is (= 'kmet.app.libs.test-text (changed/path->ns "modules/app/test/kmet/app/libs/test_text.clj"))))
   (testing "task files map through their own root (tasks/, not src/)"
     (is (= 'kmet.tasks.build (changed/path->ns "tasks/kmet/tasks/build.cljc")))
     (is (= 'kmet.tasks.generate-models
@@ -23,8 +23,8 @@
     (is (= 'kmet.extensions.grep-tool (changed/path->ns "extensions/grep-tool.clj")))
     (is (= 'kmet.extensions.clojure.core
            (changed/path->ns "extensions/clojure/src/kmet/extensions/clojure/core.clj")))
-    (is (= 'kmet.libs.test-clj-edit
-           (changed/path->ns "modules/libs/test/kmet/libs/test_clj_edit.clj"))))
+    (is (= 'kmet.app.libs.test-clj-edit
+           (changed/path->ns "modules/app/test/kmet/app/libs/test_clj_edit.clj"))))
   (testing "Windows fs/glob separators normalize — the graph keys are /-spelled"
     (is (= 'kmet.ui.tui.model-selector
            (changed/path->ns "modules\\app\\src\\kmet\\ui\\tui\\model_selector.clj")))
@@ -69,8 +69,8 @@
     (let [nss (set (changed/affected-test-nss-by '[kmet.tasks.build-jolt]))]
       (is (contains? nss 'kmet.tasks.build-jolt-test))))
   (testing "tasks/ is a scanned root, so a shared change reaches dependent task tests"
-    (let [nss (set (changed/affected-test-nss-by '[kmet.libs.archive]))]
-      (is (contains? nss 'kmet.libs.test-archive))
+    (let [nss (set (changed/affected-test-nss-by '[kmet.app.libs.archive]))]
+      (is (contains? nss 'kmet.app.libs.test-archive))
       (is (contains? nss 'kmet.tasks.build-test))
       (is (contains? nss 'kmet.tasks.build-jolt-test))))
   (testing "a dev-loop task change reaches its own test"
@@ -78,7 +78,7 @@
                    'kmet.tasks.test-clean)))
   (testing "unrelated namespaces stay out"
     (let [nss (set (changed/affected-test-nss-by '[kmet.ai.models]))]
-      (is (not (contains? nss 'kmet.libs.test-archive)))))
+      (is (not (contains? nss 'kmet.app.libs.test-archive)))))
   (testing "extension source and test namespaces pair directly"
     (let [nss (set (changed/affected-test-nss-by '[kmet.extensions.clojure.eval-tool]))]
       (is (contains? nss 'kmet.extensions.clojure.eval-tool-test))))

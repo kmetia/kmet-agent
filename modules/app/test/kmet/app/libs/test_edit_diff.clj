@@ -1,11 +1,11 @@
-(ns kmet.libs.test-edit-diff
+(ns kmet.app.libs.test-edit-diff
   "The fuzzy-match normalization's trailing-whitespace strip: str/trimr
    replaced a per-line #\"\\s+$\" regex (jolt#1062's anchored-regex scan was
    the pre-fix cost — fixed upstream 2026-09-20), so the regex form stays here
    as the equivalence oracle."
   (:require [clojure.string :as str]
             [clojure.test :as t]
-            [kmet.libs.edit-diff :as ed]))
+            [kmet.app.libs.edit-diff :as ed]))
 
 (defn- normalize-for-fuzzy-match-regex
   "The pre-jolt#1062 implementation (per-line `\\s+$` replace)."

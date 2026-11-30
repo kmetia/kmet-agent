@@ -60,10 +60,10 @@
             [kmet.app.tools.registry :as registry]
             [kmet.app.tools.script :as script]
             [kmet.app.tools.util :as tool-util]
-            [kmet.libs.clj-edit :as clj-edit]
-            [kmet.libs.clj-eval :as clj-eval]
+            [kmet.app.libs.clj-edit :as clj-edit]
+            [kmet.app.libs.clj-eval :as clj-eval]
             [kmet.libs.concurrent :as concurrent]
-            [kmet.libs.text :as text]
+            [kmet.app.libs.text :as text]
             [kmet.srce.core :as srce]
             [sci.core :as sci]))
 

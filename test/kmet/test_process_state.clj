@@ -35,6 +35,8 @@
      "kmet.app.extensions.core/services*"
      "kmet.app.extensions.core/session-atom"
      "kmet.app.extensions.rows/mounted"
+     "kmet.app.libs.nrepl/id-counter"
+     "kmet.app.libs.nrepl/session-store"
      "kmet.app.modes.server/ask-route"
      "kmet.app.registry/nobody-published"
      "kmet.app.registry/process-handle"
@@ -47,6 +49,7 @@
      "kmet.ui.tui.interactive/pending-answers"}
    :dynamic
    #{"kmet.app.extensions.core/*agent-context*"
+     "kmet.app.libs.clj-edit/*match-clean*"
      "kmet.app.loop.state/*run-token*"
      "kmet.app.tools.bash/*cancel-signal*"
      "kmet.app.tools.bash/*session-env-fn*"

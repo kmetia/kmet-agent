@@ -1,10 +1,12 @@
 (ns kmet.libs.test-self-contained
-  "Guards for the kmet.libs.* layer and the kmet.mcp.* module, both of which
-   are whitelisted wholesale into extension SCI contexts:
+  "Guards for the kmet.libs.* layer, the kmet.mcp.* module and the
+   kmet.app.libs.* subtree, all of which are whitelisted wholesale into
+   extension SCI contexts:
 
-   - self-contained: no requires outside kmet.libs.* (app, tui, modes, ai are
-     forbidden; sibling libs like kmet.libs.json are allowed), statically or
-     through a literal `(requiring-resolve 'kmet.…)`
+   - self-contained: kmet.libs.* may require only sibling libs (app, tui,
+     modes, ai are forbidden); kmet.app.libs.* may require only kmet.libs.*
+     and its own subtree — statically or through a literal
+     `(requiring-resolve 'kmet.…)`
    - sandbox-safe: no static-field reference in any code a sandbox runs. SCI
      has static-method access but no static-field access, so a `Class/FIELD`
      inside a function body is a crash in every extension. An enum constant is
@@ -42,6 +44,11 @@
   "Every kmet.mcp.* source file. Memoized for the same reason."
   (memoize #(source-files "modules/mcp/src/kmet/mcp")))
 
+(def ^:private app-lib-files
+  "Every kmet.app.libs.* source file — the app-owned helpers shared into
+   extension contexts. Memoized for the same reason."
+  (memoize #(source-files "modules/app/src/kmet/app/libs")))
+
 (def ^:private parsed-file
   "PATH's rewrite-clj parse tree. Memoized: the static-field and
    runtime-resolve guards read the same files, and a fresh parse is the
@@ -56,7 +63,9 @@
   ;; the first `)` inside the ns docstring, long before `:require`.
   (sr/read-ns-form path "self-containment guard"))
 
-(defn- kmet-requires [path]
+(defn- kmet-requires
+  "The kmet.* namespaces PATH requires."
+  [path]
   (when-let [form (ns-form path)]
     (->> (for [clause (rest form)
                :when (and (seq? clause) (= :require (first clause)))
@@ -66,9 +75,7 @@
              (vector? spec) (first spec)
              (seq? spec) (first spec)))
          (map str)
-         (filter #(str/starts-with? % "kmet."))
-         ;; sibling-lib requires are allowed; everything else is not
-         (remove #(str/starts-with? % "kmet.libs.")))))
+         (filter #(str/starts-with? % "kmet.")))))
 
 (def ^:private static-field-re
   "A qualified symbol whose name is ALL-CAPS: `TimeUnit/MILLISECONDS`,
@@ -145,13 +152,14 @@
 
 (deftest shared-library-names-no-static-fields-in-sandbox-code
   ;; SCI has static-method access but no static-field access, and every
-  ;; kmet.libs.* and kmet.mcp.* namespace is whitelisted into extension
+  ;; kmet.libs.*, kmet.mcp.* and kmet.app.libs.* namespace is whitelisted
+  ;; into extension
   ;; contexts — so a `Class/FIELD` inside a function body is a crash at the
   ;; call, in the sandbox only (the host runs it fine). A `def` initializer is
   ;; exempt because it runs on the host; an enum constant is read there with
   ;; the static method (`(TimeUnit/valueOf "MILLISECONDS")`), which the
   ;; sandbox resolves too.
-  (doseq [f (concat (lib-files) (mcp-files))
+  (doseq [f (concat (lib-files) (mcp-files) (app-lib-files))
           :let [fields (static-fields f)]]
     (is (empty? fields)
         (str f " names static fields " (vec fields)
@@ -160,10 +168,20 @@
              " static method"))))
 
 (deftest libs-are-self-contained
-  (doseq [f (lib-files)]
-    (let [deps (kmet-requires f)]
-      (is (empty? deps)
-          (str f " must not require kmet.* namespaces, found: " (vec deps))))))
+  (doseq [f (lib-files)
+          :let [deps (remove #(str/starts-with? % "kmet.libs.")
+                             (kmet-requires f))]]
+    (is (empty? deps)
+        (str f " must not require kmet.* namespaces, found: " (vec deps)))))
+
+(deftest app-libs-are-self-contained
+  (doseq [f (app-lib-files)
+          :let [deps (remove #(or (str/starts-with? % "kmet.libs.")
+                                  (str/starts-with? % "kmet.app.libs."))
+                             (kmet-requires f))]]
+    (is (empty? deps)
+        (str f " must not require kmet.* namespaces outside kmet.app.libs.* and"
+             " kmet.libs.*, found: " (vec deps)))))
 
 (deftest libs-do-not-resolve-upward-at-runtime
   ;; A literal `(requiring-resolve 'kmet.app.…)` is the same upward edge as a
@@ -175,6 +193,17 @@
         (str f " resolves an upper-layer namespace at runtime: " (vec targets)
              " — return the value or do without the diagnostic, never require"
              " upward"))))
+
+(deftest app-libs-do-not-resolve-upward-at-runtime
+  ;; The app-owned shared helpers may reach kmet.libs.* and their own subtree;
+  ;; anything else is the same upward edge the ns-form scan forbids.
+  (doseq [f (app-lib-files)
+          :let [targets (remove #(or (str/starts-with? (str %) "kmet.libs.")
+                                     (str/starts-with? (str %) "kmet.app.libs."))
+                                (requiring-resolve-targets f))]]
+    (is (empty? targets)
+        (str f " resolves an upper-layer namespace at runtime: " (vec targets)
+             " — kmet.app.libs.* may resolve only kmet.libs.* and its own subtree"))))
 
 (deftest mcp-does-not-resolve-upward-at-runtime
   ;; The MCP module may reach its own namespaces and the libs layer; a literal

@@ -12,7 +12,7 @@
             [babashka.process :as proc]
             [clojure.string :as str]
             [kmet.app.tools.glob :as glob]
-            [kmet.libs.path :as path]))
+            [kmet.app.libs.path :as path]))
 
 (def ^:private default-max-file-bytes
   "Largest file `grep` reads."

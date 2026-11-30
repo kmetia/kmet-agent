@@ -12,7 +12,7 @@
             [kmet.app.test-eval-support :as support]
             [kmet.app.tools.script :as script]
             [kmet.libs.concurrent :as concurrent]
-            [kmet.libs.nrepl :as nrepl]
+            [kmet.app.libs.nrepl :as nrepl]
             [kmet.test-tmp :as test-tmp]))
 
 (defn- library-file [env & parts]
@@ -766,7 +766,7 @@
     (t/is (not (fs/exists? path)))))
 
 (t/deftest the-nrepl-eval-verb-needs-no-tool-surface
-  ;; clj/nrepl-eval is an eval verb over kmet.libs.clj-eval, not a tool bridge:
+  ;; clj/nrepl-eval is an eval verb over kmet.app.libs.clj-eval, not a tool bridge:
   ;; it works with every tool disabled.
   (let [env (support/eval-ctx)]
     (with-redefs [nrepl/eval-code

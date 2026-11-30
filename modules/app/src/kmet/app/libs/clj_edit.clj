@@ -1,18 +1,18 @@
-;; kmet.libs.clj-edit — Shared Clojure source editing engine.
+;; kmet.app.libs.clj-edit — Shared Clojure source editing engine.
 ;;
 ;; File I/O, parsing, delimiter repair, cljfmt formatting, zipper form
 ;; replacement, duplicate-definition checks and the write pipeline used by the
 ;; clojure extension tools, the eval core verbs and the eval library's
 ;; `eval/edit-form`.
 
-(ns kmet.libs.clj-edit
+(ns kmet.app.libs.clj-edit
   (:require [babashka.fs :as fs]
             [cljfmt.core :as fmt]
             [clojure.edn :as edn]
             [clojure.string :as str]
             [edamame.core :as e]
-            [kmet.libs.edit-diff :as edit-diff]
-            [kmet.libs.path :as path]
+            [kmet.app.libs.edit-diff :as edit-diff]
+            [kmet.app.libs.path :as path]
             [parinferish.core :as parinferish]
             [rewrite-clj.node :as n]
             [rewrite-clj.parser :as p]

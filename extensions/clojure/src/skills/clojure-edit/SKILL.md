@@ -66,12 +66,12 @@ bridge when the edit belongs in a script — do not apply the same edit twice.
 
 ## eval bridge
 
-- The eval tool ships direct verbs over `kmet.libs.clj-edit`:
+- The eval tool ships direct verbs over `kmet.app.libs.clj-edit`:
   `(clj/edit-form args)`, `(clj/replace-sexp args)` and
   `(clj/paren-repair args)`. They take the same argument maps and return the
   same result shape as the tool calls, resolve relative paths against the eval
   call's cwd, and do not require this extension. `(clj/nrepl-eval args)`
-  likewise shares `kmet.libs.clj-eval` with `clojure_eval`.
+  likewise shares `kmet.app.libs.clj-eval` with `clojure_eval`.
 - When this extension is selected, the same implementations are also reachable
   through the sandbox's `tools` namespace: `(tools/clojure_edit args)`,
   `(tools/clojure_edit_replace_sexp args)` and
@@ -80,8 +80,8 @@ bridge when the edit belongs in a script — do not apply the same edit twice.
 - `(eval/edit-form 'name new-source)` replaces a definition already in the eval
   library and re-evaluates it; `(eval/patch 'name old new)` replaces the first
   structurally equal subform. Both write only after a successful re-evaluation.
-- The tools and the eval verbs share `kmet.libs.clj-edit` and
-  `kmet.libs.clj-eval`; do not hand-edit around either.
+- The tools and the eval verbs share `kmet.app.libs.clj-edit` and
+  `kmet.app.libs.clj-eval`; do not hand-edit around either.
 
 ## Edit hygiene
 

@@ -15,7 +15,7 @@
             [kmet.app.tools.script :as script]
             [kmet.app.tools.tool :as tool]
             [kmet.app.tools.util :as tool-util]
-            [kmet.libs.text :as text]
+            [kmet.app.libs.text :as text]
             [kmet.srce.core :as srce]))
 
 ;; ─── Tool record ──────────────────────────────────────────────────────────

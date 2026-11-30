@@ -7,7 +7,7 @@
             [clojure.java.io :as io]
             [babashka.fs :as fs]
             [kmet.extension :as ext]
-            [kmet.libs.host :as host]
+            [kmet.app.libs.host :as host]
             [kmet.app.config :as cfg]
             [kmet.app.events :as events]
             [kmet.app.extensions.core :as extensions]

@@ -13,7 +13,7 @@
             [kmet.ui.tui.footer-data-provider :as fdp]
             [kmet.tui.theme :as th]
             [kmet.tui.terminal :as term]
-            [kmet.libs.host :as host]))
+            [kmet.app.libs.host :as host]))
 
 ;; ─── Session helpers ───────────────────────────────────────────────────────
 

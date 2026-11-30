@@ -1,12 +1,12 @@
 ;; kmet.extensions.clojure.paren-repair — Delimiter repair for Clojure files.
 ;;
-;; The repair engine lives in `kmet.libs.clj-edit`; this namespace keeps the
+;; The repair engine lives in `kmet.app.libs.clj-edit`; this namespace keeps the
 ;; tool schema, the around-tool hooks and the tool entry point.
 
 (ns kmet.extensions.clojure.paren-repair
   (:require [babashka.fs :as fs]
-            [kmet.libs.clj-edit :as util]
-            [kmet.libs.path :as path]
+            [kmet.app.libs.clj-edit :as util]
+            [kmet.app.libs.path :as path]
             [kmet.ui.tui.tool-renderers :as renderers]))
 
 (defn title

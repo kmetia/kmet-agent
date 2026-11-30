@@ -1,8 +1,8 @@
-(ns kmet.libs.test-host
+(ns kmet.app.libs.test-host
   "The host detector must match the runtime the tests actually run on —
    the same suite executes under `bb test` and `jolt test`."
   (:require [clojure.test :as t :refer [deftest is testing]]
-            [kmet.libs.host :as host]))
+            [kmet.app.libs.host :as host]))
 
 (deftest detects-the-running-host
   (let [jolt? (some? (find-var 'clojure.core/*jolt-version*))
@@ -46,8 +46,8 @@
     (is (boolean? (host/stdout-tty?))))
   (if (and (host/jolt?) (host/windows?))
     (testing "Jolt on Windows still uses the native shim until jolt#1967"
-      (is (some? (requiring-resolve 'kmet.libs.host-native/stdout-tty?))
-          "kmet.libs.host-native resolves as a .jolt source"))
+      (is (some? (requiring-resolve 'kmet.app.libs.host-native/stdout-tty?))
+          "kmet.app.libs.host-native resolves as a .jolt source"))
     (testing "everywhere else System/console answers"
       (is (= (some? (System/console)) (host/stdout-tty?))))))
 

@@ -13,7 +13,7 @@
             [kmet.app.tools.script :as script]
             [kmet.app.tools.util :as tool-util]
             [kmet.libs.concurrent :as concurrent]
-            [kmet.libs.host :as host]
+            [kmet.app.libs.host :as host]
             [kmet.test-utils :as tu]
             [kmet.test-tmp :as test-tmp]))
 

@@ -29,7 +29,7 @@
             [kmet.app.eval.files :as eval-files]
             [kmet.app.eval.format :as eval-format]
             [kmet.app.session.runtime :as runtime]
-            [kmet.libs.text :as text]
+            [kmet.app.libs.text :as text]
             [kmet.srce.core :as srce]))
 
 (defn- out

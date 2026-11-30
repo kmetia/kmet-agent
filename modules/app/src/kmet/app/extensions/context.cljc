@@ -8,7 +8,7 @@
             [clojure.string :as str]
             [babashka.fs :as fs]
             [sci.core :as sci]
-            [kmet.libs.host :as host]
+            [kmet.app.libs.host :as host]
             [kmet.loader.sci-loader :as loader-sci]
             #?(:jolt [kmet.loader.jolt-loader :as loader-jolt]))) ; jolt
 
@@ -244,36 +244,37 @@
     kmet.app.keybindings])
 
 (def ^:private libs-library-namespaces
-  "The shared generic-library layer whitelisted into extension contexts: the
-   kmet.libs.* helpers plus the kmet.reakt.*/kmet.hikap.* framework modules
-   they compose. Every lib is self-contained (enforced by
-   kmet.libs.test-self-contained; the frameworks likewise require only
-   lower-ranked code), so the whole layer is whitelisted. Required once here
+  "The shared library layer whitelisted into extension contexts: the
+   app-owned kmet.app.libs.* helpers, the generic kmet.libs.* helpers and the
+   kmet.reakt.*/kmet.hikap.* framework modules they compose. Every namespace
+   is self-contained (kmet.libs.test-self-contained enforces kmet.libs.* and
+   kmet.app.libs.*; the frameworks likewise require only lower-ranked code),
+   so the whole layer is whitelisted. Required once here
    so they exist when a per-extension context is built — injection is by
    reference, never re-evaluated, so any protocols they define keep their
    identity. Host backends stay out (kmet.tui.clipboard-win loads user32.dll
-   at namespace load; kmet.libs.host-native is a Jolt/Windows .jolt source) —
+   at namespace load; kmet.app.libs.host-native is a Jolt/Windows .jolt source) —
    the drift guard in kmet.app.extensions.test-libs keeps this list and the
    source trees in sync."
-  '[kmet.libs.archive
-    kmet.libs.clj-edit
-    kmet.libs.clj-eval
+  '[kmet.app.libs.archive
+    kmet.app.libs.clj-edit
+    kmet.app.libs.clj-eval
+    kmet.app.libs.edit-diff
+    kmet.app.libs.host
+    kmet.app.libs.nrepl
+    kmet.app.libs.path
+    kmet.app.libs.ranking
+    kmet.app.libs.text
     kmet.libs.concurrent
     kmet.libs.crypto
-    kmet.libs.edit-diff
     kmet.libs.edn-store
     kmet.libs.fs
-    kmet.libs.host
     kmet.libs.http
     kmet.libs.json
     kmet.libs.jsonrpc
-    kmet.libs.nrepl
     kmet.libs.oauth
-    kmet.libs.path
     kmet.libs.process
-    kmet.libs.ranking
     kmet.libs.sse
-    kmet.libs.text
     ;; the framework modules the libs compose
     kmet.reakt.core
     kmet.reakt.weak
@@ -307,7 +308,7 @@
 (defn- entry-name-ok?
   "True when RAW (a jar entry name) is a safe relative path: not absolute,
    no .. segments. Normalizes \\ → / first (the zip spec allows both;
-   mirrors kmet.libs.archive/entry-target)."
+   mirrors kmet.app.libs.archive/entry-target)."
   [raw]
   (let [rel (str/replace (str raw) "\\" "/")]
     (not (or (str/blank? rel)
@@ -523,12 +524,12 @@
       (= n "kmet.app.keybindings")))
 
 (def ^:private library-layer-roots
-  "The namespace roots of the shared library layers: the generic
-   kmet.libs.* helpers, the kmet.mcp.* client module and the framework modules
-   they compose — kmet.reakt.* (the reactive engine) and kmet.hikap.* (the
-   hiccup engine). Each is a self-contained whole, so the root prefix is the
-   rule."
-  ["kmet.libs." "kmet.mcp." "kmet.reakt." "kmet.hikap."])
+  "The namespace roots of the shared library layers: the app-owned
+   kmet.app.libs.* helpers extensions also need, the generic kmet.libs.*
+   helpers, the kmet.mcp.* client module and the framework modules they
+   compose — kmet.reakt.* (the reactive engine) and kmet.hikap.* (the hiccup
+   engine). Each is a self-contained whole, so the root prefix is the rule."
+  ["kmet.app.libs." "kmet.libs." "kmet.mcp." "kmet.reakt." "kmet.hikap."])
 
 (defn- library-layer?
   "Is namespace name N in one of the shared library layers? (see tui-layer?)"
@@ -970,8 +971,8 @@
         (throw (ex-info
                 (str "Extension " ext-name " requires " lib
                      " — extensions may depend only on kmet.extension, kmet.tui.*,"
-                     " kmet.libs.*, kmet.mcp.*, kmet.reakt.*, kmet.hikap.* and"
-                     " kmet.srce.core")
+                     " kmet.app.libs.*, kmet.libs.*, kmet.mcp.*, kmet.reakt.*,"
+                     " kmet.hikap.* and kmet.srce.core")
                 {:extension ext-name :ns lib}))))))
 
 (defn- shared-tui-namespaces
@@ -985,8 +986,8 @@
 
 (defn- shared-libs-namespaces
   "The set of loaded namespace symbols in the shared library layers
-   (kmet.libs.*, kmet.mcp.*, kmet.reakt.*, kmet.hikap.* — what the context
-   injection shares with extensions)."
+   (kmet.app.libs.*, kmet.libs.*, kmet.mcp.*, kmet.reakt.*, kmet.hikap.* —
+   what the context injection shares with extensions)."
   []
   (set (keep (fn [ns-obj]
                (when (library-layer? (str (ns-name ns-obj)))
@@ -1209,15 +1210,15 @@
 
                   (library-layer? (str ns-sym))
                   (str "Extension " ext-name " requires " ns-sym
-                       " — the shared library layers (kmet.libs.*, kmet.mcp.*,"
-                       " kmet.reakt.*, kmet.hikap.*) are shared by reference and"
-                       " were not loaded when this context was built")
+                       " — the shared library layers (kmet.app.libs.*, kmet.libs.*,"
+                       " kmet.mcp.*, kmet.reakt.*, kmet.hikap.*) are shared by"
+                       " reference and were not loaded when this context was built")
 
                   (str/starts-with? (str ns-sym) "kmet.")
                   (str "Extension " ext-name " requires " ns-sym
                        " — extensions may depend only on kmet.extension, kmet.tui.*,"
-                       " kmet.libs.*, kmet.mcp.*, kmet.reakt.*, kmet.hikap.* and"
-                       " kmet.srce.core")
+                       " kmet.app.libs.*, kmet.libs.*, kmet.mcp.*, kmet.reakt.*,"
+                       " kmet.hikap.* and kmet.srce.core")
 
                   :else
                   (str "Extension " ext-name " requires " ns-sym

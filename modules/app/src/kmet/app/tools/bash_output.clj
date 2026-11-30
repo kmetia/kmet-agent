@@ -6,7 +6,7 @@
    Kept apart from kmet.app.tools.bash-executor so formatting an output
    preview or truncating a result does not load the process engine."
   (:require [clojure.string :as str]
-            [kmet.libs.text :as text]))
+            [kmet.app.libs.text :as text]))
 
 (def DEFAULT-MAX-LINES
   "Default output line budget (pi: DEFAULT_MAX_LINES)."
@@ -64,7 +64,7 @@
   "Pi: sanitizeBinaryOutput() — strips ANSI codes and control chars (except
    \\t \\n \\r) and Unicode format characters (U+FFF9-U+FFFB). The ANSI
    strip is the shared host-branched scanner
-   (kmet.libs.text/strip-ansi-codes); the CR pass is guarded so a LF-only
+   (kmet.app.libs.text/strip-ansi-codes); the CR pass is guarded so a LF-only
    chunk (the common case) skips both replaces."
   [s]
   (let [s (text/strip-ansi-codes s)

@@ -4,7 +4,7 @@
   (:require [babashka.fs :as fs]
             [clojure.edn :as edn]
             [clojure.string :as str]
-            [kmet.libs.path :as path]))
+            [kmet.app.libs.path :as path]))
 
 (defn safe-file-seq
   "Like file-seq but with symlink cycle protection and a max-files limit.

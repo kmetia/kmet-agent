@@ -1,4 +1,4 @@
-;; kmet.libs.nrepl — nREPL client shared by the clojure extension tool and
+;; kmet.app.libs.nrepl — nREPL client shared by the clojure extension tool and
 ;; eval's clj/nrepl-eval verb.
 ;;
 ;; Ported from clojure-mcp-light's nrepl-client / nrepl-eval (EPL-2.0, the
@@ -20,7 +20,7 @@
 ;; watcher thread closes the socket, which unblocks a read even where the
 ;; read deadline cannot fire.
 
-(ns kmet.libs.nrepl
+(ns kmet.app.libs.nrepl
   "nREPL client: bencode codec, port discovery, persistent in-memory sessions,
    and code evaluation with an interrupt-on-timeout deadline and an optional
    cancel predicate that closes the connection."

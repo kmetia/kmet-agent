@@ -9,7 +9,7 @@
             [kmet.app.tools.registry :as registry]
             [kmet.app.tools.tool :as tool]
             [kmet.app.tools.util :as tool-util]
-            [kmet.libs.text :as text]
+            [kmet.app.libs.text :as text]
             [kmet.srce.core :as srce]))
 
 (def ^:private search-page-size 5)

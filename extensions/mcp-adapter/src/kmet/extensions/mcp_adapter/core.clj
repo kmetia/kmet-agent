@@ -243,9 +243,9 @@
 
 (defn- log-debug!
   "Best-effort opt-in debug logging. kmet.agent.debug is not part of the shared
-   extension context (only kmet.extension, kmet.tui.* and kmet.libs.* are
-   injected there), so resolve it at runtime the way the review extension
-   does, and stay silent where it is unreachable."
+   extension context (only kmet.extension, kmet.tui.*, kmet.app.libs.* and
+   kmet.libs.* are injected there), so resolve it at runtime the way the review
+   extension does, and stay silent where it is unreachable."
   [& parts]
   (try
     (when-let [log-fn (resolve 'kmet.agent.debug/log)]

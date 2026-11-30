@@ -1,12 +1,12 @@
-(ns kmet.libs.host-native
+(ns kmet.app.libs.host-native
   "Jolt/Windows native host probe: standard-output attachment for
-   kmet.libs.host/stdout-tty?. Jolt's System/console answers nil on Windows
+   kmet.app.libs.host/stdout-tty?. Jolt's System/console answers nil on Windows
    (jolt#1967) even when the process owns a console, so the check is the OS's
    own: the console mode of GetStdHandle(STD_OUTPUT_HANDLE). The CRT's isatty
    does not describe the std handle.
 
    A .jolt file — the runtime's own source extension — so neither babashka
-   nor the JVM can load it; kmet.libs.host resolves it at call time via
+   nor the JVM can load it; kmet.app.libs.host resolves it at call time via
    requiring-resolve, and only on Jolt/Windows. Symbol lookups happen on the
    first call, never at load. Delete this shim once jolt#1967 is fixed and
    released."

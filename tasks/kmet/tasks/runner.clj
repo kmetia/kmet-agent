@@ -45,7 +45,7 @@
   (:require [babashka.fs :as fs]
             [clojure.string :as str]
             [clojure.test :as t]
-            [kmet.libs.host :as host]
+            [kmet.app.libs.host :as host]
             [kmet.tasks.modules :as modules]
             [kmet.test-tmp :as test-tmp]))
 

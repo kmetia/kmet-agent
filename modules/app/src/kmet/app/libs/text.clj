@@ -1,4 +1,4 @@
-(ns kmet.libs.text
+(ns kmet.app.libs.text
   "Small text helpers shared by the app, the TUI and extensions."
   (:require [clojure.string :as str]))
 
