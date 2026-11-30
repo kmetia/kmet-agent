@@ -23,7 +23,7 @@
             [clojure.edn :as edn]
             [clojure.java.io :as io]
             [clojure.string :as str]
-            [kmet.libs.fs :as kfs]
+            [kmet.libs.edn-store :as eds]
             [kmet.mcp.transport :as transport]
             [kmet.libs.oauth :as oauth]))
 
@@ -197,56 +197,43 @@
   []
   (:path @storage-config))
 
-(defn- read-text
-  [path]
-  (when (and path (fs/exists? path))
-    (slurp path)))
+(def ^:private file-store-opts
+  "Read/write options for the plaintext credential store: tolerate unknown
+   tagged literals and publish the file with 0600 permissions."
+  {:edn-opts {:default (fn [_ _] nil)}
+   :prepare (fn [tmp]
+              (try (fs/set-posix-file-permissions tmp "rw-------")
+                   (catch Exception _ nil)))})
 
-(defn- read-edn
-  [path]
-  (try
-    (when-let [text (read-text path)]
-      (let [raw (edn/read-string {:default (fn [_ _] nil)} text)]
-        (when (map? raw) raw)))
-    (catch Exception _ nil)))
-
-(defn- write-file-0600
-  "Atomic write (temp + rename) with 0600 perms (best-effort — Windows has
-   no posix perms)."
-  [path content]
-  (kfs/publish! path (str content)
-                {:prepare (fn [tmp]
-                            (try (fs/set-posix-file-permissions tmp "rw-------")
-                                 (catch Exception _ nil)))}))
-
-;; ─── :file backend ────────────────────────────────────────────────────────
-
-(def ^:private store-lock
-  ;; serializes the file store's read-modify-write — two concurrent logins
-  ;; would otherwise lose one of the entries; reads hold it too so a
-  ;; replace-during-read (Windows) cannot surface as an empty store.
-  ;; Reentrant: store-server!/clear-server! hold it across read + write.
-  (Object.))
+(defn- migrate-store
+  "Migrate RAW to the v2 (issuer-keyed) shape on read. A pre-SEP-2352 file
+   keeps its per-server entries as-is — they are unstamped and get bound to
+   the first issuer resolved for them — with only the :version marker and a
+   :servers map added."
+  [raw]
+  (cond-> (assoc (or raw {}) :servers (or (:servers raw) {}))
+    (not= 2 (:version raw)) (assoc :version 2)))
 
 (defn- read-file-store
-  "The credential store, migrated to the v2 (issuer-keyed) shape on read.
-   A pre-SEP-2352 file keeps its per-server entries as-is — they are
-   unstamped and get bound to the first issuer resolved for them — with
-   only the :version marker and a :servers map added."
+  "The credential store, migrated to the v2 (issuer-keyed) shape on read."
   []
-  (locking store-lock
-    (let [raw (or (read-edn (store-path)) {})]
-      (cond-> (assoc raw :servers (or (:servers raw) {}))
-        (not= 2 (:version raw)) (assoc :version 2)))))
+  (migrate-store
+   (let [path (store-path)]
+     (when-not (str/blank? (str path))
+       (eds/read-edn-map path file-store-opts)))))
 
-(defn- write-file-store!
-  [store]
-  (locking store-lock
-    (let [path (store-path)]
-      (when (str/blank? (str path))
-        (throw (ex-info "MCP credential store: no :file path configured"
-                        {:type :mcp-store-unconfigured})))
-      (write-file-0600 path (pr-str store)))))
+(defn- update-file-store!
+  "Apply F to the migrated store under the file lock; publish when the map
+   changed. Returns the new store."
+  [f]
+  (let [path (store-path)]
+    (when (str/blank? (str path))
+      (throw (ex-info "MCP credential store: no :file path configured"
+                      {:type :mcp-store-unconfigured})))
+    (eds/update-edn-map! path
+                         (fn [raw] (f (migrate-store raw)))
+                         (assoc file-store-opts
+                                :write-if (fn [old new] (not= old new))))))
 
 ;; ─── :keyring backend ─────────────────────────────────────────────────────
 
@@ -517,9 +504,9 @@
 
 (defn- store-file-bound!
   [name issuer client-info tokens]
-  (locking store-lock
-    (write-file-store!
-     (cond-> (-> (read-file-store)
+  (update-file-store!
+   (fn [store]
+     (cond-> (-> store
                  (claim-unstamped name issuer)
                  (rebind-issuer name issuer))
        (some? client-info) (assoc-in [:issuers issuer :client-info] client-info)
@@ -527,8 +514,9 @@
 
 (defn- store-file-unbound!
   [name entry]
-  (locking store-lock
-    (write-file-store! (assoc-in (read-file-store) [:servers name] (dissoc entry :issuer)))))
+  (update-file-store!
+   (fn [store]
+     (assoc-in store [:servers name] (dissoc entry :issuer)))))
 
 (defn server-entry
   "The stored credential view for a server — {:issuer .. :client-info ..
@@ -601,20 +589,29 @@
   [name]
   (if (keyring-mode?)
     (keyring-clear! name)
-    (locking store-lock
-      (let [store (read-file-store)]
-        (when (contains? (:servers store) name)
-          (let [issuer (binding-issuer store name)
-                store (update store :servers dissoc name)
-                store (if issuer
-                        (update-in store [:issuers issuer :tokens] dissoc name)
-                        store)
-                store (if (and issuer
-                               (not-any? (fn [[_ binding]] (= issuer (:issuer binding)))
-                                         (:servers store)))
-                        (update store :issuers dissoc issuer)
-                        store)]
-            (write-file-store! store)))))))
+    (do
+      (when-let [path (store-path)]
+        (when (and (not (str/blank? path)) (fs/exists? path))
+          (eds/update-edn-map!
+           path
+           (fn [raw]
+             (let [store (migrate-store raw)]
+               (if-not (contains? (:servers store) name)
+                 raw
+                 (let [issuer (binding-issuer store name)
+                       store (update store :servers dissoc name)
+                       store (if issuer
+                               (update-in store [:issuers issuer :tokens] dissoc name)
+                               store)
+                       store (if (and issuer
+                                      (not-any? (fn [[_ binding]] (= issuer (:issuer binding)))
+                                                (:servers store)))
+                               (update store :issuers dissoc issuer)
+                               store)]
+                   store))))
+           (assoc file-store-opts
+                  :write-if (fn [old new] (not= old new))))))
+      nil)))
 
 (defn- origin-of
   "scheme://host of a URL."
@@ -1203,7 +1200,7 @@
                    (oauth/jwt-bearer-token
                     token-endpoint
                     {:private-key (if (and key-file (string? key-file))
-                                    (read-text key-file)
+                                    (slurp key-file)
                                     jwk)
                      :algorithm (:algorithm cfg)
                      :issuer (:issuer cfg)

@@ -1,5 +1,6 @@
 (ns kmet.app.test-keybindings
   (:require [clojure.test :as t]
+            [clojure.edn :as edn]
             [babashka.fs :as fs]
             [kmet.app.keybindings :as kb]
             [clojure.string :as str]
@@ -91,8 +92,8 @@
     (let [dir (temp-agent-dir "{\"expandTools\" \"ctrl+e\"}")]
       (try
         (kb/migrate-keybindings-config-file! (kb-file dir))
-        (t/is (= "{\"app.tools.expand\" \"ctrl+e\"}\n"
-                 (slurp (kb-file dir))))
+        (t/is (= {"app.tools.expand" "ctrl+e"}
+                 (edn/read-string (slurp (kb-file dir)))))
         (t/is (= ["ctrl+e"] (tui-kb/get-keys (kb/create-agent-keybindings-manager dir)
                                              "app.tools.expand")))
         (finally (cleanup dir)))))

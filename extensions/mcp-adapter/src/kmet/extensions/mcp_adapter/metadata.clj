@@ -23,23 +23,15 @@
    change (command/args/url/disabled/direct-tools/tool-prefix or the
    relevant settings) invalidates cached metadata.
 
-   Writes merge with the existing file and go through temp-file + rename
-   (atomic-ish); save-cache! serializes concurrent writers (a background
-   list_changed resync and a foreground connect) with one process-wide
-   lock."
+   Writes merge with the existing file under the EDN store's file lock
+   and publish atomically; save-cache! is safe against a background
+   list_changed resync racing a foreground connect."
   (:require [babashka.fs :as fs]
-            [clojure.edn :as edn]
-            [kmet.extensions.mcp-adapter.config :as config]))
+            [kmet.extensions.mcp-adapter.config :as config]
+            [kmet.libs.edn-store :as eds]))
 
 (def ^:private cache-version 1)
 (def ^:private max-age-ms (* 7 24 60 60 1000))
-
-(def ^:private save-lock
-  "Serializes save-cache! (one process): a background list_changed resync
-   and a foreground connect can both refresh the cache, and the
-   read-merge-write plus the shared temp path would otherwise lose an
-   entry or race the rename."
-  (Object.))
 
 (defn cache-path
   "The metadata cache file (<agent-dir>/mcp-cache.edn; the host agent dir
@@ -47,20 +39,12 @@
   []
   (str (fs/path (config/agent-dir) "mcp-cache.edn")))
 
-(defn- read-edn
-  "Read an EDN map from PATH; nil when missing or unparsable."
-  [path]
-  (try
-    (when (fs/exists? path)
-      (let [raw (edn/read-string {:default (fn [_ _] nil)} (config/read-text path))]
-        (when (map? raw) raw)))
-    (catch Exception _ nil)))
-
 (defn load-cache
   "Load the cache map {:version 1 :servers {...}} or nil when missing /
    unparsable / wrong version."
   []
-  (let [raw (read-edn (cache-path))]
+  (let [raw (eds/read-edn-map (cache-path)
+                              {:edn-opts {:default (fn [_ _] nil)}})]
     (when (and raw (= cache-version (:version raw)) (map? (:servers raw)))
       raw)))
 
@@ -70,16 +54,15 @@
    refreshes (a background list_changed resync and a connect) must not
    interleave the read-merge-write or the temp file."
   [entry-map]
-  (locking save-lock
-    (let [path (cache-path)
-          existing (load-cache)
-          merged {:version cache-version
-                  :servers (merge (:servers existing) (:servers entry-map))}
-          tmp (str path ".tmp")]
-      (fs/create-dirs (fs/parent path))
-      (config/write-text tmp (pr-str merged))
-      (fs/move tmp path {:replace-existing true})
-      nil)))
+  (let [path (cache-path)]
+    (eds/update-edn-map!
+     path
+     (fn [existing]
+       {:version cache-version
+        :servers (merge (:servers existing) (:servers entry-map))})
+     {:edn-opts {:default (fn [_ _] nil)}
+      :write-if (fn [old new] (not= old new))})
+    nil))
 
 (defn config-fingerprint
   "Fingerprint of the config bits that affect which tools/prompts/

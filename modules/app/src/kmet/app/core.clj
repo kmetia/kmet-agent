@@ -48,8 +48,7 @@
    Output and exit codes are separable on purpose: `main` returns the exit
    code and `-main` is the only form that calls `System/exit`, so tests read a
    command's output and status without forking a process."
-  (:require [clojure.edn :as edn]
-            [clojure.string :as str]
+  (:require [clojure.string :as str]
             [kmet.app.config :as cfg]
             [kmet.app.debug :as debug]
             [kmet.app.extensions.layers :as layers]
@@ -61,6 +60,7 @@
             [kmet.app.invocation :as invocation]
             [kmet.app.profiles :as profiles]
             [kmet.app.runtime :as runtime]
+            [kmet.libs.edn-store :as eds]
             [kmet.sklop.core :as sklop]
             [kmet.srce.core :as srce]))
 
@@ -407,7 +407,8 @@
   "Read a composition layer file: a `--patch FILE` or an ambient patch.edn."
   [path]
   (let [layer (try
-                (edn/read-string (slurp path))
+                (or (eds/read-edn-map path {:on-error (fn [_ e] (throw e))})
+                    (throw (ex-info "file not found or empty" {})))
                 (catch Exception e
                   (throw (ex-info (str "cannot read patch file " path ": " (ex-message e))
                                   {:type :kmet.app/bad-patch-file :path path} e))))]

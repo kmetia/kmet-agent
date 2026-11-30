@@ -9,7 +9,7 @@
             [kmet.app.session.core :as session]
             [kmet.app.test-eval-support :as support]
             [kmet.app.tools.registry :as tools]
-            [kmet.libs.edn-store :as edn-store]
+            [kmet.libs.fs :as kfs]
             [kmet.test-tmp :as test-tmp]))
 
 (defn- write-scoped!
@@ -509,8 +509,8 @@
         cwd-lock (str (fs/path (:cwd roots) ".lock"))
         order (atom [])
         delete fs/delete-if-exists
-        lock edn-store/with-file-lock]
-    (with-redefs [edn-store/with-file-lock
+        lock kfs/with-file-lock]
+    (with-redefs [kfs/with-file-lock
                   (fn [path f]
                     (swap! order conj path)
                     (lock path f))]
@@ -525,7 +525,7 @@
     (t/is (not (fs/exists? (eval-files/definition-path (:global roots) record))))
     (t/is (fs/exists? (:file record)))
     (reset! order [])
-    (with-redefs [edn-store/with-file-lock
+    (with-redefs [kfs/with-file-lock
                   (fn [path f]
                     (swap! order conj path)
                     (lock path f))]

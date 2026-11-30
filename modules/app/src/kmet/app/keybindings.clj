@@ -5,10 +5,9 @@
    (`kmet.ui.tui.key-hint`) in tool renderers.
    User overrides persist in ~/.kmet/agent/keybindings.edn (pi:
    ~/.pi/agent/keybindings.json) and are loaded by create-agent-keybindings-manager."
-  (:require [clojure.edn :as edn]
-            [clojure.java.io :as io]
-            [babashka.fs :as fs]
-            [kmet.app.config :as cfg]))
+  (:require [babashka.fs :as fs]
+            [kmet.app.config :as cfg]
+            [kmet.libs.edn-store :as eds]))
 
 ;; ─── App keybinding definitions ──────────────────────────────────────────
 ;; Extends the TUI definitions with agent-specific actions.
@@ -190,18 +189,20 @@
   ([]
    (load-user-bindings (keybindings-config-path)))
   ([path]
-   (let [f (io/file (cfg/expand-path path))]
+   (let [f (cfg/expand-path path)]
      (if-not (fs/exists? f)
        {}
-       (try
-         (-> (edn/read-string (slurp f))
+       (if-let [raw (eds/read-edn-map
+                     f
+                     {:on-error (fn [p e]
+                                  (binding [*out* *err*]
+                                    (println "Warning: Failed to load keybindings"
+                                             p ":" (ex-message e))))})]
+         (-> raw
              (migrate-keybindings-config)
              first
              to-keybindings-config)
-         (catch Exception e
-           (binding [*out* *err*]
-             (println "Warning: Failed to load keybindings" path ":" (ex-message e)))
-           {}))))))
+         {})))))
 
 (defn migrate-keybindings-config-file!
   "Pi: migrateKeybindingsConfigFile — rewrite legacy keybinding ids in
@@ -210,14 +211,13 @@
   ([]
    (migrate-keybindings-config-file! (keybindings-config-path)))
   ([path]
-   (let [f (io/file (cfg/expand-path path))]
+   (let [f (cfg/expand-path path)]
      (when (fs/exists? f)
-       (try
-         (let [raw (edn/read-string (slurp f))
-               [config migrated?] (migrate-keybindings-config raw)]
-           (when migrated?
-             (spit f (str (pr-str config) "\n"))))
-         (catch Exception _ nil))))))
+       (eds/update-edn-map!
+        f
+        (fn [raw] (first (migrate-keybindings-config raw)))
+        {:write-if (fn [old new] (not= old new))})
+       nil))))
 
 (defn key-text
   [id]

@@ -12,7 +12,6 @@
   (:require [babashka.fs :as fs]
             [clojure.string :as str]
             [kmet.app.eval.definitions :as defs]
-            [kmet.libs.edn-store :as edn-store]
             [kmet.libs.fs :as kfs]))
 
 (def header
@@ -60,7 +59,7 @@
 
 (defn- with-root-lock* [root f]
   (fs/create-dirs root)
-  (edn-store/with-file-lock (lock-path root) f))
+  (kfs/with-file-lock (lock-path root) f))
 
 (defmacro ^:private with-root-lock
   "Run BODY with ROOT's eval-file lock held. Creates the root first: the lock

@@ -1,51 +1,11 @@
 (ns kmet.libs.edn-store
-  "EDN settings and credential store primitives: file locking, pretty-
-   printing, deep merge, path expansion, text-surgery persistence, and
-   lenient read/write/update under file lock.
-
-   Combines the former kmet.libs.file-lock, kmet.libs.edn-settings, and
-   kmet.libs.credential-store into a single module — they form a tight
-   dependency chain for EDN file persistence."
+  "EDN settings and credential store primitives: pretty-printing, deep merge,
+   path expansion, text-surgery persistence, and lenient read/write/update
+   under a file lock. File locking and durable writes live in kmet.libs.fs."
   (:require [clojure.edn :as edn]
-            [clojure.java.io :as io]
             [clojure.string :as str]
-            [babashka.fs :as fs]))
-
-;; ─── File locking ──────────────────────────────────────────────────────────
-
-(def ^:private lock-stale-ms 10000)
-(def ^:private lock-acquire-attempts 10)
-(def ^:private lock-acquire-delay-ms 20)
-
-(defn- acquire-lock!
-  [lock-path]
-  (loop [attempt 1]
-    (cond
-      (try (fs/create-dir lock-path) true (catch Exception _ false)) :ok
-      ;; Stale lock (mtime older than LOCK-STALE-MS): break it and retry —
-      ;; the attempt counter MUST advance, or a single failed delete-tree
-      ;; would loop forever on the calling thread (a frozen app with no
-      ;; crash log; e.g. a lock dir left by a force-killed run that cannot
-      ;; be deleted). Bounded either way below.
-      (and (< attempt lock-acquire-attempts)
-           (try (> (- (System/currentTimeMillis) (.toMillis (fs/last-modified-time lock-path)))
-                   lock-stale-ms)
-                (catch Exception _ false)))
-      (do (fs/delete-tree lock-path)
-          (Thread/sleep lock-acquire-delay-ms)
-          (recur (inc attempt)))
-      (< attempt lock-acquire-attempts)
-      (do (Thread/sleep lock-acquire-delay-ms) (recur (inc attempt)))
-      :else (throw (ex-info "Timed out acquiring file lock"
-                            {:type :file-lock-timeout :path lock-path})))))
-
-(defn with-file-lock
-  "Run F with the lock at LOCK-PATH held (directory lock; stale locks older
-   than 10s are broken)."
-  [lock-path f]
-  (acquire-lock! lock-path)
-  (try (f)
-       (finally (fs/delete-tree lock-path))))
+            [babashka.fs :as fs]
+            [kmet.libs.fs :as durable]))
 
 ;; ─── Path expansion ────────────────────────────────────────────────────────
 
@@ -118,32 +78,40 @@
           (str (subs text 0 (dec i)) "\n" line "\n}" (subs text (inc i)))
           (str (subs text 0 i) "\n" line "\n}" (subs text (inc i))))))))
 
+(defn- ensure-parent!
+  [path]
+  (when-let [parent (fs/parent path)]
+    (fs/create-dirs parent)))
+
 (defn save-edn-setting!
   "Persist a single top-level setting to FILE-PATH. PATH is a key path
    (e.g. [:thinking-mode]); only that leaf is merged, so unrelated
    keys survive. Hand-written comments are preserved via line surgery; the
    file is rewritten in a canonical pretty format when surgery is unsafe
-   (malformed or one-line files, nested paths). File is locked during write."
-  [file-path path value]
-  (let [path (if (vector? path) path [path])
-        file (io/file file-path)]
-    (fs/create-dirs (fs/parent file-path))
-    (with-file-lock (str file-path ".lock")
-      (fn []
-        (if-not (fs/exists? file)
-          (spit file-path (pretty-edn (assoc-in {} path value)))
-          (let [text (slurp file-path)
-                base (or (safe-parse-edn-map text) {})
-                edited (when (= 1 (count path))
-                         (update-setting-text text (peek path) value))
-                edited-ok? (and edited
-                                (let [parsed (safe-parse-edn-map edited)]
-                                  (and parsed
-                                       (= parsed (assoc-in base path value)))))]
-            (if edited-ok?
-              (spit file-path edited)
-              (spit file-path
-                    (pretty-edn (assoc-in base path value))))))))))
+   (malformed or one-line files, nested paths). File is locked during write.
+   OPTS: :prepare (fn [tmp]) runs after the temp write and before the rename."
+  ([file-path path value] (save-edn-setting! file-path path value nil))
+  ([file-path path value {:keys [prepare]}]
+   (let [path (if (vector? path) path [path])]
+     (ensure-parent! file-path)
+     (durable/with-file-lock (str file-path ".lock")
+       (fn []
+         (if-not (fs/exists? file-path)
+           (durable/publish! file-path (pretty-edn (assoc-in {} path value))
+                             {:prepare prepare})
+           (let [text (slurp file-path)
+                 base (or (safe-parse-edn-map text) {})
+                 edited (when (= 1 (count path))
+                          (update-setting-text text (peek path) value))
+                 edited-ok? (and edited
+                                 (let [parsed (safe-parse-edn-map edited)]
+                                   (and parsed
+                                        (= parsed (assoc-in base path value)))))]
+             (if edited-ok?
+               (durable/publish! file-path edited {:prepare prepare})
+               (durable/publish! file-path
+                                 (pretty-edn (assoc-in base path value))
+                                 {:prepare prepare})))))))))
 
 (defn- dissoc-in
   "Remove PATH's leaf from M, pruning maps left empty by the removal."
@@ -162,45 +130,64 @@
   "Remove PATH's leaf from FILE-PATH, pruning maps left empty by the removal;
    a missing file or path is a no-op. Unrelated keys survive, but a nested
    path rewrites the file in canonical pretty format (the same fallback
-   `save-edn-setting!` uses for nested paths). File is locked during write."
-  [file-path path]
-  (let [path (if (vector? path) path [path])]
-    (when (fs/exists? file-path)
-      (with-file-lock (str file-path ".lock")
-        (fn []
-          (let [base (or (safe-parse-edn-map (slurp file-path)) {})
-                updated (dissoc-in base path)]
-            (when (not= base updated)
-              (spit file-path (pretty-edn updated)))))))))
+   `save-edn-setting!` uses for nested paths). File is locked during write.
+   OPTS: :prepare (fn [tmp]) runs after the temp write and before the rename."
+  ([file-path path] (remove-edn-setting! file-path path nil))
+  ([file-path path {:keys [prepare]}]
+   (let [path (if (vector? path) path [path])]
+     (when (fs/exists? file-path)
+       (durable/with-file-lock (str file-path ".lock")
+         (fn []
+           (let [base (or (safe-parse-edn-map (slurp file-path)) {})
+                 updated (dissoc-in base path)]
+             (when (not= base updated)
+               (durable/publish! file-path (pretty-edn updated)
+                                 {:prepare prepare})))))))))
 
 ;; ─── EDN map store (read/write/update under lock) ─────────────────────────
 
 (defn read-edn-map
-  "Parse an EDN file as a map, nil when missing or malformed. When VALIDATE
-   is provided, only entries passing it are kept (invalid entries are
-   silently dropped — startup leniency)."
+  "Parse an EDN file as a map; nil when missing, malformed, or not a map.
+   Options:
+     :validate  keep only entries whose value passes it
+     :on-error  (fn [path ex]) called on parse/shape failure; the callback
+                may throw to make the failure fatal
+     :edn-opts  options passed to clojure.edn/read-string (e.g. :default)
+   A nil/omitted OPTS is the same as {}."
   ([path] (read-edn-map path nil))
-  ([path validate]
-   (let [f (fs/file path)]
-     (when (fs/exists? f)
-       (try (let [parsed (edn/read-string (slurp f))]
-              (when (map? parsed)
-                (if validate
-                  (into {} (filter (fn [[_ v]] (validate v))) parsed)
-                  parsed)))
-            (catch Exception _ nil))))))
+  ([path opts]
+   (let [{:keys [validate on-error edn-opts]} opts]
+     (when (fs/exists? path)
+       (let [parsed (try {:value (edn/read-string (or edn-opts {}) (slurp path))}
+                         (catch Exception e {:error e}))]
+         (if-let [e (:error parsed)]
+           (do (when on-error (on-error path e)) nil)
+           (let [value (:value parsed)]
+             (cond
+               (not (map? value))
+               (do (when on-error
+                     (on-error path (ex-info "root value must be a map"
+                                             {:type ::not-a-map :path path})))
+                   nil)
+
+               validate (into {} (filter (fn [[_ v]] (validate v))) value)
+               :else value))))))))
 
 (defn update-edn-map!
   "Read-modify-write: apply F to the current map on disk, persist the result
    under the file lock, return the new map. The read and write are both
    inside the lock so concurrent callers can't lose each other's updates.
-   When VALIDATE is provided, the read pass filters entries through it."
+   OPTS are read-edn-map options plus:
+     :prepare  (fn [tmp]) for the atomic publish
+     :write-if (fn [old new]) write only when it returns truthy"
   ([path f] (update-edn-map! path f nil))
-  ([path f validate]
-   (fs/create-dirs (fs/parent path))
-   (with-file-lock (str path ".lock")
-     (fn []
-       (let [current (or (read-edn-map path validate) {})
-             updated (f current)]
-         (spit path (pretty-edn updated))
-         updated)))))
+  ([path f opts]
+   (let [{:keys [prepare write-if]} opts]
+     (ensure-parent! path)
+     (durable/with-file-lock (str path ".lock")
+       (fn []
+         (let [current (or (read-edn-map path opts) {})
+               updated (f current)]
+           (when (or (nil? write-if) (write-if current updated))
+             (durable/publish! path (pretty-edn updated) {:prepare prepare}))
+           updated))))))

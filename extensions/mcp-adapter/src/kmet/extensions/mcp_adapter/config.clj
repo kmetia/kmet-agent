@@ -26,20 +26,35 @@
    discovery + extractServers) — JSON host files only (codex config.toml has
    no TOML reader in bb; its config.json path is covered)."
   (:require [babashka.fs :as fs]
+            [kmet.libs.fs :as kfs]
+            [kmet.libs.edn-store :as eds]
             [kmet.libs.json :as json]
-            [clojure.edn :as edn]
             [clojure.string :as str]))
 
-(defn read-text
-  "The text of PATH, or nil when the file does not exist."
-  [path]
-  (when (fs/exists? path)
-    (slurp path)))
+(defn- parse-error!
+  [what path e]
+  (throw (ex-info (str "Failed to read " what " at " path ": " (ex-message e))
+                  {:type :mcp-config-parse-error :path path}
+                  e)))
 
-(defn write-text
-  "Write TEXT to PATH (UTF-8), replacing any existing content."
-  [path text]
-  (spit path (str text)))
+(defn- config-parse-error!
+  [path e]
+  (parse-error! "MCP config" path e))
+
+(defn- project-parse-error!
+  [path e]
+  (parse-error! "project MCP override" path e))
+
+(def ^:private edn-options
+  {:edn-opts {:default (fn [_ _] nil)}})
+
+(defn- config-read-options
+  []
+  (assoc edn-options :on-error config-parse-error!))
+
+(defn- project-read-options
+  []
+  (assoc edn-options :on-error project-parse-error!))
 
 (def ^:private agent-dir-atom (atom nil))
 
@@ -198,24 +213,21 @@
 
 ;; ─── Reading ──────────────────────────────────────────────────────────────
 
+(defn- mcp-servers-key
+  "The server-map key RAW already uses, preserving a hand-written camelCase
+   file; a new map gets the canonical kebab keyword."
+  [raw]
+  (if (contains? raw :mcp-servers)
+    :mcp-servers
+    (if (contains? raw :mcpServers) :mcpServers :mcp-servers)))
+
 (defn read-config-file
   "Read + normalize one EDN config file. Returns nil when the file does
    not exist; throws ex-info (with the path) on a parse error or a
    non-map root."
   [path]
   (when (fs/exists? path)
-    (let [raw (try
-                (edn/read-string {:default (fn [_ _] nil)} (read-text path))
-                (catch Exception e
-                  (throw (ex-info (str "Failed to read MCP config at " path
-                                       ": " (ex-message e))
-                                  {:type :mcp-config-parse-error :path path}
-                                  e))))]
-      (when-not (map? raw)
-        (throw (ex-info (str "Failed to read MCP config at " path
-                             ": root value must be a map")
-                        {:type :mcp-config-parse-error :path path})))
-      (normalize-config raw))))
+    (normalize-config (eds/read-edn-map path (config-read-options)))))
 
 ;; URL-bound auth fields: when a higher-precedence source repoints a server
 ;; at a different url, these MUST NOT be inherited from the lower entry —
@@ -305,31 +317,10 @@
   []
   (let [path (global-config-path)]
     (when-not (fs/exists? path)
-      (fs/create-dirs (fs/parent path))
-      (write-text path template-edn)
+      (kfs/publish! path template-edn)
       path)))
 
 ;; ─── enable/disable write (§6.5) ──────────────────────────────────────────
-
-(defn- read-project-raw
-  "The raw (un-normalized) project config map; {} when missing. Throws with
-   the path on a parse error (pi writeProjectServerDisabledOverride)."
-  []
-  (let [path (project-config-path)]
-    (if-not (fs/exists? path)
-      {}
-      (let [raw (try
-                  (edn/read-string {:default (fn [_ _] nil)} (read-text path))
-                  (catch Exception e
-                    (throw (ex-info (str "Failed to read project MCP override at "
-                                         path ": " (ex-message e))
-                                    {:type :mcp-config-parse-error :path path}
-                                    e))))]
-        (when-not (map? raw)
-          (throw (ex-info (str "Failed to read project MCP override at " path
-                               ": root value must be a map")
-                          {:type :mcp-config-parse-error :path path})))
-        raw))))
 
 (defn- lower-config-for
   "The merged config from every source EXCEPT the project file (pi: the
@@ -352,33 +343,32 @@
    run /reload to apply."
   [server-name disabled]
   (let [path (project-config-path)
-        raw (read-project-raw)
-        servers-key (if (contains? raw :mcp-servers)
-                      :mcp-servers
-                      (if (contains? raw :mcpServers) :mcpServers :mcp-servers))
-        servers (get raw servers-key {})
-        existing (get servers server-name)
-        _ (when (and (some? existing) (not (map? existing)))
-            (throw (ex-info (str "Failed to update project MCP override at " path
-                                 ": server \"" server-name "\" must be a map")
-                            {:type :mcp-config-parse-error :path path})))
-        next (if disabled
-               (assoc (or existing {}) :disabled true)
-               (let [cleaned (dissoc (or existing {}) :disabled)]
-                 (if (:disabled (get-in (lower-config-for) [:mcp-servers server-name]))
-                   (assoc cleaned :disabled false)
-                   cleaned)))
-        changed? (not= (or existing {}) next)]
-    (when changed?
-      ;; the project .kmet/ dir may not exist yet — create it before writing
-      (fs/create-dirs (fs/parent path)))
-    (if (and changed? (not (seq next)))
-      (do (write-text path (str (pr-str (update raw servers-key dissoc server-name)) "\n"))
-          {:path path :changed true})
-      (if changed?
-        (do (write-text path (str (pr-str (assoc-in raw [servers-key server-name] next)) "\n"))
-            {:path path :changed true})
-        {:path path :changed false}))))
+        changed (atom false)]
+    (eds/update-edn-map!
+     path
+     (fn [raw]
+       (let [servers-key (mcp-servers-key raw)
+             servers (get raw servers-key {})
+             existing (get servers server-name)
+             _ (when (and (some? existing) (not (map? existing)))
+                 (throw (ex-info (str "Failed to update project MCP override at " path
+                                      ": server \"" server-name "\" must be a map")
+                                 {:type :mcp-config-parse-error :path path})))
+             next (if disabled
+                    (assoc (or existing {}) :disabled true)
+                    (let [cleaned (dissoc (or existing {}) :disabled)]
+                      (if (:disabled (get-in (lower-config-for) [:mcp-servers server-name]))
+                        (assoc cleaned :disabled false)
+                        cleaned)))
+             changed? (not= (or existing {}) next)]
+         (reset! changed changed?)
+         (cond
+           (not changed?) raw
+           (not (seq next)) (update raw servers-key dissoc server-name)
+           :else (assoc-in raw [servers-key server-name] next))))
+     (assoc (project-read-options)
+            :write-if (fn [old new] (not= old new))))
+    {:path path :changed @changed}))
 
 ;; ─── direct-tools write (§6.6 — pi writeDirectToolsConfig) ────────────────
 
@@ -390,21 +380,22 @@
    Returns {:path str :changed bool}. The in-memory config is updated by
    the caller (apply-direct-tools-changes!) — this only persists."
   [changes]
-  (let [path (project-config-path)
-        raw (read-project-raw)
-        servers-key (if (contains? raw :mcp-servers)
-                      :mcp-servers
-                      (if (contains? raw :mcpServers) :mcpServers :mcp-servers))
-        next (reduce-kv (fn [acc name v]
-                          (assoc-in acc [servers-key name :direct-tools]
-                                    (cond
-                                      (true? v) true
-                                      (false? v) false
-                                      :else (vec v))))
-                        raw changes)]
-    (when (seq changes)
-      (fs/create-dirs (fs/parent path))
-      (write-text path (str (pr-str next) "\n")))
+  (let [path (project-config-path)]
+    (eds/update-edn-map!
+     path
+     (fn [raw]
+       (let [servers-key (mcp-servers-key raw)]
+         (if (seq changes)
+           (reduce-kv (fn [acc name v]
+                        (assoc-in acc [servers-key name :direct-tools]
+                                  (cond
+                                    (true? v) true
+                                    (false? v) false
+                                    :else (vec v))))
+                      raw changes)
+           raw)))
+     (assoc (project-read-options)
+            :write-if (fn [old new] (not= old new))))
     {:path path :changed (boolean (seq changes))}))
 
 ;; ─── Host-config discovery + adoption (pi config.ts IMPORT_PATHS) ─────────
@@ -522,23 +513,26 @@
                         {}
                         discoveries)
         path (project-config-path)
-        raw (read-project-raw)
-        servers-key (if (contains? raw :mcp-servers)
-                      :mcp-servers
-                      (if (contains? raw :mcpServers) :mcpServers :mcp-servers))
-        existing (get raw servers-key {})
-        existing-names (set (map (fn [k] (if (keyword? k) (name k) (str k)))
-                                 (keys existing)))
-        name-of (fn [k] (if (keyword? k) (name k) (str k)))
-        added (remove #(contains? existing-names (name-of %)) (keys adopted))
-        skipped (filter #(contains? existing-names (name-of %)) (keys adopted))]
-    (when (seq added)
-      (fs/create-dirs (fs/parent path))
-      (write-text path (str (pr-str (assoc raw servers-key
-                                           (merge existing
-                                                  (select-keys adopted added))))
-                            "\n")))
-    {:path path :added (vec added) :skipped (vec skipped)}))
+        added (atom [])
+        skipped (atom [])]
+    (eds/update-edn-map!
+     path
+     (fn [raw]
+       (let [servers-key (mcp-servers-key raw)
+             existing (get raw servers-key {})
+             existing-names (set (map (fn [k] (if (keyword? k) (name k) (str k)))
+                                      (keys existing)))
+             name-of (fn [k] (if (keyword? k) (name k) (str k)))
+             added* (vec (remove #(contains? existing-names (name-of %)) (keys adopted)))
+             skipped* (vec (filter #(contains? existing-names (name-of %)) (keys adopted)))]
+         (reset! added added*)
+         (reset! skipped skipped*)
+         (if (seq added*)
+           (assoc raw servers-key (merge existing (select-keys adopted added*)))
+           raw)))
+     (assoc (project-read-options)
+            :write-if (fn [old new] (not= old new))))
+    {:path path :added @added :skipped @skipped}))
 
 ;; ─── Known server presets (pi config.ts KNOWN_SERVER_PRESETS) ─────────────
 
@@ -570,20 +564,22 @@
    Returns {:path str :changed bool}."
   [servers]
   (let [path (project-config-path)
-        raw (read-project-raw)
-        servers-key (if (contains? raw :mcp-servers)
-                      :mcp-servers
-                      (if (contains? raw :mcpServers) :mcpServers :mcp-servers))
-        existing (get raw servers-key {})
-        changed? (boolean (some (fn [[name entry]]
-                                  (not= entry (get existing name)))
-                                servers))]
-    (when (and changed? (seq servers))
-      (fs/create-dirs (fs/parent path))
-      (write-text path (str (pr-str (assoc raw servers-key
-                                           (merge existing servers)))
-                            "\n")))
-    {:path path :changed changed?}))
+        changed (atom false)]
+    (eds/update-edn-map!
+     path
+     (fn [raw]
+       (let [servers-key (mcp-servers-key raw)
+             existing (get raw servers-key {})
+             changed? (boolean (some (fn [[name entry]]
+                                       (not= entry (get existing name)))
+                                     servers))]
+         (reset! changed changed?)
+         (if (and changed? (seq servers))
+           (assoc raw servers-key (merge existing servers))
+           raw)))
+     (assoc (project-read-options)
+            :write-if (fn [old new] (not= old new))))
+    {:path path :changed @changed}))
 
 (defn write-server-entry!
   "Add or replace one server entry in the project config (the setup

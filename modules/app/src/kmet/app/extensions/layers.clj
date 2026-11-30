@@ -33,14 +33,14 @@
    target no built-in row and no row in either ambient layer names — a retired
    row id or a typo the run drops in memory and warns about — so the editor's
    save heals the file a run only reports."
-  (:require [clojure.edn :as edn]
-            [clojure.pprint :as pprint]
+  (:require [clojure.pprint :as pprint]
             [clojure.string :as str]
             [babashka.fs :as fs]
             [kmet.app.config :as cfg]
             [kmet.app.extensions.rows :as rows]
             [kmet.app.profiles :as profiles]
             [kmet.libs.edn-store :as eds]
+            [kmet.libs.fs :as kfs]
             [kmet.sklop.core :as sklop]))
 
 (defn- layer-error
@@ -53,16 +53,16 @@
   [path]
   (if-not (fs/exists? path)
     {:path path :data {}}
-    (try
-      (let [data (edn/read-string (slurp path))]
-        (if (sklop/layer? data)
-          {:path path :data data}
-          {:path path :data {}
-           :error (layer-error path
-                               "a composition layer is a map with :rows and :patch collections")}))
-      (catch Exception e
-        {:path path :data {}
-         :error (layer-error path (or (ex-message e) (str e)))}))))
+    (let [error (atom nil)
+          data (eds/read-edn-map path
+                                 {:on-error (fn [_ e]
+                                              (reset! error (or (ex-message e) (str e))))})]
+      (cond
+        @error {:path path :data {} :error (layer-error path @error)}
+        (sklop/layer? data) {:path path :data data}
+        :else {:path path :data {}
+               :error (layer-error path
+                                   "a composition layer is a map with :rows and :patch collections")}))))
 
 (defn layers
   "The ambient layers in application order, `{:global LAYER :project LAYER}`.
@@ -213,7 +213,7 @@
   "Write DATA to PATH, keeping the file's leading comments."
   [path data]
   (let [header (when (fs/exists? path) (comment-header (slurp path)))]
-    (spit path (str header (with-out-str (pprint/pprint data))))))
+    (kfs/publish! path (str header (with-out-str (pprint/pprint data))))))
 
 (defn- builtin-row-ids
   "Every row id the built-in table declares — each bundle's rows and each
@@ -268,7 +268,7 @@
   [path f]
   (when-let [dir (fs/parent path)]
     (fs/create-dirs dir))
-  (eds/with-file-lock (str path ".lock")
+  (kfs/with-file-lock (str path ".lock")
     (fn []
       (let [original (read-data! path)
             data (without-stale-patches original

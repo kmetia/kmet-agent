@@ -16,9 +16,49 @@
    \"permission denied\" even though nothing is wrong with the paths — and
    the failed temp cannot be cleaned up either, the scanner holds it. Both
    publish steps are therefore retried on a short ladder before the write
-   is allowed to fail."
+   is allowed to fail. Publishing over an existing file copies its POSIX
+   permissions onto the temp first, so an atomic replace does not loosen them.
+
+   This namespace also owns the directory lock used by the EDN/config stores
+   around read-modify-write and text-surgery persistence."
   (:require [clojure.java.io :as io]
             [babashka.fs :as fs]))
+
+;; ─── File locking ──────────────────────────────────────────────────────────
+
+(def ^:private lock-stale-ms 10000)
+(def ^:private lock-acquire-attempts 50)
+(def ^:private lock-acquire-delay-ms 20)
+
+(defn- acquire-lock!
+  [lock-path]
+  (loop [attempt 1]
+    (cond
+      (try (fs/create-dir lock-path) true (catch Exception _ false)) :ok
+      ;; Stale lock (mtime older than LOCK-STALE-MS): break it and retry —
+      ;; the attempt counter MUST advance, or a single failed delete-tree
+      ;; would loop forever on the calling thread (a frozen app with no
+      ;; crash log; e.g. a lock dir left by a force-killed run that cannot
+      ;; be deleted). Bounded either way below.
+      (and (< attempt lock-acquire-attempts)
+           (try (> (- (System/currentTimeMillis) (.toMillis (fs/last-modified-time lock-path)))
+                   lock-stale-ms)
+                (catch Exception _ false)))
+      (do (fs/delete-tree lock-path)
+          (Thread/sleep lock-acquire-delay-ms)
+          (recur (inc attempt)))
+      (< attempt lock-acquire-attempts)
+      (do (Thread/sleep lock-acquire-delay-ms) (recur (inc attempt)))
+      :else (throw (ex-info "Timed out acquiring file lock"
+                            {:type :file-lock-timeout :path lock-path})))))
+
+(defn with-file-lock
+  "Run F with the lock at LOCK-PATH held (directory lock; stale locks older
+   than 10s are broken)."
+  [lock-path f]
+  (acquire-lock! lock-path)
+  (try (f)
+       (finally (fs/delete-tree lock-path))))
 
 (def ^:private write-retry-delays-ms
   "Backoff before each retried write (5 retries, ~0.8s in total): long
@@ -65,14 +105,24 @@
           :else (do (Thread/sleep (first delays))
                     (recur (rest delays))))))))
 
+(defn- preserve-permissions!
+  "Copy FILE's existing POSIX permissions onto TMP, best-effort. A missing
+   FILE or a host without POSIX permissions leaves the temp alone."
+  [file tmp]
+  (try
+    (when (fs/exists? file)
+      (fs/set-posix-file-permissions tmp (fs/posix-file-permissions file)))
+    (catch Exception _ nil)))
+
 (defn publish!
   "Publish CONTENT to FILE atomically: create FILE's parent directories,
    write a sibling temp file, then rename it over FILE (pi: temp-file
    publication), retrying the transient refusals (see the ns docstring).
-   OPTS:
+   An existing FILE's POSIX permissions are copied to the temp before the
+   rename. OPTS:
      :prepare — (fn [tmp]) run with the temp path after the temp write and
-                before the rename, for fixups on the final bytes (e.g. 0600
-                perms). Its throw is not retried.
+                the permission copy, before the rename, for fixups on the
+                final bytes (e.g. 0600 perms). Its throw is not retried.
    Returns nil."
   ([file content] (publish! file content nil))
   ([file content {:keys [prepare]}]
@@ -80,6 +130,7 @@
      (fs/create-dirs parent))
    (let [tmp (str file ".tmp")]
      (retry-write! #(write-string! tmp content))
+     (preserve-permissions! file tmp)
      (when prepare (prepare tmp))
      (retry-write! #(fs/move tmp file {:replace-existing true})))
    nil))

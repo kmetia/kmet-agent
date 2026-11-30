@@ -152,6 +152,22 @@
       (is (= {:thinking-mode :hidden} (edn/read-string (slurp f))))
       (finally (fs/delete-tree tmp)))))
 
+(deftest save-preserves-existing-file-permissions
+  (let [tmp (str (fs/absolutize (fs/file "target" (str "test-edn-perms-" (System/currentTimeMillis)))))
+        f (str tmp "/settings.edn")]
+    (fs/create-dirs tmp)
+    (try
+      (spit f "{:a 1}\n")
+      ;; Windows and non-POSIX hosts skip the permission assertion.
+      (try
+        (fs/set-posix-file-permissions f "rw-------")
+        (let [before (fs/posix-file-permissions f)]
+          (eds/save-edn-setting! f [:b] 2)
+          (is (= before (fs/posix-file-permissions f)))
+          (is (= {:a 1 :b 2} (edn/read-string (slurp f)))))
+        (catch Exception _ nil))
+      (finally (fs/delete-tree tmp)))))
+
 (deftest remove-edn-setting-removes-and-prunes
   (let [tmp (str (fs/absolutize (fs/file "target" (str "test-edn-settings-remove-" (System/currentTimeMillis)))))
         f (str tmp "/settings.edn")]
@@ -202,7 +218,7 @@
         (is (some? err) "a held lock must throw, not hang")
         (is (= :file-lock-timeout (:type (ex-data err))) "timeout error type")
         (is (< (- (concurrent/monotonic-ms) start) 5000)
-            "bounded retries return quickly (10 x 20ms), not forever"))
+            "bounded retries return quickly (50 x 20ms), not forever"))
       (finally (fs/delete-tree tmp)))))
 
 (deftest file-lock-stale-lock-is-broken

@@ -169,7 +169,7 @@
    was."
   [agent-dir]
   (let [path (auth-file-path agent-dir)
-        auth (cred/read-edn-map path valid-credential?)]
+        auth (cred/read-edn-map path {:validate valid-credential?})]
     (reset! auth-root (str agent-dir))
     (reset! auth-atom (or auth {}))
     (or auth {})))
@@ -184,7 +184,7 @@
    file lock — read-modify-write is serialized, so concurrent writers can't
    lose each other's updates (pi: SettingsStorage.withLock)."
   [f]
-  (let [updated (cred/update-edn-map! (store-path) f valid-credential?)]
+  (let [updated (cred/update-edn-map! (store-path) f {:validate valid-credential?})]
     (reset! auth-atom updated)
     updated))
 

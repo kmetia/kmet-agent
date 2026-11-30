@@ -2,9 +2,7 @@
   "Configuration loading for kmet.
    Loads settings from ~/.kmet/agent/settings.edn and .kmet/settings.edn
    (project-local overrides)."
-  (:require [clojure.java.io :as io]
-            [clojure.edn :as edn]
-            [clojure.string :as str]
+  (:require [clojure.string :as str]
             [babashka.fs :as fs]
             [kmet.ai.auth :as auth]
             [kmet.app.config-schema :as config-schema]
@@ -163,16 +161,13 @@
                  (pr-str (config-schema/explain-resource-settings resources)))))))
 
 (defn- load-edn-file
-  "Load an EDN file, returning nil if it doesn't exist or is invalid."
+  "Load an EDN map, returning nil if it doesn't exist or is invalid."
   [path]
-  (let [f (io/file (expand-path path))]
-    (when (fs/exists? f)
-      (try
-        (edn/read-string (slurp f))
-        (catch Exception e
-          (binding [*out* *err*]
-            (println "Warning: Failed to load" path ":" (ex-message e)))
-          nil)))))
+  (eds/read-edn-map
+   (eds/expand-path path)
+   {:on-error (fn [p e]
+                (binding [*out* *err*]
+                  (println "Warning: Failed to load" p ":" (ex-message e))))}))
 
 ;; ─── Auth (Phase 3: kmet.ai.auth owns auth.edn + the env-var table) ──────
 
@@ -342,11 +337,7 @@
   "The parsed settings map at PATH, or nil when the file is missing,
    unreadable, or not a map."
   [path]
-  (let [file (io/file path)]
-    (when (fs/exists? file)
-      (try (let [parsed (edn/read-string (slurp file))]
-             (when (map? parsed) parsed))
-           (catch Exception _ nil)))))
+  (eds/read-edn-map path))
 
 (defn global-settings-path
   "Path of the global settings file (~/.kmet/agent/settings.edn,
