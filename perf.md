@@ -1973,3 +1973,99 @@ how paused frames are excluded). Any session with 400+ messages works.
   (`render-frame!` reads the memo at `frame.clj:796-798`).
 
 - ~~**`(System/getenv "TERMUX_VERSION")` runs on every frame**~~ **fixed**: `termux-host?`.
+
+---
+
+## 24. Render re-check at `jolt v0.8.32` (x86_64, 2026-12-01)
+
+The last render comparison predates the v0.8.24-v0.8.32 host work and the
+§23 message-cache changes. This pass re-runs the same harnesses on the
+desktop (`bb` 1.13.230, `jolt v0.8.32-62-gd7abc74a`, WSL2/x86_64) to see
+where jolt stands relative to bb now.
+
+Fixture: `~/.kmet/sessions/19fdb60dc61-b305.ednl` (427 KB; 2,262 collapsed /
+9,040 expanded lines at width 100), the §22 fixture. Ten interleaved runs per
+host for `scripts/bench/kmet_render_bench.clj`, medians; the second fixture
+`19fdc271d6c-82a9.ednl` (1,153 / 5,944 lines) got three runs. `jolt -A:dev`
+is required for `kmet.test-utils` on the source roots. Raw logs are in
+`target/render-bench-2026-12-01/`.
+
+### 24.1 Full render - jolt is now faster on every reflow
+
+| scenario | bb | jolt | jolt/bb |
+|---|---:|---:|---:|
+| render #1 (cold) | 492.3 | **379.6** | 0.77 |
+| render #2 (warm) | 0.9 | **0.8** | 0.83 |
+| Ctrl+O -> collapsed | 122.7 | **94.6** | 0.77 |
+| Ctrl+O -> expanded | 488.6 | **320.7** | 0.66 |
+| theme switch | 467.6 | **252.4** | 0.54 |
+| theme switch back | 506.6 | **248.9** | 0.49 |
+| output-pad 1 -> 2 | 496.3 | **254.0** | 0.51 |
+| output-pad 2 -> 1 | 511.6 | **276.9** | 0.54 |
+| warm frame | 0.9 | **0.7** | 0.82 |
+
+The second fixture reproduces the direction: cold 0.86, collapsed 0.90,
+expanded 0.60, theme 0.43-0.46, pad 0.46-0.51; warm 0.75.
+
+Role split (cold per-component render, medians of three runs, main fixture):
+
+| role/tool | bb | jolt | jolt/bb |
+|---|---:|---:|---:|
+| tool | 422.2 | **355.6** | 0.84 |
+| assistant | **15.0** | 28.1 | 1.87 |
+| user | **1.8** | 2.3 | 1.28 |
+| read | 215.9 | **153.0** | 0.71 |
+| bash | 197.5 | **194.8** | 0.99 |
+| write | 5.0 | **4.7** | 0.94 |
+
+Tool output is the dominant role here (422 of the 440 ms per-component cold
+total), and it is no longer a jolt loss: `read` is 0.71x, `bash` parity, the
+whole tool role 0.84x. The remaining jolt loss is assistant markdown
+(1.87x, 13 ms absolute here) and small user text; the §10.4/§11.2 split
+(jolt wins markdown, loses tools) is inverted on this fixture.
+
+### 24.2 Live frames - jolt wins the steady cases
+
+`scripts/bench/kmet_frame_bench.clj <fixture> 100 30 calm,typing,stream`,
+medians of four runs per host (the harness excluded cold/redraw frames on
+every attempt: a >5 ms GC/scheduler pause overlapped them on this WSL host):
+
+| scenario | bb | jolt | jolt/bb |
+|---|---:|---:|---:|
+| calm | 1.51 | **0.75** | 0.50 |
+| typing | 1.85 | **0.98** | 0.53 |
+| stream | 1.82 | **1.29** | 0.71 |
+
+Run-to-run noise is high (WSL2 swings ~2x; one jolt calm run measured
+2.08 ms against 0.68-0.76 ms in the other three), so read the medians and
+the same-run direction, not individual points.
+
+### 24.3 Primitive sweep - the remaining split
+
+`kmet_perf_bench.clj` on the same hosts (`bb` / `jolt`, µs): editor
+500-char 552.1 / **203.8**, `md/parse` 2 KB 112.5 / **76.4**, strip-ANSI
+scanner 2.41 / **0.34**, box-drawing line width 19.60 / **4.87**, emoji
+line width 21.17 / **4.53**, `ansi-code-at` 1.73 / **0.10**. Jolt still
+loses `normalize-terminal-output` (0.101 / 0.288), `mapv identity` over 100
+lines (1.08 / 2.52), markdown render 2 KB cache miss (19.8 / 26.1) and
+`str/replace` ANSI (2.99 / 3.17). The full renders are dominated by the
+first group on this tool-heavy fixture.
+
+### 24.4 Position against the earlier sections
+
+- §12.2 (v0.8.10, same fixture): jolt/bb 1.83 cold, 2.53 collapsed, 2.00
+  expanded, 2.02 theme, 1.96 pad, 1.95 tools; after the §12.5 memo, cold
+  was 2.28.
+- §17.3 (v0.8.21-61, frame bench): 1.55 cold, 1.02 typing, 1.42 stream,
+  0.86 calm, 1.69 redraw.
+- §22.4 (v0.8.23-199): the collapsed cold frame was bb 153 ms / jolt
+  192.3 ms (1.26), with bb's render bench at 106-121 ms.
+- Now: 0.77 cold, 0.77 collapsed, 0.49-0.66 global reflows, 0.50-0.71 live
+  frames. The relative position has flipped from jolt 1.3-2.5x slower to
+  roughly 1.1-2x faster (0.49-0.90x the bb time).
+
+Caveat: this is current HEAD + `jolt v0.8.32-62` against the recorded
+history; app code moved since §12/§17/§22 (notably §23's message cache), so
+it is not a host-only A/B. It does say where the app stands now: rendering
+is jolt-favored, and the next render target is the assistant markdown path
+where jolt still pays ~1.9x bb.
