@@ -107,8 +107,8 @@ mounts through the same composer as a future extension.
 - `sandbox.clj`, `llm.clj`, `model_resolver.clj`, `retry.clj`, `loop_guard.clj`.
 - `system_prompt.clj`/`prompts.clj` — trimmed to the resources kmetic actually
   ships.
-- `compaction/*` — defer unless a long-run need appears; `vcc.clj` alone is
-  1.9k and is not v1.
+- `compaction/*` — keep the queue/stage. Choose `vcc` or a smaller
+  summarizer before copying; `vcc.clj` alone is 1.9k.
 - `modes/rpc.clj` — reuse the EDN line transport discipline, not the command
   set; the protocol is new.
 
@@ -239,11 +239,12 @@ required row ids; it does not know feature names.
 | process | `:server/stdio`, `:server/socket` | transport/mode rows; the entry selects one |
 | process | `:auth` | token and connection authentication |
 | session | `:session-runtime` | submissions, lifecycle and idle reaping; survives agent recreation |
-| session | `:agent-loop` | `:agentLoop` — one run at a time per session |
+| session | `:agent-loop` | `:agentLoop` — one run at a time; owns the state machine |
+| session | `:compaction` | summary queue/stage; implementation still a choice |
 | session | `:prompt` | system prompt and its resources |
 | session | `:permissions` | the policy for verb calls |
 | session | `:approvals` | approval delivery; the connection owns the ask channel |
-| session | `:eval` | the persistent SCI environment |
+| session | `:eval` | the session-lifetime SCI environment; a cache, not durable state |
 | session | `:eval/sources` | the source registry plugins contribute verbs to |
 | session | `:tool/eval` | the one model-facing tool |
 | session | `:tasks` | process job manager and output ring |
@@ -258,15 +259,128 @@ reported, not fatal.
 
 The scope split is load-bearing: `:eval`, `:permissions`, `:tasks`,
 `:subagents` and `:session-runtime` are session rows, not agent rows, so agent
-reaping cannot take the eval environment or job ownership with it.
+reaping cannot take the eval environment or job ownership with it. The eval
+environment is still only a session-lifetime cache: a restart or session
+eviction starts fresh and emits `:eval-reset`; there is no automatic replay or
+value snapshot.
 
 The fixed point is the entry, resolver/composer, kernel and shared libraries.
 MCP servers are external processes, not plugins; clients are not server
 plugins. v1 has no generic tool registry — `:tool/eval` is the only tool row,
 and everything else model-facing is an eval source.
 
-Deferred or optional: `:compaction`, `:resources`/`:skills`, `:ui/bridge`, and
-additional `:llm` provider adapters.
+Deferred or optional: `:resources`/`:skills`, `:ui/bridge`, and additional
+`:llm` provider adapters.
+
+### Plugin installer
+
+External bundles are installed **before startup**; the server never resolves
+dependencies. A package is a directory or jar with an install descriptor and
+its sources or jars:
+
+```text
+my-ext/
+  plugin.edn
+  src/            or lib/*.jar
+```
+
+`plugin.edn` is packaging data, not an extension ABI:
+
+```clojure
+{:id my.ext
+ :version "0.1.0"
+ :bundle my.ext/plugins
+ :source {:type :local :path "../my-ext"} ; or {:type :git :url "..." :sha "..."}
+ :deps {org.clojure/data.json {:mvn/version "2.5.2"}}
+ :hosts #{:bb :jvm :jolt}
+ :min-kmetic "0.1.0"}
+```
+
+The installer resolves `:deps` with the host's tools.deps, writes an atomic
+`~/.kmetic/plugins/plugins.lock.edn` with the enabled bundles, their config and
+the resolved classpath, and starts the server with that classpath on the next
+launch. The CLI is `kmetic plugin install`, `remove`, `list` and `update`; a
+source is a local directory, jar or git URL plus SHA. Install, update and
+remove require a restart; there is no hot load.
+
+- Resolve all enabled plugins together, against kmetic's own dependency pins.
+  One shared classpath means conflicting versions are refused, not silently
+  ordered. A plugin needing another version of a core library must shade it or
+  be rejected.
+- Validate by requiring the `:bundle` var in a short-lived process with the
+  resolved classpath. A failed validation leaves the previous install intact.
+- Check `:hosts`; a plugin that cannot run on the current host is refused at
+  install time, so the lock only contains bundles that can load here.
+- `plugin.edn` is not `extension.edn`: it carries no allowed-namespace map, no
+  SCI context and no runtime ABI. The bundle is still plain plugin rows.
+- Installation is the trust boundary. Dependencies and plugin code run in
+  process; there is no sandbox or per-plugin classloader.
+
+The default bundled set is embedded. External bundles are appended to the same
+composition as installed bundles; the installer only supplies their classpath
+and metadata.
+
+### Agent loop
+
+The `:agent-loop` row owns one explicit state machine. The phases are not
+separate plugin rows: cancellation, retries, queue drain and settlement need a
+single owner. Policy stages stay plugins.
+
+```text
+:idle        -> :preparing      prompt, steer or follow-up accepted
+:preparing   -> :requesting     prompt and context ready
+:requesting  -> :streaming      response starts streaming
+:requesting  -> :tooling        non-streamed response with eval calls
+:requesting  -> :settling       non-streamed final response
+:requesting  -> :retry-wait     transient error, retry budget left
+:requesting  -> :compacting     context overflow
+:requesting  -> :error          terminal error
+:streaming   -> :tooling        eval calls to execute
+:streaming   -> :settling       final response, no calls
+:streaming   -> :retry-wait     transient error, retry budget left
+:streaming   -> :compacting     context overflow
+:streaming   -> :error          terminal error
+:tooling     -> :preparing      another turn in the same run
+:tooling     -> :settling       no further calls
+:settling    -> :idle           settled; follow-up queue empty
+:settling    -> :preparing      follow-up queued
+:retry-wait  -> :requesting     backoff elapsed
+:compacting  -> :requesting     compaction delivered
+:compacting  -> :error          compaction failed
+any          -> :aborted        cancellation
+any          -> :error          terminal error
+:aborted     -> :preparing      next prompt after abort
+:error       -> :preparing      next prompt after error
+```
+
+A transition is a pure function:
+
+```clojure
+(defn transition [state event]
+  [next-state effects])
+```
+
+Effects are executed by the loop plugin: `:emit`, `:append`, `:request`,
+`:execute-eval`, `:compact`, `:sleep`, `:abort`. Protocol events
+(`:turn-start`, `:message-*`, `:agent-settled`) are effects of transitions, not
+states.
+
+The loop reads `:loop-guard`, `:retry-policy` and `:compaction` once when a run
+starts. Those policies are plugin services; they may answer retry, guard or
+compaction questions, but they do not own states or add transitions. A plugin
+that needs a different loop replaces the `:agent-loop` row; it does not
+mount a phase.
+
+Run-level state is pinned: a reload affects the next run, not the current one.
+The machine is internal to the loop plugin; `kmetic.plugin` exposes the policy
+services and boundary events, not mutable loop state. Hooks run at declared
+boundaries (before request, after response, before/after eval, before settle),
+not between arbitrary states.
+
+Migration is a refactor, not a rewrite: extract the branches of `run-turn!` and
+`run-attempt!` into transitions, keep the existing side-effect functions as the
+effect executor, and test the transition table plus cancellation, retry and
+compaction paths.
 
 ## 6. Eval as the only tool
 
@@ -286,10 +400,13 @@ Initial verb families:
 Rules:
 
 - Do not port the full kmet eval surface (7.3k LOC and its top churn sink).
-  Ship the persistent environment, help, result ring, files and bash first;
-  add libraries/sources/persistence only on a second consumer.
+  Ship the session-lifetime environment, help, result ring, files and bash
+  first. No durable eval definitions, automatic replay or value cache in v1.
+- Eval state survives idle agent reaping but not session eviction or server
+  restart. A fresh environment emits `:eval-reset`; the model re-runs code
+  explicitly. The session log is a transcript, not an environment.
 - Results stream: `emit` and form values interleave; keep the result ring and
-  the output spill.
+  the output spill. Both are session-lifetime, not durable.
 - The SCI context is the model-code boundary. Process isolation is the next
   tier and waits on a measured need or a second consumer.
 - `eval` is not a tool with a giant schema; it is an interpreter with verbs.
@@ -367,8 +484,11 @@ Decisions:
    `:agent-settled :outcome :error`. Accepted is not completed.
 8. **Stdout is protocol only.** Diagnostics go to stderr. No `println` in the
    engine or plugins.
-9. **One agent per session also means one writer:** events are emitted from the
-   engine, never from a client.
+9. **Session tree:** fork, branch and switch are session commands. `attach`
+   replays the active branch; a branch move appends a session-tree entry and
+   invalidates the prior cursor, so the client reattaches.
+10. **One agent per session also means one writer:** events are emitted from the
+    engine, never from a client.
 
 Protocol conformance tests drive the server with a fake model and a fake client;
 every client must pass them. Do not let the TUI define the protocol by accident.
@@ -386,6 +506,8 @@ every client must pass them. Do not let the TUI define the protocol by accident.
   machinery.
 - Add `:seq` and stable entry ids for client replay.
 - No second store. Jobs, subagents and approvals are events.
+- Eval definitions are not stored. The environment is a session-lifetime
+  cache; a restart or eviction starts fresh and reports `:eval-reset`.
 - **The process cwd is not a session cwd.** Every path in the engine resolves
   from the session's `:cwd` — files, bash, eval, project settings, context
   files. Nothing reads `user.dir` or calls `fs/cwd` as a fallback.
@@ -472,8 +594,8 @@ consumer.
 2. **Plugin API contents** — service keys and protocols, event vocabulary,
    eval-source/verb registration and plugin UI data. It must cover what the
    default bundle needs; a missing seam is an API gap, not a builtin exemption.
-3. **Compaction** — copy kmet's queue/stage, defer to a measured long-run need,
-   or write a smaller summarizer. `vcc.clj` is not v1.
+3. **Compaction** — keep the feature. Copy kmet's queue/stage with `vcc`, or
+   write a smaller summarizer; the implementation choice is still open.
 4. **Approval routing** — broadcast/first-wins is the default; whether the
    initiating client gets a veto or a timeout is undecided.
 5. **Subagent execution** — blocking `wait` in v1; whether spawn should stream
