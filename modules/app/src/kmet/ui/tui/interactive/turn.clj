@@ -13,8 +13,7 @@
             [kmet.tui.theme :as th]
             [kmet.tui.terminal :as term]
             [kmet.tui.components.container :as container]
-            [kmet.app.session.submission :as submission]
-            [kmet.app.session.runtime :as runtime]
+            [kmet.ui.client :as runtime]
             [kmet.ui.tui.chat-history :as chat-history]
             [kmet.ui.tui.bash-execution :as be]
             [kmet.app.tools.bash-executor :as bash-exec]
@@ -22,7 +21,6 @@
             [kmet.app.tools.util :as tools-util]
             [kmet.app.extensions.core :as extensions]
             [kmet.app.commands :as commands]
-            [kmet.app.events :as events]
             [kmet.app.keybindings :as app-kb]
             [kmet.ui.tui.interactive.state :as state]
             [kmet.ui.tui.interactive.status :as status]))
@@ -200,11 +198,11 @@
                         ;; relative paths in extension bash/tool calls resolve
                         ;; against the runtime cwd, as in an agent run
                         tools-util/*cwd* (state/runtime-cwd cs)]
-                (events/emit! (runtime/agent-ctx (:engine cs))
-                              {:type :user-bash
-                               :command command
-                               :exclude-from-context? exclude-from-context?
-                               :cwd (state/runtime-cwd cs)}))
+                (runtime/emit! (runtime/agent-ctx (:engine cs))
+                               {:type :user-bash
+                                :command command
+                                :exclude-from-context? exclude-from-context?
+                                :cwd (state/runtime-cwd cs)}))
 
             ;; ── Spawn hook (pi: BashSpawnHook) — extensions can modify command ──
             spawn-hook nil]
@@ -492,8 +490,8 @@
     ;; → extension commands execute immediately via prompt(), everything
     ;; else queues as followUp).
     (runtime/compacting? (:engine cs))
-    (if (submission/extension-command? text)
-      (do (submission/execute-extension-command! text) :executed)
+    (if (runtime/extension-command? text)
+      (do (runtime/execute-extension-command! text) :executed)
       (do (queue-compaction-message! cs text :follow-up) :compaction))
 
     (runtime/turn-running? (:engine cs))

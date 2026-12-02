@@ -9,7 +9,7 @@
   (:require [clojure.string :as str]
             [kmet.ai.models :as models]
             [kmet.app.keybindings :as app-kb]
-            [kmet.app.session.runtime :as runtime]
+            [kmet.ui.client :as runtime]
             [kmet.ui.tui.dock :as dock]
             [kmet.app.config :as cfg]
             [kmet.tui.components.filter-panel :as fp]

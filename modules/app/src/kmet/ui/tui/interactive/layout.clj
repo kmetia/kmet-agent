@@ -18,10 +18,9 @@
             [kmet.tui.components.filler :as filler]
             [kmet.ai.models :as models]
             [kmet.app.session.core :as session]
-            [kmet.app.session.runtime :as runtime]
+            [kmet.ui.client :as runtime]
             [kmet.app.keybindings :as app-kb]
             [kmet.app.packages :as packages]
-            [kmet.app.events :as events]
             [kmet.app.presets :as presets]
             [kmet.ui.tui.theme-controller :as theme-ctrl]
             [kmet.app.tools.registry :as tool-registry]
@@ -1119,10 +1118,10 @@
       ;; subscription for the whole vocabulary, after cs-ref so a handler
       ;; resolves the built CoreState.
        (reset! (:event-subscription cs)
-               (events/on-every (:ctx engine)
-                                (make-agent-event-handler
-                                 {:chat-history ch :tui t :cs-ref cs-ref
-                                  :pending-tool-comps pending-tool-comps})))
+               (runtime/on-every (:ctx engine)
+                                 (make-agent-event-handler
+                                  {:chat-history ch :tui t :cs-ref cs-ref
+                                   :pending-tool-comps pending-tool-comps})))
 
       ;; Restore a --continue session into the chat history AND the agent
       ;; context (pi: renderInitialMessages from buildContextEntries) — the

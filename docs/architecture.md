@@ -103,6 +103,7 @@ kmet/app/
 │                         per tag; `process-handle` is the published one)
 ├── registry.clj        — the handle itself (tag + name over an atom)
 ├── agents.clj          — the `:agents` service: the handle factory + ops
+├── client.clj          — the in-process EDN client over `:sessionRegistry`
 ├── extensions/         — the extension host: core (the bound services, the
 │                         api, the registry tags), context (per-extension SCI),
 │                         libs (the bundled set), bundled.clj (artifact
@@ -165,6 +166,8 @@ kmet/ui/
 ├── tui.clj             — the TUI provider + mode row (one artifact: the
 │                         `:ui` surface and its `:mode` entry)
 ├── headless.clj        — the `:ui/headless` provider (the ABI's own answers)
+├── client.clj          — the TUI's client seam: the only UI namespace that
+│                         requires the engine runtime/lifecycle/events
 ├── shared.clj          — the helpers the front ends share
 └── tui/
     ├── interactive/    — the interactive cluster: layout, turn, session admin,
@@ -280,6 +283,7 @@ schema-validated at load).
 | `:sessions` | the log over the backend, plus the id index | `kmet.app.sessions/plugin` |
 | `:projections` | derived state over the log: inbox, boundaries, token meter | `kmet.app.projections/plugin` |
 | `:agents` | live handles, the factory seam, the send/control surface | `kmet.app.agents/plugin` |
+| `:client` | in-process EDN client: create/attach/detach, prompt/steer/follow-up/abort, state and entries | `kmet.app.client/plugin` |
 | `:sessionRegistry` | session-keyed runtime: create/load/list, attach/detach, lazy agent creation, `:seq` replay, per-session approvals and idle reaping | `kmet.app.session.registry/plugin` |
 | `:agentLoop` | the driver; registers the `:agents` factory | `kmet.app.loop.driver/plugin` |
 | `:retry-policy` `:loop-guard` | the loop's stages | `kmet.app.loop.stages/{retry-policy-row,loop-guard-row}` |

@@ -12,11 +12,10 @@
             [kmet.app.config :as cfg]
             [babashka.fs :as fs]
             [kmet.app.debug :as debug]
-            [kmet.app.events :as events]
             [kmet.app.extensions.core :as extensions]
             [kmet.app.permissions :as permissions]
             [kmet.app.session.core :as session]
-            [kmet.app.session.runtime :as runtime]
+            [kmet.ui.client :as runtime]
             [kmet.app.tools.registry :as tool-registry]
             [kmet.app.tools.util :as tool-util]
             [kmet.srce.core :as srce]
@@ -85,7 +84,7 @@
            ((:dispose! agents) engine)))
        (catch Throwable _))
   (try (when-let [subscription (:event-subscription cs)]
-         (events/unsubscribe! subscription))
+         (runtime/unsubscribe! subscription))
        (catch Throwable _))
   (try (reset! (:bash-signal cs) true) (catch Throwable _))
   (try (extensions/ui-reset!) (catch Throwable _))
@@ -424,11 +423,11 @@
                  (recur)))
             ;; skipped entirely when the TUI already stopped (immediate quit)
              (when @(:running? (:tui cs))
-               (events/emit! (runtime/agent-ctx (:engine cs))
-                             {:type :session-start
-                              :reason (cond (:resume opts) :resume
-                                            (:continue opts) :continue
-                                            :else :new)})
+               (runtime/emit! (runtime/agent-ctx (:engine cs))
+                              {:type :session-start
+                               :reason (cond (:resume opts) :resume
+                                             (:continue opts) :continue
+                                             :else :new)})
               ;; pi: resources_discover fires after session_start (reason
               ;; startup for non-reload session starts)
                (extensions/discover-resources! (runtime/agent-ctx (:engine cs)) :startup))

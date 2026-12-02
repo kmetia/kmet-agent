@@ -7,7 +7,7 @@
    toggle updates `set-active-tools!`, and nothing here writes settings. The
    rows start from the current effective selection; persistent selection
    belongs to `kmet.app.resources`."
-  (:require [kmet.app.session.runtime :as runtime]
+  (:require [kmet.ui.client :as runtime]
             [kmet.hikap.core :as engine]
             [kmet.tui.theme :as th]
             [kmet.tui.hikap :as h]

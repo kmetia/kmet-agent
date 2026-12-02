@@ -18,7 +18,10 @@ and 4 can run alongside 5.
       queue drain.
 - [ ] 5. In-process transport and TUI client: client row, require guard,
       protocol coverage, extension UI data, client-side tool renderers. TUI
-      has no engine requires; all records round-trip as EDN.
+      has no engine requires; all records round-trip as EDN. The `kmet.ui.client`
+      seam, its require guard, and the in-process `:client` EDN transport with
+      conformance tests landed; TUI ownership migration and extension UI records
+      remain.
 - [ ] 6. Socket transport: the same records over a socket; web and tk clients
       follow when the protocol survives a second renderer.
 - [ ] 7. Subagents and background tasks if the session model needs them: IDs,

@@ -4,7 +4,7 @@
   (:require [clojure.string :as str]
             [kmet.ai.models :as models]
             [kmet.ui.tui.footer-data-provider :as fdp]
-            [kmet.app.session.runtime :as runtime]
+            [kmet.ui.client :as runtime]
             [kmet.tui.theme :as theme]))
 
 (defn model-full-id

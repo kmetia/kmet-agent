@@ -11,8 +11,7 @@
             [kmet.tui.components.container :as container]
             [kmet.app.session.core :as session]
             [kmet.app.session.export :as session-export]
-            [kmet.app.session.lifecycle :as lifecycle]
-            [kmet.app.session.runtime :as runtime]
+            [kmet.ui.client :as runtime]
             [kmet.ui.tui.chat-history :as chat-history]
             [kmet.ui.tui.bash-execution :as be]
             [kmet.ui.tui.dialogs :as dialogs]
@@ -21,7 +20,6 @@
             [kmet.ui.tui.image-block :as image-block]
             [kmet.ui.tui.status-indicator :as status-indicator]
             [kmet.ui.tui.tool-execution :as tool-execution]
-            [kmet.app.events :as events]
             [kmet.app.extensions.core :as extensions]
             [kmet.ui.tui.model-selector :refer [sync-footer-model!]]
             [kmet.ui.tui.tree-selector :refer [show-session-tree]]
@@ -496,7 +494,7 @@
                  ;; pi: emitBeforeSwitch (reason :resume) — extensions may
                  ;; cancel; the copy is still pending there, so a cancelled
                  ;; import leaves no trace
-                 (if (:cancel (events/emit!
+                 (if (:cancel (runtime/emit!
                                (runtime/agent-ctx (:engine cs))
                                {:type :session-before-switch
                                 :reason :resume
@@ -514,8 +512,8 @@
                        ;; the shared lifecycle below both drivers: the
                        ;; handle installs nothing, and this front end's own
                        ;; install already ran above
-                       (lifecycle/emit-session-start-async! (:engine cs)
-                                                            {:type :session-start :reason :resume})
+                       (runtime/emit-session-start-async! (:engine cs)
+                                                          {:type :session-start :reason :resume})
                        (chat-history/chat-history-show-status!
                         chat (str "Session imported from: " (:source plan)))
                        (tui/tui-request-render (:tui cs))))
@@ -662,10 +660,10 @@
               :custom-instructions custom-instructions
               :replace-instructions (boolean replace-instructions?)
               :label label}
-        ext-result (events/emit! (runtime/agent-ctx (:engine cs))
-                                 {:type :session-before-tree
-                                  :preparation prep
-                                  :signal abort-atom})
+        ext-result (runtime/emit! (runtime/agent-ctx (:engine cs))
+                                  {:type :session-before-tree
+                                   :preparation prep
+                                   :signal abort-atom})
         custom-instructions (or (:custom-instructions ext-result) custom-instructions)
         replace-instructions? (if (contains? (or ext-result {}) :replace-instructions)
                                 (:replace-instructions ext-result)

@@ -2,7 +2,8 @@
   "The session-keyed runtime's contract: sessions in two directories, lazy
    agent creation, attach/detach and `:seq` replay, replay truncation, idle
    reaping, and first-approval-wins routing."
-  (:require [clojure.test :refer [deftest is]]
+  (:require [clojure.edn :as edn]
+            [clojure.test :refer [deftest is]]
             [kmet.app.events :as events]
             [kmet.app.session.backend :as backend]
             [kmet.app.session.core :as session]
@@ -114,7 +115,10 @@
         (is (= a ((:session registry) (:id a))))
         (is (= b ((:session registry) (:id b))))
         (is (empty? @created)
-            "sessions exist before any agent does")))))
+            "sessions exist before any agent does")
+        (let [state ((:state registry) (:id a))]
+          (is (= state (edn/read-string (pr-str state)))
+              "the state crossing the protocol is EDN"))))))
 
 (deftest test-attach-is-lazy-and-replays
   (with-registry

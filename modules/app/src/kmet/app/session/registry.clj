@@ -76,6 +76,17 @@
                (subvec records excess)
                records)))))
 
+(defn- session-view
+  "The EDN-safe summary of SESSION: no atoms, locks or backend objects."
+  [sess]
+  (let [name (session/get-session-name sess)]
+    (cond-> {:id (:id sess)
+             :file (:file sess)
+             :cwd (session/session-cwd sess)
+             :leaf-id @(:leaf-id sess)
+             :message-count (session/get-message-count sess)}
+      name (assoc :name name))))
+
 (defn- subscriber-id!
   [subscriber]
   (or (:id subscriber)
@@ -221,6 +232,13 @@
                  (let [entry (find-entry entries id)]
                    ((:entries sessions) (:session entry))))
       :handle (fn [id] @(:handle (find-entry entries id)))
+      :state (fn [id]
+               (let [entry (find-entry entries id)
+                     handle @(:handle entry)]
+                 {:session (session-view (:session entry))
+                  :live? (some? handle)
+                  :status (when handle ((:status agents) handle))
+                  :attached (count @(:subscribers entry))}))
       :ensure! (fn [id]
                  (let [entry (find-entry entries id)]
                    (ensure-agent! entry)))
@@ -237,8 +255,9 @@
                                (reset! (:last-active entry) (now-ms))
                                (doseq [record replay]
                                  ((:send! subscriber) record))
-                               {:session (:session entry)
+                               {:session (session-view (:session entry))
                                 :seq (or (some-> records last :seq) 0)
+                                :first-seq first-seq
                                 :replayed (count replay)
                                 :truncated? (boolean
                                              (and first-seq

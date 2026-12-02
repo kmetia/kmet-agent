@@ -18,13 +18,12 @@
             [kmet.tui.fuzzy :as fuzzy]
             [kmet.ai.models :as models]
             [kmet.app.session.core :as session]
-            [kmet.app.session.runtime :as runtime]
+            [kmet.ui.client :as runtime]
             [kmet.app.session.export :as session-export]
             [kmet.app.commands :as commands]
             [kmet.app.commands.builtins :as runtime-commands]
             [kmet.app.extensions.core :as extensions]
             [kmet.app.extensions.rows :as extension-rows]
-            [kmet.app.events :as events]
             [kmet.app.keybindings :as app-kb]
             [kmet.app.packages :as packages]
             [kmet.app.prompts :as prompts]
@@ -643,8 +642,8 @@
         ;; pi: session.reload → emitSessionShutdownEvent(reason reload)
         ;; BEFORE the runner is torn down, so extensions can persist
         ;; state; then extension shutdown/start
-              _ (events/emit! (runtime/agent-ctx (:engine cs))
-                              {:type :session-shutdown :reason :reload})
+              _ (runtime/emit! (runtime/agent-ctx (:engine cs))
+                               {:type :session-shutdown :reason :reload})
               _ (extensions/ui-reset!)
               ;; extensions are plugin rows: reload the ones the composition
               ;; mounted in place (the world no longer loads any from settings)
@@ -715,8 +714,8 @@
           ;; Runs on a future — handlers may block on dialog promises, which
           ;; must never happen on the input thread.
           (future
-            (try (events/emit! (runtime/agent-ctx (:engine cs))
-                               {:type :session-start :reason :reload})
+            (try (runtime/emit! (runtime/agent-ctx (:engine cs))
+                                {:type :session-start :reason :reload})
                  ;; pi: resources_discover fires after session_start (reason
                  ;; reload) — extensions contribute skill/prompt/theme paths
                  (extensions/discover-resources! (runtime/agent-ctx (:engine cs)) :reload)

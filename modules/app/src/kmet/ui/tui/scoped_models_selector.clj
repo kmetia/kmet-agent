@@ -9,7 +9,7 @@
             [kmet.ai.models :as models]
             [kmet.app.keybindings :as app-kb]
             [kmet.app.model-resolver :as resolver]
-            [kmet.app.session.runtime :as runtime]
+            [kmet.ui.client :as runtime]
             [kmet.ui.tui.chat-history :as chat-history]
             [kmet.ui.tui.dock :as dock]
             [kmet.ui.tui.model-catalog :as model-catalog]

@@ -20,7 +20,7 @@
             [kmet.app.project-context :as context]
             [kmet.reakt.core :as r]
             [kmet.app.session.core :as session]
-            [kmet.app.session.runtime :as runtime]
+            [kmet.ui.client :as runtime]
             [kmet.app.commands :as commands]
             [kmet.app.extensions.core :as extensions]
             [kmet.app.prompts :as prompts]

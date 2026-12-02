@@ -3,7 +3,7 @@
    `kmet/ui` front-end subtree excluded) must not require the terminal/Tk front
    ends or the interactive mode, and the front-end layers
    (`kmet.app.modes.**`, `kmet.ui.**`) drive the engine only through
-   `kmet.app.session.runtime`.
+   `kmet.app.session.runtime` (modes) or the TUI's `kmet.ui.client` seam.
 
    The `ui` module merged into `app`, so the split is a path rule here rather
    than a module rank: both trees live under `modules/app/src`. Its subject is

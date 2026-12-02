@@ -7,7 +7,7 @@
             [babashka.fs :as fs]
             [kmet.app.config :as cfg]
             [kmet.app.session.core :as session]
-            [kmet.app.session.runtime :as runtime]
+            [kmet.ui.client :as runtime]
             [kmet.app.keybindings :as app-kb]
             [kmet.ui.tui.key-hint :as key-hint]
             [kmet.ui.tui.footer-data-provider :as fdp]
