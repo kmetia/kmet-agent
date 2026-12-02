@@ -51,3 +51,42 @@
           (is (str/blank? (editor/editor-get-text (:editor cs)))
               "the editor is cleared"))
         (finally (tu/clear-listeners! (hs/events-ctx handle)))))))
+
+(deftest new-session-goes-through-the-client-when-attached
+  (testing "/new sends the client command and does not call the handle's local
+            session op; the client's moved session id replaces the TUI's"
+    (let [{:keys [handle]} (hs/create-handle! (hs/current))
+          old-id (:id (runtime/session handle))
+          commands (atom [])
+          conn {:send! (fn [command]
+                         (swap! commands conj command)
+                         (if (= :get-session (:type command))
+                           {:type :response :command :get-session
+                            :success true
+                            :data {:session {:id "client-new"
+                                             :file "client-new.ednl"
+                                             :cwd "/tmp"}
+                                   :header {}
+                                   :entries []
+                                   :leaf-id nil
+                                   :count 0}}
+                           {:type :response :command (:type command)
+                            :success true
+                            :data {:value {:session {:id "client-new"}
+                                           :was-running false}}}))}
+          engine (assoc handle
+                        :tui-client conn
+                        :tui-state (atom nil)
+                        :tui-session (atom nil))
+          cs (assoc (hs/core-state engine) :session-id (atom old-id))]
+      (try
+        (session-admin/handle-new-session cs)
+        (is (= :new-session (:type (first @commands)))
+            "the move goes through the client")
+        (is (not-any? #(= :new-session! (:type %)) @commands))
+        (is (= "client-new" @(:session-id cs)))
+        (is (= old-id (:id (runtime/session handle)))
+            "the local handle did not create a second session")
+        (is (some #(= "Started a new session." (:content %))
+                  @(:messages-atom (:chat-history cs))))
+        (finally (tu/clear-listeners! (hs/events-ctx handle)))))))

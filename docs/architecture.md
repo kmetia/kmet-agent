@@ -176,8 +176,8 @@ kmet/ui/
 │                         connects to `:client`, attaches the session and
 │                         subscribes to its records. Stable state uses the
 │                         client's `get-state` view; live state, session
-│                         reads and mutations are commands. Session moves and
-│                         the in-process extension host stay local-only
+│                         reads and mutations are commands. The in-process
+│                         extension host and `/import` stay local-only
 ├── shared.clj          — the helpers the front ends share
 └── tui/
     ├── interactive/    — the interactive cluster: layout, turn, session admin,
@@ -363,7 +363,9 @@ of silently losing a message. [`serve.md`](serve.md) is the connection rules;
 
 The **session-keyed runtime** (`kmet.app.session.registry`, `:sessionRegistry`)
 is the next seam: a session owns its live agent, its `:seq` event stream and its
-approval questions. Creating or loading a session does not create an agent;
+approval questions. A session move that lands on an already-registered id
+merges into that entry and disposes its previous agent, so one session keeps
+at most one live agent. Creating or loading a session does not create an agent;
 the first send, submit or steer does, and `attach` only subscribes and replays.
 Detaching leaves the run alive, and the reaper disposes an idle unattached
 agent without touching the log. The runtime mounts in the TUI and server profiles; the TUI adopts its
@@ -375,11 +377,12 @@ The TUI's attached client carries the session-state projection (`get-state`)
 and the settings commands. Stable fields are cached on the engine handle and
 invalidated by the records that can change them (`:model-select`,
 `:thinking-level-select`, `:session-start`, `:stream-gap`) or by the mutation
-that changes them, so a frame's repeated reads cost one request per change. The
-session moves (the TUI still calls handle ops and uses a live session for
-rekey/replay), extension context/runtime, and the service-bearing options of
-`set-system-prompt!` remain local-only until the protocol carries their
-projections. Live state, prompt submission, event
+that changes them, so a frame's repeated reads cost one request per change.
+Session moves (new, fork, clone, resume/switch and branch) and the session reads
+that replay them are protocol commands; `/import` still copies the file and
+switches locally, and extension context/runtime and the service-bearing
+options of `set-system-prompt!` remain local-only until the protocol carries
+their projections. Live state, prompt submission, event
 emission, extension-command execution, context/bash appends, resource
 refresh/selection, active-tool prompt data, session reads and entry labels are
 protocol commands.

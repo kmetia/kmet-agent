@@ -222,20 +222,18 @@
 
 (defn- follow-session!
   "Move the client's registry entry and attachment after a session op that
-   moved the live session: drop the old subscription, rekey the entry to the
-   new session (resetting its stream), and attach from zero. RESULT is the
-   op's return value; a cancellation or an error moves nothing."
+   moved the live session: rekey the entry to the new session (resetting its
+   stream) and attach from zero. A rekey whose target id is already registered
+   merges into that entry, so one session keeps at most one live agent. RESULT
+   is the op's return value; a cancellation or an error moves nothing."
   [client result]
   (when-let [session (result-session result)]
     (let [registry (:registry @client)
           old-id (:session @client)
           new-id (:id session)]
       (when (not= old-id new-id)
-        (when old-id
-          (try ((:detach! registry) old-id (:id @client))
-               (catch Throwable _ nil)))
-        (swap! client assoc :session nil)
         ((:rekey! registry) old-id session)
+        (swap! client assoc :session new-id)
         (attach-client! client new-id 0))))
   result)
 
@@ -489,8 +487,22 @@
    :set-session-name (setting-handler client :set-session-name! :name)
    :new-session (fn [command] (move! client command :new-session! []))
    :fork (fn [command] (move! client command :fork! [(:entry-id command)]))
+   :clone (fn [command] (move! client command :clone! []))
    :switch-session (fn [command]
                      (move! client command :resume-session! [(:path command)]))
+   :branch-session
+   (fn [command]
+     (on-session client command
+                 (fn [id]
+                   (respond! client command
+                             (protocol/success
+                              :branch-session
+                              {:value
+                               ((:branch-session! registry) id
+                                                            (select-keys command
+                                                                         [:old-leaf :target-leaf
+                                                                          :summary-result :label
+                                                                          :from-extension?]))})))))
    :compact (fn [command]
               (setting! client command :request-compaction!
                         [(:custom-instructions command)

@@ -375,6 +375,27 @@
       (finally
         (extensions/install-session! sess)))))
 
+(defn refresh-after-move!
+  "Refresh the TUI's client caches and extension session slot after a
+   protocol session move. The client has already rekeyed and reattached; the
+   local extension slot and the view caches are this front end's."
+  [cs]
+  (runtime/invalidate-state! (:engine cs))
+  (runtime/reset-session! (:engine cs))
+  (extensions/install-session! (runtime/live-session (:engine cs)))
+  nil)
+
+(defn after-session-move!
+  "Adopt RESULT's moved session: point the session-id atom at it and refresh
+   the caches and extension slot. A cancellation or an error carries no
+   session and changes nothing."
+  [cs result]
+  (when-let [id (get-in result [:session :id])]
+    (when-let [session-id (:session-id cs)]
+      (reset! session-id id))
+    (refresh-after-move! cs))
+  nil)
+
 (defn restore-session!
   "Restore a session into the UI and the agent: the runtime owns the swap
    (switch-session! — the session atom, the agent's in-memory context
@@ -404,10 +425,13 @@
    pending container, bash widgets, compaction queue, and editor (pi:
    editor.setText(\"\"))."
   [cs]
-  (let [result ((:new-session! (:engine cs))
-                {:before-settle #(state/cancel-bash! cs)})]
+  (let [result (if (runtime/client-attached? (:engine cs))
+                 (do (state/cancel-bash! cs)
+                     (runtime/new-session! (:engine cs)))
+                 (runtime/new-session! (:engine cs)
+                                       {:before-settle #(state/cancel-bash! cs)}))]
     (when-not (:cancelled result)
-      (install-live-session! cs)
+      (after-session-move! cs result)
       (when (:was-running result)
         (status/stop-anim-timer! cs)
         (status/clear-status-indicator! cs))
@@ -556,13 +580,13 @@
   (try
     ;; the runtime owns the branch, the context rebuild, the compaction
     ;; queue drop and the :session-tree event
-    ((:branch-session! (:engine cs))
-     {:old-leaf old-leaf
-      :target-leaf target-leaf
-      :summary-result summary-result
-      :label label
-      :from-extension? from-extension?})
-    (install-live-session! cs)
+    (runtime/branch-session! (:engine cs)
+                             {:old-leaf old-leaf
+                              :target-leaf target-leaf
+                              :summary-result summary-result
+                              :label label
+                              :from-extension? from-extension?})
+    (refresh-after-move! cs)
     (replay-branch! cs (runtime/session (:engine cs)))
     ;; pi: restore the user message only when the editor is empty — a draft
     ;; the user is composing is not clobbered by navigation
@@ -785,7 +809,7 @@
                                             {:role :assistant
                                              :content "Wait for the current response to finish before forking."})
     (try
-      (let [result ((:fork! (:engine cs)) entry-id)]
+      (let [result (runtime/fork! (:engine cs) entry-id)]
         (cond
           (= :unknown-entry (:error result))
           (chat-history/chat-history-add-message! (:chat-history cs)
@@ -802,8 +826,8 @@
 
           :else
           (let [{:keys [session entry]} result]
-            (install-live-session! cs)
-            (replay-session! cs session false)
+            (after-session-move! cs result)
+            (replay-session! cs (runtime/session (:engine cs)) false)
             (tui/editor-set-text! (:editor cs) (session/session-entry-text entry))
             (chat-history/chat-history-add-message! (:chat-history cs)
                                                     {:role :assistant
@@ -825,7 +849,7 @@
                                             {:role :assistant
                                              :content "Wait for the current response to finish before cloning."})
     (try
-      (let [result ((:clone! (:engine cs)))]
+      (let [result (runtime/clone! (:engine cs))]
         (case (:error result)
           :no-session
           (chat-history/chat-history-add-message! (:chat-history cs)
@@ -849,8 +873,8 @@
                                                     {:role :assistant
                                                      :content "Clone cancelled by an extension."})
             (let [clone (:session result)]
-              (install-live-session! cs)
-              (replay-session! cs clone false)
+              (after-session-move! cs result)
+              (replay-session! cs (runtime/session (:engine cs)) false)
               (chat-history/chat-history-add-message! (:chat-history cs)
                                                       {:role :assistant
                                                        :content (str "Cloned to new session " (subs (:id clone) 0 8) ".")})

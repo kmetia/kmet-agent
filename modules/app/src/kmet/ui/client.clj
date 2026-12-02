@@ -6,8 +6,8 @@
    directly. Stable state (config, cwd, model, thinking, scoped models, run
    options, shell) uses the attached `:client` connection's EDN projection.
    Live state, session reads, resources, active-tool prompt data, submission,
-   events, branch summaries and settings are commands. Session moves,
-   extension context/runtime, set-system-prompt options and extension dialogs
+   events, branch summaries, settings and session moves are commands.
+   Extension context/runtime, set-system-prompt options and extension dialogs
    stay local-only. A test engine or a composition without a registry falls
    back to the local engine accessors.
 
@@ -412,6 +412,55 @@
    replay), before the client attachment follows the move."
   [engine]
   (runtime/session engine))
+
+(defn- move-command!
+  "A session-moving command through the attached client, or FALLBACK on a
+   composition without one. The client follows the move itself; the session
+   cache is dropped because the moved session replays from zero."
+  [engine command fallback]
+  (let [result (if (client-conn engine)
+                 (mutate! engine command fallback)
+                 (fallback))]
+    (invalidate-state! engine)
+    (reset-session! engine)
+    result))
+
+(defn client-attached?
+  "Whether ENGINE reads and mutates through an attached client."
+  [engine]
+  (boolean (client-conn engine)))
+
+(defn new-session!
+  "Start a new session. A client move carries no options: the front end
+   cancels its own resources before sending, and the extension install stays
+   local. Without a client OPTS passes to the local engine call."
+  ([engine] (new-session! engine nil))
+  ([engine opts]
+   (move-command! engine {:type :new-session}
+                  #((:new-session! engine) opts))))
+
+(defn fork!
+  "Fork at ENTRY-ID and follow the fork."
+  [engine entry-id]
+  (move-command! engine {:type :fork :entry-id entry-id}
+                 #((:fork! engine) entry-id)))
+
+(defn clone!
+  "Clone the live session at its current leaf and follow the clone."
+  [engine]
+  (move-command! engine {:type :clone} #((:clone! engine))))
+
+(defn switch-session!
+  "Load PATH, switch to it, and follow the switch."
+  [engine path]
+  (move-command! engine {:type :switch-session :path path}
+                 #((:resume-session! engine) path)))
+
+(defn branch-session!
+  "Branch the live session to OPTS' leaf and follow the branch."
+  [engine opts]
+  (move-command! engine (assoc opts :type :branch-session)
+                 #((:branch-session! engine) opts)))
 
 (defn send-next-turn! [engine message]
   (if (client-conn engine)

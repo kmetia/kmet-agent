@@ -51,7 +51,7 @@
     :branch-summary :abort-branch-summary
     :clear-queues :queue-compaction-message :abort-compaction
     :clear-compaction-queue :set-session-name :new-session :fork
-    :switch-session :compact :get-tree})
+    :clone :switch-session :branch-session :compact :get-tree})
 
 (defn success
   "A success response carrying DATA as its `:data` payload; nil DATA omits the

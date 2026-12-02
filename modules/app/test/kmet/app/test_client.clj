@@ -121,6 +121,14 @@
                     session (fake-session id (str id ".ednl") "/tmp/fork")]
                 (swap! sessions assoc id session)
                 {:session session :entry entry-id}))
+     :clone! (fn [_id]
+               (let [id (str "s" (swap! next-id inc))
+                     session (fake-session id (str id ".ednl") "/tmp/clone")]
+                 (swap! sessions assoc id session)
+                 {:session session}))
+     :branch-session! (fn [_id opts]
+                        {:role :branch_summary :summary "moved"
+                         :target-leaf (:target-leaf opts)})
      :resume-session! (fn [_id path]
                         (let [id (str "resumed-" (swap! next-id inc))
                               session (fake-session id path "/tmp/resumed")]
@@ -246,6 +254,25 @@
           "a switch response round-trips as EDN")
       (is (not= old-id ((:session c))))
       (is (= "/tmp/other.ednl" (get-in switched [:data :value :session :file]))))))
+
+(deftest test-clone-and-branch-are-session-commands
+  (let [registry (fake-registry)
+        c ((:connect! (client/service registry)))]
+    ((:send! c) {:type :create-session :id "c1" :dir "dir" :cwd "/tmp/project"})
+    (let [old-id ((:session c))
+          cloned ((:send! c) {:type :clone :id "cl1"})]
+      (is (= :clone (:command cloned)))
+      (is (= cloned (edn/read-string (pr-str cloned)))
+          "a clone response round-trips as EDN")
+      (is (not= old-id ((:session c)))
+          "the client follows the clone")
+      (is (= "s2.ednl" (get-in cloned [:data :value :session :file]))))
+    (let [branched ((:send! c) {:type :branch-session :id "b1"
+                                :src-leaf "e2" :target-leaf "e1"})]
+      (is (= :branch-session (:command branched)))
+      (is (= {:role :branch_summary :summary "moved" :target-leaf "e1"}
+             (get-in branched [:data :value]))
+          "the branch entry is the EDN answer"))))
 
 (deftest test-the-client-keeps-a-bounded-record-ring
   (let [registry (fake-registry)

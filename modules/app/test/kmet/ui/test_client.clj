@@ -173,6 +173,24 @@
     (is (= #{"read" "eval"} (:enabled view)))
     (is (= [{:type :get-tools}] @commands))))
 
+(deftest test-session-moves-go-through-the-client
+  (let [commands (atom [])
+        engine (client-engine (atom {}) commands)]
+    (is (= :new-session (ui-client/new-session! engine)))
+    (is (= :fork (ui-client/fork! engine "e1")))
+    (is (= :clone (ui-client/clone! engine)))
+    (is (= :switch-session (ui-client/switch-session! engine "/tmp/s.ednl")))
+    (is (= :branch-session
+           (ui-client/branch-session! engine {:target-leaf "e1"})))
+    (is (= [{:type :new-session}
+            {:type :fork :entry-id "e1"}
+            {:type :clone}
+            {:type :switch-session :path "/tmp/s.ednl"}
+            {:type :branch-session :target-leaf "e1"}]
+           (map #(dissoc % :id) @commands)))
+    (is (nil? @(:tui-session engine))
+        "a move drops the session cache so the new session refetches")))
+
 (deftest test-a-failed-command-is-surfaced
   (let [engine {:tui-client {:send! (fn [_]
                                       {:type :response :command :set-thinking-level

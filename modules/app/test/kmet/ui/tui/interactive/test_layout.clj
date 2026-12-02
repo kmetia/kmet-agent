@@ -451,3 +451,26 @@
                  @sent))
         (t/is (= "new" @session-id))
         (t/is (= new-session @installed))))))
+
+(deftest test-after-session-move-adopts-the-client-move
+  (testing "after-session-move! follows the client's rekey/reattach without
+            repeating it, drops both view caches and reinstalls the extension
+            slot"
+    (let [new-session {:id "new"}
+          engine {:session (fn [] new-session)
+                  :tui-state (atom {:model "old"})
+                  :tui-session (atom {:record :old})}
+          installed (atom nil)
+          session-id (atom "old")
+          cs {:engine engine :session-id session-id}]
+      (with-redefs [extensions/install-session! (fn [session]
+                                                  (reset! installed session))]
+        (session-admin/after-session-move! cs {:session {:id "new"}})
+        (t/is (= "new" @session-id))
+        (t/is (nil? @(:tui-state engine)))
+        (t/is (nil? @(:tui-session engine)))
+        (t/is (= new-session @installed)))
+      (testing "a cancelled move leaves the session id alone"
+        (with-redefs [extensions/install-session! (fn [_] nil)]
+          (session-admin/after-session-move! cs {:cancelled true})
+          (t/is (= "new" @session-id)))))))

@@ -643,11 +643,11 @@
                                                    ;; pi: switchSession → the handle's
                                                    ;; :resume-session! (emitBeforeSwitch, load,
                                                    ;; swap, session_start) + this front end's install
-                                                          (let [result ((:resume-session! (:engine cs)) session-path)]
+                                                          (let [result (runtime/switch-session! (:engine cs) session-path)]
                                                             (if (:cancelled result)
                                                               {:cancelled true}
-                                                              (do (session-admin/install-live-session! cs)
-                                                                  (session-admin/replay-session! cs (:session result) true)
+                                                              (do (session-admin/after-session-move! cs result)
+                                                                  (session-admin/replay-session! cs (runtime/session (:engine cs)) true)
                                                                   {:cancelled false})))
                                                           (catch Exception _ {:cancelled true}))))
                                     :is-project-trusted (fn [] false)})))

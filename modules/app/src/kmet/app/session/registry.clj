@@ -148,8 +148,20 @@
      (throw (ex-info "a session registry needs the :sessions service"
                      {:type :kmet.app/incomplete-service :missing :sessions})))
    (let [entries (atom {})
+         rekey-lock (Object.)
          add-entry (fn [session create-opts]
-                     (create-entry! entries session create-opts))
+                     (locking rekey-lock
+                       (create-entry! entries session create-opts)))
+         listen! (fn [entry handle]
+                   (events/on-every (:ctx handle)
+                                    (fn [event] (publish! entry event max-records))))
+         rewire-listener! (fn [entry]
+                            (let [dispose @(:listener entry)]
+                              (reset! (:listener entry) nil)
+                              (when dispose
+                                (try (dispose) (catch Throwable _ nil)))
+                              (when-let [handle @(:handle entry)]
+                                (reset! (:listener entry) (listen! entry handle)))))
          ensure-agent! (fn ensure-agent!
                          [entry]
                          (or @(:handle entry)
@@ -159,13 +171,10 @@
                                            (let [opts (-> (:create-opts entry)
                                                           (dissoc :resume :cwd :session)
                                                           (assoc :session (:session entry)))
-                                                 handle ((:create! agents) scope opts)
-                                                 dispose (events/on-every
-                                                          (:ctx handle)
-                                                          (fn [event]
-                                                            (publish! entry event max-records)))]
-                                             (reset! (:listener entry) dispose)
+                                                 handle ((:create! agents) scope opts)]
                                              (reset! (:handle entry) handle)
+                                             (reset! (:listener entry)
+                                                     (listen! entry handle))
                                              handle))))))
          dispose-entry! (fn [entry]
                           (locked (:lock entry)
@@ -207,31 +216,74 @@
                                (let [handle (ensure-agent! entry)]
                                  (reset! (:last-active entry) (now-ms))
                                  handle)))))
+         ;; A rekey either updates the same entry, relocates it, or merges it
+         ;; into an entry already registered under the target id. A merge keeps
+         ;; the live side (the moving agent wins when both are live) and joins
+         ;; both subscriber sets.
+         same-id-rekey! (fn [old-id session]
+                          (if (get @entries old-id)
+                            (swap! entries assoc-in [old-id :session] session)
+                            (add-entry session {}))
+                          old-id)
+         moved-entry (fn [base new-id session subscribers]
+                       (cond-> (assoc base
+                                      :id new-id
+                                      :session session
+                                      :records (atom [])
+                                      :seqs (atom {}))
+                         (some? subscribers)
+                         (assoc :subscribers (atom subscribers))))
+         relocate-entry! (fn [entry old-id new-id session]
+                           (locked (:lock entry)
+                                   (fn []
+                                     (deny-pending! entry)
+                                     (let [moved (moved-entry entry new-id session nil)]
+                                       ;; the listener closes over its entry map;
+                                       ;; rebuild it or events keep the old id
+                                       ;; and replay ring
+                                       (rewire-listener! moved)
+                                       (swap! entries (fn [m]
+                                                        (-> m
+                                                            (dissoc old-id)
+                                                            (assoc new-id moved))))
+                                       new-id))))
+         merge-entry! (fn [entry target old-id new-id session]
+                        (locked (:lock entry)
+                                (fn []
+                                  (deny-pending! entry)
+                                  (locked (:lock target)
+                                          (fn []
+                                            (deny-pending! target)
+                                            (let [source-handle @(:handle entry)
+                                                  target-handle @(:handle target)
+                                                  base (if (and (nil? source-handle)
+                                                                (some? target-handle))
+                                                         target
+                                                         entry)
+                                                  subscribers (merge @(:subscribers target)
+                                                                     @(:subscribers entry))]
+                                              (when (and source-handle target-handle
+                                                         (not (identical? source-handle
+                                                                          target-handle)))
+                                                (dispose-entry! target))
+                                              (let [moved (moved-entry base new-id session
+                                                                       subscribers)]
+                                                (rewire-listener! moved)
+                                                (swap! entries (fn [m]
+                                                                 (-> m
+                                                                     (dissoc old-id)
+                                                                     (assoc new-id moved))))
+                                                new-id)))))))
          rekey-entry! (fn [old-id session]
-                        (let [new-id (:id session)]
-                          (if (= old-id new-id)
-                            (do
-                              (if (get @entries old-id)
-                                (swap! entries assoc-in [old-id :session] session)
-                                (add-entry session {}))
-                              new-id)
-                            (if-let [entry (get @entries old-id)]
-                              (locked (:lock entry)
-                                      (fn []
-                                        (deny-pending! entry)
-                                        (let [moved (assoc entry
-                                                           :id new-id
-                                                           :session session
-                                                           :records (atom [])
-                                                           :seqs (atom {}))]
-                                          (swap! entries (fn [m]
-                                                           (-> m
-                                                               (dissoc old-id)
-                                                               (assoc new-id moved))))
-                                          new-id)))
-                              (do
-                                (add-entry session {})
-                                new-id)))))
+                        (locking rekey-lock
+                          (let [new-id (:id session)
+                                entry (get @entries old-id)]
+                            (cond
+                              (= old-id new-id) (same-id-rekey! old-id session)
+                              entry (if-let [target (get @entries new-id)]
+                                      (merge-entry! entry target old-id new-id session)
+                                      (relocate-entry! entry old-id new-id session))
+                              :else (do (add-entry session {}) new-id)))))
          setting-dispatch (assoc (into {}
                                        (map (fn [op] [op (dispatch-op op true)]))
                                        (concat agent-registry/setting-ops

@@ -425,12 +425,12 @@
                                          (fn [path]
                                           ;; pi: emitBeforeSwitch (reason :resume)
                                           ;; — extensions may cancel the switch
-                                           (let [result ((:resume-session! (:engine cs)) path)]
+                                           (let [result (runtime/switch-session! (:engine cs) path)]
                                              (when-not (:cancelled result)
                                                (let [sess (:session result)
                                                      short-id (subs (:id sess) 0 (min 8 (count (:id sess))))]
-                                                 (session-admin/install-live-session! cs)
-                                                 (session-admin/replay-session! cs sess true)
+                                                 (session-admin/after-session-move! cs result)
+                                                 (session-admin/replay-session! cs (runtime/session (:engine cs)) true)
                                                  (chat-history/chat-history-add-message! (:chat-history cs)
                                                                                          {:role :assistant
                                                                                           :content (str "Resumed session " short-id ".")})

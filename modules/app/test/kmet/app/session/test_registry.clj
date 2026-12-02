@@ -303,6 +303,76 @@
           (is (some? ((:handle registry) new-id))
               "the live agent stays with the moved session"))))))
 
+(deftest test-rekey-keeps-the-only-live-agent
+  (with-registry
+    (fn [{:keys [registry disposed]}]
+      (let [a ((:create! registry) {:dir "dir" :cwd "/tmp/project"})
+            b ((:create! registry) {:dir "dir" :cwd "/tmp/project"})
+            a-id (:id a)
+            b-id (:id b)]
+        ((:ensure! registry) b-id)
+        (let [b-handle ((:handle registry) b-id)]
+          ((:rekey! registry) a-id (assoc a :id b-id))
+          (is (= b-handle ((:handle registry) b-id))
+              "a source without an agent adopts the target's live agent")
+          (is (empty? @disposed)
+              "the only live agent is not disposed"))))))
+
+(deftest test-rekey-rewires-agent-events-to-the-moved-entry
+  (with-registry
+    (fn [{:keys [registry created listeners]}]
+      (let [s ((:create! registry) {:dir "dir" :cwd "/tmp/project"})
+            id (:id s)]
+        ((:ensure! registry) id)
+        (let [ctx (:ctx (:handle (first @created)))
+              seen (atom [])]
+          ((:attach! registry) id (subscriber "c1" seen) {:since 0})
+          ((get @listeners ctx) {:type :message-start})
+          ((:rekey! registry) id (assoc s :id "new-id"))
+          ((get @listeners ctx) {:type :message-start})
+          (let [record (last @seen)]
+            (is (= "new-id" (:session record))
+                "an agent event after a rekey carries the moved id")
+            (is (= 1 (:seq record))
+                "and the moved entry's stream, not the old one"))
+          (let [replay (atom [])
+                attached ((:attach! registry) "new-id"
+                                              (subscriber "c2" replay) {:since 0})]
+            (is (= 1 (:replayed attached))
+                "the moved entry replays the event")
+            (is (= "new-id" (:session (first @replay))))))))))
+
+(deftest test-rekey-merges-into-an-existing-target
+  (with-registry
+    (fn [{:keys [registry disposed]}]
+      (let [a ((:create! registry) {:dir "dir" :cwd "/tmp/project"})
+            b ((:create! registry) {:dir "dir" :cwd "/tmp/project"})
+            a-id (:id a)
+            b-id (:id b)]
+        ((:ensure! registry) a-id)
+        ((:ensure! registry) b-id)
+        (let [a-handle ((:handle registry) a-id)
+              b-handle ((:handle registry) b-id)
+              seen-a (atom [])
+              seen-b (atom [])]
+          ((:attach! registry) a-id (subscriber "ca" seen-a) {:since 0})
+          ((:attach! registry) b-id (subscriber "cb" seen-b) {:since 0})
+          (let [new-id ((:rekey! registry) a-id (assoc a :id b-id))]
+            (is (= b-id new-id))
+            (is (thrown? clojure.lang.ExceptionInfo
+                         ((:session registry) a-id))
+                "the source entry is gone")
+            (is (= b-id (:id ((:session registry) b-id))))
+            (is (= a-handle ((:handle registry) b-id))
+                "the moving handle is the one live agent")
+            (is (= [(:id b-handle)] @disposed)
+                "the target's previous agent is disposed")
+            ((:ui! registry) b-id {:method :notify :message "merged"})
+            (is (= 1 (count @seen-a))
+                "the moving session's subscriber follows the merge")
+            (is (= 1 (count @seen-b))
+                "the target's subscriber stays subscribed")))))))
+
 (deftest test-ui-records-are-broadcast-and-not-replayed
   (with-registry
     (fn [{:keys [registry]}]
