@@ -2,22 +2,11 @@
 
 Only open items remain; completed work is in git history.
 
-## Open
-
-- [x] Add a file-budget guard with grandfathering
-      (`test/kmet/test_file_budget.clj`): 1,500 source lines / 150 top-level
-      defns over app, extension and every sibling dependency `src` tree; per-file
-      ceilings for the current offenders (`eval.clj`, `tui/core.clj` and the
-      other over-budget files).
-
 ## kmetic migration
 
-From `kmetic.md` §12. Critical path: `0 -> 3 -> 5 -> 6`; steps 1, 2 and 4 can
-run alongside 3.
+From `kmetic.md` §12. Step 0 (protocol skeleton) is landed; the remaining
+critical path is `3 -> 5 -> 6`, and steps 1, 2 and 4 can run alongside 3.
 
-- [ ] 0. Protocol skeleton: protocol shape, fake model and fake client. Done
-      when a fake client replays a fake run and every command and record is
-      EDN.
 - [ ] 1. Loader policy: dynamic host delegate, no `allow` or `deny` in the
       extension host, trusted-access test on SCI and Jolt. Update
       `extension.md` and the authoring guide.

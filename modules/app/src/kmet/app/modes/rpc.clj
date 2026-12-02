@@ -34,13 +34,13 @@
    the session log, so a reconnect reads the inbox rather than a gap. The
    session moves are the handle's session ops (`new-session`, `switch-session`,
    `fork`, `clone`, `set-session-name`), and each move re-installs the
-   process-wide extension session an out-of-run handler reads; the cycles, the
-   queue modes and the dialog pair name their landing (`unsupported`) instead
-   of pretending. The server row (`kmet.app.modes.server`) serves this same
+   process-wide extension session an out-of-run handler reads; the dialog
+   pair names its landing (`unsupported`), while the cycles and the queue modes
+   are served. The server row (`kmet.app.modes.server`) serves this same
    protocol over a socket, one agent per connection, out of this namespace's
-   `handle-line`."
-  (:require [clojure.edn :as edn]
-            [clojure.java.io :as io]
+   `handle-line`. The transport-neutral record shape is `kmet.app.protocol`;
+   this namespace supplies the handler table."
+  (:require [clojure.java.io :as io]
             [clojure.string :as str]
             [kmet.app.commands :as commands]
             [kmet.app.commands.builtins :as builtins]
@@ -48,6 +48,7 @@
             [kmet.app.extensions.core :as extensions]
             [kmet.app.packages :as packages]
             [kmet.app.prompts :as prompts]
+            [kmet.app.protocol :as protocol]
             [kmet.app.session.core :as session]
             [kmet.app.skills :as skills]
             [kmet.app.session.runtime :as runtime]
@@ -62,22 +63,14 @@
 ;; ── protocol records ──────────────────────────────────────────────────────
 
 (defn- ok
-  "A success response carrying DATA as its `:data` payload; nil DATA omits the
-   key (pi's data-less success responses)."
+  "The protocol's success response, under the name this table reads."
   [command data]
-  (cond-> {:type :response :command command :success true}
-    (some? data) (assoc :data data)))
+  (protocol/success command data))
 
 (defn- failed
-  "A failure response: COMMAND names the command that failed (nil when the
-   record carried none), MESSAGE is the reason a client can read."
+  "The protocol's failure response, under the name this table reads."
   [command message]
-  {:type :response :command command :success false :error (str message)})
-
-(defn- correlated
-  "Attach the request's `:id` when it had one (an absent id stays absent)."
-  [record id]
-  (cond-> record (some? id) (assoc :id id)))
+  (protocol/failure command message))
 
 (defn- message-of
   "The command's non-empty `:message`, or nil."
@@ -674,74 +667,27 @@
    :get-commands #(command-get-commands state %)
    :respond #(command-respond state %)})
 
-(defn handle-command
-  "Handle one parsed command, returning the response — nil only for the one
-   command whose answer is silence (`:respond`). A handler that throws is that
-   command's failure, not the mode's."
-  [state command]
-  (let [type (:type command)]
-    (cond
-      (not (map? command))
-      (failed nil "A command must be an EDN map")
-
-      (nil? type)
-      (failed nil "A command record requires a :type")
-
-      :else
-      (if-let [handler (get (handlers state) type)]
-        (try
-          (handler command)
-          (catch Throwable t
-            (failed type (or (ex-message t) (str t)))))
-        (failed type (str "Unknown command: " (pr-str type)))))))
+(defn command-types
+  "The command types this transport dispatches. The conformance test reads
+   this table, so the protocol has no second command list to drift."
+  []
+  (set (keys (handlers nil))))
 
 ;; ── transport ─────────────────────────────────────────────────────────────
 
-(defn parse-line
-  "Parse one line as exactly one EDN form (pi: JSON.parse rejects trailing
-   content); returns `{:command value}` or `{:error message}`. Public because the
-   server mode asks what a record *is* before dispatching it: a `:response` from
-   a client answers a dialog, every other record is a command."
-  [line]
-  (try
-    (let [rdr (java.io.PushbackReader. (java.io.StringReader. line))
-          value (edn/read {:eof ::eof} rdr)]
-      (cond
-        (= ::eof value) {:error "EOF while reading"}
-        (= ::eof (edn/read {:eof ::eof} rdr)) {:command value}
-        :else {:error "Unexpected content after the command record"}))
-    (catch Throwable t
-      {:error (or (ex-message t) (str t))})))
-
-(defn parse-failure
-  "The response a line that is not one EDN map answers: a parse failure carrying
-   no id, because there is nothing to correlate it with."
-  [error]
-  (failed :parse (str "Failed to parse command: " error)))
-
 (defn handle-record
-  "RECORD — already parsed — served against STATE, with the request's `:id`
-   echoed when it carried one. The transport parses and this answers: a line
-   crossing a wire is parsed once, by whoever read it (`handle-line` for stdio,
-   the server for a socket, which must classify the record before serving it)."
+  "Handle one parsed RECORD through STATE, correlating its `:id` when it had
+   one."
   [state record]
-  (when-let [response (handle-command state record)]
-    (correlated response (:id record))))
+  (protocol/handle-record (handlers state) record))
 
 (defn handle-line
-  "LINE served against STATE — one record out, whatever LINE was: the command's
-   response, a parse failure, or a command answered with the `:id` it carried.
-   nil for the silent one (`:respond`), which writes nothing.
-
-   STATE is `{:agents :scope :handle}` (plus the rpc row's `:command-ui` and
+  "LINE served against STATE — one record out, whatever LINE was. STATE is
+   `{:agents :scope :handle}` (plus the rpc row's `:command-ui` and
    `:on-session-move`): the registry, the app scope, and the one handle this
-   door serves. The log is read through the handle (`runtime/entries`, the
-   session's own entries), so the log service is not part of it."
+   door serves."
   [state line]
-  (let [{:keys [command error]} (parse-line line)]
-    (if error
-      (parse-failure error)
-      (handle-record state command))))
+  (protocol/handle-line (handlers state) line))
 
 (defn- serve-commands
   "Serve commands from IN until it closes. Only OUT writes: the reader here and

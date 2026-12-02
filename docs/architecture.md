@@ -125,6 +125,8 @@ kmet/app/
 ├── tools/              — tool, util, invoke, registry, bash (+executor,
 │                         output), read, write, edit, codemode, eval, config, shell
 ├── modes/              — the mode rows: print, rpc, server (+ server_unix), out
+├── protocol.clj        — the transport-neutral protocol shape: responses,
+│                         parsing and the session stream's `:seq` contract
 ├── packages.clj, packages_cli.clj, git_packages.clj — package/resource
 │                         resolution and the install/remove/update/list/config CLI
 ├── commands/           — the slash-command registry + the portable builtins

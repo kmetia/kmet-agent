@@ -1,0 +1,140 @@
+(ns kmet.app.protocol
+  "The transport-neutral shape of kmet's EDN protocol.
+
+   A command is one EDN map with a `:type` and an optional `:id` the matching
+   response repeats. A response is `{:type :response :command ... :success ...}`
+   and carries the request's id when it had one. A run is a stream of event
+   records, each the wire projection of a session event (`kmet.app.wire`).
+
+   The rpc and server rows are transports over this namespace: they parse a
+   line here and build their answers here; the rpc row supplies the handler
+   table the server reuses. Delivery stays theirs — the rpc row writes to
+   stdout, a server connection to its bounded wire.
+
+   **Session addressing is the target shape.** A session command carries
+   `:session`; every session-stream record carries `:session` plus the
+   session's monotonic `:seq`, while a command response is a connection
+   record that names its session but is never replayed. The current rpc and
+   server rows are still connection-scoped (one agent per process or
+   connection) and add no `:seq` yet; the skeleton and its conformance client
+   pin the shape the session server moves to (kmetic.md § 7)."
+  (:require [clojure.edn :as edn]))
+
+(def session-commands
+  "The session-addressed commands the skeleton defines for the session
+   server. The current rpc and server rows do not serve them yet; the fake
+   transport exercises create-session, attach and detach, and list-sessions is
+   vocabulary for the session server. The rpc command types are the rpc handler
+   table's (`kmet.app.modes.rpc/command-types`), not a second list here."
+  #{:create-session
+    :list-sessions
+    :attach
+    :detach})
+
+(defn success
+  "A success response carrying DATA as its `:data` payload; nil DATA omits the
+   key (pi's data-less success responses)."
+  [command data]
+  (cond-> {:type :response :command command :success true}
+    (some? data) (assoc :data data)))
+
+(defn failure
+  "A failure response: COMMAND names the command that failed (nil when the
+   record carried none), MESSAGE is the reason a client can read."
+  [command message]
+  {:type :response :command command :success false :error (str message)})
+
+(defn correlated
+  "Attach the request's `:id` when it had one (an absent id stays absent)."
+  [record id]
+  (cond-> record (some? id) (assoc :id id)))
+
+(defn parse-failure
+  "The response a line that is not one EDN map answers: a parse failure carrying
+   no id, because there is nothing to correlate it with."
+  [error]
+  (failure :parse (str "Failed to parse command: " error)))
+
+(defn response?
+  "Whether RECORD is a protocol response."
+  [record]
+  (= :response (:type record)))
+
+(defn next-seq
+  "The next sequence number for SESSION-ID from SEQS, an atom of
+   session-id -> last-seq. A session's first record is 1. The read and write
+   are one `swap!`, so two emitters cannot mint the same number."
+  [seqs session-id]
+  (get (swap! seqs update session-id (fnil inc 0)) session-id))
+
+(defn with-session
+  "RECORD carrying the session it concerns, when it concerns one. A connection
+   response names its session so a client can correlate it but is never
+   replayed; a stream record goes through `stamp` for its `:seq` as well."
+  [record session-id]
+  (cond-> record (some? session-id) (assoc :session session-id)))
+
+(defn stamp
+  "A session-stream RECORD carrying SESSION-ID and its next `:seq` from SEQS.
+   A record without a session (a transport hello, an authentication refusal)
+   passes through untouched: there is no session stream to number it on."
+  [record seqs session-id]
+  (if (some? session-id)
+    (assoc (with-session record session-id) :seq (next-seq seqs session-id))
+    record))
+
+(defn handle-command
+  "Handle one parsed command through HANDLERS, a map of command type -> (fn
+   [command] -> response). The response is nil only for the one command whose
+   answer is silence (`:respond`). A malformed command and a handler that throws
+   are that command's failure, not the transport's."
+  [handlers command]
+  (cond
+    (not (map? command))
+    (failure nil "A command must be an EDN map")
+
+    (nil? (:type command))
+    (failure nil "A command record requires a :type")
+
+    :else
+    (if-let [handler (get handlers (:type command))]
+      (try
+        (handler command)
+        (catch Throwable t
+          (failure (:type command) (or (ex-message t) (str t)))))
+      (failure (:type command) (str "Unknown command: " (pr-str (:type command)))))))
+
+(defn handle-record
+  "RECORD — already parsed — served through HANDLERS, with the request's `:id`
+   echoed when it carried one. The transport parses and this answers: a line
+   crossing a wire is parsed once, by whoever read it (`handle-line` for stdio,
+   the server for a socket, which must classify the record before serving it)."
+  [handlers record]
+  (when-let [response (handle-command handlers record)]
+    (correlated response (:id record))))
+
+(defn parse-line
+  "Parse one line as exactly one EDN form (pi: JSON.parse rejects trailing
+   content); returns `{:command value}` or `{:error message}`. Public because the
+   server mode asks what a record *is* before dispatching it: a `:response` from
+   a client answers a dialog, every other record is a command."
+  [line]
+  (try
+    (let [rdr (java.io.PushbackReader. (java.io.StringReader. line))
+          value (edn/read {:eof ::eof} rdr)]
+      (cond
+        (= ::eof value) {:error "EOF while reading"}
+        (= ::eof (edn/read {:eof ::eof} rdr)) {:command value}
+        :else {:error "Unexpected content after the command record"}))
+    (catch Throwable t
+      {:error (or (ex-message t) (str t))})))
+
+(defn handle-line
+  "LINE served through HANDLERS — one record out, whatever LINE was: the
+   command's response, a parse failure, or a command answered with the `:id` it
+   carried. nil for the silent one (`:respond`), which writes nothing."
+  [handlers line]
+  (let [{:keys [command error]} (parse-line line)]
+    (if error
+      (parse-failure error)
+      (handle-record handlers command))))

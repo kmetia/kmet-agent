@@ -25,6 +25,37 @@ a stored session asks the protocol (`switch-session`) or resumes by id once
 that landing lands. `--model`, `--provider`, `--session-dir`,
 `--system-prompt`, and `--append-system-prompt` all apply.
 
+## Protocol skeleton
+
+`kmet.app.protocol` owns the transport-neutral record shape: the success and
+failure constructors, request-id correlation, one-form-per-line parsing, and
+the session stream's `:session` and monotonic `:seq` stamping. The rpc and
+server rows build their records here; delivery stays theirs. The rpc command
+vocabulary is the rpc handler table (`kmet.app.modes.rpc/command-types`), not
+a second list; the session commands the session server adds are
+`protocol/session-commands`.
+
+The target contract is session-addressed even though the current rows are not
+yet:
+
+- a command that acts on a session carries `:session`;
+- every session-stream record carries `:session` and the session's next
+  `:seq`; a command response names its session but is connection-scoped and
+  is never replayed;
+- `attach` with a `:since` cursor replays the session-stream records after
+  that sequence number, then goes live;
+- a delivery gap is visible as `:stream-gap` with the number of dropped
+  records, and replay from the client's cursor is authoritative.
+
+The current rpc row (one agent per process) and server row (one agent per
+connection) remain connection-scoped and add no `:seq`; the session runtime
+and its in-process transport move them to the contract. `create-session`,
+`attach` and `detach` are exercised by the skeleton's fake transport and
+`list-sessions` is vocabulary, but no production row serves them yet. The
+conformance client in `kmet.app.protocol.test-support` replays a fake run,
+attaches from a cursor, and recovers a dropped record; it is the suite the
+session server and every client reuse.
+
 ## Transport
 
 - One record per line, LF-terminated, in both directions. Every line is one

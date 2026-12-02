@@ -80,6 +80,7 @@
             [kmet.app.invocation :as invocation]
             [kmet.app.modes.out :as out]
             [kmet.app.modes.rpc :as rpc]
+            [kmet.app.protocol :as protocol]
             [kmet.app.permissions :as permissions]
             [kmet.app.session.runtime :as runtime]
             [kmet.host.concurrent :as concurrent]
@@ -172,7 +173,7 @@
           (recur))))))
 
 (defn- state-for
-  "The command state `kmet.app.modes.rpc/handle-line` serves CONN through: the
+  "The command state `kmet.app.modes.rpc/handle-record` serves CONN through: the
    registry, the app scope, and the one handle this connection is. No
    `:command-ui`: a connection has no wire surface for a command's reply, so a
    slash command is refused by name rather than run with its answer dropped. No
@@ -490,13 +491,13 @@
    after it, a `:response` answers a dialog the server asked and every other
    record is a command."
   [server conn line]
-  (let [{:keys [command error]} (rpc/parse-line line)]
+  (let [{:keys [command error]} (protocol/parse-line line)]
     (cond
-      error (send! conn (rpc/parse-failure error))
+      error (send! conn (protocol/parse-failure error))
 
       (nil? (:handle conn)) (authenticate! server conn command)
 
-      (= :response (:type command)) (answer-dialog! server command)
+      (protocol/response? command) (answer-dialog! server command)
 
       ;; a silent command (`:respond`) answers nothing: pi writes no record for
       ;; one, and a client that sent one gets none
