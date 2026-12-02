@@ -220,6 +220,54 @@ implementation.
 - No compatibility shims. Pre-1.0, a break is a break and in-repo consumers move
   in the same change.
 
+### Plugin catalog (proposed v1)
+
+The default bundle is split by lifetime. The entry selects the bundle and the
+required row ids; it does not know feature names.
+
+| scope | row | provides |
+|---|---|---|
+| process | `:logger` | `:logger` |
+| process | `:config` | `:config` — trusted settings, credentials, model catalog, session root |
+| process | `:events` | `:events` — the public event vocabulary |
+| process | `:session-store` | `:sessionPersistence` — append-only EDN storage |
+| process | `:sessions` | `:sessions` — log, index and listing |
+| process | `:agents` | `:agents` — live handles, one per session |
+| process | `:llm` | `:llm` — provider-neutral requests |
+| process | `:mcp` | `:mcp` — one client per server config; per-session view still open |
+| process | `:protocol` | wire records, commands, replay and gap reporting |
+| process | `:server/stdio`, `:server/socket` | transport/mode rows; the entry selects one |
+| process | `:auth` | token and connection authentication |
+| session | `:session-runtime` | submissions, lifecycle and idle reaping; survives agent recreation |
+| session | `:agent-loop` | `:agentLoop` — one run at a time per session |
+| session | `:prompt` | system prompt and its resources |
+| session | `:permissions` | the policy for verb calls |
+| session | `:approvals` | approval delivery; the connection owns the ask channel |
+| session | `:eval` | the persistent SCI environment |
+| session | `:eval/sources` | the source registry plugins contribute verbs to |
+| session | `:tool/eval` | the one model-facing tool |
+| session | `:tasks` | process job manager and output ring |
+| session | `:subagents` | LLM job manager and child-session lifecycle |
+
+Eval sources are separate plugins because their dependencies and lifetimes
+differ: `:source/files`, `:source/bash`, `:source/mcp`, `:source/agents`,
+`:source/tasks` and `:source/help`. Each contributes a family of verbs with
+arglists, help text and an approval class; use one source plugin per family,
+not one plugin per verb. A source whose service is absent is inactive and
+reported, not fatal.
+
+The scope split is load-bearing: `:eval`, `:permissions`, `:tasks`,
+`:subagents` and `:session-runtime` are session rows, not agent rows, so agent
+reaping cannot take the eval environment or job ownership with it.
+
+The fixed point is the entry, resolver/composer, kernel and shared libraries.
+MCP servers are external processes, not plugins; clients are not server
+plugins. v1 has no generic tool registry — `:tool/eval` is the only tool row,
+and everything else model-facing is an eval source.
+
+Deferred or optional: `:compaction`, `:resources`/`:skills`, `:ui/bridge`, and
+additional `:llm` provider adapters.
+
 ## 6. Eval as the only tool
 
 The verb table is the API. Each verb carries arglists, help text and an approval
