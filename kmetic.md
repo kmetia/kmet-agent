@@ -41,25 +41,31 @@ surface differ enough that a profile would fight the app.
   - *connection* — the client id, its subscription set and UI state.
 - **One model-facing tool: `eval`.** The verb table, not a tool schema, is the
   model's API.
-- **Everything is a plugin row.** Built-ins, bundled extensions and third-party
-  plugins use the same shape.
-- **MCP is built in**, not an extension: a core service, with its tools exposed
-  as eval sources/verbs.
+- **Everything above the kernel is a plugin row.** The process entry, the
+  plugin resolver/composer, the srce kernel and the shared whole-project
+  libraries are the fixed point; the session store, agents, loop, eval, MCP,
+  verbs, modes and transports are rows. The
+  built-ins are the **default bundle**: the same row shape, resolver, mount,
+  lifecycle, config and guard as a third-party bundle, with no `:builtin?` flag
+  or separate table.
+- **MCP is a bundled plugin**, not a special extension: a row providing the
+  `:mcp` service, with its tools exposed as eval sources/verbs.
 - **Subagents and background tasks are eval verb families**, not tools.
 
 ## 3. Non-goals
 
 - No extension host, per-extension SCI context, capability map, `extension.edn`,
-  allowed-namespace ABI, or `kmet.loader` dependency. Extensions are plugins.
+  allowed-namespace ABI, or `kmet.loader` dependency. Extensions are plugin
+  bundles.
 - No theme system. No keybinding-manager abstraction beyond the TUI's needs.
-- No profiles/bundles/patches/catalog in v1. A plugin bundle is a vector of
-  rows; composition is that vector.
+- No kmet profiles/bundles/patches or generated catalog in v1. A plugin bundle
+  is a vector of rows; composition is that vector.
 - No remote bind before process-level isolation. Loopback plus a token first.
 - No multi-user principals in v1.
 - No second registry beside srce services. No row flag or service key without a
   reader.
-- No copying of `kmet.host.*` / `kmet.net.*`, `kmet.ai.*`, `kmet.srce.*`, `kmet.tui.*` or
-  `kmet.tk.*`; depend on the whole projects.
+- No copying of `kmet.host.*` / `kmet.net.*`, `kmet.mcp.*`, `kmet.ai.*`,
+  `kmet.srce.*`, `kmet.tui.*` or `kmet.tk.*`; depend on the whole projects.
 - No reuse of `kmet.ui.*`; its TUI is bound to in-process app services.
 
 ## 4. Dependency posture
@@ -76,6 +82,7 @@ would couple kmetic to kmet's history; do not use it).
 | `kmet/host` | files, processes, EDN store, concurrency |
 | `kmet/net` | HTTP, JSON, SSE, JSON-RPC, OAuth, JWT |
 | `kmet/ai` | providers, auth, models, message and usage contracts |
+| `kmet/mcp` | MCP client, auth and transports, used by the bundled `:mcp` plugin |
 | `kmet/tui` | TUI components/renderer, used by the TUI client |
 | `kmet/tk` | Tk backend, used by the GUI client |
 
@@ -85,7 +92,9 @@ hot-loaded artifacts. Eval uses SCI directly.
 ### Fork (copy) the engine
 
 The engine is copied from a recorded kmet SHA and renamed to `kmetic.*`. It is a
-fork, not a dependency:
+fork, not a dependency. The engine is packaged as bundled plugins, not as a
+privileged core: each copied subsystem becomes a row in the default bundle and
+mounts through the same composer as a future extension.
 
 - `events.clj`, `wire.clj`, `agents.clj` — event vocabulary and live handles.
 - `session/*` — log, store, listing, context, tree, stats; add `:seq` and a
@@ -103,35 +112,30 @@ fork, not a dependency:
 - `modes/rpc.clj` — reuse the EDN line transport discipline, not the command
   set; the protocol is new.
 
-Do **not** copy `kmet.app.extensions.*` (~4.7k source, ~4.1k tests),
+Do **not** copy `kmet.app.extensions.*` (~4.7k source, ~3.6k tests),
 `kmet.extension` (559), profiles/presets/catalog, `config_schema` or the world
 loader.
 
-### Prerequisites: two extractions in kmet
+### Extractions (done)
 
-1. **Extract `kmet.host` and `kmet.net` as projects.** `host` is rank 0 and
-   guarded as extractable; `net` is rank 1 over it. Move both trees unchanged;
-   move `test_terminal` to `tui` (the only cross-edge in the test tree); move
-   their guards (self-contained, sandbox-safe, HTTP boundary, time boundary,
-   exit) with them.
-2. **Extract `kmet.ai` against those tags.** It already passes
-   `test_self_contained`; move its catalogs and the generate/check tasks with
-   it, and make `data-dir` relative to the new project root.
-3. Start kmetic against those tags; dev uses sibling `../host`, `../net` and
-   `../ai` checkouts.
+The whole-project extraction has landed in kmet: `kmet.host` and `kmet.net`
+are separate projects over the kernel, `kmet.ai` sits on them, and `kmet.mcp`
+and `kmet.sklop` moved as well. kmet now pins each of them by revision; only
+`kmet/app` remains a module in the kmet repository.
 
-The checks that must not be forgotten when those two leave: root `deps.edn`
-pins and `:dev` roots, `bb.edn` paths, `modules.edn`, the five extension
-`bb.edn` files, `:jolt/build :embed`, and
-`tasks/kmet/tasks/build.cljc`'s `external-src-markers` (a missing marker makes
-`bb dist` ship a binary that cannot resolve the library).
+Start kmetic against those revisions; dev uses sibling `../host`, `../net` and
+`../ai` checkouts. The extraction updated root `deps.edn` pins and `:dev`
+roots, `bb.edn` paths, `modules.edn`, the five extension `bb.edn` files,
+`:jolt/build :embed`, and `tasks/kmet/tasks/build.cljc`'s
+`external-src-markers` (a missing marker makes `bb dist` ship a binary that
+cannot resolve the library). Keep those checks when kmetic pins the projects.
 
 ## 5. Composition and plugins
 
 ### Rows
 
-Composition is a literal vector mounted by a small `mount!` over srce — not a
-profiles/bundles/patches language. A row is:
+Composition is a literal vector mounted by a small `mount!` over srce — not
+kmet's profiles/bundles/patches language. A row is:
 
 ```clojure
 {:id :tool/eval                 ; stable, namespaced, the patch surface
@@ -139,13 +143,19 @@ profiles/bundles/patches language. A row is:
  :config {...}}
 ```
 
+The default composition is the default bundle plus installed bundles, mounted
+by the same composer. The entry may choose the default bundle and the required
+row ids; it does not construct feature rows or branch on a row's origin.
+
 `inject` is the dependency system; row order is not. A child ctx can mount its
 own rows (per-agent plugins), but a child cannot shadow a service an ancestor
 provides — the kernel refuses a second provider on the chain.
 
-### Extension = bundle, plugin = row
+### Plugin = row, bundle = distribution
 
-An extension is a distribution unit; a plugin is a lifecycle unit.
+A plugin is the lifecycle unit; a bundle is a plain vector of rows installed
+under one name. A built-in feature and a future extension are the same kind:
+the former is in the default bundle, the latter in an installed bundle.
 
 ```clojure
 (ns my.ext
@@ -159,14 +169,19 @@ An extension is a distribution unit; a plugin is a lifecycle unit.
 ```
 
 - Install names `my.ext/plugins` plus config; the composer expands the bundle.
+  The default bundle is installed the same way from the shipped classpath.
+- There is no separate built-in table and no `:builtin?` flag. The default
+  bundle and a third-party bundle mount through one mount function; only the
+  source location differs.
 - A bundle of one is normal. Make the bundle the contract from day one.
 - Split a bundle when lifetimes differ, config is independently useful, or a
   row is useful alone.
 - Keep one plugin when the parts share state and are never useful apart. A
   private back-channel between rows means it was one plugin.
 - Install is atomic (unwind mounted rows on failure); composition is granular
-  afterward (remove/patch one row); boot is tolerant (an inactive row is
-  reported, the server keeps serving).
+  afterward (remove/patch one row, bundled or not); boot is tolerant (an
+  inactive row is reported, the server keeps serving). Required rows are boot
+  policy declared by the embedding entry, not a plugin flag.
 - **Plugins extend the interpreter, not the tool schema.** They contribute eval
   verbs/sources, services, modes, MCP servers and jobs — never a model-facing
   tool.
@@ -175,8 +190,9 @@ An extension is a distribution unit; a plugin is a lifecycle unit.
 
 ### Trust
 
-There is no plugin sandbox. Installation is the trust boundary; execution is
-not. The eval sandbox protects against model-written code, not plugin authors.
+There is no plugin sandbox. Shipping or installing a bundle is the trust
+boundary for the default bundle and a future extension alike; execution is not.
+The eval sandbox protects against model-written code, not plugin authors.
 
 Operational rules:
 
@@ -189,13 +205,18 @@ Operational rules:
 ### Plugin API
 
 The stable surface is **`kmetic.plugin`**: the plugin shape, service keys and
-protocols, the public event vocabulary, and eval-source registration. Not the
-loop, session or config schema.
+protocols, the public event vocabulary, plugin UI data, and eval-source/verb
+registration. The default bundle and future extensions share it; there is no
+builtin-only require path. It is not the loop, session or config
+implementation.
 
-- In-tree plugins may require `kmetic.*`; keep internals private by convention.
-- The first out-of-tree plugin forces `kmetic/plugin` to become a whole project
-  that both the app and plugins depend on. Until then, write the facade down
-  and enforce it in the repo's own plugins.
+- Bundled plugins are the contract's first consumers. If one needs an app
+  internal the contract does not expose, add the seam to `kmetic.plugin`; do not
+  grant the bundled plugin an exemption.
+- `kmetic.plugin` is a separate source root with no app dependency from v1, so
+  extracting it as a whole project for out-of-tree bundles is mechanical. Do
+  that extraction before the first external bundle ships; the repo guard
+  enforces the contract until then.
 - No compatibility shims. Pre-1.0, a break is a break and in-repo consumers move
   in the same change.
 
@@ -226,17 +247,18 @@ Rules:
 - `eval` is not a tool with a giant schema; it is an interpreter with verbs.
   Tool discovery moves into `(help)` and the system prompt.
 
-## 7. MCP, built in
+## 7. MCP, bundled
 
-- A core `:mcp` service with one row per server (lazy connect, health, OAuth,
-  status), stdio and Streamable HTTP/SSE.
+- A bundled `:mcp` plugin providing the service, with one client per server
+  config (lazy connect, health, OAuth, status), stdio and Streamable
+  HTTP/SSE.
 - The model sees MCP through eval verbs (`mcp/search`, `mcp/describe`,
   `mcp/call`), not through per-tool schemas. Discovery stays in the
   interpreter.
 - Reuse `kmet.mcp` (client, auth, transports); do not copy the
   mcp-adapter extension.
 - MCP servers are external processes, not plugins; a plugin may contribute
-  server config, but the client is core.
+  server config, but the client is part of the bundled plugin set.
 
 ## 8. Subagents
 
@@ -340,32 +362,38 @@ to one session.
 One binary with subcommands is the nicest distribution: `kmetic` serves by
 default, `kmetic tui`/`web`/`gui` attach, and a client may auto-spawn a server
 when none is listening. On Termux, prefer a host with unix sockets (BB/JVM) for
-the server; Jolt lacks them and falls back to TCP loopback.
+the server; Jolt supports them from 0.8.32, and older Jolt falls back to TCP
+loopback.
 
 ## 13. Build order
 
 | step | deliverable | acceptance |
 |---|---|---|
 | 0 | `PROTOCOL.md` + conformance skeleton | a fake client replays a fake run |
-| 1 | `kmet/host` and `kmet/net` extracted and tagged | three hosts green; kmet `bb dist` |
-| 2 | `kmet/ai` extracted against the host/net tags | self-contained guard; catalogs move |
-| 3 | kmetic skeleton: rows, plugin mount, eval, session, stdio | prompt → eval → response headless |
+| 1 | `kmet/host` and `kmet/net` extracted and pinned (done) | three hosts green; kmet `bb dist` |
+| 2 | `kmet/ai` extracted against the host/net revisions (done) | self-contained guard; catalogs move |
+| 3 | kmetic skeleton: `kmetic.plugin`, default bundle, plugin mount, eval, session, stdio | prompt → eval → response headless; the default bundle and a conformance bundle mount through one composer, with no builtin-only branch |
 | 4 | server: socket, auth, session registry, lazy agents, multi-attach | two sessions in two directories run concurrently; attach replays each independently; reconnect mid-run; gap recovery |
 | 5 | TUI client | real transcript over the wire; approval round-trip |
 | 6 | tasks, then subagents | ids, output rings, kill, lost-on-restart |
-| 7 | MCP built in | lazy connect, OAuth, verbs, `/mcp`-style status |
+| 7 | MCP bundled | lazy connect, OAuth, verbs, `/mcp`-style status |
 | 8 | web, then tk | same conformance suite |
 | 9 | side-by-side benchmark | `scripts/bench` on eval-heavy tasks |
+
+Steps 1–2 are complete at HEAD; the table keeps them as the extraction record.
 
 ## 14. Guards and budgets
 
 - **File/CC budget from commit one**: no source file over ~500 LOC, no function
   over CC 10. kmet is paying for this guard at 90k SLOC; it is free at 5k.
 - **Require guard**: every `kmet.*` require is a whole-project prefix
-  (`kmet.srce.*`, `kmet.host.*` / `kmet.net.*`, `kmet.ai.*`, `kmet.tui.*`, `kmet.tk.*`); any
-  `kmet.app.*` or `kmet.ui.*` fails. Rename the fork to `kmetic.*` so the guard
-  is trivial.
-- **Plugin contract test**: a conformance plugin uses only `kmetic.plugin`.
+  (`kmet.srce.*`, `kmet.host.*` / `kmet.net.*`, `kmet.mcp.*`, `kmet.ai.*`,
+  `kmet.tui.*`, `kmet.tk.*`); any `kmet.app.*` or `kmet.ui.*` fails. Bundled
+  plugins follow the same rule: `kmetic.plugin` plus shared whole projects,
+  never an app internal. Rename the fork to `kmetic.*` so the guard is trivial.
+- **Plugin contract test**: a conformance bundle uses only `kmetic.plugin`,
+  and the default bundle passes the same test. A guard rejects a `:builtin?`
+  flag, a second builtin table, or a feature-name branch in the entry.
 - **Protocol conformance test**: a fake client and a fake model, independent of
   the TUI.
 - **Generated docs**: protocol reference and row/service map generated; hand
@@ -380,7 +408,7 @@ the server; Jolt lacks them and falls back to TCP loopback.
 
 | piece | target |
 |---|---|
-| server + engine copy (trimmed) | 12–18k LOC |
+| server + bundled engine plugins (trimmed) | 12–18k LOC |
 | TUI client | 3–5k |
 | web client | 2–3k |
 | GUI client | 2–3k |
@@ -390,10 +418,12 @@ consumer.
 
 ## 16. Open questions
 
-1. **`kmetic/plugin` timing** — extract at the first out-of-tree plugin, or
-   earlier if a second team needs it. Write the facade now either way.
-2. **Plugin API contents** — service keys, event vocabulary, eval-source
-   registration; what exactly is stable.
+1. **`kmetic/plugin` extraction** — the bundled plugins are its first consumers,
+   so the facade and guard exist from v1; extract it as a whole project before
+   the first out-of-tree bundle ships.
+2. **Plugin API contents** — service keys and protocols, event vocabulary,
+   eval-source/verb registration and plugin UI data. It must cover what the
+   default bundle needs; a missing seam is an API gap, not a builtin exemption.
 3. **Compaction** — copy kmet's queue/stage, defer to a measured long-run need,
    or write a smaller summarizer. `vcc.clj` is not v1.
 4. **Approval routing** — broadcast/first-wins is the default; whether the
@@ -420,11 +450,11 @@ consumer.
 **Keep from kmet:** the srce kernel and the row model; the design-record habit
 (including a "Not doing" section); the test gates and changed-file loop; the
 append-only session log; the eval sandbox and result ring; `kmet.host`,
-`kmet.net` and `kmet.ai` as whole projects.
+`kmet.net`, `kmet.mcp` and `kmet.ai` as whole projects.
 
-**Drop:** the extension host and ABI, the loader dependency, profiles/bundles/
-patches/catalog, themes, the god files, and the assumption that the front end is
-the engine.
+**Drop:** the extension host and ABI, the loader dependency, kmet's
+profiles/bundles/patches/catalog, themes, the god files, and the assumption that
+the front end is the engine.
 
 **Fork hygiene:** record the source SHA in `FORK.md`, list the copied
 namespaces, and cherry-pick behavior fixes only. If a subsystem later proves
