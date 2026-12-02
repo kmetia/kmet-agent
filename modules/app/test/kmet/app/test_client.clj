@@ -10,7 +10,7 @@
   "A session-shaped map with the atoms the EDN summary reads."
   [id file cwd]
   {:id id :file file :cwd cwd
-   :leaf-id (atom nil) :entries (atom [])})
+   :leaf-id (atom nil) :entries (atom []) :lock (Object.)})
 
 (defn- fake-registry
   "A registry-shaped value for the client's protocol test: sessions are maps,
@@ -56,6 +56,7 @@
                   (swap! sessions update-in [id :records] (fnil conj []) record)
                   (emit! id record)
                   :started))
+     :send! (fn [_id message _opts] (if message :sent :continued))
      :steer! (fn [_id _text] :queued)
      :follow-up! (fn [_id _text] :queued)
      :cancel! (fn [_id _opts] nil)
@@ -80,7 +81,26 @@
                            :unavailable {:global [] :project []}})
      :set-resource! (fn [_id _change] nil)
      :set-active-tools (fn [_id _names] nil)
+     :add-context-message! (fn [_id message] message)
+     :add-bash-result! (fn [_id command result exclude?] [command result exclude?])
+     :refresh-resources! (fn [_id kinds] kinds)
+     :handle (fn [_id] nil)
+     :get-active-tools (fn [_id] nil)
+     :session (fn [id] (get @sessions id))
      :set-model! (fn [_id model] model)
+     :set-model-by-id! (fn [_id provider model] [provider model])
+     :switch-model! (fn [_id model level] [model level])
+     :switch-model-by-id! (fn [_id provider model level] [provider model level])
+     :set-auto-compaction! (fn [_id enabled?] enabled?)
+     :set-compactor! (fn [_id compactor] compactor)
+     :refresh-loop-stages! (fn [_id] :refreshed)
+     :apply-run-tools! (fn [_id entries] entries)
+     :queue-compaction-message! (fn [_id message mode] [message mode])
+     :abort-compaction! (fn [_id] :aborted)
+     :clear-compaction-queue! (fn [_id] :cleared)
+     :branch-summary! (fn [_id entries _custom signal _replace]
+                        (swap! signal (constantly false))
+                        {:summary (str (count entries))})
      :cycle-model! (fn [_id & _] "m2")
      :set-thinking-level! (fn [_id level] level)
      :cycle-thinking-level! (fn [_id] :low)
@@ -237,3 +257,63 @@
         "a long-lived client keeps a bounded receive ring")
     (is (not= "c1" (:id (first ((:records c)))))
         "and drops the oldest records first")))
+
+(deftest test-the-client-serves-the-live-settings-and-reload-ops
+  (let [registry (fake-registry)
+        c ((:connect! (client/service registry)))]
+    ((:send! c) {:type :create-session :id "c1" :dir "dir" :cwd "/tmp/project"})
+    (is (= [:test "m1"]
+           (get-in ((:send! c) {:type :set-model :id "s0"
+                                :provider :test :model-id "m1"})
+                   [:data :value])))
+    (is (= [:test "m2" :low]
+           (get-in ((:send! c) {:type :switch-model :id "s1"
+                                :provider :test :model-id "m2"
+                                :thinking-level :low})
+                   [:data :value])))
+    (is (true? (get-in ((:send! c) {:type :set-auto-compact :id "s2" :enabled true})
+                       [:data :value])))
+    (is (= :vcc (get-in ((:send! c) {:type :set-compactor :id "s3" :compactor :vcc})
+                        [:data :value])))
+    (is (= :refreshed (get-in ((:send! c) {:type :refresh-loop-stages :id "s4"})
+                              [:data :value])))
+    (is (= [{:name "eval"}]
+           (get-in ((:send! c) {:type :apply-run-tools :id "s5"
+                                :entries [{:name "eval"}]})
+                   [:data :value])))
+    (is (false? (get-in ((:send! c) {:type :get-live-state :id "s6"})
+                        [:data :turn-running?])))
+    (is (= "note" (get-in ((:send! c) {:type :add-context-message :id "s7"
+                                       :message "note"})
+                          [:data :value])))
+    (is (= ["ls" "out" true]
+           (get-in ((:send! c) {:type :add-bash-result :id "s8"
+                                :shell-command "ls" :result "out"
+                                :exclude-from-context true})
+                   [:data :value])))
+    (is (= [:tool] (get-in ((:send! c) {:type :refresh-resources :id "s9"
+                                        :kinds [:tool]})
+                           [:data :value])))
+    (is (= "s1" (get-in ((:send! c) {:type :get-session :id "s10"})
+                        [:data :session :id])))
+    (is (= ["note" :follow-up]
+           (get-in ((:send! c) {:type :queue-compaction-message :id "s11"
+                                :message "note" :mode :follow-up})
+                   [:data :value])))
+    (is (= :aborted (get-in ((:send! c) {:type :abort-compaction :id "s12"})
+                            [:data :value])))
+    (is (= :cleared (get-in ((:send! c) {:type :clear-compaction-queue :id "s13"})
+                            [:data :value])))
+    (is (= :sent (get-in ((:send! c) {:type :send :id "s14"
+                                      :message "hi" :target :next-turn})
+                         [:data :disposition])))
+    (is (= :continued (get-in ((:send! c) {:type :continue :id "s15"})
+                              [:data :disposition])))
+    (is (= {:idle true} (get-in ((:send! c) {:type :abort :id "s16"})
+                                [:data])))
+    (is (= {:summary "1"}
+           (get-in ((:send! c) {:type :branch-summary :id "s17"
+                                :entries [{:id "e1"}]
+                                :custom-instructions nil
+                                :replace-instructions? false})
+                   [:data :value])))))

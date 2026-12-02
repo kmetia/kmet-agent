@@ -24,10 +24,17 @@ and 4 can run alongside 5.
       tools/resources/commands, settings, session tree, approvals), extension
       UI records through `kmet.app.ui-port`, and the TUI's registry/client
       adoption, record stream, session-move rekey/reattach and extension UI
-      publishing. Remaining: the TUI's engine-facing reads and mutations still
-      pass through `kmet.ui.client`'s runtime wrappers; move them onto the
-      protocol commands before a remote client can render the full TUI. The
-      client carries output `:ui-request` records only — dialog
+      publishing. Reads now use the attached client's `get-state` projection
+      (cached on the engine and invalidated by state-affecting records), and
+      settings, model switching, tool selection and reload operations are
+      client commands. Live state, prompt submission, event emission,
+      extension-command execution, context/bash appends, resource
+      refresh/selection, active-tool prompt data, session reads, entry labels
+      and branch summaries are protocol commands too. Remaining local-only:
+      session moves (the TUI still calls handle ops and uses a live session for
+      rekey/replay); extension context/runtime; and `set-system-prompt!`
+      (its options carry the resources service and Tool records). The client
+      carries output `:ui-request` records only — dialog
       request/response (`:select`/`:confirm`/`:input`/`:editor`) is not on the
       in-process transport, and `:respond` answers approvals only.
 - [ ] 6. Socket transport: the same records over a socket; web and tk clients

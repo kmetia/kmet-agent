@@ -151,7 +151,9 @@
                       dock-stack
                       theme-controller
                       ;; the kmet.app.session.runtime engine; the layout owns
-                      ;; view state and subscribes to the engine's stream
+                      ;; view state and subscribes to the engine's stream. With
+                      ;; a client, the handle also carries :tui-client and
+                      ;; :tui-state for the protocol reads/settings.
                       engine
                       ;; the session registry that owns the live agent, and the
                       ;; client connection the TUI attached through (`nil` on

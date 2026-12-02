@@ -1180,8 +1180,10 @@
                                (tui/tui-request-render (:tui cs)))
              reload-and-render! (fn []
                                   ;; labels resolve from the appended :label
-                                  ;; entry, so a fresh snapshot shows them
-                                  (tree-list-reload! tl (selector-tree sess))
+                                  ;; entry, so read the session again (the
+                                  ;; command marks the client cache stale)
+                                  (tree-list-reload!
+                                   tl (selector-tree (runtime/session (:engine cs))))
                                   (tui/tui-request-render (:tui cs)))
              ;; late-bound: the editor needs END-LABEL-EDIT! and
              ;; RELOAD-AND-RENDER!, which need TL/AREA — attach after
@@ -1199,7 +1201,7 @@
                                  (let [label (str/trim value)
                                        label' (when (seq label) label)]
                                    ;; empty submit clears (pi LabelInput)
-                                   (session/set-label! sess entry-id label')
+                                   (runtime/set-entry-label! (:engine cs) entry-id label')
                                    (end-label-edit!)
                                    (reload-and-render!))))
                            (input/input-set-on-escape! in end-label-edit!)

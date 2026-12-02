@@ -280,7 +280,24 @@
   [engine]
   (or (some-> engine :pending-compaction deref) []))
 
-(defn set-model! [engine model] (loop-state/set-model! (agent-state engine) model))
+(defn- catalog-model
+  [provider model-id]
+  (or (models/get-model provider model-id)
+      (throw (ex-info (str "Unknown model: " (pr-str provider) "/"
+                           (pr-str model-id))
+                      {:type :kmet.app/unknown-model
+                       :provider provider
+                       :model model-id}))))
+
+(defn set-model!
+  [engine model]
+  (loop-state/set-model! (agent-state engine) model))
+
+(defn set-model-by-id!
+  "Resolve PROVIDER + MODEL-ID through the catalog and set it. A client
+   command carries ids; the event carries the resolved record."
+  [engine provider model-id]
+  (set-model! engine (catalog-model provider model-id)))
 
 (defn cycle-model!
   "Cycle the session model forward (1-arity) or in a direction (-1/1)."
@@ -487,6 +504,14 @@
     (loop-state/set-thinking-level! ag level)
     (cfg/set-default-model! (:provider model) (:id model))
     level))
+
+(defn switch-model-by-id!
+  "Resolve PROVIDER + MODEL-ID through the catalog and switch to it. A client
+   command carries ids, not a Model record; the resolved record is what the
+   event and the extension context carry. Throws when the catalog does not
+   know the model."
+  [engine provider model-id explicit-level]
+  (switch-model! engine (catalog-model provider model-id) explicit-level))
 
 (defn generate-branch-summary
   "LLM summary of abandoned branch entries for tree navigation (`/tree`), a

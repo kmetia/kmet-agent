@@ -232,10 +232,13 @@
                               (do
                                 (add-entry session {})
                                 new-id)))))
-         setting-dispatch (into {}
-                                (map (fn [op] [op (dispatch-op op true)]))
-                                (concat agent-registry/setting-ops
-                                        agent-registry/session-ops))]
+         setting-dispatch (assoc (into {}
+                                       (map (fn [op] [op (dispatch-op op true)]))
+                                       (concat agent-registry/setting-ops
+                                               agent-registry/session-ops))
+                                  ;; a resource refresh applies to a live agent; it
+                                  ;; must not create an idle one
+                                 :refresh-resources! (dispatch-op :refresh-resources! false))]
      (merge
       {:create! (fn [{:keys [dir cwd create-opts]}]
                   (let [session ((:create! sessions) {:dir dir :cwd cwd})]

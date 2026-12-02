@@ -24,15 +24,22 @@
   (cond-> event
     (contains? event k) (update k wire-error)))
 
+(defn- model-data
+  "A resolved Model record as the plain map the wire carries; nil and any
+   non-map value pass through."
+  [model]
+  (when model (if (map? model) (into {} model) model)))
+
 (defn wire-event
   "The wire projection of EVENT for a headless consumer (print mode's edn
    output, rpc/server): the event as emitted, minus the cumulative assistant
    snapshot :message-update carries — the delta already names a tool call's
    id/name, and the finalized message follows as :message-end, so the snapshot
    only repeats bytes per delta (pi: toJsonEvent) — with error payloads
-   stringified (see wire-error). A live control object never crosses: `:signal`
-   (an abort atom a boundary or hook may carry in-process) is dropped, because
-   the wire is EDN. Every other event passes through.
+   stringified (see wire-error) and resolved Model records in `:model-select`
+   flattened to maps. A live control object never crosses: `:signal` (an abort
+   atom a boundary or hook may carry in-process) is dropped, because the wire is
+   EDN. Every other event passes through.
 
    Extension-only events (`:public false` in the vocabulary) never reach here:
    `kmet.app.events/on-every` does not subscribe them."
@@ -42,5 +49,10 @@
             :error (update-error-slot event :message)
             :compaction-flush-failed (update-error-slot event :error)
             :auto-retry-end (update-error-slot event :final-error)
+            :model-select (cond-> event
+                            (contains? event :model)
+                            (update :model model-data)
+                            (contains? event :previous-model)
+                            (update :previous-model model-data))
             event)
           :signal))

@@ -13,6 +13,7 @@
             [kmet.tui.core :as core]
             [kmet.tui.theme :as th]
             [kmet.app.session.runtime :as runtime]
+            [kmet.ui.client :as ui-client]
             [kmet.ui.tui.interactive.test-handle-support :as hs]))
 
 ;; The settings panel reads a handle's run options; the fixture installs the
@@ -334,7 +335,7 @@
           saved (atom nil)]
       (with-redefs [core/tui-set-focus (fn [_ c] (reset! focused c))
                     core/tui-request-render (fn [_] nil)
-                    runtime/set-compactor! (fn [_ c] (reset! applied c))
+                    ui-client/set-compactor! (fn [_ c] (reset! applied c))
                     cfg/save-setting! (fn [path value] (reset! saved [path value]))]
         (ss/show-settings cs)
         (let [sl @focused

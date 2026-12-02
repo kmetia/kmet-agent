@@ -12,10 +12,16 @@
    agent. The session registry owns lazy agents, replay and approvals; this
    namespace only translates the protocol. The command table covers the session
    list and lifecycle, prompts and their queues, state/entries replay, the
-   tool/resource/command views, the model and thinking settings, session moves,
-   approvals (`respond`) and extension UI records (`ui!`)."
+   tool/resource/command views, model/thinking/run-option settings, tool
+   selection and reload operations, session moves, approvals (`respond`) and
+   extension UI records (`ui!`)."
 
-  (:require [kmet.app.protocol :as protocol]
+  (:require [kmet.app.events :as events]
+            [kmet.app.protocol :as protocol]
+            [kmet.app.session.lifecycle :as lifecycle]
+            [kmet.app.session.runtime :as runtime]
+            [kmet.app.session.submission :as submission]
+            [kmet.app.session.tree :as session-tree]
             [kmet.app.session.views :as views]
             [kmet.srce.core :as srce]))
 
@@ -137,7 +143,8 @@
                                :steer ((:steer! registry) id (:message command))
                                :follow-up ((:follow-up! registry) id (:message command))
                                ((:submit! registry) id (:message command)
-                                                    {:images (:images command)}))]
+                                                    (cond-> {:images (:images command)}
+                                                      (:expand? command) (assoc :expand? true))))]
                   (respond! client command
                             (protocol/success :prompt {:disposition result}))))))
 
@@ -294,8 +301,86 @@
    :steer (fn [command] (disposition! client command :steer!))
    :follow-up (fn [command] (disposition! client command :follow-up!))
    :abort (fn [command] (abort! client command))
-
+   :extension-command? (fn [command]
+                         (respond! client command
+                                   (protocol/success
+                                    :extension-command?
+                                    {:extension-command?
+                                     (submission/extension-command? (:message command))})))
+   :execute-extension-command (fn [command]
+                                (submission/execute-extension-command!
+                                 (:message command))
+                                (respond! client command
+                                          (protocol/success
+                                           :execute-extension-command nil)))
+   :emit-event (fn [command]
+                 (on-session client command
+                             (fn [id]
+                               (if-let [handle ((:handle registry) id)]
+                                 (respond! client command
+                                           (protocol/success
+                                            :emit-event
+                                            {:value (events/emit!
+                                                     (runtime/agent-ctx handle)
+                                                     (:event command))}))
+                                 (fail! client command "emit-event requires a live agent")))))
+   :emit-session-start (fn [command]
+                         (on-session client command
+                                     (fn [id]
+                                       (if-let [handle ((:handle registry) id)]
+                                         (do (lifecycle/emit-session-start-async!
+                                              handle (:event command))
+                                             (respond! client command
+                                                       (protocol/success
+                                                        :emit-session-start nil)))
+                                         (fail! client command
+                                                "emit-session-start requires a live agent")))))
+   :continue (fn [command]
+               (on-session client command
+                           (fn [id]
+                             (respond! client command
+                                       (protocol/success
+                                        :continue
+                                        {:disposition ((:send! registry) id nil {})})))))
+   :send (fn [command]
+           (on-session client command
+                       (fn [id]
+                         (respond! client command
+                                   (protocol/success
+                                    :send
+                                    {:disposition
+                                     ((:send! registry) id (:message command)
+                                                        (select-keys command [:target]))})))))
    :get-state (query client :get-state (fn [id] ((:state registry) id)))
+   :get-live-state (query client :get-live-state
+                          (fn [id] (views/live-state ((:handle registry) id))))
+   :get-system-prompt (query client :get-system-prompt
+                             (fn [id]
+                               {:system-prompt
+                                (some-> ((:handle registry) id)
+                                        runtime/system-prompt)}))
+   :get-active-tools (query client :get-active-tools
+                            (fn [id] (views/active-tools-view
+                                      ((:handle registry) id))))
+   :get-session (fn [command]
+                  (on-session client command
+                              (fn [id]
+                                (respond! client command
+                                          (protocol/success
+                                           :get-session
+                                           (views/session-view
+                                            ((:session registry) id)
+                                            (:since command 0)))))))
+   :set-entry-label (fn [command]
+                      (on-session client command
+                                  (fn [id]
+                                    (respond! client command
+                                              (protocol/success
+                                               :set-entry-label
+                                               {:value (session-tree/set-label!
+                                                        ((:session registry) id)
+                                                        (:entry-id command)
+                                                        (:label command))})))))
    :get-entries (query client :get-entries
                        (fn [id] {:entries ((:entries registry) id)}))
    :get-commands (fn [command]
@@ -309,6 +394,42 @@
    :get-tools (query client :get-tools (fn [id] ((:tools registry) id)))
    :get-resources (query client :get-resources
                          (fn [id] ((:resources registry) id)))
+   :add-context-message (setting-handler client :add-context-message! :message)
+   :add-bash-result (fn [command]
+                      (setting! client command :add-bash-result!
+                                [(:shell-command command) (:result command)
+                                 (:exclude-from-context command)]))
+   :refresh-resources (setting-handler client :refresh-resources! :kinds)
+   :branch-summary (fn [command]
+                     (on-session client command
+                                 (fn [id]
+                                   (let [request-id (:id command)
+                                         signal (atom (boolean (:aborted? command)))]
+                                     (swap! client assoc-in
+                                            [:branch-summaries request-id] signal)
+                                     (try
+                                       (respond! client command
+                                                 (protocol/success
+                                                  :branch-summary
+                                                  {:value
+                                                   ((:branch-summary! registry)
+                                                    id (:entries command)
+                                                    (:custom-instructions command)
+                                                    signal
+                                                    (:replace-instructions? command))}))
+                                       (finally
+                                         (swap! client update :branch-summaries
+                                                dissoc request-id)))))))
+   :abort-branch-summary (fn [command]
+                           (on-session client command
+                                       (fn [_id]
+                                         (when-let [signal (get-in @client
+                                                                   [:branch-summaries
+                                                                    (:request-id command)])]
+                                           (reset! signal true))
+                                         (respond! client command
+                                                   (protocol/success
+                                                    :abort-branch-summary nil)))))
    :set-resource (fn [command]
                    (on-session client command
                                (fn [id]
@@ -330,7 +451,13 @@
                         (protocol/success :respond
                                           {:answered ((:respond! registry) command)})))
 
-   :set-model (setting-handler client :set-model! :model)
+   :set-model (fn [command]
+                (setting! client command :set-model-by-id!
+                          [(:provider command) (:model-id command)]))
+   :switch-model (fn [command]
+                   (setting! client command :switch-model-by-id!
+                             [(:provider command) (:model-id command)
+                              (:thinking-level command)]))
    :cycle-model (fn [command] (cycle-model! client command))
    :set-thinking-level (setting-handler client :set-thinking-level! :level)
    :cycle-thinking-level (fn [command]
@@ -338,6 +465,27 @@
    :set-config (setting-handler client :set-config! :config)
    :set-scoped-models (setting-handler client :set-scoped-models! :models)
    :set-run-options (setting-handler client :set-run-options! :options)
+   :set-auto-compact (fn [command]
+                       (setting! client command :set-auto-compaction!
+                                 [(:enabled command)]))
+   :set-compactor (setting-handler client :set-compactor! :compactor)
+   :set-steering-mode (setting-handler client :set-steering-mode! :mode)
+   :set-follow-up-mode (setting-handler client :set-follow-up-mode! :mode)
+   :set-block-images (setting-handler client :set-block-images! :blocked?)
+   :set-http-idle-timeout (setting-handler client :set-http-idle-timeout-ms! :ms)
+   :set-http-total-timeout (setting-handler client :set-http-total-timeout-ms! :ms)
+   :refresh-loop-stages (fn [command]
+                          (setting! client command :refresh-loop-stages! []))
+   :apply-run-tools (setting-handler client :apply-run-tools! :entries)
+   :clear-queues (fn [command]
+                   (setting! client command :clear-queues! []))
+   :queue-compaction-message (fn [command]
+                               (setting! client command :queue-compaction-message!
+                                         [(:message command) (:mode command)]))
+   :abort-compaction (fn [command]
+                       (setting! client command :abort-compaction! []))
+   :clear-compaction-queue (fn [command]
+                             (setting! client command :clear-compaction-queue! []))
    :set-session-name (setting-handler client :set-session-name! :name)
    :new-session (fn [command] (move! client command :new-session! []))
    :fork (fn [command] (move! client command :fork! [(:entry-id command)]))
@@ -367,7 +515,8 @@
                       :registry registry
                       :session nil
                       :records []
-                      :listeners {}})
+                      :listeners {}
+                      :branch-summaries {}})
         handlers (command-handlers client registry)]
     {:id (:id @client)
      :send! (fn [command] (send! client handlers command))

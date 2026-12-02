@@ -567,11 +567,15 @@
                               [op (fn [& args] (apply f engine args))]))
                        {;; settings
                         :set-model! runtime/set-model!
+                        :set-model-by-id! runtime/set-model-by-id!
+                        :switch-model! runtime/switch-model!
+                        :switch-model-by-id! runtime/switch-model-by-id!
                         :cycle-model! runtime/cycle-model!
                         :set-thinking-level! runtime/set-thinking-level!
                         :cycle-thinking-level! runtime/cycle-thinking-level!
                         :set-scoped-models! runtime/set-scoped-models!
                         :set-auto-compaction! runtime/set-auto-compact!
+                        :set-compactor! runtime/set-compactor!
                         :set-steering-mode! runtime/set-steering-mode!
                         :set-follow-up-mode! runtime/set-follow-up-mode!
                         :set-block-images! runtime/set-block-images!
@@ -581,6 +585,12 @@
                         :set-http-idle-timeout-ms! runtime/set-http-idle-timeout-ms!
                         :set-http-total-timeout-ms! runtime/set-http-total-timeout-ms!
                         :clear-queues! runtime/clear-queues!
+                        :refresh-loop-stages! runtime/refresh-loop-stages!
+                        :apply-run-tools! runtime/apply-run-tools!
+                        :refresh-resources! runtime/refresh-resources!
+                        :add-context-message! runtime/add-context-message!
+                        :add-bash-result! runtime/add-bash-result!
+                        :branch-summary! runtime/generate-branch-summary
                         ;; the manual compaction queue: a request while a prompt
                         ;; runs is deferred to the settle (the state's :on-event
                         ;; drains it), a disposal drops what is queued

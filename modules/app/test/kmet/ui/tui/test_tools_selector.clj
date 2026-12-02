@@ -2,7 +2,7 @@
   (:require [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
             [kmet.app.config :as cfg]
-            [kmet.app.session.runtime :as runtime]
+            [kmet.ui.client :as ui-client]
             [kmet.tui.core :as core]
             [kmet.ui.tui.dock :as dock]
             [kmet.ui.tui.tools-selector :as sut]))
@@ -28,11 +28,11 @@
         focused (atom nil)
         calls (atom [])
         writes (atom [])]
-    (with-redefs [runtime/tool-table
-                  (fn [_] {"read" {:name "read" :description "Read a file"}
-                           "bash" {:name "bash" :description "Run a command"}})
-                  runtime/enabled-tool-names (fn [_] #{"read"})
-                  runtime/set-active-tools! (fn [_ names] (swap! calls conj names))
+    (with-redefs [ui-client/tools-view
+                  (fn [_] {:table {"read" {:name "read" :description "Read a file"}
+                                   "bash" {:name "bash" :description "Run a command"}}
+                           :enabled #{"read"}})
+                  ui-client/set-active-tools! (fn [_ names] (swap! calls conj names))
                   cfg/save-setting! (fn [& args] (swap! writes conj args))
                   cfg/save-project-setting! (fn [& args] (swap! writes conj args))
                   core/tui-set-focus (fn [_ component] (reset! focused component))
@@ -63,9 +63,9 @@
     (let [cs {:engine ::engine :dock-stack (atom []) :tui nil}
           focused (atom nil)
           long-desc "line one\nline two\nline three\nline four\nline five"]
-      (with-redefs [runtime/tool-table
-                    (fn [_] {"bash" {:name "bash" :description long-desc}})
-                    runtime/enabled-tool-names (fn [_] #{"bash"})
+      (with-redefs [ui-client/tools-view
+                    (fn [_] {:table {"bash" {:name "bash" :description long-desc}}
+                             :enabled #{"bash"}})
                     core/tui-set-focus (fn [_ component] (reset! focused component))
                     core/tui-request-render (fn [_])]
         (sut/show-tools-selector cs)

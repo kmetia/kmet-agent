@@ -40,8 +40,8 @@
    touching the resources selection."
   [cs]
   (let [engine (:engine cs)
-        table (or (runtime/tool-table engine) {})
-        enabled-atom (atom (or (runtime/enabled-tool-names engine) #{}))
+        {:keys [table enabled]} (runtime/tools-view engine)
+        enabled-atom (atom enabled)
         frame-atom (atom nil)
         close! (fn [] (dock/close-atom! cs frame-atom))
         sl-ref (engine/ref)

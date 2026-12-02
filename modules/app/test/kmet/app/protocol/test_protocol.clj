@@ -9,7 +9,8 @@
             [kmet.app.protocol :as protocol]
             [kmet.app.protocol.test-support :as fake]
             [kmet.app.ui-port :as ui-port]
-            [kmet.app.wire :as wire]))
+            [kmet.app.wire :as wire]
+            [kmet.ai.models :as models]))
 
 (deftest test-every-command-is-edn
   (doseq [type (into (rpc/command-types)
@@ -34,6 +35,10 @@
                   :outcome :completed}
                  (wire/wire-event {:type :error
                                    :message (ex-info "boom" {})})
+                 (wire/wire-event {:type :model-select
+                                   :model (models/map->Model {:id "m"
+                                                              :provider :p})
+                                   :previous-model nil})
                  (protocol/ui-request {:method :notify :message "hi"} "ui-1")]]
     (doseq [record records]
       (is (= record (edn/read-string (pr-str record)))

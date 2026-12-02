@@ -84,11 +84,14 @@
    same call shape: `(op handle & args)` dispatches to the handle's fn. Listed
    once, because two lists (validate, dispatch) that must agree is the drift a
    registry exists to prevent."
-  [:set-model! :cycle-model! :set-thinking-level! :cycle-thinking-level!
-   :set-scoped-models! :set-auto-compaction! :set-steering-mode!
-   :set-follow-up-mode! :set-block-images! :set-system-prompt!
-   :set-config! :set-run-options!
+  [:set-model! :set-model-by-id! :switch-model! :switch-model-by-id!
+   :cycle-model! :set-thinking-level!
+   :cycle-thinking-level! :set-scoped-models! :set-auto-compaction!
+   :set-compactor! :set-steering-mode! :set-follow-up-mode!
+   :set-block-images! :set-system-prompt! :set-config! :set-run-options!
    :set-http-idle-timeout-ms! :set-http-total-timeout-ms! :clear-queues!
+   :refresh-loop-stages! :apply-run-tools! :refresh-resources!
+   :add-context-message! :add-bash-result! :branch-summary!
    :request-compaction! :abort-compaction! :queue-compaction-message!
    :clear-compaction-queue!])
 

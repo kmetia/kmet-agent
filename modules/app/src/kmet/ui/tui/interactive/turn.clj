@@ -198,7 +198,7 @@
                         ;; relative paths in extension bash/tool calls resolve
                         ;; against the runtime cwd, as in an agent run
                         tools-util/*cwd* (state/runtime-cwd cs)]
-                (runtime/emit! (runtime/agent-ctx (:engine cs))
+                (runtime/emit! (:engine cs)
                                {:type :user-bash
                                 :command command
                                 :exclude-from-context? exclude-from-context?
@@ -351,7 +351,9 @@
    last entry is an unanswered user message or a dangling tool result the
    model must pick up)."
   [cs & [message]]
-  ((:send! (:engine cs)) message {:target :next-turn}))
+  (if message
+    (runtime/send-next-turn! (:engine cs) message)
+    (runtime/continue-run! (:engine cs))))
 
 (defn- submit-through-runtime!
   "Send TEXT through the runtime's submission chain (input hooks, skill/
@@ -364,7 +366,7 @@
    keyword (:handled | :started | :steered | :compaction-queued)."
   [cs text opts]
   (let [{:keys [action] submitted-text :text}
-        ((:submit! (:engine cs)) text opts)]
+        (runtime/submit! (:engine cs) text opts)]
     (when (not= :handled action)
       (when-not (false? (:history? opts))
         (tui/editor-add-to-history! @(:current-editor-atom cs) (or submitted-text text)))
@@ -381,7 +383,7 @@
    message queued during compaction stays invisible until the next
    queue/message event)."
   [cs text mode]
-  ((:queue-compaction-message! (:engine cs)) text mode)
+  (runtime/queue-compaction-message! (:engine cs) text mode)
   (status/update-pending-messages! cs))
 
 (defn interactive-command-ui
@@ -490,8 +492,8 @@
     ;; → extension commands execute immediately via prompt(), everything
     ;; else queues as followUp).
     (runtime/compacting? (:engine cs))
-    (if (runtime/extension-command? text)
-      (do (runtime/execute-extension-command! text) :executed)
+    (if (runtime/extension-command? (:engine cs) text)
+      (do (runtime/execute-extension-command! (:engine cs) text) :executed)
       (do (queue-compaction-message! cs text :follow-up) :compaction))
 
     (runtime/turn-running? (:engine cs))
@@ -499,7 +501,7 @@
     ;; settles). Not added to the chat here — like steering, it appears
     ;; as a user message when the loop consumes it (:message-start,
     ;; pi: message_start → addMessageToChat).
-    (do ((:send! (:engine cs)) text {:target :next-turn})
+    (do (runtime/send-next-turn! (:engine cs) text)
         (status/update-pending-messages! cs)
         :queued)
 
@@ -534,7 +536,7 @@
             queued-text (str/join "\n\n" all)
             combined (str/join "\n\n" (remove str/blank? [queued-text current]))]
         (runtime/clear-queues! (:engine cs))
-        ((:clear-compaction-queue! (:engine cs)))
+        (runtime/clear-compaction-queue! (:engine cs))
         (tui/editor-set-text! ed combined)
         (status/update-pending-messages! cs)))
     (count all)))
@@ -568,7 +570,7 @@
       ;; clears the indicator and reports the cancellation.
       (do
         (debug/log "compaction cancelled by user")
-        ((:abort-compaction! engine)))
+        (runtime/abort-compaction! engine))
       (do
         (when (state/cancel-bash! cs)
           (debug/log "bash command cancelled by user")
@@ -585,7 +587,7 @@
             ;; cancel before the status teardown: the runtime drops the turn
             ;; flag, so a background revive racing the teardown sees the turn
             ;; over (see on-agent-done)
-            ((:cancel! (:engine cs)) nil)
+            (runtime/abort! (:engine cs))
             (status/stop-anim-timer! cs)
             (status/clear-status-indicator! cs)
             ;; Remove empty streaming placeholder if present — by identity, so

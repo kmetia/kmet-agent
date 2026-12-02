@@ -36,11 +36,22 @@
    with the TUI's protocol coverage; `session-commands` stays the smaller set
    the session-server skeleton pins."
   #{:list-sessions :create-session :load-session :resolve-session :attach
-    :detach :prompt :steer :follow-up :abort :get-state :get-entries
-    :get-commands :get-tools :get-resources :set-resource :set-active-tools
-    :respond :set-model :cycle-model :set-thinking-level
+    :detach :prompt :steer :follow-up :abort :continue :send
+    :extension-command? :execute-extension-command :emit-event
+    :emit-session-start :get-state :get-live-state :get-system-prompt
+    :get-entries :get-session :set-entry-label :get-active-tools
+    :get-commands :get-tools
+    :get-resources :set-resource :set-active-tools :add-context-message
+    :add-bash-result
+    :respond :set-model :switch-model :cycle-model :set-thinking-level
     :cycle-thinking-level :set-config :set-scoped-models :set-run-options
-    :set-session-name :new-session :fork :switch-session :compact :get-tree})
+    :set-auto-compact :set-compactor :set-steering-mode :set-follow-up-mode
+    :set-block-images :set-http-idle-timeout :set-http-total-timeout
+    :refresh-loop-stages :apply-run-tools :refresh-resources
+    :branch-summary :abort-branch-summary
+    :clear-queues :queue-compaction-message :abort-compaction
+    :clear-compaction-queue :set-session-name :new-session :fork
+    :switch-session :compact :get-tree})
 
 (defn success
   "A success response carrying DATA as its `:data` payload; nil DATA omits the

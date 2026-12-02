@@ -642,7 +642,7 @@
         ;; pi: session.reload → emitSessionShutdownEvent(reason reload)
         ;; BEFORE the runner is torn down, so extensions can persist
         ;; state; then extension shutdown/start
-              _ (runtime/emit! (runtime/agent-ctx (:engine cs))
+              _ (runtime/emit! (:engine cs)
                                {:type :session-shutdown :reason :reload})
               _ (extensions/ui-reset!)
               ;; extensions are plugin rows: reload the ones the composition
@@ -655,6 +655,7 @@
               _ (skills/clear-skills!)
               _ (prompts/clear-prompt-templates!)
               _ (packages/load-resources!)
+              _ (runtime/reset-resources! (:engine cs))
               ;; pi: _rebuildSystemPrompt with new sources — the prompt is
               ;; built over the CURRENTLY active tool set (pi:
               ;; getActiveToolNames), so a pre-reload set-active-tools
@@ -714,7 +715,7 @@
           ;; Runs on a future — handlers may block on dialog promises, which
           ;; must never happen on the input thread.
           (future
-            (try (runtime/emit! (runtime/agent-ctx (:engine cs))
+            (try (runtime/emit! (:engine cs)
                                 {:type :session-start :reason :reload})
                  ;; pi: resources_discover fires after session_start (reason
                  ;; reload) — extensions contribute skill/prompt/theme paths

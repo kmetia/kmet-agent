@@ -545,7 +545,7 @@
                                         ;; entirely (restoreQueuedMessagesToEditor
                                         ;; {abort:true})
                                                (turn/restore-queued-messages! cs)
-                                               ((:cancel! (:engine cs)) nil)))
+                                               (runtime/abort! (:engine cs))))
                                     :shutdown (fn [] (tui/tui-stop t))
                                     :get-context-usage (fn []
                                                   ;; pi: null without an
@@ -744,7 +744,7 @@
     ;; session is re-installed after every move it makes
     ;; (`session-admin/install-live-session!`).
     (extensions/install-front-end! surface)
-    (extensions/install-session! (runtime/session (:engine cs)))
+    (extensions/install-session! (runtime/live-session (:engine cs)))
     (extensions/install-context-sink! context-sink)
     (extensions/install-entry-sink! entry-sink)
     (when-let [front-end (:front-end (:engine cs))]

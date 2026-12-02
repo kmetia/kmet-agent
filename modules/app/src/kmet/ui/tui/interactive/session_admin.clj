@@ -355,7 +355,7 @@
    re-installs after each move: an extension command handler runs outside a run
    and must act on the session the user just switched to. Returns nil."
   [cs]
-  (let [sess (runtime/session (:engine cs))
+  (let [sess (runtime/live-session (:engine cs))
         registry (:session-registry cs)
         conn (:client-conn cs)
         session-id (:session-id cs)
@@ -370,6 +370,8 @@
           (reset! session-id new-id))
         (when conn
           (runtime/send! conn {:type :attach :session new-id :since 0})))
+      (runtime/invalidate-state! (:engine cs))
+      (runtime/reset-session! (:engine cs))
       (finally
         (extensions/install-session! sess)))))
 
@@ -512,7 +514,7 @@
                  ;; cancel; the copy is still pending there, so a cancelled
                  ;; import leaves no trace
                  (if (:cancel (runtime/emit!
-                               (runtime/agent-ctx (:engine cs))
+                               (:engine cs)
                                {:type :session-before-switch
                                 :reason :resume
                                 :target-session-file (:path plan)}))
@@ -550,7 +552,7 @@
    SUMMARY-RESULT is nil or {:summary str :usage usage-map} (the usage of
    the summarization call, recorded on the branch-summary entry — pi:
    BranchSummaryEntry.usage)."
-  [cs sess old-leaf target-leaf summary-result user-msg-text from-extension? label]
+  [cs _sess old-leaf target-leaf summary-result user-msg-text from-extension? label]
   (try
     ;; the runtime owns the branch, the context rebuild, the compaction
     ;; queue drop and the :session-tree event
@@ -561,7 +563,7 @@
       :label label
       :from-extension? from-extension?})
     (install-live-session! cs)
-    (replay-branch! cs sess)
+    (replay-branch! cs (runtime/session (:engine cs)))
     ;; pi: restore the user message only when the editor is empty — a draft
     ;; the user is composing is not clobbered by navigation
     (when (and user-msg-text
@@ -677,7 +679,7 @@
               :custom-instructions custom-instructions
               :replace-instructions (boolean replace-instructions?)
               :label label}
-        ext-result (runtime/emit! (runtime/agent-ctx (:engine cs))
+        ext-result (runtime/emit! (:engine cs)
                                   {:type :session-before-tree
                                    :preparation prep
                                    :signal abort-atom})

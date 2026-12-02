@@ -409,7 +409,10 @@
           (t/is (= "s1" @ensured))
           (t/is (= "agent-1" (:id engine)))
           (t/is (some? client-conn))
-          (t/is (= [{:type :attach :session "s1" :since 0}] @attached)))))))
+          (t/is (= [{:type :attach :session "s1" :since 0}] @attached))
+          (t/is (identical? client-conn (:tui-client engine)))
+          (t/is (some? (:tui-state engine)))
+          (t/is (some? (:tui-session engine))))))))
 
 (deftest test-a-composition-without-a-registry-keeps-the-direct-agent-path
   (let [created (atom nil)

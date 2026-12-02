@@ -63,10 +63,51 @@
               :has-queued-messages? (runtime/has-queued-messages? handle)
               :compaction-queued (runtime/compaction-queued handle)
               :system-prompt (runtime/system-prompt handle)
+              :shell (runtime/shell handle)
               :enabled-tool-names (vec (sort (or (runtime/enabled-tool-names handle) #{})))
               :active-tools (mapv #(select-keys % [:name :description])
                                   (runtime/active-tools handle))}
              {:config (:config create-opts)}))))
+
+(defn session-view
+  "SESSION as EDN for a client: its summary, header, entries after SINCE
+   and the total entry count. Entries are the append-only log, so a client
+   refetches only the suffix after an entry event."
+  ([session] (session-view session 0))
+  ([session since]
+   (let [entries @(:entries session)
+         n (min (max 0 (or since 0)) (count entries))]
+     {:session (session-info session)
+      :header (:header session)
+      :entries (subvec entries n)
+      :leaf-id @(:leaf-id session)
+      :count (count entries)})))
+
+(defn active-tools-view
+  "The active tools' prompt-facing fields. The executable Tool records stay on
+   the engine; the prompt only reads names, snippets and guidelines."
+  [handle]
+  (mapv #(select-keys % [:name :prompt-snippet :prompt-guidelines])
+        (runtime/active-tools handle)))
+
+(defn live-state
+  "The run's live fields a front end polls separately from the stable session
+   state: the turn/compaction flags, queues, cancel signal and prompt. A nil
+   HANDLE is an idle session with no live agent."
+  [handle]
+  (if-not handle
+    {:turn-running? false
+     :compacting? false
+     :queues {:steering [] :follow-up []}
+     :compaction-queued []
+     :has-queued-messages? false
+     :cancel-signal false}
+    {:turn-running? (runtime/turn-running? handle)
+     :compacting? (runtime/compacting? handle)
+     :queues (runtime/queues handle)
+     :compaction-queued (runtime/compaction-queued handle)
+     :has-queued-messages? (runtime/has-queued-messages? handle)
+     :cancel-signal (runtime/cancel-signal handle)}))
 
 (defn- command-view
   "One command in the shape a client builds a palette from: the source, and

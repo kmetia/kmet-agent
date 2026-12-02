@@ -73,7 +73,7 @@
          ;; child ctx), it does not wait for a run
          (let [running? (runtime/turn-running? engine)]
            (when (or running? (runtime/compacting? engine))
-             ((:cancel! engine) nil))
+             (runtime/abort! engine))
            ;; the run releases the turn flag when it settles, so this waits on
            ;; its future rather than on the flag
            (when running?
@@ -425,7 +425,7 @@
                  (recur)))
             ;; skipped entirely when the TUI already stopped (immediate quit)
              (when @(:running? (:tui cs))
-               (runtime/emit! (runtime/agent-ctx (:engine cs))
+               (runtime/emit! (:engine cs)
                               {:type :session-start
                                :reason (cond (:resume opts) :resume
                                              (:continue opts) :continue

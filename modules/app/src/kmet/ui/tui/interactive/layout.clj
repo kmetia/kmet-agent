@@ -566,6 +566,15 @@
    this handler."
   [deps]
   (fn [evt]
+    ;; invalidate before any branch reads the new state: :model-select has no
+    ;; :level, so on-model-change reads the thinking the switch just set
+    (when-let [cs @(:cs-ref deps)]
+      (when (runtime/state-record? evt)
+        (runtime/invalidate-state! (:engine cs)))
+      (when (runtime/session-record? evt)
+        (runtime/invalidate-session! (:engine cs)))
+      (when (= :resources-change (:type evt))
+        (runtime/reset-resources! (:engine cs))))
     (case (:type evt)
       (:tool-execution-start :tool-execution-prepared :tool-execution-update
                              :tool-execution-end)
@@ -718,7 +727,9 @@
   "Adopt SESSION in the composition's session registry, ensure its live agent
    and attach the client when one is mounted. A composition with no registry
    keeps the direct `:agents/create!` path. Returns the pieces the layout
-   carries: `:agents`, `:registry`, `:engine` and `:client-conn`."
+   carries: `:agents`, `:registry`, `:engine` and `:client-conn`; with a
+   client, the engine handle carries `:tui-client`/`:tui-state` for the
+   protocol reads and settings."
   [ctx session config opts]
   (let [agents (or (srce/get ctx :agents)
                    (throw (ex-info "the TUI needs an :agents service on its ctx: mount a loop driver (`:agentLoop`)"
@@ -728,15 +739,20 @@
         registry (srce/get ctx :sessionRegistry)
         client (srce/get ctx :client)
         _ (when registry ((:adopt! registry) session agent-opts))
-        engine (if registry
-                 ((:ensure! registry) (:id session))
-                 ((:create! agents) ctx agent-opts))
         client-conn (when (and registry client)
                       (let [conn (runtime/connect! client)]
                         (runtime/send! conn {:type :attach
                                              :session (:id session)
                                              :since 0})
-                        conn))]
+                        conn))
+        state-view (when client-conn (atom nil))
+        engine (cond-> (if registry
+                         ((:ensure! registry) (:id session))
+                         ((:create! agents) ctx agent-opts))
+                 state-view (assoc :tui-client client-conn
+                                   :tui-state state-view
+                                   :tui-session (atom nil)
+                                   :tui-resources (atom nil)))]
     {:agents agents :registry registry :engine engine :client-conn client-conn}))
 
 (defn build-layout

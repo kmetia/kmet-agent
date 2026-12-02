@@ -1552,3 +1552,22 @@
       (handler {:type :status :status :executing :tool-calls []})
       (is (= "F Working" (text)))
       (finally (status/stop-anim-timer! cs)))))
+
+(deftest agent-event-handler-invalidates-the-state-before-the-event
+  (let [cache (atom {:thinking-level :old})
+        session-cache (atom {:record {} :dirty? false})
+        h ((var layout/make-agent-event-handler)
+           {:chat-history (chat-history/make-chat-history :tool-fn (tu/tool-fn))
+            :tui {:render-requested? (atom false)}
+            :cs-ref (atom {:engine {:tui-state cache
+                                    :tui-session session-cache}})
+            :pending-tool-comps (atom {})})]
+    (h {:type :stream-gap :dropped 1})
+    (is (nil? @cache) "a state record drops the cached view before dispatch")
+    (reset! cache {:thinking-level :old})
+    (h {:type :outside-the-vocabulary})
+    (is (= {:thinking-level :old} @cache)
+        "a non-state record leaves the view alone")
+    (h {:type :session-info-changed})
+    (is (true? (:dirty? @session-cache))
+        "a session-entry record marks the session cache stale")))
