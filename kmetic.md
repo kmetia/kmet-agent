@@ -1,341 +1,243 @@
-# kmetic — design record
+# kmetic — architecture change record
 
-**Status:** design record for a second, smaller, opinionated agent built on the
-same kernel as kmet. Not implemented. This file records the decisions made so
-far and the questions still open; it is not a task list for this repository.
+**Status:** codename for a set of architecture changes to kmet. It is not a
+product, repository, namespace or fork. Everything lands in this repository;
+there is no `kmetic.*` namespace and no second app. The name is retired once
+the changes land.
 
-The one-line version: **a server-first agent whose only model-facing tool is
-`eval`, whose extensions are trusted plugin rows, and whose engine is a fork of
-kmet's, not a dependency on kmet's app.**
+**Supersedes:** the earlier fork proposal in this file — a second, smaller
+agent with one eval tool, no loader, a copied engine and a new repository.
+That proposal is rejected. This file now records the evolution of kmet.
 
 ## 1. Position
 
-| | kmet | kmetic |
+The changes are:
+
+- keep the existing tools and their model-facing schemas;
+- keep the loader and the extension install protocol;
+- give extensions full access to app Clojure namespaces;
+- make `kmet.plugin` the recommended authoring ABI, not an enforced boundary;
+- make the session the durable unit and the agent the live unit;
+- let many clients attach to one session;
+- decouple the UI at the protocol level, in process first and remotely later;
+- make the agent loop an explicit state machine owned by one row;
+- keep one mount and lifecycle model: everything is a plugin.
+
+| | current | target |
 |---|---|---|
-| Front end | TUI first, in process | server first; TUI, web and GUI are clients |
-| Model surface | many tool rows | one tool: `eval` |
-| Extensions | SCI-isolated extension host, ABI, manifests | plain plugins (srce rows), no sandbox |
-| Composition | profiles/bundles/patches, generated catalog | one row vector + bundle vectors |
-| Theming | theme registry | none; fixed styling |
-| Process model | TUI process, RPC/server are modes | one daemon; every front end attaches; many sessions across directories |
+| Product | one kmet app | one kmet app; kmetic is a codename |
+| Front end | TUI first, in process | engine and session server first; TUI is a client, in process initially |
+| Model surface | tool rows | unchanged: tool rows |
+| Extensions | loader contexts with an allowed-namespace gate | loader contexts with full app access; recommended `kmet.plugin` |
+| Composition | profiles, bundles, patches, catalog | unchanged |
+| Client boundary | direct service calls | EDN protocol; in-process transport first |
 
-kmetic is not a kmet profile. The ownership model, the protocol and the tool
-surface differ enough that a profile would fight the app.
+The one-line version: **kmet grows a session-owned server and a
+protocol-decoupled client, keeps its tools and extension install protocol, and
+treats extensions as trusted plugins with a recommended ABI.**
 
-## 2. Shape
+## 2. Fixed points
 
-- **The server is the engine and a multi-workspace daemon.** One process owns a
-  session registry, agents, jobs and plugins. Sessions live in different
-  directories; the server is not tied to its startup cwd. Clients (TUI, web,
-  GUI) speak one wire protocol and may attach to several sessions at once.
-- **A session is the durable log; an agent is the live run.** One agent per
-  session, **N attached clients**. The server serves many sessions concurrently;
-  a session carries an agent only while it is live, and agents are created
-  lazily. This is the deliberate departure from kmet's one-agent-per-connection
-  server.
-- **Three scopes, never confused:**
-  - *process* — plugins, providers and credentials (one principal), the session
-    index, process-wide defaults;
-  - *session* — cwd, settings overlay, model, log, eval environment, jobs,
-    subagents, approvals and the agent;
-  - *connection* — the client id, its subscription set and UI state.
-- **One model-facing tool: `eval`.** The verb table, not a tool schema, is the
-  model's API.
-- **Everything above the kernel is a plugin row.** The process entry, the
-  plugin resolver/composer, the srce kernel and the shared whole-project
-  libraries are the fixed point; the session store, agents, loop, eval, MCP,
-  verbs, modes and transports are rows. The
-  built-ins are the **default bundle**: the same row shape, resolver, mount,
-  lifecycle, config and guard as a third-party bundle, with no `:builtin?` flag
-  or separate table.
-- **MCP is a bundled plugin**, not a special extension: a row providing the
-  `:mcp` service, with its tools exposed as eval sources/verbs.
-- **Subagents and background tasks are eval verb families**, not tools.
+- The srce kernel: one ctx tree, services by key, `inject`, fibers, effects and
+  declared event modes.
+- `host`, `net`, `ai`, `mcp`, `tui`, `tk`, `loader` and `sklop` remain whole
+  projects. No copies, no subdirectory coordinates, no second implementation.
+- Tools, profiles, bundles, patches, the generated catalog and the extension
+  install, discovery and hot-reload path remain.
+- The model-code eval sandbox remains. Extension trust is a separate decision;
+  do not weaken the sandbox because extensions are trusted.
+- One app and one entry. The architecture changes land in `kmet.app.*`,
+  `kmet.ui.*` and the existing modules.
 
-## 3. Non-goals
+## 3. Loader and extension access
 
-- No extension host, per-extension SCI context, capability map, `extension.edn`,
-  allowed-namespace ABI, or `kmet.loader` dependency. Extensions are plugin
-  bundles.
-- No theme system. No keybinding-manager abstraction beyond the TUI's needs.
-- No kmet profiles/bundles/patches or generated catalog in v1. A plugin bundle
-  is a vector of rows; composition is that vector.
-- No remote bind before process-level isolation. Loopback plus a token first.
-- No multi-user principals in v1.
-- No second registry beside srce services. No row flag or service key without a
-  reader.
-- No copying of `kmet.host.*` / `kmet.net.*`, `kmet.mcp.*`, `kmet.ai.*`,
-  `kmet.srce.*`, `kmet.tui.*` or `kmet.tk.*`; depend on the whole projects.
-- No reuse of `kmet.ui.*`; its TUI is bound to in-process app services.
+**Decision:** the loader remains the artifact, dependency and hot-reload layer.
+It is not a security boundary. Extensions have full access to app Clojure
+namespaces.
 
-## 4. Dependency posture
+- Every `kmet.*` namespace is reachable by reference from an extension. The
+  extension host does not install an allow-list or a deny-list.
+- The install protocol stays: manifests, artifact discovery, per-extension
+  `deps.edn`, loader selection, `:ext/<id>` rows and hot reload. Only the
+  access policy changes.
+- The host resolves a `kmet.*` require on demand through a dynamic delegate that
+  shares the host namespace's vars by reference, so vars, protocols and records
+  keep their identity. Do not pre-enumerate app namespaces: a fixed share list
+  is a whitelist under another name.
+- Share namespace interns, not only public vars. Clojure privacy is not a
+  security boundary; `defn-` is not a gate.
+- The scope is app Clojure namespaces. Java classes, third-party libraries and
+  host interop stay on the loader's existing path. This is not native host
+  equivalence.
+- Each extension still gets its own loader context: its namespaces, `deps.edn`
+  artifacts and jars are extension-owned and released on unload. Host
+  namespaces are shared, not copied and not released.
+- The policy is the same on the SCI and Jolt backends. One trusted-access test
+  requires an app internal and calls it on every supported backend.
+- The loader project keeps `allow` and `deny` for other consumers. The kmet
+  extension host uses neither.
 
-A repository is the unit tools.deps resolves. kmetic can reference **whole
-projects only**, never a module inside the kmet repo (a subdirectory coordinate
-would couple kmetic to kmet's history; do not use it).
+Consequences:
 
-### Depend on (whole projects)
+- An extension may require `kmet.app.*`, `kmet.ui.*`, the extension host and any
+  other app namespace.
+- The dependency direction is one-way: app code does not require extension
+  namespaces.
+- There is no source guard, namespace blacklist or capability map. Installing
+  an extension is trusting it.
 
-| project | role |
-|---|---|
-| `kmet/srce` | the ctx kernel: services, inject, fibers, effects, events |
-| `kmet/host` | files, processes, EDN store, concurrency |
-| `kmet/net` | HTTP, JSON, SSE, JSON-RPC, OAuth, JWT |
-| `kmet/ai` | providers, auth, models, message and usage contracts |
-| `kmet/mcp` | MCP client, auth and transports, used by the bundled `:mcp` plugin |
-| `kmet/tui` | TUI components/renderer, used by the TUI client |
-| `kmet/tk` | Tk backend, used by the GUI client |
+## 4. Recommended ABI: `kmet.plugin`
 
-`kmet/loader` is not a dependency: there are no SCI extension contexts and no
-hot-loaded artifacts. Eval uses SCI directly.
+**Decision:** `kmet.plugin` is the recommended authoring surface. It is not
+enforced, not a stability gate and not a second extension mechanism.
 
-### Fork (copy) the engine
+It documents and wraps the stable authoring path:
 
-The engine is copied from a recorded kmet SHA and renamed to `kmetic.*`. It is a
-fork, not a dependency. The engine is packaged as bundled plugins, not as a
-privileged core: each copied subsystem becomes a row in the default bundle and
-mounts through the same composer as a future extension.
+- the plugin and bundle shape, including `:rows` and their ownership;
+- service keys and protocols, including `provide!` with an ancestor scope;
+- the public event vocabulary and subscription helpers;
+- tool, command, skill, prompt and hook registration;
+- eval sources and verbs;
+- UI data records, not widget code.
 
-- `events.clj`, `wire.clj`, `agents.clj` — event vocabulary and live handles.
-- `session/*` — log, store, listing, context, tree, stats; add `:seq` and a
-  format version.
-- `loop/*` and `loop.clj` — message, state, completion, driver, stages; collapse
-  tool execution to the one eval tool.
-- `eval.clj` + `eval/*` and `tools/{script.cljc,bash_executor.clj,bash_output.clj}`
-  — the sandbox, verbs and output ring. **Trim the surface**: no full
-  sources/libraries/persistence/patch stack in v1.
-- `sandbox.clj`, `llm.clj`, `model_resolver.clj`, `retry.clj`, `loop_guard.clj`.
-- `system_prompt.clj`/`prompts.clj` — trimmed to the resources kmetic actually
-  ships.
-- `compaction/*` — keep the queue/stage. Choose `vcc` or a smaller
-  summarizer before copying; `vcc.clj` alone is 1.9k.
-- `modes/rpc.clj` — reuse the EDN line transport discipline, not the command
-  set; the protocol is new.
+Rules:
 
-Do **not** copy `kmet.app.extensions.*` (~4.7k source, ~3.6k tests),
-`kmet.extension` (559), profiles/presets/catalog, `config_schema` or the world
-loader.
+- Internals are available; the ABI is the stable path, not the only path.
+- In-repo extensions migrate to `kmet.plugin` where it is useful. A bundled
+  extension may use internals; it does not get an enforcement exemption because
+  there is no enforcement.
+- A demo or conformance extension uses only `kmet.plugin` to prove the surface
+  exists. It is not a gate for third-party extensions.
+- `kmet.plugin` is the one documented authoring namespace. The old
+  `kmet.extension` public facade is retired in the same change; the runtime
+  namespaces under `kmet.app.extensions.*` remain implementation. Pre-1.0,
+  in-repo extensions move with it.
+- Pre-1.0, the recommended ABI may break. In-repo consumers move in the same
+  change. Internals may break without notice.
 
-### Extractions (done)
+## 5. Trust and lifecycle
 
-The whole-project extraction has landed in kmet: `kmet.host` and `kmet.net`
-are separate projects over the kernel, `kmet.ai` sits on them, and `kmet.mcp`
-and `kmet.sklop` moved as well. kmet now pins each of them by revision; only
-`kmet/app` remains a module in the kmet repository.
+Installing or shipping an extension is executing trusted code.
 
-Start kmetic against those revisions; dev uses sibling `../host`, `../net` and
-`../ai` checkouts. The extraction updated root `deps.edn` pins and `:dev`
-roots, `bb.edn` paths, `modules.edn`, the five extension `bb.edn` files,
-`:jolt/build :embed`, and `tasks/kmet/tasks/build.cljc`'s
-`external-src-markers` (a missing marker makes `bb dist` ship a binary that
-cannot resolve the library). Keep those checks when kmetic pins the projects.
+- There is no extension sandbox. An extension can block the writer thread,
+  mutate globals, leak threads or kill the process.
+- Recommended author rules, not enforced checks: do not call `System/exit`; do
+  not block the server writer; use `kmet.host.concurrent/spawn` for background
+  work; bind `*out*` and `*err*` away from a protocol stream around plugin load
+  and mount; put diagnostics on stderr.
+- Unload unwinds everything registered through the extension's fiber and
+  effects: rows, services, registrations, listeners and resources. It cannot
+  undo arbitrary host mutations, unmanaged threads, `alter-var-root`, values
+  placed in global atoms, or rows mounted outside the extension's effects.
+- A `shutdown` and reload are best-effort for such extensions. A restart is the
+  reliable reset.
+- A provider disposer records a service change and the kernel re-evaluates its
+  dependents. Decide and test what a permanent unload does to a required
+  dependent: leave it pending for a reload, or report that a restart is
+  required. Do not leave an unbounded wait.
 
-## 5. Composition and plugins
+## 6. Composition and plugins
 
-### Rows
+**Decision:** the existing composition model stays. There is no second
+registry, no second loader and no builtin-only table.
 
-Composition is a literal vector mounted by a small `mount!` over srce — not
-kmet's profiles/bundles/patches language. A row is:
+- A row names a plugin source and config. Built-ins are rows. An installed
+  extension is an `:ext/<id>` row whose plugin owns the extension's lifetime.
+- An extension remains one lifecycle row. Its plugin may mount child rows or
+  register capabilities through effects. Do not expand an extension into
+  per-capability root rows in v1; that would require bootless catalog metadata
+  and a new ownership model. If a capability needs independent patchability,
+  promote it to a row in a later change.
+- The default bundle and extension rows mount through the same mount and
+  lifecycle. There is no `:builtin?` flag.
+- An extension row may provide an app-wide service from its own subtree with
+  `provide!` and an ancestor target. The provider effect stays on the
+  extension's fiber; siblings see the service. A second provider of the same
+  name is refused; replacement is a composition patch, not a shadow.
+- `everything is a plugin` means one mount and lifecycle model, not that every
+  registration must be a separate row. The extension lifecycle row is a
+  plugin, and its internals use rows, services and effects or the recommended
+  ABI.
 
-```clojure
-{:id :tool/eval                 ; stable, namespaced, the patch surface
- :plugin kmetic.eval/plugin     ; a var: srce plugin {:name ... :apply ...}
- :config {...}}
-```
+## 7. Session, agent and server
 
-The default composition is the default bundle plus installed bundles, mounted
-by the same composer. The entry may choose the default bundle and the required
-row ids; it does not construct feature rows or branch on a row's origin.
+**Decision:** a session is the durable unit; an agent is the live run. The
+engine and its session registry are the server. The TUI is a client even when
+it runs in the same process.
 
-`inject` is the dependency system; row order is not. A child ctx can mount its
-own rows (per-agent plugins), but a child cannot shadow a service an ancestor
-provides — the kernel refuses a second provider on the chain.
+- One session has one durable log and at most one live agent. Many clients may
+  attach to the same session.
+- The server serves many sessions concurrently. Sessions may live in different
+  directories; the server is not tied to its startup cwd.
+- Three scopes stay distinct: process (plugins, providers, credentials, session
+  index), session (cwd, settings overlay, model, log, eval environment, jobs,
+  agent) and connection (client id, attachments, UI state).
+- An agent is created lazily by the first prompt or steer. `attach` replays the
+  log and goes live; it does not create an agent. Idle reaping disposes an idle
+  agent and keeps the log. A run in flight is never reaped. A run continues
+  when every client detaches; the log is authoritative.
+- Every session command names its session and every record for a session
+  carries it. A connection may attach to N sessions. `list-sessions` spans workspaces;
+  `create-session` names a cwd and refuses a directory that does not exist;
+  `detach` drops the subscription without touching the agent.
+- Prompts for one session are serialized; different sessions run concurrently.
+  One agent per session also means one writer: events are emitted from the
+  engine, never from a client.
+- Every record carries a per-session monotonic `:seq`; entries carry stable ids.
+  `attach` with a cursor replays then goes live. Reconnect must be boring.
+- A per-connection queue is bounded. Drop the oldest record and emit
+  `:stream-gap`; replay is authoritative, so a gap is recoverable.
+- Approvals are broadcast to clients attached to that session. The first answer
+  wins and carries the client id. With no attached client the default is deny
+  with a recorded reason; never wait unbounded.
+- A command failure is a response; a run failure is a settled event with an
+  error outcome. Accepted is not completed.
+- Stdout is protocol only when a stream is the transport. Diagnostics go to
+  stderr. The in-process transport follows the same record discipline.
+- Session tree operations are session commands. `attach` replays the active
+  branch; a branch move appends a tree entry and invalidates the prior cursor,
+  so the client reattaches.
+- Keep the append-only EDN session log and the existing session directory
+  layout. Add a format version and `:seq`; no migration machinery. No second
+  store: jobs, subagents and approvals are events.
+- The process cwd is not a session cwd. Files, bash, eval, project settings and
+  context files resolve from the session's `:cwd`. Nothing reads `user.dir` or
+  calls `fs/cwd` as a fallback.
+- Protocol conformance tests drive the server with a fake model and a fake
+  client. Every client, including the in-process TUI client, passes them. Do
+  not let the TUI define the protocol by accident.
 
-### Plugin = row, bundle = distribution
+## 8. Agent loop as a state machine
 
-A plugin is the lifecycle unit; a bundle is a plain vector of rows installed
-under one name. A built-in feature and a future extension are the same kind:
-the former is in the default bundle, the latter in an installed bundle.
+**Decision:** the loop stays one row and one explicit state machine. The
+`:agent-loop` row owns the run and provides the `:agentLoop` service. It is the
+only owner of cancellation, retries, queue drain and settlement. The phases are
+states, not plugin rows.
 
-```clojure
-(ns my.ext
-  (:require [my.ext.mcp :as mcp]
-            [my.ext.verbs :as verbs]))
-
-(defn plugins
-  [{:keys [servers verbs] :as _config}]
-  [{:id :my/mcp   :plugin mcp/plugin   :config {:servers servers}}
-   {:id :my/verbs :plugin verbs/plugin :config {:enabled verbs}}])
-```
-
-- Install names `my.ext/plugins` plus config; the composer expands the bundle.
-  The default bundle is installed the same way from the shipped classpath.
-- There is no separate built-in table and no `:builtin?` flag. The default
-  bundle and a third-party bundle mount through one mount function; only the
-  source location differs.
-- A bundle of one is normal. Make the bundle the contract from day one.
-- Split a bundle when lifetimes differ, config is independently useful, or a
-  row is useful alone.
-- Keep one plugin when the parts share state and are never useful apart. A
-  private back-channel between rows means it was one plugin.
-- Install is atomic (unwind mounted rows on failure); composition is granular
-  afterward (remove/patch one row, bundled or not); boot is tolerant (an
-  inactive row is reported, the server keeps serving). Required rows are boot
-  policy declared by the embedding entry, not a plugin flag.
-- **Plugins extend the interpreter, not the tool schema.** They contribute eval
-  verbs/sources, services, modes, MCP servers and jobs — never a model-facing
-  tool.
-- Plugin UI is data: `:notice`/`:status`/`:custom` protocol events with a
-  generic text/EDN rendering. Clients never load plugin code.
-
-### Trust
-
-There is no plugin sandbox. Shipping or installing a bundle is the trust
-boundary for the default bundle and a future extension alike; execution is not.
-The eval sandbox protects against model-written code, not plugin authors.
-
-Operational rules:
-
-- Bind `*out*`/`*err*` away from the protocol stream around plugin load/mount.
-- Ban `System/exit` in plugin sources (source guard in plugin repos).
-- Contain a failing plugin to its row/fiber; report inactive rows.
-- Document that plugins must not block the server's writer thread.
-- A plugin can still take the process down. That is what privileged code means.
-
-### Plugin API
-
-The stable surface is **`kmetic.plugin`**: the plugin shape, service keys and
-protocols, the public event vocabulary, plugin UI data, and eval-source/verb
-registration. The default bundle and future extensions share it; there is no
-builtin-only require path. It is not the loop, session or config
-implementation.
-
-- Bundled plugins are the contract's first consumers. If one needs an app
-  internal the contract does not expose, add the seam to `kmetic.plugin`; do not
-  grant the bundled plugin an exemption.
-- `kmetic.plugin` is a separate source root with no app dependency from v1, so
-  extracting it as a whole project for out-of-tree bundles is mechanical. Do
-  that extraction before the first external bundle ships; the repo guard
-  enforces the contract until then.
-- No compatibility shims. Pre-1.0, a break is a break and in-repo consumers move
-  in the same change.
-
-### Plugin catalog (proposed v1)
-
-The default bundle is split by lifetime. The entry selects the bundle and the
-required row ids; it does not know feature names.
-
-| scope | row | provides |
-|---|---|---|
-| process | `:logger` | `:logger` |
-| process | `:config` | `:config` — trusted settings, credentials, model catalog, session root |
-| process | `:events` | `:events` — the public event vocabulary |
-| process | `:session-store` | `:sessionPersistence` — append-only EDN storage |
-| process | `:sessions` | `:sessions` — log, index and listing |
-| process | `:agents` | `:agents` — live handles, one per session |
-| process | `:llm` | `:llm` — provider-neutral requests |
-| process | `:mcp` | `:mcp` — one client per server config; per-session view still open |
-| process | `:protocol` | wire records, commands, replay and gap reporting |
-| process | `:server/stdio`, `:server/socket` | transport/mode rows; the entry selects one |
-| process | `:auth` | token and connection authentication |
-| session | `:session-runtime` | submissions, lifecycle and idle reaping; survives agent recreation |
-| session | `:agent-loop` | `:agentLoop` — one run at a time; owns the state machine |
-| session | `:compaction` | summary queue/stage; implementation still a choice |
-| session | `:prompt` | system prompt and its resources |
-| session | `:permissions` | the policy for verb calls |
-| session | `:approvals` | approval delivery; the connection owns the ask channel |
-| session | `:eval` | the session-lifetime SCI environment; a cache, not durable state |
-| session | `:eval/sources` | the source registry plugins contribute verbs to |
-| session | `:tool/eval` | the one model-facing tool |
-| session | `:tasks` | process job manager and output ring |
-| session | `:subagents` | LLM job manager and child-session lifecycle |
-
-Eval sources are separate plugins because their dependencies and lifetimes
-differ: `:source/files`, `:source/bash`, `:source/mcp`, `:source/agents`,
-`:source/tasks` and `:source/help`. Each contributes a family of verbs with
-arglists, help text and an approval class; use one source plugin per family,
-not one plugin per verb. A source whose service is absent is inactive and
-reported, not fatal.
-
-The scope split is load-bearing: `:eval`, `:permissions`, `:tasks`,
-`:subagents` and `:session-runtime` are session rows, not agent rows, so agent
-reaping cannot take the eval environment or job ownership with it. The eval
-environment is still only a session-lifetime cache: a restart or session
-eviction starts fresh and emits `:eval-reset`; there is no automatic replay or
-value snapshot.
-
-The fixed point is the entry, resolver/composer, kernel and shared libraries.
-MCP servers are external processes, not plugins; clients are not server
-plugins. v1 has no generic tool registry — `:tool/eval` is the only tool row,
-and everything else model-facing is an eval source.
-
-Deferred or optional: `:resources`/`:skills`, `:ui/bridge`, and additional
-`:llm` provider adapters.
-
-### Plugin installer
-
-External bundles are installed **before startup**; the server never resolves
-dependencies. A package is a directory or jar with an install descriptor and
-its sources or jars:
-
-```text
-my-ext/
-  plugin.edn
-  src/            or lib/*.jar
-```
-
-`plugin.edn` is packaging data, not an extension ABI:
-
-```clojure
-{:id my.ext
- :version "0.1.0"
- :bundle my.ext/plugins
- :source {:type :local :path "../my-ext"} ; or {:type :git :url "..." :sha "..."}
- :deps {org.clojure/data.json {:mvn/version "2.5.2"}}
- :hosts #{:bb :jvm :jolt}
- :min-kmetic "0.1.0"}
-```
-
-The installer resolves `:deps` with the host's tools.deps, writes an atomic
-`~/.kmetic/plugins/plugins.lock.edn` with the enabled bundles, their config and
-the resolved classpath, and starts the server with that classpath on the next
-launch. The CLI is `kmetic plugin install`, `remove`, `list` and `update`; a
-source is a local directory, jar or git URL plus SHA. Install, update and
-remove require a restart; there is no hot load.
-
-- Resolve all enabled plugins together, against kmetic's own dependency pins.
-  One shared classpath means conflicting versions are refused, not silently
-  ordered. A plugin needing another version of a core library must shade it or
-  be rejected.
-- Validate by requiring the `:bundle` var in a short-lived process with the
-  resolved classpath. A failed validation leaves the previous install intact.
-- Check `:hosts`; a plugin that cannot run on the current host is refused at
-  install time, so the lock only contains bundles that can load here.
-- `plugin.edn` is not `extension.edn`: it carries no allowed-namespace map, no
-  SCI context and no runtime ABI. The bundle is still plain plugin rows.
-- Installation is the trust boundary. Dependencies and plugin code run in
-  process; there is no sandbox or per-plugin classloader.
-
-The default bundled set is embedded. External bundles are appended to the same
-composition as installed bundles; the installer only supplies their classpath
-and metadata.
-
-### Agent loop
-
-The `:agent-loop` row owns one explicit state machine. The phases are not
-separate plugin rows: cancellation, retries, queue drain and settlement need a
-single owner. Policy stages stay plugins.
+- `:retry-policy`, `:loop-guard` and `:compaction` remain policy services. The
+  loop reads them once when a run starts. A policy may answer a retry, guard or
+  compaction question; it does not own a state or add a transition.
+- A plugin that needs a different loop replaces the `:agent-loop` row. It does
+  not mount a phase beside the existing loop.
+- Run-level state is pinned. A reload affects the next run, not the run in
+  flight. The machine is internal to the loop row; `kmet.plugin` exposes policy
+  services and boundary events, not mutable loop state.
+- Hooks run at declared boundaries: before request, after response, before
+  tool, after tool, before settle. They do not run between arbitrary states.
+- In the session model, one run at a time belongs to one session and runs on
+  that session's agent. The loop owns the run's queue and settlement. Different
+  sessions run concurrently.
 
 ```text
 :idle        -> :preparing      prompt, steer or follow-up accepted
 :preparing   -> :requesting     prompt and context ready
 :requesting  -> :streaming      response starts streaming
-:requesting  -> :tooling        non-streamed response with eval calls
+:requesting  -> :tooling        non-streamed response with tool calls
 :requesting  -> :settling       non-streamed final response
 :requesting  -> :retry-wait     transient error, retry budget left
 :requesting  -> :compacting     context overflow
 :requesting  -> :error          terminal error
-:streaming   -> :tooling        eval calls to execute
+:streaming   -> :tooling        tool calls to execute
 :streaming   -> :settling       final response, no calls
 :streaming   -> :retry-wait     transient error, retry budget left
 :streaming   -> :compacting     context overflow
@@ -360,279 +262,157 @@ A transition is a pure function:
   [next-state effects])
 ```
 
-Effects are executed by the loop plugin: `:emit`, `:append`, `:request`,
-`:execute-eval`, `:compact`, `:sleep`, `:abort`. Protocol events
-(`:turn-start`, `:message-*`, `:agent-settled`) are effects of transitions, not
-states.
+The loop row executes the effects: `:emit`, `:append`, `:request`,
+`:execute-tools`, `:compact`, `:sleep`, `:abort` and the queue drain. Protocol
+events such as `:turn-start`, the message and tool events and `:agent-settled`
+are effects of transitions, not states.
 
-The loop reads `:loop-guard`, `:retry-policy` and `:compaction` once when a run
-starts. Those policies are plugin services; they may answer retry, guard or
-compaction questions, but they do not own states or add transitions. A plugin
-that needs a different loop replaces the `:agent-loop` row; it does not
-mount a phase.
+Migration is a refactor, not a rewrite: extract the branches of the turn and
+attempt functions into transitions, keep the existing side-effect functions as
+the effect executor, and test the transition table plus cancellation, retry,
+compaction and queue-drain paths against the current behavior.
 
-Run-level state is pinned: a reload affects the next run, not the current one.
-The machine is internal to the loop plugin; `kmetic.plugin` exposes the policy
-services and boundary events, not mutable loop state. Hooks run at declared
-boundaries (before request, after response, before/after eval, before settle),
-not between arbitrary states.
+## 9. Protocol-decoupled UI
 
-Migration is a refactor, not a rewrite: extract the branches of `run-turn!` and
-`run-attempt!` into transitions, keep the existing side-effect functions as the
-effect executor, and test the transition table plus cancellation, retry and
-compaction paths.
+**Decision:** the UI boundary is the protocol. It is in process now; the same
+records go over a socket later.
 
-## 6. Eval as the only tool
+- Commands and records are EDN maps. The in-process transport is an adapter,
+  not a shortcut: no engine objects, atoms, functions or records cross it.
+- The TUI mounts a client row. It may require the client API and `kmet.tui.*`;
+  it must not require `kmet.app.session.runtime`, `:agents`, `:sessions` or other
+  engine internals. Add a require guard.
+- Reuse `kmet.tui.*` components and the renderers that are data-in and UI-out.
+  Move engine-facing reads and mutations behind protocol commands. Do not
+  rewrite the widget library.
+- The first protocol covers session lifecycle, prompt, steer, follow-up, abort,
+  transcript and entries replay, tools and approvals, model and thinking
+  settings, resources and commands, and the session tree. Features that remain
+  in process only must be listed explicitly; remote clients are a documented
+  subset until the protocol covers them.
+- Extension UI is protocol data: notices, status and custom records that a
+  client renders generically. Direct `kmet.ui.*` access or widget mounting is
+  allowed by full app access but is local-only; it will not work on a remote
+  client. `kmet.plugin` recommends the data path.
+- Built-in tool renderers live on the client. An extension-contributed renderer
+  is local-only or becomes data; it cannot be shipped to a remote client.
+- Test that every protocol record round-trips as EDN. This is the guard that
+  makes the later socket transport a transport swap.
 
-The verb table is the API. Each verb carries arglists, help text and an approval
-class in one place (workspace-local vs. network/outside-cwd); `(help)` and the eval manifest are generated from it.
-Otherwise the model cannot discover what it can call.
+## 10. Tools, MCP, subagents and tasks
 
-Initial verb families:
+- The tool layer stays: one record per tool, the `:tools` registry, exposure,
+  permissions and approvals. The engine executes tools; the client renders
+  their events. No tool surface is removed or replaced by a single eval tool.
+- `eval` remains one tool among the others. The eval sandbox and result ring
+  keep their current behavior.
+- MCP stays as it is: a client/service plus its tool or eval-source surface. It
+  is not a special extension-host rewrite.
+- Existing subagent and background-task features remain. If they are moved to
+  the session-owned model, they use the same registry and lifecycle shape; an
+  agent is an LLM job and a task is a process job. They are not part of the
+  first migration unless needed.
 
-- files: read/write/edit/glob/grep (reuse the sandbox file ops; do not rebuild).
-- `bash`/`sh`/process control.
-- `mcp/*`: search, describe, call, status.
-- `agent/*`: spawn, prompt, wait, result, list, kill.
-- `task/*`: spawn, output, wait, kill, list.
-- `help`.
+## 11. Non-goals
 
-Rules:
+- No second product, repository, app or `kmetic.*` namespace. No copied engine.
+- No eval-only model surface. The tools stay.
+- No removal of the loader, extension install protocol or hot reload.
+- No extension whitelist, blacklist, sandbox or enforced ABI.
+- No second registry, second loader or second extension mechanism.
+- No remote bind before process isolation. Loopback plus token first.
+- No multi-user principals in v1.
+- No removal of themes or the existing composition catalog.
+- No per-capability extension rows in v1.
+- No rewrite of the TUI widget library; only the client boundary and the
+  engine-facing reads move.
 
-- Do not port the full kmet eval surface (7.3k LOC and its top churn sink).
-  Ship the session-lifetime environment, help, result ring, files and bash
-  first. No durable eval definitions, automatic replay or value cache in v1.
-- Eval state survives idle agent reaping but not session eviction or server
-  restart. A fresh environment emits `:eval-reset`; the model re-runs code
-  explicitly. The session log is a transcript, not an environment.
-- Results stream: `emit` and form values interleave; keep the result ring and
-  the output spill. Both are session-lifetime, not durable.
-- The SCI context is the model-code boundary. Process isolation is the next
-  tier and waits on a measured need or a second consumer.
-- `eval` is not a tool with a giant schema; it is an interpreter with verbs.
-  Tool discovery moves into `(help)` and the system prompt.
+## 12. Migration order
 
-## 7. MCP, bundled
+The critical path is `0 -> 3 -> 5 -> 6`. Steps 1, 2 and 4 can run alongside 3.
 
-- A bundled `:mcp` plugin providing the service, with one client per server
-  config (lazy connect, health, OAuth, status), stdio and Streamable
-  HTTP/SSE.
-- The model sees MCP through eval verbs (`mcp/search`, `mcp/describe`,
-  `mcp/call`), not through per-tool schemas. Discovery stays in the
-  interpreter.
-- Reuse `kmet.mcp` (client, auth, transports); do not copy the
-  mcp-adapter extension.
-- MCP servers are external processes, not plugins; a plugin may contribute
-  server config, but the client is part of the bundled plugin set.
-
-## 8. Subagents
-
-- `agent/spawn` returns an id immediately; `agent/prompt`, `agent/wait`,
-  `agent/result`, `agent/kill`, `agent/list`.
-- A child agent runs on a child ctx with its own model, tool/verb subset and
-  session file. The child cannot shadow an ancestor service; it can provide
-  rows an ancestor does not. A child inherits the session's cwd unless it is
-  given an explicit override.
-- Only the final result (or a compact card) enters the parent's context by
-  default. Child token streams go to clients as `:subagent/*` events.
-- Blocking `wait` inside the parent's eval is acceptable v1; an async default
-  waits for a measured need.
-
-## 9. Background tasks
-
-- `task/spawn` returns an id; `task/output`, `task/wait`, `task/kill`,
-  `task/list`.
-- Tasks run in the session's cwd and are owned by the session; disposing the
-  session disposes its jobs. Output lives in an in-memory ring; start/exit
-  facts go to the session log.
-- The session owns disposal. On restart a process is `:lost`; do not fake
-  recovery.
-- Subagents and tasks share the registry/lifecycle shape, not one
-  representation: an agent is an LLM job, a task is a process job.
-
-## 10. Protocol
-
-**Write `PROTOCOL.md` before the first subsystem.** It is the product contract,
-and it is what lets three clients exist without three semantics.
-
-Decisions:
-
-1. **Ownership:** a session has one agent and one durable log; clients attach
-   to sessions, not to the process. The server owns every run. Prompts for one
-   session are serialized; different sessions run concurrently. Steering and
-   follow-up queue per session as in kmet.
-2. **Multi-session, one connection.** A connection may attach to N sessions
-   across N directories. Every command names its `:session`; every record
-   carries `:session`. `list-sessions {:cwd?}` returns id, cwd, title (stored or
-   derived from the first prompt), model, updated-at and `:running?`;
-   `create-session {:cwd, :model?, :config?, :session-dir?}` refuses a directory
-   that does not exist; `attach {:session id :since seq}` replays then goes
-   live; `detach` drops the subscription without touching the agent.
-3. **Lazy agents.** A session exists as a log; the agent is created by the
-   first prompt/steer, not by attach. Idle reaping disposes an idle agent and
-   keeps the log; a run in flight is never reaped. The next prompt recreates
-   the agent from the log and header. A run keeps going when every client
-   detaches — the log is authoritative.
-4. **Cursor:** every record carries a per-session monotonic `:seq`; entries
-   carry stable ids. Replay is per session; reconnect must be boring.
-5. **Backpressure:** a bounded per-connection queue; drop oldest and emit
-   `:stream-gap`; replay is authoritative, so a gap is recoverable.
-6. **Approvals:** broadcast to clients attached to that session; the first
-   answer wins; the answer carries the client id. With no attached client the
-   default is deny with a recorded reason — never an unbounded wait.
-7. **Settlement:** a command failure is a response; a run failure is
-   `:agent-settled :outcome :error`. Accepted is not completed.
-8. **Stdout is protocol only.** Diagnostics go to stderr. No `println` in the
-   engine or plugins.
-9. **Session tree:** fork, branch and switch are session commands. `attach`
-   replays the active branch; a branch move appends a session-tree entry and
-   invalidates the prior cursor, so the client reattaches.
-10. **One agent per session also means one writer:** events are emitted from the
-    engine, never from a client.
-
-Protocol conformance tests drive the server with a fake model and a fake client;
-every client must pass them. Do not let the TUI define the protocol by accident.
-
-## 11. Session storage
-
-- Append-only EDN log per session, one entry per line, as kmet already does.
-- One user-level sessions root by default (`~/.kmetic/sessions`). A server may
-  set `:session-dir`, and `create-session` may override it per session, to use a
-  project-local store. The header records the id and `:cwd`, so listing spans
-  workspaces and any client can attach to any session.
-- A session's cwd is fixed at creation in v1; moving a session between
-  directories is not a supported operation.
-- The header carries a **format version from v1** and its `:cwd`; no migration
-  machinery.
-- Add `:seq` and stable entry ids for client replay.
-- No second store. Jobs, subagents and approvals are events.
-- Eval definitions are not stored. The environment is a session-lifetime
-  cache; a restart or eviction starts fresh and reports `:eval-reset`.
-- **The process cwd is not a session cwd.** Every path in the engine resolves
-  from the session's `:cwd` — files, bash, eval, project settings, context
-  files. Nothing reads `user.dir` or calls `fs/cwd` as a fallback.
-- An abrupt exit loses nothing already appended; a crash during a tool call is
-  an open attempt, not a phantom delivery.
-
-## 12. Clients
-
-Order matters:
-
-1. **TUI** over the wire — prompt, transcript, cancel, approval, reconnect.
-   Reuse `kmet.tui` components; write the renderers and the client fresh. Never
-   reuse `kmet.ui.tui`.
-2. **Web** — thin client, read + prompt first; only after the event contract
-   survives a second renderer. Loopback + token until process isolation.
-3. **tk GUI** — same protocol, no engine changes.
-
-A client's state is per attachment: one TUI can show several sessions (tabs)
-and one connection can carry several attachments. Do not bind a client process
-to one session.
-
-One binary with subcommands is the nicest distribution: `kmetic` serves by
-default, `kmetic tui`/`web`/`gui` attach, and a client may auto-spawn a server
-when none is listening. On Termux, prefer a host with unix sockets (BB/JVM) for
-the server; Jolt supports them from 0.8.32, and older Jolt falls back to TCP
-loopback.
-
-## 13. Build order
-
-| step | deliverable | acceptance |
+| Step | Delivers | Done when |
 |---|---|---|
-| 0 | `PROTOCOL.md` + conformance skeleton | a fake client replays a fake run |
-| 1 | `kmet/host` and `kmet/net` extracted and pinned (done) | three hosts green; kmet `bb dist` |
-| 2 | `kmet/ai` extracted against the host/net revisions (done) | self-contained guard; catalogs move |
-| 3 | kmetic skeleton: `kmetic.plugin`, default bundle, plugin mount, eval, session, stdio | prompt → eval → response headless; the default bundle and a conformance bundle mount through one composer, with no builtin-only branch |
-| 4 | server: socket, auth, session registry, lazy agents, multi-attach | two sessions in two directories run concurrently; attach replays each independently; reconnect mid-run; gap recovery |
-| 5 | TUI client | real transcript over the wire; approval round-trip |
-| 6 | tasks, then subagents | ids, output rings, kill, lost-on-restart |
-| 7 | MCP bundled | lazy connect, OAuth, verbs, `/mcp`-style status |
-| 8 | web, then tk | same conformance suite |
-| 9 | side-by-side benchmark | `scripts/bench` on eval-heavy tasks |
+| 0. Protocol skeleton | This record, the protocol shape, a fake model and a fake client | A fake client replays a fake run; every command and record is EDN |
+| 1. Loader policy | Dynamic host delegate; no `allow` or `deny` in the extension host; docs updated | An extension requires an app internal, calls it and unloads cleanly on both SCI and Jolt; no fixed app-namespace share list |
+| 2. `kmet.plugin` | Recommended authoring facade, demo conformance extension, docs; in-repo extensions migrate where useful | The demo uses only the recommended surface; one documented authoring namespace; third parties are not gated |
+| 3. Session-owned agents | Session-keyed runtime, `attach`/`detach`, lazy creation, idle reaping, `:seq` replay, approval routing | Two sessions in two directories run concurrently; attach replays; detach leaves the run alive; reconnect mid-run; gap recovery; first approval wins |
+| 4. Agent loop state machine | Transition table and effect executor extracted from the turn and attempt branches | Every event has a transition; cancellation, retry, compaction and queue drain match the current loop |
+| 5. In-process transport and TUI client | Client row, EDN transport, require guard, protocol coverage, extension UI data, client-side tool renderers | TUI has no engine requires; every protocol record round-trips as EDN; the client passes the conformance suite |
+| 6. Socket transport | The same records over a socket; web and tk clients follow | The same conformance suite passes over the socket; remote clients are a documented subset |
+| 7. Subagents and background tasks | Session-owned subagents and process jobs, if needed | IDs, output rings, kill and session disposal; a restart reports `:lost`, never fake recovery |
 
-Steps 1–2 are complete at HEAD; the table keeps them as the extraction record.
+Steps 1, 2 and 4 can proceed in parallel with 3. The protocol, the loader policy
+and the loop refactor do not depend on each other.
 
-## 14. Guards and budgets
+Deliberately not in this plan: an enforced ABI, eval-only tools, extension row
+expansion, remote bind before process isolation, a second registry or loader,
+and a rewrite of the TUI widget library.
 
-- **File/CC budget from commit one**: no source file over ~500 LOC, no function
-  over CC 10. kmet is paying for this guard at 90k SLOC; it is free at 5k.
-- **Require guard**: every `kmet.*` require is a whole-project prefix
-  (`kmet.srce.*`, `kmet.host.*` / `kmet.net.*`, `kmet.mcp.*`, `kmet.ai.*`,
-  `kmet.tui.*`, `kmet.tk.*`); any `kmet.app.*` or `kmet.ui.*` fails. Bundled
-  plugins follow the same rule: `kmetic.plugin` plus shared whole projects,
-  never an app internal. Rename the fork to `kmetic.*` so the guard is trivial.
-- **Plugin contract test**: a conformance bundle uses only `kmetic.plugin`,
-  and the default bundle passes the same test. A guard rejects a `:builtin?`
-  flag, a second builtin table, or a feature-name branch in the entry.
-- **Protocol conformance test**: a fake client and a fake model, independent of
-  the TUI.
-- **Generated docs**: protocol reference and row/service map generated; hand
-  prose only for invariants and decisions.
-- **Cwd guard**: no engine source reads `user.dir`/`fs/cwd`; every path comes
-  from the session. A test runs two sessions in different directories and
-  asserts each tool call resolves in its own tree.
-- **Session format version** checked by a test.
-- No warnings: lint and format are gates, not suggestions.
+## 13. Guards and tests
 
-## 15. Size targets
+- The existing module dependency guard, lint, format and `bb slop` stay.
+- A protocol round-trip test: every command and record is EDN.
+- A client require guard: the TUI client has no engine requires.
+- A cwd guard: two sessions in two directories resolve every path in their own
+  tree.
+- A session format version test.
+- A loop transition-table test: every event has a transition; cancellation,
+  retry, compaction and queue drain keep the current outcomes.
+- A no-phase-rows check: cancellation, retry, compaction and settlement stay
+  inside the loop row; policy stages are services.
+- A trusted-access test: an extension requires an app internal, calls it, and
+  unloads cleanly.
+- A no-policy test: the extension host installs neither `allow` nor `deny` and
+  has no fixed app-namespace share list.
+- A conformance test with a fake model and a fake client for attach, replay,
+  reconnect, gap recovery, concurrent sessions and approval routing.
+- A no-second-registry review check: any proposal that adds a registry, loader
+  or extension mechanism is rejected or folded into the existing service.
 
-| piece | target |
-|---|---|
-| server + bundled engine plugins (trimmed) | 12–18k LOC |
-| TUI client | 3–5k |
-| web client | 2–3k |
-| GUI client | 2–3k |
+There is no LOC target. kmet keeps its complexity budget; this change is not a
+smaller rewrite.
 
-A subsystem that pushes past its budget earns a module or waits for its second
-consumer.
+## 14. Open questions
 
-## 16. Open questions
+1. **Protocol coverage.** Which TUI features remain local-only in the first
+   in-process client, and which must be protocol commands before remote is
+   useful? The goal is that remote is a documented subset, not a surprise.
+2. **Extension UI.** Data-only is the recommendation. Direct widget mounting is
+   allowed by full access but local-only. Confirm that third-party extensions
+   accept that remote parity is not guaranteed.
+3. **Permanent unload of a service provider.** Leave required dependents
+   pending for a reload, or report `:restart-required`? Test both the reload and
+   the permanent-removal path.
+4. **Extension row expansion.** One `:ext/<id>` lifecycle row in v1. Revisit
+   per-capability rows only if patchability or catalog needs them.
+5. **Remote isolation.** The socket transport is loopback plus token until a
+   process-isolation tier exists. The web client is the point where a local
+   tool becomes a network service.
+6. **Subagents and background tasks.** Whether the existing features move to
+   session-owned agents in the first pass or wait for a second consumer.
+7. **Loader delegate performance.** Sharing app namespaces lazily by reference
+   should be cheap; measure extension load and reload before adding caching
+   beyond the loader's memoized links.
 
-1. **`kmetic/plugin` extraction** — the bundled plugins are its first consumers,
-   so the facade and guard exist from v1; extract it as a whole project before
-   the first out-of-tree bundle ships.
-2. **Plugin API contents** — service keys and protocols, event vocabulary,
-   eval-source/verb registration and plugin UI data. It must cover what the
-   default bundle needs; a missing seam is an API gap, not a builtin exemption.
-3. **Compaction** — keep the feature. Copy kmet's queue/stage with `vcc`, or
-   write a smaller summarizer; the implementation choice is still open.
-4. **Approval routing** — broadcast/first-wins is the default; whether the
-   initiating client gets a veto or a timeout is undecided.
-5. **Subagent execution** — blocking `wait` in v1; whether spawn should stream
-   into the parent transcript or only return on demand.
-6. **Web isolation** — the web client is the point where a local tool becomes a
-   network service; decide the process-isolation tier before exposing it.
-7. **Catalog ownership** — the ai project owns generation and the committed
-   catalogs; kmet/kmetic keep only the runtime user-cache path.
-8. **Config** — one EDN file + env + flags, parsed in one place; the exact
-   schema is v1 work.
-9. **Hot reload** — `require :reload` + dispose/reapply is possible without the
-   extension host; whether it is a feature or a dev-only trick is open.
-10. **MCP sharing** — one client per server config shared across sessions, or a
-    client per session; which settings are process-wide vs. per-cwd.
-11. **Session directory policy** — global root with `:cwd` in the header is the
-    default; whether a project-local `.kmetic/sessions` should win when present.
-12. **Plugin renderers** — recommend no: plugins emit data events, clients render
-    generically.
+## 15. Relationship to the old proposal
 
-## 17. Relationship to kmet
+The old kmetic design proposed a second, smaller agent: one eval tool, trusted
+plugins with no loader, a copied engine, a new repository, profiles and catalog
+dropped, and a 12–18k LOC target. That is not this change.
 
-**Keep from kmet:** the srce kernel and the row model; the design-record habit
-(including a "Not doing" section); the test gates and changed-file loop; the
-append-only session log; the eval sandbox and result ring; `kmet.host`,
-`kmet.net`, `kmet.mcp` and `kmet.ai` as whole projects.
+Kept from the old proposal: the server-first ownership model, session-owned
+agents, many clients, lazy agents, the explicit agent-loop state machine,
+protocol-decoupled clients, trusted plugins and UI as data.
 
-**Drop:** the extension host and ABI, the loader dependency, kmet's
-profiles/bundles/patches/catalog, themes, the god files, and the assumption that
-the front end is the engine.
+Rejected: the fork, the new repository and namespace, the eval-only tool
+surface, dropping the loader and install protocol, dropping profiles and the
+catalog, the size target, and the enforced ABI. kmetic is only the codename for
+the architecture changes that remain.
 
-**Fork hygiene:** record the source SHA in `FORK.md`, list the copied
-namespaces, and cherry-pick behavior fixes only. If a subsystem later proves
-shared by kmet and kmetic, extract it from the simpler side as a whole project —
-after the second consumer exists, not before.
+## 16. The one-sentence test
 
-## 18. The one-sentence test
-
-If a proposed feature needs a second registry, an ABI allow-list, a manifest, a
-tool schema, or a client that knows engine internals, it is wrong for kmetic:
-the answer is a row, an eval verb, or a protocol event.
+If a change needs a second product, a second registry, a second loader, an
+enforced ABI, a per-phase loop plugin, or a client that reads engine internals,
+it is wrong for this change. The answer is a row, a service, an effect, a protocol record, or the
+recommended `kmet.plugin` path.

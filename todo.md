@@ -1,31 +1,38 @@
 # Architecture follow-ups
 
-Only the open items remain; the landed eval-surface decisions and completed
-quick wins are in git history. The 2026-11-18 review measured verbosity
-0.011 and erosion 0.317 over 360 files / 90,877 SLOC, both below the human
-reference means.
-
-## Blocked
-
-- **Saved-definition migration** — `github-issue-summary` is absent under
-  `~/.kmet/agent`; the `fetch` verb and the rest of the eval-surface work
-  landed (A–F).
+Only open items remain; completed work is in git history.
 
 ## Open
 
-- [ ] Extract `diff-frame!` (CC 79 / 230 SLOC, mass 1198 — 2x the next
-      worst) and `render-frame!` (CC 32 / 200 SLOC) into per-case fns in
-      `../tui/src/kmet/tui/frame.clj` (lines 457, 747). One sitting cuts
-      the largest single mass in the tree.
-- [ ] Add a file-budget guard (e.g. `kmet.test-file-budget`: no src file over
-      ~1,500 LOC / ~150 defns) so god files cannot regrow — matches the repo's
-      guard-test style; `eval.clj` and `tui/core.clj` would fail it today, so
-      land it with the splits above or grandfather once.
+- [x] Add a file-budget guard with grandfathering
+      (`test/kmet/test_file_budget.clj`): 1,500 source lines / 150 top-level
+      defns over app, extension and every sibling dependency `src` tree; per-file
+      ceilings for the current offenders (`eval.clj`, `tui/core.clj` and the
+      other over-budget files).
 
-## Deliberate, recorded (not wins)
+## kmetic migration
 
-- Live recomposition stays open (`design.md` §1).
-- The sandbox's cooperative abort and the process-isolation tier stay open
-  (`design.md` §5).
-- App-module mass concentration and the doc-sync tax are structural; addressed
-  only by the file-budget guard and the eval split.
+From `kmetic.md` §12. Critical path: `0 -> 3 -> 5 -> 6`; steps 1, 2 and 4 can
+run alongside 3.
+
+- [ ] 0. Protocol skeleton: protocol shape, fake model and fake client. Done
+      when a fake client replays a fake run and every command and record is
+      EDN.
+- [ ] 1. Loader policy: dynamic host delegate, no `allow` or `deny` in the
+      extension host, trusted-access test on SCI and Jolt. Update
+      `extension.md` and the authoring guide.
+- [ ] 2. `kmet.plugin`: recommended facade, demo conformance extension, docs.
+      Migrate in-repo extensions where useful; do not gate third parties.
+- [ ] 3. Session-owned agents: session-keyed runtime, `attach`/`detach`, lazy
+      creation, reaping, `:seq` replay, approval routing. Two sessions in two
+      directories, replay/reconnect/gap and first-approval-wins tests.
+- [ ] 4. Agent loop state machine: transition table and effect executor from
+      the turn and attempt branches. Test cancellation, retry, compaction and
+      queue drain.
+- [ ] 5. In-process transport and TUI client: client row, require guard,
+      protocol coverage, extension UI data, client-side tool renderers. TUI
+      has no engine requires; all records round-trip as EDN.
+- [ ] 6. Socket transport: the same records over a socket; web and tk clients
+      follow when the protocol survives a second renderer.
+- [ ] 7. Subagents and background tasks if the session model needs them: IDs,
+      output rings, kill, session disposal; restart reports `:lost`.
