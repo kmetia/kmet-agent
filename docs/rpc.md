@@ -239,7 +239,9 @@ view, so a client can build a command palette without guessing.
 
 The RPC port binds `{:mode :rpc :has-ui true}`: an extension's `ctx.mode` is
 `:rpc` and `ctx.has-ui` is true. Dialogs and output channels cross the wire as
-`:ui-request` records carrying their own `:id`.
+`:ui-request` records carrying their own `:id`. The record shape is shared with
+the in-process TUI (`kmet.app.ui-port/record-port`), which renders the call
+locally and publishes the same record on its client stream.
 
 ### Dialogs (request/response)
 

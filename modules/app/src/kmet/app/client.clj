@@ -7,17 +7,39 @@
    arrive as the registry's stamped session records. The same shapes are what
    the socket transport will carry.
 
-   The client starts detached. `create-session` or `attach` binds it to one
-   session; `detach` drops the subscription without touching the agent. The
-   session registry owns lazy agents, replay and approvals; this namespace only
-   translates the protocol."
+   The client starts detached. `create-session`, `load-session` or `attach`
+   binds it to one session; `detach` drops the subscription without touching the
+   agent. The session registry owns lazy agents, replay and approvals; this
+   namespace only translates the protocol. The command table covers the session
+   list and lifecycle, prompts and their queues, state/entries replay, the
+   tool/resource/command views, the model and thinking settings, session moves,
+   approvals (`respond`) and extension UI records (`ui!`)."
+
   (:require [kmet.app.protocol :as protocol]
+            [kmet.app.session.views :as views]
             [kmet.srce.core :as srce]))
+
+(def max-records
+  "How many received records a client keeps. A long-lived client is a transport
+   consumer, not the session log: replay and the durable log are authoritative,
+   so the in-memory ring is bounded like the registry's."
+  1024)
+
+(defn- remember!
+  "Append RECORD to CLIENT's bounded received-record ring."
+  [client record]
+  (swap! client update :records
+         (fn [records]
+           (let [records (conj records record)
+                 excess (- (count records) max-records)]
+             (if (pos? excess)
+               (subvec records excess)
+               records)))))
 
 (defn- deliver!
   "Append RECORD to CLIENT's received records and notify its listeners."
   [client record]
-  (swap! client update :records conj record)
+  (remember! client record)
   (doseq [[_ listener] (:listeners @client)]
     (try (listener record) (catch Throwable _ nil)))
   record)
@@ -25,13 +47,17 @@
 (defn- subscriber
   "The registry subscriber for CLIENT. During attach, records go to BUFFER so a
    truncation gap can precede the replay; after that they go straight to the
-   client."
-  [client buffer replaying?]
+   client. LOCK makes the replaying flag and the buffer one transition, so a
+   record that lands while attach drains cannot be lost or overtake the replay."
+  [client lock buffer replaying?]
   {:id (:id @client)
    :send! (fn [record]
-            (if @replaying?
-              (swap! buffer conj record)
-              (deliver! client record)))})
+            (let [direct? (locking lock
+                            (if @replaying?
+                              (do (swap! buffer conj record) false)
+                              true))]
+              (when direct?
+                (deliver! client record))))})
 
 (defn- respond!
   "DELIVER as the response to COMMAND, carrying the command's id and session."
@@ -46,6 +72,13 @@
   [client command message]
   (respond! client command (protocol/failure (:type command) message)))
 
+(defn- on-session
+  "Run F with the command's session, or answer a failure when none is attached."
+  [client command f]
+  (if-let [session (or (:session command) (:session @client))]
+    (f session)
+    (fail! client command (str (name (:type command)) " requires an attached session"))))
+
 (defn- session-summary
   [attached]
   {:session-id (get-in attached [:session :id])
@@ -57,21 +90,276 @@
 
 (defn- attach-client!
   "Subscribe CLIENT to SESSION from SINCE. Replay is buffered so a truncation
-   gap is delivered before the records it hides, not after them."
+   gap is delivered before the records it hides, not after them. A client
+   holds one session: a previous attachment is dropped first."
   [client session since]
-  (let [buffer (atom [])
+  (when-let [previous (:session @client)]
+    (when (not= previous session)
+      ((:detach! (:registry @client)) previous (:id @client))))
+  (let [lock (Object.)
+        buffer (atom [])
         replaying? (atom true)
         attached ((:attach! (:registry @client))
-                  session (subscriber client buffer replaying?) {:since since})]
+                  session (subscriber client lock buffer replaying?)
+                  {:since since})]
     (swap! client assoc :session (:id (:session attached)))
     (when (:truncated? attached)
       (let [dropped (max 0 (- (:first-seq attached) (inc (or since 0))))]
         (deliver! client (protocol/with-session
                            {:type :stream-gap :dropped dropped}
                            (:id (:session attached))))))
-    (doseq [record @buffer] (deliver! client record))
-    (reset! replaying? false)
+    (locking lock
+      (doseq [record @buffer] (deliver! client record))
+      (reset! replaying? false))
     attached))
+
+(defn- attach-and-respond!
+  "Attach CLIENT to SESSION and answer COMMAND with its summary."
+  [client command type session keys]
+  (let [attached (attach-client! client (:id session) 0)]
+    (respond! client command
+              (protocol/success type (select-keys (session-summary attached) keys)))))
+
+(defn- detach!
+  [client command]
+  (on-session client command
+              (fn [id]
+                ((:detach! (:registry @client)) id (:id @client))
+                (swap! client assoc :session nil)
+                (respond! client command (protocol/success :detach nil)))))
+
+(defn- prompt!
+  [client command]
+  (on-session client command
+              (fn [id]
+                (let [registry (:registry @client)
+                      result (case (:streaming-behavior command)
+                               :steer ((:steer! registry) id (:message command))
+                               :follow-up ((:follow-up! registry) id (:message command))
+                               ((:submit! registry) id (:message command)
+                                                    {:images (:images command)}))]
+                  (respond! client command
+                            (protocol/success :prompt {:disposition result}))))))
+
+(defn- abort!
+  [client command]
+  (on-session client command
+              (fn [id]
+                (let [registry (:registry @client)
+                      idle? (not= :running (:status ((:state registry) id)))]
+                  ((:cancel! registry) id {:kind :user})
+                  (respond! client command
+                            (protocol/success :abort {:idle idle?}))))))
+
+(defn- setting!
+  "The settings commands that answer {:value (OP id ARGS...)}. The registry's
+   dispatch ensures the session's lazy agent, so a setting may create it."
+  [client command op args]
+  (on-session client command
+              (fn [id]
+                (respond! client command
+                          (protocol/success (:type command)
+                                            {:value (apply (get (:registry @client) op)
+                                                           id args)})))))
+
+(defn- cycle-model!
+  [client command]
+  (let [direction (:direction command)]
+    (setting! client command :cycle-model!
+              (if (some? direction) [direction] []))))
+
+(defn- setting-handler
+  "A settings command whose single argument is COMMAND's FIELD."
+  [client op field]
+  (fn [command]
+    (setting! client command op [(get command field)])))
+
+(defn- query
+  "A read command answered with DATA-FN's value for the attached session."
+  [client type data-fn]
+  (fn [command]
+    (on-session client command
+                (fn [id]
+                  (respond! client command
+                            (protocol/success type (data-fn id)))))))
+
+(defn- disposition!
+  "A queue command (steer/follow-up) answered with the delivery disposition."
+  [client command op]
+  (on-session client command
+              (fn [id]
+                (respond! client command
+                          (protocol/success
+                           (:type command)
+                           {:disposition ((get (:registry @client) op)
+                                          id (:message command))})))))
+
+(defn- result-session
+  "The Session a lifecycle op returned, or nil for a cancellation/error map."
+  [result]
+  (cond
+    (and (map? result) (contains? result :session)) (:session result)
+    (and (map? result) (:id result)) result
+    :else nil))
+
+(defn- wire-result
+  "The EDN answer for a session-move result: the Session record becomes its
+   summary, so a response never carries atoms or a record."
+  [result]
+  (if-let [session (result-session result)]
+    (assoc (if (and (map? result) (contains? result :session))
+             (dissoc result :session)
+             {})
+           :session (views/session-info session))
+    result))
+
+(defn- follow-session!
+  "Move the client's registry entry and attachment after a session op that
+   moved the live session: drop the old subscription, rekey the entry to the
+   new session (resetting its stream), and attach from zero. RESULT is the
+   op's return value; a cancellation or an error moves nothing."
+  [client result]
+  (when-let [session (result-session result)]
+    (let [registry (:registry @client)
+          old-id (:session @client)
+          new-id (:id session)]
+      (when (not= old-id new-id)
+        (when old-id
+          (try ((:detach! registry) old-id (:id @client))
+               (catch Throwable _ nil)))
+        (swap! client assoc :session nil)
+        ((:rekey! registry) old-id session)
+        (attach-client! client new-id 0))))
+  result)
+
+(defn- move!
+  "A session-moving command: run OP, follow the moved session (rekey and
+   reattach) and answer with the EDN result."
+  [client command op args]
+  (on-session client command
+              (fn [id]
+                (respond! client command
+                          (protocol/success
+                           (:type command)
+                           {:value (wire-result
+                                    (follow-session!
+                                     client (apply (get (:registry @client) op)
+                                                   id args)))})))))
+
+(defn- command-handlers
+  "The client's command table: one small handler per `kmet.app.protocol/client-commands`
+   type. The table is built per connection because every handler answers this
+   client and its registry."
+  [client registry]
+  {:list-sessions
+   (fn [command]
+     (respond! client command
+               (protocol/success :list-sessions
+                                 {:sessions ((:list registry) (:dir command))})))
+
+   :create-session
+   (fn [command]
+     (attach-and-respond!
+      client command :create-session
+      ((:create! registry) {:dir (:dir command)
+                            :cwd (:cwd command)
+                            :create-opts (:create-opts command)})
+      [:session-id :session-file :leaf-id]))
+
+   :load-session
+   (fn [command]
+     (attach-and-respond! client command :load-session
+                          ((:load! registry) (:path command))
+                          [:session-id :session-file :leaf-id :seq
+                           :replayed :truncated?]))
+
+   :resolve-session
+   (fn [command]
+     (attach-and-respond! client command :resolve-session
+                          ((:resolve! registry) (:path command) (:base-dir command))
+                          [:session-id :session-file :leaf-id :seq
+                           :replayed :truncated?]))
+
+   :attach
+   (fn [command]
+     (if-let [id (:session command)]
+       (respond! client command
+                 (protocol/success :attach
+                                   (session-summary
+                                    (attach-client! client id (:since command)))))
+       (fail! client command "attach requires :session")))
+
+   :detach (fn [command] (detach! client command))
+   :prompt (fn [command] (prompt! client command))
+   :steer (fn [command] (disposition! client command :steer!))
+   :follow-up (fn [command] (disposition! client command :follow-up!))
+   :abort (fn [command] (abort! client command))
+
+   :get-state (query client :get-state (fn [id] ((:state registry) id)))
+   :get-entries (query client :get-entries
+                       (fn [id] {:entries ((:entries registry) id)}))
+   :get-commands (fn [command]
+                   (on-session client command
+                               (fn [id]
+                                 (respond! client command
+                                           (protocol/success
+                                            :get-commands
+                                            {:commands ((:commands registry)
+                                                        id (:frontend command))})))))
+   :get-tools (query client :get-tools (fn [id] ((:tools registry) id)))
+   :get-resources (query client :get-resources
+                         (fn [id] ((:resources registry) id)))
+   :set-resource (fn [command]
+                   (on-session client command
+                               (fn [id]
+                                 (respond! client command
+                                           (protocol/success
+                                            :set-resource
+                                            {:changed ((:set-resource! registry)
+                                                       id (select-keys command
+                                                                       [:kind :name
+                                                                        :scope :value]))})))))
+   :set-active-tools (fn [command]
+                       (on-session client command
+                                   (fn [id]
+                                     ((:set-active-tools registry) id (:names command))
+                                     (respond! client command
+                                               (protocol/success :set-active-tools nil)))))
+   :respond (fn [command]
+              (respond! client command
+                        (protocol/success :respond
+                                          {:answered ((:respond! registry) command)})))
+
+   :set-model (setting-handler client :set-model! :model)
+   :cycle-model (fn [command] (cycle-model! client command))
+   :set-thinking-level (setting-handler client :set-thinking-level! :level)
+   :cycle-thinking-level (fn [command]
+                           (setting! client command :cycle-thinking-level! []))
+   :set-config (setting-handler client :set-config! :config)
+   :set-scoped-models (setting-handler client :set-scoped-models! :models)
+   :set-run-options (setting-handler client :set-run-options! :options)
+   :set-session-name (setting-handler client :set-session-name! :name)
+   :new-session (fn [command] (move! client command :new-session! []))
+   :fork (fn [command] (move! client command :fork! [(:entry-id command)]))
+   :switch-session (fn [command]
+                     (move! client command :resume-session! [(:path command)]))
+   :compact (fn [command]
+              (setting! client command :request-compaction!
+                        [(:custom-instructions command)
+                         {:keep-user-turns (:keep-user-turns command)}]))
+   :get-tree (query client :get-tree (fn [id] {:tree ((:tree registry) id)}))})
+
+(defn- send!
+  "Serve COMMAND through the client's HANDLERS table. A malformed command and
+   a handler that throws are that command's failure, not the connection's."
+  [client handlers command]
+  (try
+    (if-let [handler (get handlers (:type command))]
+      (handler command)
+      (fail! client command
+             (str "Unknown command: " (pr-str (:type command)))))
+    (catch Throwable t
+      (fail! client command (or (ex-message t) (str t))))))
 
 (defn- client
   [registry]
@@ -79,107 +367,20 @@
                       :registry registry
                       :session nil
                       :records []
-                      :listeners {}})]
+                      :listeners {}})
+        handlers (command-handlers client registry)]
     {:id (:id @client)
-     :send! (fn [command]
-              (try
-                (let [type (:type command)
-                      session (or (:session command) (:session @client))
-                      on-session (fn [f]
-                                   (if session
-                                     (f session)
-                                     (fail! client command
-                                            (str (name type)
-                                                 " requires an attached session"))))]
-                  (case type
-                    :list-sessions
-                    (respond! client command
-                              (protocol/success :list-sessions
-                                                {:sessions ((:list registry) (:dir command))}))
-
-                    :create-session
-                    (let [created ((:create! registry)
-                                   {:dir (:dir command)
-                                    :cwd (:cwd command)
-                                    :create-opts (:create-opts command)})
-                          attached (attach-client! client (:id created) 0)]
-                      (respond! client command
-                                (protocol/success :create-session
-                                                  (select-keys (session-summary attached)
-                                                               [:session-id :session-file
-                                                                :leaf-id]))))
-
-                    :attach
-                    (if-let [id (:session command)]
-                      (respond! client command
-                                (protocol/success :attach
-                                                  (session-summary
-                                                   (attach-client! client id (:since command)))))
-                      (fail! client command "attach requires :session"))
-
-                    :detach
-                    (on-session (fn [id]
-                                  ((:detach! registry) id (:id @client))
-                                  (swap! client assoc :session nil)
-                                  (respond! client command
-                                            (protocol/success :detach nil))))
-
-                    :prompt
-                    (on-session (fn [id]
-                                  (let [result (case (:streaming-behavior command)
-                                                 :steer ((:steer! registry) id (:message command))
-                                                 :follow-up ((:follow-up! registry)
-                                                             id (:message command))
-                                                 ((:submit! registry) id (:message command)
-                                                                      {:images (:images command)}))]
-                                    (respond! client command
-                                              (protocol/success :prompt
-                                                                {:disposition result})))))
-
-                    :steer
-                    (on-session (fn [id]
-                                  (respond! client command
-                                            (protocol/success
-                                             :steer
-                                             {:disposition ((:steer! registry) id (:message command))}))))
-
-                    :follow-up
-                    (on-session (fn [id]
-                                  (respond! client command
-                                            (protocol/success
-                                             :follow-up
-                                             {:disposition ((:follow-up! registry)
-                                                            id (:message command))}))))
-
-                    :abort
-                    (on-session (fn [id]
-                                  (let [idle? (not= :running (:status ((:state registry) id)))]
-                                    ((:cancel! registry) id {:kind :user})
-                                    (respond! client command
-                                              (protocol/success :abort {:idle idle?})))))
-
-                    :get-state
-                    (on-session (fn [id]
-                                  (respond! client command
-                                            (protocol/success :get-state
-                                                              ((:state registry) id)))))
-
-                    :get-entries
-                    (on-session (fn [id]
-                                  (respond! client command
-                                            (protocol/success
-                                             :get-entries
-                                             {:entries ((:entries registry) id)}))))
-
-                    (fail! client command
-                           (str "Unknown command: " (pr-str type)))))
-                (catch Throwable t
-                  (fail! client command (or (ex-message t) (str t))))))
+     :send! (fn [command] (send! client handlers command))
      :records (fn [] (:records @client))
      :session (fn [] (:session @client))
      :subscribe! (fn [id listener] (swap! client assoc-in [:listeners id] listener))
-     :close! (fn [] (when-let [session (:session @client)]
-                      ((:detach! (:registry @client)) session (:id @client))))}))
+     :ui! (fn [record]
+            (when-let [session (:session @client)]
+              ((:ui! (:registry @client)) session record)))
+     :close! (fn []
+               (when-let [session (:session @client)]
+                 ((:detach! (:registry @client)) session (:id @client))
+                 (swap! client assoc :session nil)))}))
 
 (defn service
   "The `:client` value: `:connect!` returns a fresh in-process client."

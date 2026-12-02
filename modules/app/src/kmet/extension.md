@@ -1188,7 +1188,8 @@ a plain status line.
 #### UI requests (front-end plumbing)
 
 A front end answers host UI requests through the runtime's request/response
-pair (extension runtime UI port), not through the event stream: the runtime delivers
+pair (extension runtime UI port), not through the event stream (the in-process
+client carries the output records below separately): the runtime delivers
 `{:type :ui-request :id ... :kind ...}` to the port's `:request` capability,
 and the front end either returns the answer in-process (blocking dialogs are
 allowed inside extension handlers) or forwards it to its client and answers
@@ -1235,6 +1236,18 @@ write the records above. `/eval` is dispatchable the same way when the
 serves commands serially, so a command handler that blocks on a dialog parks
 the reader until the answer (or the request's `:timeout`) — answer dialogs
 asynchronously, or give the request a timeout.
+
+##### In-process TUI
+
+The TUI binds the same output records over its own local capability map: the
+registry is wrapped by `kmet.app.ui-port/record-port`, so `ui-notify`,
+`ui-set-status`, `ui-set-title`, `ui-chat-info`, `ui-set-editor-text` and
+`ui-paste-to-editor` render locally *and* publish a `:ui-request` record on
+the session's client stream. A client attached through `kmet.app.client`
+receives them as EDN, in order with the event records and carrying the
+session's `:seq`; they are notifications, not replayable log entries, so an
+attach does not repeat them. `ui-set-widget` records only string lines, for
+the same reason RPC does.
 
 #### Tag aliases — named tag-level components
 

@@ -18,10 +18,18 @@ and 4 can run alongside 5.
       queue drain.
 - [ ] 5. In-process transport and TUI client: client row, require guard,
       protocol coverage, extension UI data, client-side tool renderers. TUI
-      has no engine requires; all records round-trip as EDN. The `kmet.ui.client`
-      seam, its require guard, and the in-process `:client` EDN transport with
-      conformance tests landed; TUI ownership migration and extension UI records
-      remain.
+      has no engine requires; all records round-trip as EDN. Landed: the
+      `kmet.ui.client` seam and guard, the `:client` EDN transport and its
+      conformance tests, the command surface (lifecycle, prompts, state,
+      tools/resources/commands, settings, session tree, approvals), extension
+      UI records through `kmet.app.ui-port`, and the TUI's registry/client
+      adoption, record stream, session-move rekey/reattach and extension UI
+      publishing. Remaining: the TUI's engine-facing reads and mutations still
+      pass through `kmet.ui.client`'s runtime wrappers; move them onto the
+      protocol commands before a remote client can render the full TUI. The
+      client carries output `:ui-request` records only — dialog
+      request/response (`:select`/`:confirm`/`:input`/`:editor`) is not on the
+      in-process transport, and `:respond` answers approvals only.
 - [ ] 6. Socket transport: the same records over a socket; web and tk clients
       follow when the protocol survives a second renderer.
 - [ ] 7. Subagents and background tasks if the session model needs them: IDs,
@@ -33,3 +41,11 @@ and 4 can run alongside 5.
   in-memory stream is not durable, so the session log is authoritative.
 - Persist a session's creation options (settings and client overrides) with the
   session instead of only in the runtime entry.
+- Define the `:rekey!` collision rule before the socket transport: a session
+  move whose target id is already registered currently overwrites the existing
+  entry, dropping its live handle and subscribers. Merge (move the moving
+  handle into the existing entry) or refuse with a named conflict; one session
+  must keep at most one live agent.
+- Unwind a failed TUI layout: if `build-layout` throws after `connect-session!`,
+  the attached client and registry agent survive until process exit because
+  `cs-ref` is never set and `teardown-mode!` does not run.

@@ -103,7 +103,8 @@ kmet/app/
 │                         per tag; `process-handle` is the published one)
 ├── registry.clj        — the handle itself (tag + name over an atom)
 ├── agents.clj          — the `:agents` service: the handle factory + ops
-├── client.clj          — the in-process EDN client over `:sessionRegistry`
+├── client.clj          — the in-process EDN client over `:sessionRegistry`;
+│                         the TUI attaches through it and receives records
 ├── extensions/         — the extension host: core (the bound services, the
 │                         api, the registry tags), context (per-extension SCI),
 │                         libs (the bundled set), bundled.clj (artifact
@@ -118,8 +119,9 @@ kmet/app/
 │                         schema, export, backend), the runtime
 │                         (`runtime.clj`: state, lifecycle, submission chain,
 │                         queues, compaction, subscribers), the compaction
-│                         queue and summary, the shared lifecycle, and the
-│                         session-keyed registry (`registry.clj`)
+│                         queue and summary, the shared lifecycle, the
+│                         session-keyed registry (`registry.clj`) and the EDN
+│                         projections a client reads (`views.clj`)
 ├── sessions.clj        — the `:sessions` row (the log over its backend)
 ├── loop/               — the agent loop: message, state, completion,
 │                         tool_exec, the stages, and `driver.clj`/`stages.clj`
@@ -128,7 +130,10 @@ kmet/app/
 │                         output), read, write, edit, codemode, eval, config, shell
 ├── modes/              — the mode rows: print, rpc, server (+ server_unix), out
 ├── protocol.clj        — the transport-neutral protocol shape: responses,
-│                         parsing and the session stream's `:seq` contract
+│                         parsing, UI records and the session stream's `:seq`
+│                         contract
+├── ui_port.clj         — extension UI capabilities that also write protocol
+│                         records (RPC and the in-process TUI share it)
 ├── packages.clj, packages_cli.clj, git_packages.clj — package/resource
 │                         resolution and the install/remove/update/list/config CLI
 ├── commands/           — the slash-command registry + the portable builtins
@@ -167,7 +172,9 @@ kmet/ui/
 │                         `:ui` surface and its `:mode` entry)
 ├── headless.clj        — the `:ui/headless` provider (the ABI's own answers)
 ├── client.clj          — the TUI's client seam: the only UI namespace that
-│                         requires the engine runtime/lifecycle/events
+│                         requires the engine runtime/lifecycle/events; it
+│                         connects to `:client`, attaches the session and
+│                         subscribes to its records
 ├── shared.clj          — the helpers the front ends share
 └── tui/
     ├── interactive/    — the interactive cluster: layout, turn, session admin,
@@ -283,7 +290,7 @@ schema-validated at load).
 | `:sessions` | the log over the backend, plus the id index | `kmet.app.sessions/plugin` |
 | `:projections` | derived state over the log: inbox, boundaries, token meter | `kmet.app.projections/plugin` |
 | `:agents` | live handles, the factory seam, the send/control surface | `kmet.app.agents/plugin` |
-| `:client` | in-process EDN client: create/attach/detach, prompt/steer/follow-up/abort, state and entries | `kmet.app.client/plugin` |
+| `:client` | in-process EDN client: create/load/attach/detach, prompt/steer/follow-up/abort, state and entries, tools/resources/commands, model and thinking settings, session moves, approvals and extension UI records | `kmet.app.client/plugin` |
 | `:sessionRegistry` | session-keyed runtime: create/load/list, attach/detach, lazy agent creation, `:seq` replay, per-session approvals and idle reaping | `kmet.app.session.registry/plugin` |
 | `:agentLoop` | the driver; registers the `:agents` factory | `kmet.app.loop.driver/plugin` |
 | `:retry-policy` `:loop-guard` | the loop's stages | `kmet.app.loop.stages/{retry-policy-row,loop-guard-row}` |
@@ -356,9 +363,10 @@ is the next seam: a session owns its live agent, its `:seq` event stream and its
 approval questions. Creating or loading a session does not create an agent;
 the first send, submit or steer does, and `attach` only subscribes and replays.
 Detaching leaves the run alive, and the reaper disposes an idle unattached
-agent without touching the log. The runtime mounts in the server profile; the
-socket row still serves the older per-connection transport until the session
-transport lands.
+agent without touching the log. The runtime mounts in the TUI and server profiles; the TUI adopts its
+resolved session through it and receives the session's records from the
+client. The socket row still serves the older per-connection transport until
+the session transport lands.
 
 ## The event bus
 

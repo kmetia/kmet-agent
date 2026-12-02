@@ -30,7 +30,10 @@
                             :steer! (fn [& args] (swap! sent conj (into [id :steer] args)) :steered)
                             :follow-up! (fn [& args] (swap! sent conj (into [id :follow-up] args)) :queued)
                             :cancel! (fn [& args] (swap! sent conj (into [id :cancel] args)) :cancelled)
-                            :when-idle (fn [] nil)}]
+                            :when-idle (fn [] nil)
+                            :set-model! (fn [model] (swap! sent conj [id :set-model model]) model)
+                            :cycle-model! (fn [& _] "next")
+                            :new-session! (fn [& _] {:cancelled false})}]
                 (swap! created conj {:opts opts :handle handle})
                 handle))
    :dispose! (fn [handle] ((:dispose! handle)))
@@ -39,7 +42,11 @@
    :steer! (fn [handle & args] (apply (:steer! handle) args))
    :follow-up! (fn [handle & args] (apply (:follow-up! handle) args))
    :cancel! (fn [handle & args] (apply (:cancel! handle) args))
-   :when-idle (fn [handle & args] (apply (:when-idle handle) args))})
+   :when-idle (fn [handle & args] (apply (:when-idle handle) args))
+   :set-model! (fn [handle model] ((:set-model! handle) model))
+   :cycle-model! (fn [handle & args] (apply (:cycle-model! handle) args))
+   :new-session! (fn [handle & args] (apply (:new-session! handle) args))
+   :status (fn [_handle] :idle)})
 
 (defn- with-registry
   ([f] (with-registry {} f))
@@ -259,3 +266,61 @@
             verdict ((:ask! registry) ctx {:tool-name "bash" :args {}})]
         (is (= :deny (:decision verdict)))
         (is (string? (:reason verdict)))))))
+
+(deftest test-state-and-command-projections-are-edn
+  (with-registry
+    (fn [{:keys [registry]}]
+      (let [s ((:create! registry) {:dir "dir" :cwd "/tmp/project"
+                                    :create-opts {:config {:model "fake"}}})
+            id (:id s)
+            before ((:state registry) id)]
+        (is (= before (edn/read-string (pr-str before)))
+            "a session-only state round-trips as EDN")
+        (is (= "fake" (get-in before [:config :model])))
+        ((:ensure! registry) id)
+        (let [after ((:state registry) id)]
+          (is (= after (edn/read-string (pr-str after)))
+              "a live state round-trips as EDN")
+          (is (:live? after))
+          (is (nil? (:status after))
+              "a fake handle without agent state has no run status"))
+        (is (= "next" ((:cycle-model! registry) id)))
+        (is (= "next" ((:set-model! registry) id "next")))))))
+
+(deftest test-rekey-moves-the-session-entry-and-resets-the-stream
+  (with-registry
+    (fn [{:keys [registry]}]
+      (let [s ((:create! registry) {:dir "dir" :cwd "/tmp/project"})
+            old-id (:id s)
+            seen (atom [])]
+        ((:ensure! registry) old-id)
+        ((:attach! registry) old-id (subscriber "c1" seen) {:since 0})
+        (let [new-session (assoc s :id "new-id")
+              new-id ((:rekey! registry) old-id new-session)]
+          (is (= "new-id" new-id))
+          (is (thrown? clojure.lang.ExceptionInfo ((:session registry) old-id)))
+          (is (= new-session ((:session registry) new-id)))
+          (is (some? ((:handle registry) new-id))
+              "the live agent stays with the moved session"))))))
+
+(deftest test-ui-records-are-broadcast-and-not-replayed
+  (with-registry
+    (fn [{:keys [registry]}]
+      (let [s ((:create! registry) {:dir "dir" :cwd "/tmp/project"})
+            id (:id s)
+            seen (atom [])]
+        ((:attach! registry) id (subscriber "c1" seen) {:since 0})
+        (let [record ((:ui! registry) id {:method :notify :message "hi"})]
+          (is (= :ui-request (:type record)))
+          (is (= id (:session record)))
+          (is (string? (:id record)))
+          (is (= 1 (:seq record)))
+          (is (= [record] @seen)
+              "an attached client renders the extension UI record"))
+        (let [seen-again (atom [])
+              attached ((:attach! registry) id (subscriber "c2" seen-again)
+                                            {:since 0})]
+          (is (= [] @seen-again)
+              "a UI notification is not replayed on attach")
+          (is (= 1 (:seq attached))
+              "the cursor still names the last minted stream number"))))))

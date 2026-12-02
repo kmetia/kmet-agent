@@ -56,6 +56,7 @@
             [kmet.app.events :as events]
             [kmet.app.front-end :as front-end]
             [kmet.app.invocation :as invocation]
+            [kmet.app.ui-port :as ui-records]
             [kmet.app.modes.out :as out]
             [kmet.app.root :as root]
             [kmet.srce.core :as srce]))
@@ -81,44 +82,15 @@
 
 ;; ── the extension UI port ────────────────────────────────────────────────
 
-(defn- write-ui-record!
-  "An extension UI record — one of the port's fire-and-forget channels. Every
-   one carries its own id so a client can correlate or dedupe."
-  [out- record]
-  (out/record! out- (assoc record :type :ui-request :id (str (random-uuid)))))
-
 (defn- ui-port
   "The RPC UI port: the row's ABI port (`base`, from `:bundle/headless`) plus
-   what the protocol carries. Widget content cannot cross the wire, so only nil
-   or string lines are forwarded (pi: component factories are ignored) and the
-   TUI-only capabilities stay degraded. `:request` stays the row's: a dialog's
-   wire pair is landing 10a's command table, not this mode's."
+   the protocol records `kmet.app.ui-port` writes. Widget content cannot cross
+   the wire, so only nil or string lines are forwarded (pi: component factories
+   are ignored) and the TUI-only capabilities stay degraded. `:request` stays
+   the row's: a dialog's wire pair is landing 10a's command table, not this
+   mode's."
   [base out-]
-  (let [set-editor-text (fn [text]
-                          (write-ui-record! out- {:method :set-editor-text :text text}))]
-    (assoc base
-           :notify (fn [message type & _opts] ; flash duration has no wire meaning
-                     (write-ui-record! out- (cond-> {:method :notify :message message}
-                                              type (assoc :notify-type type))))
-           :set-status (fn [key text]
-                         (write-ui-record! out- {:method :set-status
-                                                 :status-key key
-                                                 :status-text text}))
-           :set-widget (fn [key content {:keys [placement]}]
-                         (when (or (nil? content)
-                                   (and (sequential? content) (every? string? content)))
-                           (write-ui-record! out- (cond-> {:method :set-widget
-                                                           :widget-key key
-                                                           :widget-lines content}
-                                                    placement (assoc :widget-placement placement)))))
-           :set-title (fn [title]
-                        (write-ui-record! out- {:method :set-title :title title}))
-           :chat-info (fn [label content]
-                        (write-ui-record! out- (cond-> {:method :chat-info :content content}
-                                                 label (assoc :label label))))
-           :set-editor-text set-editor-text
-           ;; pi: pasteToEditor delegates to setEditorText
-           :paste-to-editor set-editor-text)))
+  (ui-records/record-port base #(out/record! out- %)))
 
 ;; ── commands ──────────────────────────────────────────────────────────────
 

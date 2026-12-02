@@ -8,10 +8,12 @@
             [kmet.app.modes.rpc :as rpc]
             [kmet.app.protocol :as protocol]
             [kmet.app.protocol.test-support :as fake]
+            [kmet.app.ui-port :as ui-port]
             [kmet.app.wire :as wire]))
 
 (deftest test-every-command-is-edn
-  (doseq [type (into (rpc/command-types) protocol/session-commands)]
+  (doseq [type (into (rpc/command-types)
+                     (into protocol/session-commands protocol/client-commands))]
     (let [command {:type type
                    :id "req-1"
                    :session "session-1"
@@ -31,7 +33,8 @@
                   :seq 3
                   :outcome :completed}
                  (wire/wire-event {:type :error
-                                   :message (ex-info "boom" {})})]]
+                                   :message (ex-info "boom" {})})
+                 (protocol/ui-request {:method :notify :message "hi"} "ui-1")]]
     (doseq [record records]
       (is (= record (edn/read-string (pr-str record)))
           (str "round-trips as EDN: " (:type record)))))
@@ -142,3 +145,18 @@
         (fake/attach! client session cursor)
         (is (= "two" (fake/assistant-text client))
             "replay from the cursor fills the gap")))))
+
+(deftest test-a-record-port-keeps-the-local-call-and-writes-edn
+  (let [calls (atom [])
+        records (atom [])
+        base {:notify (fn [message type & opts]
+                        (swap! calls conj [message type opts]))}
+        port (ui-port/record-port base #(swap! records conj %))]
+    ((:notify port) "hi" :warning {:duration-ms 5})
+    ((:set-title port) "title")
+    (is (= [["hi" :warning '({:duration-ms 5})]] @calls)
+        "the local capability still runs with its options")
+    (is (= [:notify :set-title] (mapv :method @records)))
+    (is (every? #(= (edn/read-string (pr-str %)) %) @records)
+        "every extension UI record round-trips as EDN")
+    (is (every? #(= :ui-request (:type %)) @records))))

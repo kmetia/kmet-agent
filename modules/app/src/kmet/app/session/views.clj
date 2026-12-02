@@ -1,0 +1,142 @@
+(ns kmet.app.session.views
+  "EDN projections of a live session for the protocol.
+
+   The session registry owns the live agent; a client reads plain data through
+   these functions. Nothing here returns an atom, a function, a record or a
+   backend object: a snapshot is what the wire carries, and a fake handle (no
+   `:agent-state`) yields the session-only subset rather than an error."
+
+  (:require [kmet.app.commands :as commands]
+            [kmet.app.prompts :as prompts]
+            [kmet.app.resources :as resources]
+            [kmet.app.session.core :as session]
+            [kmet.app.session.runtime :as runtime]
+            [kmet.app.session.tree :as session-tree]
+            [kmet.app.skills :as skills]
+            [kmet.srce.core :as srce]))
+
+(defn session-info
+  "The EDN summary of SESSION: identity, file, cwd, leaf and message count,
+   plus the display name when it has one. No atoms or backend objects."
+  [sess]
+  (let [name (session/get-session-name sess)]
+    (cond-> {:id (:id sess)
+             :file (:file sess)
+             :cwd (session/session-cwd sess)
+             :leaf-id @(:leaf-id sess)
+             :message-count (session/get-message-count sess)}
+      name (assoc :name name))))
+
+(defn- live?
+  "True when HANDLE has the live agent state the runtime accessors read."
+  [handle]
+  (some? (:agent-state handle)))
+
+(defn- model-view
+  "A model record as a plain map (nil when the registry does not know it)."
+  [handle]
+  (some-> (runtime/model-record handle) (into {})))
+
+(defn state
+  "The session's EDN state: BASE is the session summary, HANDLE is the live
+   agent (nil before the first send), ATTACHED is the subscriber count and
+   STATUS is the handle's run status. CREATE-OPTS supplies the config a
+   session-only entry still has."
+  [base handle attached status create-opts]
+  (let [live (live? handle)]
+    (merge base
+           {:live? (some? handle)
+            :attached attached}
+           (if live
+             {:status status
+              :model (runtime/model handle)
+              :provider (runtime/provider handle)
+              :model-record (model-view handle)
+              :thinking-level (runtime/thinking-level handle)
+              :scoped-models (runtime/scoped-models handle)
+              :config (or (runtime/config handle) (:config create-opts))
+              :cwd (or (runtime/cwd handle) (:cwd base))
+              :run-options (runtime/run-options handle)
+              :queues (runtime/queues handle)
+              :turn-running? (runtime/turn-running? handle)
+              :compacting? (runtime/compacting? handle)
+              :has-queued-messages? (runtime/has-queued-messages? handle)
+              :compaction-queued (runtime/compaction-queued handle)
+              :system-prompt (runtime/system-prompt handle)
+              :enabled-tool-names (vec (sort (or (runtime/enabled-tool-names handle) #{})))
+              :active-tools (mapv #(select-keys % [:name :description])
+                                  (runtime/active-tools handle))}
+             {:config (:config create-opts)}))))
+
+(defn- command-view
+  "One command in the shape a client builds a palette from: the source, and
+   the description and argument hint when the command has them."
+  [source c]
+  (cond-> {:name (:name c) :source source}
+    (:description c) (assoc :description (:description c))
+    (:argument-hint c) (assoc :argument-hint (:argument-hint c))))
+
+(defn commands-view
+  "The commands a client can dispatch, for FRONTEND: the registry's builtins
+   and extension commands, then the enabled prompt templates and skills."
+  [handle frontend]
+  (let [res (when (live? handle) (runtime/resources handle))]
+    (vec (concat
+          (map (fn [c]
+                 (command-view (if (:extension-handler c) :extension :builtin) c))
+               (commands/get-commands frontend))
+          (map #(command-view :prompt %) (prompts/enabled-command-maps res))
+          (map #(command-view :skill %) (skills/enabled-command-maps res))))))
+
+(defn tools-view
+  "The live tool table as plain metadata, marking the active and enabled
+   names. Empty when the session has no agent yet."
+  [handle]
+  (if-not (live? handle)
+    {:tools [] :enabled []}
+    (let [active (set (map :name (runtime/active-tools handle)))
+          enabled (set (or (runtime/enabled-tool-names handle) #{}))]
+      {:tools (->> (runtime/tool-table handle)
+                   (map (fn [[name tool]]
+                          {:name name
+                           :description (:description tool)
+                           :active? (contains? active name)
+                           :enabled? (contains? enabled name)}))
+                   (sort-by :name)
+                   vec)
+       :enabled (vec (sort enabled))})))
+
+(defn- verb-entries
+  [handle]
+  (when-let [eval-service (some-> (:ctx handle) (srce/get :eval))]
+    (when-let [verbs-fn (:verbs eval-service)]
+      (->> (verbs-fn {:cwd (runtime/cwd handle)})
+           (map (fn [[name entry]] (assoc entry :name (str name))))
+           vec))))
+
+(defn resources-view
+  "The available resource rows plus the stored-but-unavailable rows for both
+   scopes. Rows are the `kmet.app.resources` maps (plain data); eval verbs are
+   read from the live sandbox when the composition mounted one."
+  [handle]
+  (if-not (live? handle)
+    {:available [] :unavailable {:global [] :project []}}
+    (if-let [res (runtime/resources handle)]
+      (let [verbs (or (verb-entries handle) [])
+            available (vec (concat
+                            (mapcat #((:catalog res) %) [:tool :skill :prompt])
+                            (resources/external-catalog :verb verbs)))
+            unavailable (into {}
+                              (for [scope [:global :project]]
+                                [scope (vec (concat
+                                             (mapcat #((:unavailable res) % scope)
+                                                     [:tool :skill :prompt])
+                                             (resources/external-unavailable
+                                              :verb scope (mapv :name verbs))))]))]
+        {:available available :unavailable unavailable})
+      {:available [] :unavailable {:global [] :project []}})))
+
+(defn tree-view
+  "The session's branch tree (empty when the session has no entries)."
+  [session]
+  (session-tree/get-tree session))

@@ -31,6 +31,17 @@
     :attach
     :detach})
 
+(def client-commands
+  "The in-process client's command vocabulary (`kmet.app.client`). It grows
+   with the TUI's protocol coverage; `session-commands` stays the smaller set
+   the session-server skeleton pins."
+  #{:list-sessions :create-session :load-session :resolve-session :attach
+    :detach :prompt :steer :follow-up :abort :get-state :get-entries
+    :get-commands :get-tools :get-resources :set-resource :set-active-tools
+    :respond :set-model :cycle-model :set-thinking-level
+    :cycle-thinking-level :set-config :set-scoped-models :set-run-options
+    :set-session-name :new-session :fork :switch-session :compact :get-tree})
+
 (defn success
   "A success response carrying DATA as its `:data` payload; nil DATA omits the
    key (pi's data-less success responses)."
@@ -82,6 +93,14 @@
   (if (some? session-id)
     (assoc (with-session record session-id) :seq (next-seq seqs session-id))
     record))
+
+(defn ui-request
+  "An extension UI record for a session: the EDN shape an extension's UI call
+   takes on the wire (`:notify`, `:set-status`, `:set-title`, `:chat-info`,
+   `:set-editor-text`, `:set-widget`, …). ID correlates the record; it is
+   generated when the caller has none."
+  ([record] (ui-request record (str (random-uuid))))
+  ([record id] (assoc record :type :ui-request :id id)))
 
 (defn handle-command
   "Handle one parsed command through HANDLERS, a map of command type -> (fn

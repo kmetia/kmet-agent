@@ -9,7 +9,8 @@
 
    The require guard (`kmet.ui.test-client-guard`) fails when a TUI namespace
    adds a direct engine require again."
-  (:require [kmet.app.events :as events]
+  (:require [kmet.app.debug :as debug]
+            [kmet.app.events :as events]
             [kmet.app.session.lifecycle :as lifecycle]
             [kmet.app.session.runtime :as runtime]
             [kmet.app.session.submission :as submission]))
@@ -73,4 +74,26 @@
 ;; events: the TUI's subscription and emission seam
 (defn emit! [& args] (apply events/emit! args))
 (defn on-every [& args] (apply events/on-every args))
-(defn unsubscribe! [& args] (apply events/unsubscribe! args))
+(defn unsubscribe!
+  "Release a subscription: an event subscription record, or the close fn a
+   client attachment returns."
+  [subscription]
+  (if (fn? subscription)
+    (subscription)
+    (events/unsubscribe! subscription)))
+
+;; client: the session transport the TUI attaches through
+(defn connect! [client] ((:connect! client)))
+(defn send! [conn command] ((:send! conn) command))
+(defn subscribe! [conn id listener] ((:subscribe! conn) id listener))
+(defn close! [conn] ((:close! conn)))
+(defn ui!
+  "Publish an extension UI record on CONN's session stream. Delivery is
+   best-effort: a protocol failure must not break the extension call that the
+   local UI already rendered."
+  [conn record]
+  (try
+    ((:ui! conn) record)
+    (catch Throwable t
+      (debug/log "extension UI record not published: " t)
+      nil)))

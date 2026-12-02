@@ -25,6 +25,7 @@
             [kmet.app.extensions.core :as extensions]
             [kmet.app.prompts :as prompts]
             [kmet.app.skills :as skills]
+            [kmet.app.ui-port :as ui-port]
             [kmet.ui.tui.theme-controller :as theme-ctrl]
             [kmet.ui.tui.chat-history :as chat-history]
             [kmet.ui.tui.custom-dialog-adapter :as cda]
@@ -697,7 +698,34 @@
                   (tui/tui-set-focus t ed)
                   (reset! current-editor-atom ed)
                   (when (tui/tui-has-overlay? t) (tui/tui-hide-overlay t))
-                  (tui/tui-request-render t))}]
+                  (tui/tui-request-render t))}
+        ui-record-port (ui-port/record-port
+                        registry
+                        (fn [record]
+                          (when-let [conn (:client-conn cs)]
+                            (runtime/ui! conn record))))
+        surface {:mode :interactive :has-ui true :ui ui-record-port
+                 ;; the runtime capabilities of the agent this TUI serves:
+                 ;; commands and extension fibers run outside a run, so they
+                 ;; read this process install (the run binds its own over it)
+                 :runtime (runtime/extension-runtime (:engine cs))}
+        context-sink (fn [msg] (runtime/add-context-message! (:engine cs) msg))
+        entry-sink (fn [entry]
+                     (when-let [rendered (session-admin/run-entry-renderer
+                                          (extensions/get-entry-renderer (:custom-type entry)) entry)]
+                       ;; A custom entry appended mid-stream goes above the live
+                       ;; response, like every other message posted while the
+                       ;; model is streaming (pi: addCustomEntryToChat splices
+                       ;; before the streaming component); once the response
+                       ;; finalized, this appends in order.
+                       (chat-history/chat-history-insert-before-streaming!
+                        (:chat-history cs)
+                        (session-admin/renderer-result->message rendered))
+                       ;; The sink appends to the untracked chat message
+                       ;; vector; request a frame after the append rather
+                       ;; than relying on an older watch.
+                       (when t
+                         (tui/tui-request-render t))))]
     ;; Install the front end's extension surface: the capability map, the
     ;; front-end kind extensions branch on (ctx.mode / ctx.has-ui), the live
     ;; session, and the context/entry sinks (pi: ctx.sessionManager / custom
@@ -715,34 +743,12 @@
     ;; (agent, session atom), so the wiring stays valid across reloads. The
     ;; session is re-installed after every move it makes
     ;; (`session-admin/install-live-session!`).
-    (let [surface {:mode :interactive :has-ui true :ui registry
-                   ;; the runtime capabilities of the agent this TUI serves:
-                   ;; commands and extension fibers run outside a run, so they
-                   ;; read this process install (the run binds its own over it)
-                   :runtime (runtime/extension-runtime (:engine cs))}
-          context-sink (fn [msg] (runtime/add-context-message! (:engine cs) msg))
-          entry-sink (fn [entry]
-                       (when-let [rendered (session-admin/run-entry-renderer
-                                            (extensions/get-entry-renderer (:custom-type entry)) entry)]
-                         ;; A custom entry appended mid-stream goes above the live
-                         ;; response, like every other message posted while the
-                         ;; model is streaming (pi: addCustomEntryToChat splices
-                         ;; before the streaming component); once the response
-                         ;; finalized, this appends in order.
-                         (chat-history/chat-history-insert-before-streaming!
-                          (:chat-history cs)
-                          (session-admin/renderer-result->message rendered))
-                         ;; The sink appends to the untracked chat message
-                         ;; vector; request a frame after the append rather
-                         ;; than relying on an older watch.
-                         (when t
-                           (tui/tui-request-render t))))]
-      (extensions/install-front-end! surface)
-      (extensions/install-session! (runtime/session (:engine cs)))
-      (extensions/install-context-sink! context-sink)
-      (extensions/install-entry-sink! entry-sink)
-      (when-let [front-end (:front-end (:engine cs))]
-        (reset! front-end (assoc surface
-                                 :context-sink context-sink
-                                 :entry-sink entry-sink))))
-    registry))
+    (extensions/install-front-end! surface)
+    (extensions/install-session! (runtime/session (:engine cs)))
+    (extensions/install-context-sink! context-sink)
+    (extensions/install-entry-sink! entry-sink)
+    (when-let [front-end (:front-end (:engine cs))]
+      (reset! front-end (assoc surface
+                               :context-sink context-sink
+                               :entry-sink entry-sink)))
+    ui-record-port))

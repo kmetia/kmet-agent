@@ -159,7 +159,9 @@
   ;; :session-lifecycle says the mode opens the session itself, so the entry
   ;; point may hand it -c/-r/--session instead of refusing them by name.
   {:bundles [[:bundle/minimal {}] [:bundle/terminal {}]]
-   :rows [{:id :mode-tui :plugin kmet.ui.tui/plugin :mode true
+   :rows [{:id :session-registry :plugin kmet.app.session.registry/plugin}
+          {:id :client :plugin kmet.app.client/plugin}
+          {:id :mode-tui :plugin kmet.ui.tui/plugin :mode true
            :session-lifecycle true}]
    :patch []}
 
@@ -172,7 +174,9 @@
   ;; provider on the agent's chain).
   :tui-ask
   {:bundles [[:bundle/minimal {}] [:bundle/terminal {}]]
-   :rows [{:id :mode-tui :plugin kmet.ui.tui/plugin :mode true
+   :rows [{:id :session-registry :plugin kmet.app.session.registry/plugin}
+          {:id :client :plugin kmet.app.client/plugin}
+          {:id :mode-tui :plugin kmet.ui.tui/plugin :mode true
            :session-lifecycle true
            :config {:presets [:bundle/gated]}}]
    :patch []}

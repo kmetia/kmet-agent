@@ -256,6 +256,8 @@ its layers; this page is what the build ships.
 | `:compaction` | `kmet.app.compaction/plugin` | `llm`, `vcc` | `compaction` |  |  |
 | `:agent-loop` | `kmet.app.loop.driver/plugin` | `agents`, `projections`, `sessions`, `system-prompt` |  |  |  |
 | `:ui` | `kmet.ui.tui/provider-plugin` |  | `approvals`, `ui` |  |  |
+| `:session-registry` | `kmet.app.session.registry/plugin` | `agents`, `sessions` | `sessionRegistry` |  |  |
+| `:client` | `kmet.app.client/plugin` | `sessionRegistry` | `client` |  |  |
 | `:mode-tui` | `kmet.ui.tui/plugin` | `system-prompt`, `tools` |  |  | mode session-lifecycle |
 
 ### `:tui-ask`
@@ -292,6 +294,8 @@ its layers; this page is what the build ships.
 | `:compaction` | `kmet.app.compaction/plugin` | `llm`, `vcc` | `compaction` |  |  |
 | `:agent-loop` | `kmet.app.loop.driver/plugin` | `agents`, `projections`, `sessions`, `system-prompt` |  |  |  |
 | `:ui` | `kmet.ui.tui/provider-plugin` |  | `approvals`, `ui` |  |  |
+| `:session-registry` | `kmet.app.session.registry/plugin` | `agents`, `sessions` | `sessionRegistry` |  |  |
+| `:client` | `kmet.app.client/plugin` | `sessionRegistry` | `client` |  |  |
 | `:mode-tui` | `kmet.ui.tui/plugin` | `system-prompt`, `tools` |  | {:presets [:bundle/gated]} | mode session-lifecycle |
 
 ## Tools

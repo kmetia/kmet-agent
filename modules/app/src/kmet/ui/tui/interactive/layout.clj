@@ -441,6 +441,16 @@
                          (not (:display %)))
                    (:messages evt)))))
 
+(defn- error-text
+  "An event payload's error as display text: the wire projection already
+   stringifies a Throwable, while an in-process event still carries one."
+  [error]
+  (cond
+    (string? error) error
+    (instance? Throwable error) (or (ex-message error) (str error))
+    (some? error) (str error)
+    :else "unknown error"))
+
 (defn- on-compaction
   "Compaction events: the terminal progress flag, the compaction indicator,
    the rebuilt transcript after a context replacement, and the engine flush's
@@ -504,7 +514,7 @@
            chat-history
            (str "Failed to send queued message"
                 (when (> (:count evt 1) 1) "s")
-                ": " (or (ex-message (:error evt)) "unknown error"))))
+                ": " (error-text (:error evt)))))
         (tui/tui-request-render tui))
 
     :context-replaced
@@ -704,6 +714,31 @@
     (cond-> {:session session :config config}
       presets (assoc :setup (presets/setup presets)))))
 
+(defn connect-session!
+  "Adopt SESSION in the composition's session registry, ensure its live agent
+   and attach the client when one is mounted. A composition with no registry
+   keeps the direct `:agents/create!` path. Returns the pieces the layout
+   carries: `:agents`, `:registry`, `:engine` and `:client-conn`."
+  [ctx session config opts]
+  (let [agents (or (srce/get ctx :agents)
+                   (throw (ex-info "the TUI needs an :agents service on its ctx: mount a loop driver (`:agentLoop`)"
+                                   {:type :kmet.app/no-agents
+                                    :ctx (:name ctx)})))
+        agent-opts (create-opts config session opts)
+        registry (srce/get ctx :sessionRegistry)
+        client (srce/get ctx :client)
+        _ (when registry ((:adopt! registry) session agent-opts))
+        engine (if registry
+                 ((:ensure! registry) (:id session))
+                 ((:create! agents) ctx agent-opts))
+        client-conn (when (and registry client)
+                      (let [conn (runtime/connect! client)]
+                        (runtime/send! conn {:type :attach
+                                             :session (:id session)
+                                             :since 0})
+                        conn))]
+    {:agents agents :registry registry :engine engine :client-conn client-conn}))
+
 (defn build-layout
   "Create TUI layout and return CoreState.
 
@@ -725,19 +760,15 @@
          provider (cfg/get-provider config)
          model (models/resolve-config-model config)
 
-        ;; The agent is the registry's: created through `:agents` like any
-        ;; other, so a TUI run's agent is a live handle with an id (landing 8)
-        ;; rather than an engine the layout owns. The run reads its tool table
-        ;; and system prompt from CTX, which is why the layout needs no registry
-        ;; of its own. The process's skills and prompt templates load once,
-        ;; before the prompt is built from them (the legacy CLI loaded them in the
-        ;; driver; here the front end does, for the agent it is about to make).
+        ;; The agent is the session registry's: the TUI adopts the resolved
+        ;; session and attaches as a client, so the session owns its live agent
+        ;; and the TUI renders the records it is sent. A composition without a
+        ;; registry keeps the older direct-to-`:agents` path (tests and embedders
+        ;; that mount only the driver). The process's skills and prompt templates
+        ;; load once, before the prompt is built from them.
          _ (packages/load-resources!)
-         agents (or (srce/get ctx :agents)
-                    (throw (ex-info "the TUI needs an :agents service on its ctx: mount a loop driver (`:agentLoop`)"
-                                    {:type :kmet.app/no-agents
-                                     :ctx (:name ctx)})))
-         engine ((:create! agents) ctx (create-opts config session opts))
+         {:keys [agents registry engine client-conn]}
+         (connect-session! ctx session config opts)
          cwd-atom (:cwd engine)
 
         ;; Migrate legacy keybinding ids in keybindings.edn (pi: migrations
@@ -819,6 +850,9 @@
          cs (state/map->CoreState {:tui t
                                    :ctx ctx
                                    :engine engine
+                                   :session-registry registry
+                                   :session-id (atom (:id session))
+                                   :client-conn client-conn
                                    :agents agents
                                   ;; the mode's one subscription to the agent's
                                   ;; events; teardown disposes it
@@ -1117,11 +1151,14 @@
       ;; lifecycle, compaction and the settle that ends the turn. One
       ;; subscription for the whole vocabulary, after cs-ref so a handler
       ;; resolves the built CoreState.
-       (reset! (:event-subscription cs)
-               (runtime/on-every (:ctx engine)
-                                 (make-agent-event-handler
-                                  {:chat-history ch :tui t :cs-ref cs-ref
-                                   :pending-tool-comps pending-tool-comps})))
+       (let [handler (make-agent-event-handler
+                      {:chat-history ch :tui t :cs-ref cs-ref
+                       :pending-tool-comps pending-tool-comps})]
+         (reset! (:event-subscription cs)
+                 (if client-conn
+                   (do (runtime/subscribe! client-conn "tui" handler)
+                       (fn [] (runtime/close! client-conn)))
+                   (runtime/on-every (:ctx engine) handler))))
 
       ;; Restore a --continue session into the chat history AND the agent
       ;; context (pi: renderInitialMessages from buildContextEntries) — the

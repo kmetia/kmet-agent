@@ -20,11 +20,13 @@
    first answer settles it, and with no subscriber the answer is the default
    deny. That is the routing rule the socket transport and the in-process
    client share."
-  (:require [kmet.app.events :as events]
+  (:require [kmet.app.agents :as agent-registry]
+            [kmet.app.events :as events]
             [kmet.app.permissions :as permissions]
             [kmet.app.protocol :as protocol]
             [kmet.app.session.core :as session]
             [kmet.app.session.runtime :as runtime]
+            [kmet.app.session.views :as views]
             [kmet.app.wire :as wire]
             [kmet.host.concurrent :as concurrent]
             [kmet.srce.core :as srce])
@@ -75,17 +77,6 @@
              (if (pos? excess)
                (subvec records excess)
                records)))))
-
-(defn- session-view
-  "The EDN-safe summary of SESSION: no atoms, locks or backend objects."
-  [sess]
-  (let [name (session/get-session-name sess)]
-    (cond-> {:id (:id sess)
-             :file (:file sess)
-             :cwd (session/session-cwd sess)
-             :leaf-id @(:leaf-id sess)
-             :message-count (session/get-message-count sess)}
-      name (assoc :name name))))
 
 (defn- subscriber-id!
   [subscriber]
@@ -199,149 +190,237 @@
                                                          @(:handle entry))]
                                        (when ensure?
                                          (reset! (:last-active entry) (now-ms)))
-                                       (apply (get agents op) handle args)))))))]
-     {:create! (fn [{:keys [dir cwd create-opts]}]
-                 (let [session ((:create! sessions) {:dir dir :cwd cwd})]
-                   (add-entry session create-opts)
-                   session))
-      :load! (fn [path]
-               (let [session ((:load sessions) path)]
-                 (add-entry session {})
-                 session))
-      :resolve! (fn [id-or-path base-dir]
-                  (let [session (or (some-> (get @entries id-or-path) :session)
-                                    ((:get sessions) id-or-path)
-                                    (when-let [path (session/resolve-session-path
-                                                     id-or-path base-dir)]
-                                      ((:load sessions) path)))]
-                    (when-not session
-                      (throw (ex-info (str "unknown session: " (pr-str id-or-path))
-                                      {:type :kmet.app/unknown-session
-                                       :session id-or-path})))
-                    (add-entry session {})
+                                       (apply (get agents op) handle args)))))))
+         snapshot (fn [entry]
+                    (let [handle @(:handle entry)
+                          status (when (and handle (:status agents))
+                                   ((:status agents) handle))]
+                      (views/state (views/session-info (:session entry))
+                                   handle
+                                   (count @(:subscribers entry))
+                                   status
+                                   (:create-opts entry))))
+         ensured (fn [id]
+                   (let [entry (find-entry entries id)]
+                     (locked (:lock entry)
+                             (fn []
+                               (let [handle (ensure-agent! entry)]
+                                 (reset! (:last-active entry) (now-ms))
+                                 handle)))))
+         rekey-entry! (fn [old-id session]
+                        (let [new-id (:id session)]
+                          (if (= old-id new-id)
+                            (do
+                              (if (get @entries old-id)
+                                (swap! entries assoc-in [old-id :session] session)
+                                (add-entry session {}))
+                              new-id)
+                            (if-let [entry (get @entries old-id)]
+                              (locked (:lock entry)
+                                      (fn []
+                                        (deny-pending! entry)
+                                        (let [moved (assoc entry
+                                                           :id new-id
+                                                           :session session
+                                                           :records (atom [])
+                                                           :seqs (atom {}))]
+                                          (swap! entries (fn [m]
+                                                           (-> m
+                                                               (dissoc old-id)
+                                                               (assoc new-id moved))))
+                                          new-id)))
+                              (do
+                                (add-entry session {})
+                                new-id)))))
+         setting-dispatch (into {}
+                                (map (fn [op] [op (dispatch-op op true)]))
+                                (concat agent-registry/setting-ops
+                                        agent-registry/session-ops))]
+     (merge
+      {:create! (fn [{:keys [dir cwd create-opts]}]
+                  (let [session ((:create! sessions) {:dir dir :cwd cwd})]
+                    (add-entry session create-opts)
                     session))
-      :list (fn [base-dir]
-              (mapv (fn [info]
-                      (let [entry (get @entries (:id info))]
-                        (cond-> info
-                          entry (assoc :live? (some? @(:handle entry))
-                                       :attached (count @(:subscribers entry))))))
-                    (session/list-sessions-info base-dir)))
-      :session (fn [id] (:session (find-entry entries id)))
-      :entries (fn [id]
-                 (let [entry (find-entry entries id)]
-                   ((:entries sessions) (:session entry))))
-      :handle (fn [id] @(:handle (find-entry entries id)))
-      :state (fn [id]
-               (let [entry (find-entry entries id)
-                     handle @(:handle entry)]
-                 {:session (session-view (:session entry))
-                  :live? (some? handle)
-                  :status (when handle ((:status agents) handle))
-                  :attached (count @(:subscribers entry))}))
-      :ensure! (fn [id]
-                 (let [entry (find-entry entries id)]
-                   (ensure-agent! entry)))
-      :attach! (fn [id subscriber {:keys [since]}]
-                 (let [entry (find-entry entries id)
-                       subscriber-id (subscriber-id! subscriber)
-                       since (or since 0)]
-                   (locked (:lock entry)
-                           (fn []
-                             (let [records @(:records entry)
-                                   replay (filterv #(> (:seq %) since) records)
-                                   first-seq (some-> records first :seq)]
-                               (swap! (:subscribers entry) assoc subscriber-id subscriber)
-                               (reset! (:last-active entry) (now-ms))
-                               (doseq [record replay]
-                                 ((:send! subscriber) record))
-                               {:session (session-view (:session entry))
-                                :seq (or (some-> records last :seq) 0)
-                                :first-seq first-seq
-                                :replayed (count replay)
-                                :truncated? (boolean
-                                             (and first-seq
-                                                  (< since (dec first-seq))))})))))
-      :detach! (fn [id subscriber-id]
-                 (let [entry (find-entry entries id)]
-                   (locked (:lock entry)
-                           (fn []
-                             (swap! (:subscribers entry) dissoc subscriber-id)
-                             (when (empty? @(:subscribers entry))
-                               (deny-pending! entry))
-                             nil))))
-      :send! (dispatch-op :send! true)
-      :submit! (dispatch-op :submit! true)
-      :steer! (dispatch-op :steer! true)
-      :follow-up! (dispatch-op :follow-up! true)
-      :cancel! (dispatch-op :cancel! false)
-      :when-idle (dispatch-op :when-idle false)
-      :dispose! (fn [id]
-                  (dispose-entry! (find-entry entries id))
-                  nil)
-      :reap! (fn [idle-ms]
-               (if-not (pos? idle-ms)
-                 []
-                 (let [now (now-ms)]
-                   (into []
-                         (keep (fn [[id entry]]
-                                 (locked (:lock entry)
-                                         (fn []
-                                           (when-let [handle @(:handle entry)]
-                                             (when (and (empty? @(:subscribers entry))
-                                                        (>= (- now @(:last-active entry))
-                                                            idle-ms)
-                                                        (not (runtime/turn-running? handle))
-                                                        (not (runtime/compacting? handle)))
-                                               (dispose-entry! entry)
-                                               id))))))
-                         @entries))))
-      :ask! (fn [ctx request]
-              (if-let [entry (entry-by-ctx entries ctx)]
-                (let [id (str "req-" (random-uuid))
-                      answer (promise)
-                      record (protocol/with-session
-                               (cond-> {:type :request
-                                        :id id
-                                        :method :ask
-                                        :tool-name (:tool-name request)
-                                        :args (:args request)
-                                        :tool-call-id (:tool-call-id request)}
-                                 (:reason request) (assoc :reason (:reason request)))
-                               (:id entry))
-                      signal (:signal request)
-                      asked? (locked (:lock entry)
-                                     (fn []
-                                       (let [subscribers (vals @(:subscribers entry))]
-                                         (when (seq subscribers)
-                                           (swap! (:pending entry) assoc id {:answer answer})
-                                           (doseq [subscriber subscribers]
-                                             (try
-                                               ((:send! subscriber) record)
-                                               (catch Throwable _ nil)))
-                                           true))))]
-                  (if asked?
-                    (let [verdict (loop []
-                                    (cond
-                                      (realized? answer) @answer
-                                      (and signal @signal) permissions/cancelled-answer
-                                      :else (do (Thread/sleep 20) (recur))))]
-                      (swap! (:pending entry) dissoc id)
-                      verdict)
-                    (permissions/no-approver ctx request)))
-                (permissions/no-approver ctx request)))
-      :respond! (fn [record]
-                  (let [id (:id record)
-                        verdict (select-keys (or (:data record) record)
-                                             [:decision :reason :scope])]
-                    (boolean
-                     (some (fn [[_ entry]]
-                             (let [[old _] (swap-vals! (:pending entry) dissoc id)
-                                   pending (get old id)]
-                               (when pending
-                                 (deliver (:answer pending) verdict)
-                                 true)))
-                           @entries))))})))
+       :load! (fn [path]
+                (let [session ((:load sessions) path)]
+                  (add-entry session {})
+                  session))
+       :resolve! (fn [id-or-path base-dir]
+                   (let [session (or (some-> (get @entries id-or-path) :session)
+                                     ((:get sessions) id-or-path)
+                                     (when-let [path (session/resolve-session-path
+                                                      id-or-path base-dir)]
+                                       ((:load sessions) path)))]
+                     (when-not session
+                       (throw (ex-info (str "unknown session: " (pr-str id-or-path))
+                                       {:type :kmet.app/unknown-session
+                                        :session id-or-path})))
+                     (add-entry session {})
+                     session))
+       :adopt! (fn [session create-opts]
+                 (add-entry session create-opts)
+                 session)
+       :rekey! rekey-entry!
+       :list (fn [base-dir]
+               (mapv (fn [info]
+                       (let [entry (get @entries (:id info))]
+                         (cond-> info
+                           entry (assoc :live? (some? @(:handle entry))
+                                        :attached (count @(:subscribers entry))))))
+                     (session/list-sessions-info base-dir)))
+       :session (fn [id] (:session (find-entry entries id)))
+       :entries (fn [id]
+                  (let [entry (find-entry entries id)]
+                    ((:entries sessions) (:session entry))))
+       :handle (fn [id] @(:handle (find-entry entries id)))
+       :state (fn [id]
+                (snapshot (find-entry entries id)))
+       :commands (fn [id frontend]
+                   (views/commands-view @(:handle (find-entry entries id))
+                                        (or frontend :rpc)))
+       :tools (fn [id]
+                (views/tools-view @(:handle (find-entry entries id))))
+       :resources (fn [id]
+                    (views/resources-view @(:handle (find-entry entries id))))
+       :set-resource! (fn [id {:keys [kind name value] resource-scope :scope}]
+                        (let [entry (find-entry entries id)
+                              res (or (some-> @(:handle entry) runtime/resources)
+                                      (srce/get scope :resources))]
+                          (when-not res
+                            (throw (ex-info "the composition mounted no :resources service"
+                                            {:type :kmet.app/no-resources-service})))
+                          (case resource-scope
+                            :global ((:set-global! res) kind name value)
+                            :project ((:set-project! res) kind name value)
+                            (throw (ex-info (str "unknown resource scope: "
+                                                 (pr-str resource-scope))
+                                            {:type :kmet.app/bad-resource-scope
+                                             :scope resource-scope})))
+                          (when-let [handle @(:handle entry)]
+                            (runtime/refresh-resources! handle [kind]))
+                          [kind]))
+       :set-active-tools (fn [id names]
+                           (runtime/set-active-tools! (ensured id) names)
+                           nil)
+       :tree (fn [id]
+               (views/tree-view (:session (find-entry entries id))))
+       :ensure! (fn [id]
+                  (let [entry (find-entry entries id)]
+                    (ensure-agent! entry)))
+       :attach! (fn [id subscriber {:keys [since]}]
+                  (let [entry (find-entry entries id)
+                        subscriber-id (subscriber-id! subscriber)
+                        since (or since 0)]
+                    (locked (:lock entry)
+                            (fn []
+                              (let [records @(:records entry)
+                                    replay (filterv #(> (:seq %) since) records)
+                                    first-seq (some-> records first :seq)]
+                                (swap! (:subscribers entry) assoc subscriber-id subscriber)
+                                (reset! (:last-active entry) (now-ms))
+                                (doseq [record replay]
+                                  ((:send! subscriber) record))
+                                {:session (views/session-info (:session entry))
+                                 :seq (get @(:seqs entry) (:id entry) 0)
+                                 :first-seq first-seq
+                                 :replayed (count replay)
+                                 :truncated? (boolean
+                                              (and first-seq
+                                                   (< since (dec first-seq))))})))))
+       :detach! (fn [id subscriber-id]
+                  (let [entry (find-entry entries id)]
+                    (locked (:lock entry)
+                            (fn []
+                              (swap! (:subscribers entry) dissoc subscriber-id)
+                              (when (empty? @(:subscribers entry))
+                                (deny-pending! entry))
+                              nil))))
+       :send! (dispatch-op :send! true)
+       :submit! (dispatch-op :submit! true)
+       :steer! (dispatch-op :steer! true)
+       :follow-up! (dispatch-op :follow-up! true)
+       :cancel! (dispatch-op :cancel! false)
+       :when-idle (dispatch-op :when-idle false)
+       :dispose! (fn [id]
+                   (dispose-entry! (find-entry entries id))
+                   nil)
+       :reap! (fn [idle-ms]
+                (if-not (pos? idle-ms)
+                  []
+                  (let [now (now-ms)]
+                    (into []
+                          (keep (fn [[id entry]]
+                                  (locked (:lock entry)
+                                          (fn []
+                                            (when-let [handle @(:handle entry)]
+                                              (when (and (empty? @(:subscribers entry))
+                                                         (>= (- now @(:last-active entry))
+                                                             idle-ms)
+                                                         (not (runtime/turn-running? handle))
+                                                         (not (runtime/compacting? handle)))
+                                                (dispose-entry! entry)
+                                                id))))))
+                          @entries))))
+       :ask! (fn [ctx request]
+               (if-let [entry (entry-by-ctx entries ctx)]
+                 (let [id (str "req-" (random-uuid))
+                       answer (promise)
+                       record (protocol/with-session
+                                (cond-> {:type :request
+                                         :id id
+                                         :method :ask
+                                         :tool-name (:tool-name request)
+                                         :args (:args request)
+                                         :tool-call-id (:tool-call-id request)}
+                                  (:reason request) (assoc :reason (:reason request)))
+                                (:id entry))
+                       signal (:signal request)
+                       asked? (locked (:lock entry)
+                                      (fn []
+                                        (let [subscribers (vals @(:subscribers entry))]
+                                          (when (seq subscribers)
+                                            (swap! (:pending entry) assoc id {:answer answer})
+                                            (doseq [subscriber subscribers]
+                                              (try
+                                                ((:send! subscriber) record)
+                                                (catch Throwable _ nil)))
+                                            true))))]
+                   (if asked?
+                     (let [verdict (loop []
+                                     (cond
+                                       (realized? answer) @answer
+                                       (and signal @signal) permissions/cancelled-answer
+                                       :else (do (Thread/sleep 20) (recur))))]
+                       (swap! (:pending entry) dissoc id)
+                       verdict)
+                     (permissions/no-approver ctx request)))
+                 (permissions/no-approver ctx request)))
+       :respond! (fn [record]
+                   (let [id (:id record)
+                         verdict (select-keys (or (:data record) record)
+                                              [:decision :reason :scope])]
+                     (boolean
+                      (some (fn [[_ entry]]
+                              (let [[old _] (swap-vals! (:pending entry) dissoc id)
+                                    pending (get old id)]
+                                (when pending
+                                  (deliver (:answer pending) verdict)
+                                  true)))
+                            @entries))))
+       :ui! (fn [id record]
+              (let [entry (find-entry entries id)]
+                (locked (:lock entry)
+                        (fn []
+                          (reset! (:last-active entry) (now-ms))
+                          (let [record (protocol/stamp (protocol/ui-request record)
+                                                       (:seqs entry) (:id entry))]
+                            (doseq [[subscriber-id subscriber] @(:subscribers entry)]
+                              (try
+                                ((:send! subscriber) record)
+                                (catch Throwable _
+                                  (swap! (:subscribers entry) dissoc subscriber-id))))
+                            record)))))}
+      setting-dispatch))))
 
 (defn- serve
   "The `:session-registry` row: the session-keyed runtime over the injected

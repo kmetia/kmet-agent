@@ -11,6 +11,7 @@
             [kmet.tui.core :as tui]
             [kmet.ui.tui.interactive.auth :as ia]
             [kmet.ui.tui.interactive.layout :as layout]
+            [kmet.ui.tui.interactive.session-admin :as session-admin]
             [kmet.ui.tui.interactive.ui-registry :as ui-registry]
             [kmet.app.commands :as commands]
             [kmet.app.extensions.core :as extensions]
@@ -21,6 +22,7 @@
             [kmet.ai.auth :as auth]
             [kmet.ui.tui.footer-data-provider :as fdp]
             [kmet.app.config :as cfg]
+            [kmet.srce.core :as srce]
             [kmet.ui.tui.interactive.test-handle-support :as hs]
             [kmet.ui.tui.interactive.test-support :as support]))
 
@@ -383,4 +385,66 @@
           (commands/clear-commands!)
           (tu/clear-extension-wiring!))))))
 
+(deftest test-a-registry-owned-session-attaches-the-client
+  (testing "with a session registry the layout adopts the session, ensures its
+            agent and attaches the client; the direct agents path is not used"
+    (let [adopted (atom nil)
+          ensured (atom nil)
+          attached (atom [])
+          ctx {:agents {:create! (fn [& _] (throw (ex-info "direct create used" {})))}
+               :sessionRegistry {:adopt! (fn [session opts]
+                                           (reset! adopted [session opts]))
+                                 :ensure! (fn [id]
+                                            (reset! ensured id)
+                                            {:id "agent-1" :cwd (atom "/p")})}
+               :client {:connect! (fn []
+                                    {:send! (fn [command] (swap! attached conj command))
+                                     :subscribe! (fn [& _] nil)
+                                     :close! (fn [])})}}
+          session {:id "s1"}]
+      (with-redefs [srce/get (fn [c k] (get c k))]
+        (let [{:keys [engine client-conn]}
+              (layout/connect-session! ctx session {} nil)]
+          (t/is (= session (first @adopted)))
+          (t/is (= "s1" @ensured))
+          (t/is (= "agent-1" (:id engine)))
+          (t/is (some? client-conn))
+          (t/is (= [{:type :attach :session "s1" :since 0}] @attached)))))))
 
+(deftest test-a-composition-without-a-registry-keeps-the-direct-agent-path
+  (let [created (atom nil)
+        ctx {:agents {:create! (fn [_ opts]
+                                 (reset! created opts)
+                                 {:id "direct" :cwd (atom "/p")})}}]
+    (with-redefs [srce/get (fn [c k] (get c k))]
+      (let [{:keys [engine client-conn]}
+            (layout/connect-session! ctx {:id "s1"} {} nil)]
+        (t/is (= "direct" (:id engine)))
+        (t/is (nil? client-conn))
+        (t/is (= "s1" (get-in @created [:session :id])))))))
+
+(deftest test-a-session-move-rekeys-the-registry-and-reattaches-the-client
+  (testing "install-live-session! moves the registry entry, the client's
+            attachment and the extension slot to the handle's new session"
+    (let [new-session {:id "new"}
+          engine {:session (fn [] new-session)}
+          sent (atom [])
+          rekeyed (atom nil)
+          installed (atom nil)
+          registry {:rekey! (fn [old new]
+                              (reset! rekeyed [old new]))}
+          conn {:send! (fn [command] (swap! sent conj command))}
+          session-id (atom "old")
+          cs {:engine engine
+              :session-registry registry
+              :session-id session-id
+              :client-conn conn}]
+      (with-redefs [extensions/install-session! (fn [session]
+                                                  (reset! installed session))]
+        (session-admin/install-live-session! cs)
+        (t/is (= ["old" new-session] @rekeyed))
+        (t/is (= [{:type :detach :session "old"}
+                  {:type :attach :session "new" :since 0}]
+                 @sent))
+        (t/is (= "new" @session-id))
+        (t/is (= new-session @installed))))))

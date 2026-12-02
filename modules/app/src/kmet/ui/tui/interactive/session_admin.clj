@@ -348,13 +348,30 @@
   (tui/tui-reset-screen-fill! (:tui cs)))
 
 (defn install-live-session!
-  "Point the process-wide extension session slot at the agent's live session.
+  "Point the process-wide extension session slot at the agent's live session,
+   and move the session registry (and the TUI's client attachment) with it.
    The handle's session ops move the agent in place and install nothing (a
    run's own binding already covers its handlers), so this front end
    re-installs after each move: an extension command handler runs outside a run
    and must act on the session the user just switched to. Returns nil."
   [cs]
-  (extensions/install-session! (runtime/session (:engine cs))))
+  (let [sess (runtime/session (:engine cs))
+        registry (:session-registry cs)
+        conn (:client-conn cs)
+        session-id (:session-id cs)
+        old-id (when session-id @session-id)
+        new-id (:id sess)]
+    (try
+      (when (and registry sess (not= old-id new-id))
+        (when conn
+          (runtime/send! conn {:type :detach :session old-id}))
+        ((:rekey! registry) old-id sess)
+        (when session-id
+          (reset! session-id new-id))
+        (when conn
+          (runtime/send! conn {:type :attach :session new-id :since 0})))
+      (finally
+        (extensions/install-session! sess)))))
 
 (defn restore-session!
   "Restore a session into the UI and the agent: the runtime owns the swap

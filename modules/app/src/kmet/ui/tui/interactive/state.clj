@@ -153,6 +153,12 @@
                       ;; the kmet.app.session.runtime engine; the layout owns
                       ;; view state and subscribes to the engine's stream
                       engine
+                      ;; the session registry that owns the live agent, and the
+                      ;; client connection the TUI attached through (`nil` on
+                      ;; a composition that mounts no registry)
+                      session-registry
+                      session-id
+                      client-conn
                       ;; the run's composition ctx: `/units` and /reload's
                       ;; stage re-seat read it, so the mode never reaches for a
                       ;; process root it was not given

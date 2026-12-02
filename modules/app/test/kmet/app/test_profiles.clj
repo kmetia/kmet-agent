@@ -23,10 +23,11 @@
       (let [minimal (:rows (sklop/bundle table :bundle/minimal))
             rows (:rows (sklop/compose (sklop/layers table :tui)))]
         (is (= (conj (into [] (remove #{:approvals}) (map :id minimal))
-                     :ui :mode-tui)
+                     :ui :session-registry :client :mode-tui)
                (mapv :id rows))
             (str "every minimal row keeps its place; the terminal provider "
-                 "replaces the approvals seam and the TUI is the mode row"))
+                 "replaces the approvals seam, the session registry and its "
+                 "client are added, and the TUI is the mode row"))
         (is (= {:id :mode-tui :plugin 'kmet.ui.tui/plugin :mode true
                 :session-lifecycle true}
                (last rows))

@@ -6,18 +6,22 @@
             [clojure.test :refer [deftest is]]
             [kmet.app.client :as client]))
 
+(defn- fake-session
+  "A session-shaped map with the atoms the EDN summary reads."
+  [id file cwd]
+  {:id id :file file :cwd cwd
+   :leaf-id (atom nil) :entries (atom [])})
+
 (defn- fake-registry
   "A registry-shaped value for the client's protocol test: sessions are maps,
    attaches send their replay immediately, and submit! emits one event to every
    subscriber of the session."
   []
-  (let [sessions (atom {"gap" {:id "gap"
-                               :file "gap.ednl"
-                               :cwd "/tmp/gap"
-                               :first-seq 5
-                               :records [{:type :message-start
-                                          :session "gap"
-                                          :seq 5}]}})
+  (let [sessions (atom {"gap" (assoc (fake-session "gap" "gap.ednl" "/tmp/gap")
+                                     :first-seq 5
+                                     :records [{:type :message-start
+                                                :session "gap"
+                                                :seq 5}])})
         subscribers (atom {})
         next-id (atom 0)
         emit! (fn [session record]
@@ -25,7 +29,7 @@
                   ((:send! subscriber) record)))]
     {:create! (fn [{:keys [cwd]}]
                 (let [id (str "s" (swap! next-id inc))
-                      session {:id id :file (str id ".ednl") :cwd cwd}]
+                      session (fake-session id (str id ".ednl") cwd)]
                   (swap! sessions assoc id session)
                   session))
      :attach! (fn [id subscriber {:keys [since]}]
@@ -37,7 +41,8 @@
                                       (:records session))
                       first-seq (:first-seq session 1)]
                   (doseq [record records] ((:send! subscriber) record))
-                  {:session (dissoc session :records :first-seq)
+                  {:session (assoc (select-keys session [:id :file :cwd])
+                                   :leaf-id (some-> (:leaf-id session) deref))
                    :seq (or (some-> records last :seq) 0)
                    :first-seq first-seq
                    :replayed (count records)
@@ -54,10 +59,61 @@
      :steer! (fn [_id _text] :queued)
      :follow-up! (fn [_id _text] :queued)
      :cancel! (fn [_id _opts] nil)
-     :state (fn [id] {:session (dissoc (get @sessions id) :records :first-seq)
-                      :live? false :status :idle :attached 1})
+     :state (fn [id] {:session (select-keys (get @sessions id) [:id :file :cwd])
+                      :live? false :status :idle :attached 1
+                      :model "m1" :thinking-level :off})
      :entries (fn [_id] [])
-     :list (fn [_dir] (mapv #(dissoc % :records :first-seq) (vals @sessions)))}))
+     :list (fn [_dir] (mapv #(select-keys % [:id :file :cwd]) (vals @sessions)))
+     :load! (fn [path]
+              (let [id (str "load-" path)
+                    session (fake-session id path "/tmp/loaded")]
+                (swap! sessions assoc id session)
+                session))
+     :resolve! (fn [path _base-dir]
+                 (let [id (str "resolved-" path)
+                       session (fake-session id path "/tmp/resolved")]
+                   (swap! sessions assoc id session)
+                   session))
+     :commands (fn [_id frontend] [{:name "help" :source :builtin :frontend frontend}])
+     :tools (fn [_id] {:tools [{:name "read" :enabled? true}] :enabled ["read"]})
+     :resources (fn [_id] {:available [{:kind :resource :type :tool :name "read"}]
+                           :unavailable {:global [] :project []}})
+     :set-resource! (fn [_id _change] nil)
+     :set-active-tools (fn [_id _names] nil)
+     :set-model! (fn [_id model] model)
+     :cycle-model! (fn [_id & _] "m2")
+     :set-thinking-level! (fn [_id level] level)
+     :cycle-thinking-level! (fn [_id] :low)
+     :set-config! (fn [_id config] config)
+     :set-scoped-models! (fn [_id models] models)
+     :set-run-options! (fn [_id options] options)
+     :set-session-name! (fn [_id name] name)
+     :rekey! (fn [old-id session]
+               (swap! sessions (fn [m] (-> m (dissoc old-id) (assoc (:id session) session))))
+               (:id session))
+     :new-session! (fn [_id]
+                     (let [id (str "s" (swap! next-id inc))
+                           session (fake-session id (str id ".ednl") "/tmp/new")]
+                       (swap! sessions assoc id session)
+                       {:session session}))
+     :fork! (fn [_id entry-id]
+              (let [id (str "s" (swap! next-id inc))
+                    session (fake-session id (str id ".ednl") "/tmp/fork")]
+                (swap! sessions assoc id session)
+                {:session session :entry entry-id}))
+     :resume-session! (fn [_id path]
+                        (let [id (str "resumed-" (swap! next-id inc))
+                              session (fake-session id path "/tmp/resumed")]
+                          (swap! sessions assoc id session)
+                          {:session session}))
+     :switch-session! (fn [_id path] {:cancelled false :path path})
+     :request-compaction! (fn [_id _instructions _opts] :scheduled)
+     :tree (fn [_id] [{:id "root" :children []}])
+     :respond! (fn [_record] true)
+     :ui! (fn [id record]
+            (let [record (assoc record :type :ui-request :id "ui-1" :session id :seq 7)]
+              (emit! id record)
+              record))}))
 
 (deftest test-a-client-speaks-edn-commands-and-records
   (let [registry (fake-registry)
@@ -102,3 +158,82 @@
     (is (= :get-state (:command ((:send! c) {:type :get-state :id "g1"}))))
     (is (= :list-sessions
            (:command ((:send! c) {:type :list-sessions :id "l1" :dir "d"}))))))
+
+(deftest test-the-client-carries-settings-resources-and-tree
+  (let [registry (fake-registry)
+        c ((:connect! (client/service registry)))]
+    ((:send! c) {:type :create-session :id "c1" :dir "dir" :cwd "/tmp/project"})
+    (is (= "m1" (get-in ((:send! c) {:type :get-state :id "s1"})
+                        [:data :model])))
+    (is (= "m2" (get-in ((:send! c) {:type :cycle-model :id "m1"})
+                        [:data :value])))
+    (is (= :low (get-in ((:send! c) {:type :cycle-thinking-level :id "m2"})
+                        [:data :value])))
+    (is (= {:auto-compact true}
+           (get-in ((:send! c) {:type :set-run-options :id "o1"
+                                :options {:auto-compact true}})
+                   [:data :value])))
+    (is (= "help" (get-in ((:send! c) {:type :get-commands :id "g1"
+                                       :frontend :interactive})
+                          [:data :commands 0 :name])))
+    (is (= ["read"] (get-in ((:send! c) {:type :get-tools :id "t1"})
+                            [:data :enabled])))
+    (is (= "read" (get-in ((:send! c) {:type :get-resources :id "r1"})
+                          [:data :available 0 :name])))
+    (is (true? (get-in ((:send! c) {:type :respond :id "req-1"
+                                    :decision :allow})
+                       [:data :answered])))
+    (is (= [{:id "root" :children []}]
+           (get-in ((:send! c) {:type :get-tree :id "tr1"}) [:data :tree])))))
+
+(deftest test-extension-ui-records-travel-the-client
+  (let [registry (fake-registry)
+        c ((:connect! (client/service registry)))]
+    ((:send! c) {:type :create-session :id "c1" :dir "dir" :cwd "/tmp/project"})
+    ((:ui! c) {:method :notify :message "hi"})
+    (let [record (last ((:records c)))]
+      (is (= :ui-request (:type record)))
+      (is (= "hi" (:message record)))
+      (is (= record (edn/read-string (pr-str record)))
+          "an extension UI record round-trips as EDN"))))
+
+(deftest test-a-session-move-rekeys-and-reattaches-the-client
+  (let [registry (fake-registry)
+        c ((:connect! (client/service registry)))]
+    ((:send! c) {:type :create-session :id "c1" :dir "dir" :cwd "/tmp/project"})
+    (let [old-id ((:session c))
+          moved ((:send! c) {:type :new-session :id "n1"})
+          new-id ((:session c))]
+      (is (= :new-session (:command moved)))
+      (is (= moved (edn/read-string (pr-str moved)))
+          "a session-move response round-trips as EDN")
+      (is (not= old-id new-id)
+          "the client follows the runtime's new session")
+      (is (= "s2" (get-in moved [:data :value :session :id]))
+          "the answer carries the op's own result, not the client session")
+      ((:ui! c) {:method :notify :message "after move"})
+      (is (= :ui-request (:type (last ((:records c)))))
+          "the client is subscribed to the moved session"))))
+
+(deftest test-switch-session-loads-the-path-and-follows-it
+  (let [registry (fake-registry)
+        c ((:connect! (client/service registry)))]
+    ((:send! c) {:type :create-session :id "c1" :dir "dir" :cwd "/tmp/project"})
+    (let [old-id ((:session c))
+          switched ((:send! c) {:type :switch-session :id "w1" :path "/tmp/other.ednl"})]
+      (is (= :switch-session (:command switched)))
+      (is (= switched (edn/read-string (pr-str switched)))
+          "a switch response round-trips as EDN")
+      (is (not= old-id ((:session c))))
+      (is (= "/tmp/other.ednl" (get-in switched [:data :value :session :file]))))))
+
+(deftest test-the-client-keeps-a-bounded-record-ring
+  (let [registry (fake-registry)
+        c ((:connect! (client/service registry)))]
+    ((:send! c) {:type :create-session :id "c1" :dir "dir" :cwd "/tmp/project"})
+    (dotimes [i 600]
+      ((:send! c) {:type :prompt :id (str "p" i) :message "x"}))
+    (is (= client/max-records (count ((:records c))))
+        "a long-lived client keeps a bounded receive ring")
+    (is (not= "c1" (:id (first ((:records c)))))
+        "and drops the oldest records first")))

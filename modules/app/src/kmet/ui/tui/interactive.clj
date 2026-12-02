@@ -80,8 +80,10 @@
              ;; bounded like the old dispose!: a run whose tool future ignores
              ;; the cancel must not park teardown forever
              (deref (future ((:when-idle engine))) 2000 nil)))
-         (when-let [agents (:agents cs)]
-           ((:dispose! agents) engine)))
+         (if-let [registry (:session-registry cs)]
+           ((:dispose! registry) @(:session-id cs))
+           (when-let [agents (:agents cs)]
+             ((:dispose! agents) engine))))
        (catch Throwable _))
   (try (when-let [subscription (:event-subscription cs)]
          (runtime/unsubscribe! subscription))
