@@ -7,8 +7,8 @@ The latest `babashka.process` release is v0.6.26 (tag `cb3db75`, released to
 Clojars 2026-11-30); it adds `babashka.process/pid` and `destroy-tree`'s
 `{:force true}`. bb 1.13.230 and the Jolt v0.8.32 release vendor a build
 without either; upstream `main` and the installed Jolt
-`v0.8.32-36-g921af941` vendor v0.6.26. Last checked on 2026-11-30 with that
-Jolt build (Linux).
+`v0.8.32-142-ga1341761` vendor v0.6.26. Last checked on 2026-11-30 with the
+then-installed `v0.8.32-36-g921af941` (Linux).
 
 The latest tagged release is
 [Jolt v0.8.32](https://github.com/jolt-lang/jolt/releases/tag/v0.8.32)
@@ -56,7 +56,7 @@ Closed as completed on 2026-11-30 by
 which answers the Windows branch through `GetConsoleMode` (`cf4b255b9`).
 Jolt's `System/console` has matched the JVM on POSIX since v0.8.28 (commit
 `8ea23e22`); the fix is in upstream `main` and the installed Jolt
-`v0.8.32-36-g921af941`, but not the v0.8.32 release. Kmet's Jolt/Windows
+`v0.8.32-142-ga1341761`, but not the v0.8.32 release. Kmet's Jolt/Windows
 shim was dropped with it, so `stdout-tty?` answers false on Windows on a
 Jolt build before the fix.
 
