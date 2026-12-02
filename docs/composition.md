@@ -219,6 +219,7 @@ its layers; this page is what the build ships.
 | `:agent-loop` | `kmet.app.loop.driver/plugin` | `agents`, `projections`, `sessions`, `system-prompt` |  |  |  |
 | `:approvals` | `kmet.app.modes.server/approvals` |  | `approvals` |  |  |
 | `:ui` | `kmet.ui.headless/plugin` |  | `ui` |  |  |
+| `:session-registry` | `kmet.app.session.registry/plugin` | `agents`, `sessions` | `sessionRegistry` |  |  |
 | `:mode-server` | `kmet.app.modes.server/plugin` | `agents` |  |  | mode |
 
 ### `:tui`

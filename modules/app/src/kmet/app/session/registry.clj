@@ -1,0 +1,341 @@
+(ns kmet.app.session.registry
+  "The session-keyed runtime: sessions own their live agents, their event
+   stream and their approval questions.
+
+   A session entry is created from the `:sessions` log or loaded from a stored
+   file. It has no agent until the first send, submit or steer asks for one;
+   `attach` only subscribes and replays. Detaching drops the subscription and
+   leaves the run alone; reaping disposes an idle, unattached agent and keeps
+   the session log.
+
+   Every session-stream record is stamped with the session's id and its next
+   `:seq` (`kmet.app.protocol/stamp`), kept in a bounded replay ring, and fanned
+   out to the session's subscribers. Command responses are not stream records:
+   they name the session but are never replayed. One session's stream,
+   subscribers and agent lifecycle are serialized by its own lock, so attach
+   replay cannot interleave with a live publish and a reaper cannot dispose an
+   agent a send is starting.
+
+   Approvals are per session. A question is broadcast to every subscriber; the
+   first answer settles it, and with no subscriber the answer is the default
+   deny. That is the routing rule the socket transport and the in-process
+   client share."
+  (:require [kmet.app.events :as events]
+            [kmet.app.permissions :as permissions]
+            [kmet.app.protocol :as protocol]
+            [kmet.app.session.core :as session]
+            [kmet.app.session.runtime :as runtime]
+            [kmet.app.wire :as wire]
+            [kmet.host.concurrent :as concurrent]
+            [kmet.srce.core :as srce])
+  (:import [java.util.concurrent.locks ReentrantLock]))
+
+(def default-max-records
+  "How many session-stream records one session keeps for replay. A reconnect
+   older than the ring is told it was truncated and can read the durable log
+   instead; an unbounded ring would make a long-lived server's memory grow with
+   every turn."
+  1024)
+
+(defn- now-ms []
+  (concurrent/monotonic-ms))
+
+(defn- locked
+  "Run F under ENTRY's lock. One session's stream, subscribers, pending
+   questions and agent lifecycle are one ordered state: attach/replay and a
+   live publish cannot interleave, and a reaper cannot dispose an agent a send
+   is just starting."
+  [lock f]
+  (.lock lock)
+  (try (f) (finally (.unlock lock))))
+
+(defn- entry-for
+  "A fresh session entry. `:seqs` feeds `protocol/stamp`; `:pending` holds the
+   approval questions the session's subscribers may answer."
+  [sess create-opts]
+  {:id (:id sess)
+   :session sess
+   :create-opts create-opts
+   :handle (atom nil)
+   :listener (atom nil)
+   :lock (ReentrantLock.)
+   :subscribers (atom {})
+   :seqs (atom {})
+   :records (atom [])
+   :pending (atom {})
+   :last-active (atom (now-ms))})
+
+(defn- remember!
+  "Append RECORD to ENTRY's replay ring, keeping at most MAX-RECORDS."
+  [entry record max-records]
+  (swap! (:records entry)
+         (fn [records]
+           (let [records (conj records record)
+                 excess (- (count records) max-records)]
+             (if (pos? excess)
+               (subvec records excess)
+               records)))))
+
+(defn- subscriber-id!
+  [subscriber]
+  (or (:id subscriber)
+      (throw (ex-info "a session subscriber needs an :id"
+                      {:type :kmet.app/bad-session-subscriber}))))
+
+(defn- publish!
+  "Stamp EVENT as this session's next stream record, keep it for replay and
+   send it to every subscriber. A failing subscriber is dropped; one dead wire
+   must not stop the session's other clients or the run."
+  [entry event max-records]
+  (locked (:lock entry)
+          (fn []
+            (let [record (protocol/stamp (wire/wire-event event)
+                                         (:seqs entry) (:id entry))]
+              (reset! (:last-active entry) (now-ms))
+              (remember! entry record max-records)
+              (doseq [[id subscriber] @(:subscribers entry)]
+                (try
+                  ((:send! subscriber) record)
+                  (catch Throwable _
+                    (swap! (:subscribers entry) dissoc id))))
+              record))))
+
+(defn- deny-pending!
+  "Answer every question the session still holds with a deny. Used when the
+   last subscriber detaches or the agent goes away: nobody can answer now, and
+   a run must not stay parked on a question nobody will see."
+  [entry]
+  (let [[old _] (swap-vals! (:pending entry) (constantly {}))]
+    (doseq [[_ {:keys [answer]}] old]
+      (deliver answer {:decision :deny
+                       :reason "no client is attached to this session"}))
+    (count old)))
+
+(defn- entry-by-ctx
+  [entries ctx]
+  (some (fn [[_ entry]]
+          (when-let [handle @(:handle entry)]
+            (when (srce/inside? ctx (:ctx handle))
+              entry)))
+        @entries))
+
+(defn- create-entry!
+  [entries session create-opts]
+  (let [entry (entry-for session create-opts)]
+    (swap! entries (fn [m]
+                     (if (contains? m (:id entry))
+                       m
+                       (assoc m (:id entry) entry))))
+    (get @entries (:id session))))
+
+(defn- find-entry
+  [entries id]
+  (or (get @entries id)
+      (throw (ex-info (str "unknown session: " (pr-str id))
+                      {:type :kmet.app/unknown-session :session id}))))
+
+(defn service
+  "The `:sessionRegistry` value serving SCOPE over the `:agents` registry and
+   the `:sessions` log. OPTS may carry `:max-records` (the replay ring size)."
+  ([scope agents sessions] (service scope agents sessions {}))
+  ([scope agents sessions {:keys [max-records] :or {max-records default-max-records}}]
+   (when-not (and (fn? (:create! agents)) (fn? (:dispose! agents)))
+     (throw (ex-info "a session registry needs the :agents service"
+                     {:type :kmet.app/incomplete-service :missing :agents})))
+   (when-not (and (fn? (:create! sessions)) (fn? (:load sessions)))
+     (throw (ex-info "a session registry needs the :sessions service"
+                     {:type :kmet.app/incomplete-service :missing :sessions})))
+   (let [entries (atom {})
+         add-entry (fn [session create-opts]
+                     (create-entry! entries session create-opts))
+         ensure-agent! (fn ensure-agent!
+                         [entry]
+                         (or @(:handle entry)
+                             (locked (:lock entry)
+                                     (fn []
+                                       (or @(:handle entry)
+                                           (let [opts (-> (:create-opts entry)
+                                                          (dissoc :resume :cwd :session)
+                                                          (assoc :session (:session entry)))
+                                                 handle ((:create! agents) scope opts)
+                                                 dispose (events/on-every
+                                                          (:ctx handle)
+                                                          (fn [event]
+                                                            (publish! entry event max-records)))]
+                                             (reset! (:listener entry) dispose)
+                                             (reset! (:handle entry) handle)
+                                             handle))))))
+         dispose-entry! (fn [entry]
+                          (locked (:lock entry)
+                                  (fn []
+                                    (when-let [handle @(:handle entry)]
+                                      (when-let [dispose @(:listener entry)]
+                                        (reset! (:listener entry) nil)
+                                        (try (dispose) (catch Throwable _ nil)))
+                                      (try ((:dispose! agents) handle)
+                                           (catch Throwable t
+                                             (srce/log! scope :error
+                                                        "session agent teardown failed" t)))
+                                      (reset! (:handle entry) nil))
+                                    (deny-pending! entry))))
+         dispatch-op (fn [op ensure?]
+                       (fn [id & args]
+                         (let [entry (find-entry entries id)]
+                           (locked (:lock entry)
+                                   (fn []
+                                     (when-let [handle (if ensure?
+                                                         (ensure-agent! entry)
+                                                         @(:handle entry))]
+                                       (when ensure?
+                                         (reset! (:last-active entry) (now-ms)))
+                                       (apply (get agents op) handle args)))))))]
+     {:create! (fn [{:keys [dir cwd create-opts]}]
+                 (let [session ((:create! sessions) {:dir dir :cwd cwd})]
+                   (add-entry session create-opts)
+                   session))
+      :load! (fn [path]
+               (let [session ((:load sessions) path)]
+                 (add-entry session {})
+                 session))
+      :resolve! (fn [id-or-path base-dir]
+                  (let [session (or (some-> (get @entries id-or-path) :session)
+                                    ((:get sessions) id-or-path)
+                                    (when-let [path (session/resolve-session-path
+                                                     id-or-path base-dir)]
+                                      ((:load sessions) path)))]
+                    (when-not session
+                      (throw (ex-info (str "unknown session: " (pr-str id-or-path))
+                                      {:type :kmet.app/unknown-session
+                                       :session id-or-path})))
+                    (add-entry session {})
+                    session))
+      :list (fn [base-dir]
+              (mapv (fn [info]
+                      (let [entry (get @entries (:id info))]
+                        (cond-> info
+                          entry (assoc :live? (some? @(:handle entry))
+                                       :attached (count @(:subscribers entry))))))
+                    (session/list-sessions-info base-dir)))
+      :session (fn [id] (:session (find-entry entries id)))
+      :entries (fn [id]
+                 (let [entry (find-entry entries id)]
+                   ((:entries sessions) (:session entry))))
+      :handle (fn [id] @(:handle (find-entry entries id)))
+      :ensure! (fn [id]
+                 (let [entry (find-entry entries id)]
+                   (ensure-agent! entry)))
+      :attach! (fn [id subscriber {:keys [since]}]
+                 (let [entry (find-entry entries id)
+                       subscriber-id (subscriber-id! subscriber)
+                       since (or since 0)]
+                   (locked (:lock entry)
+                           (fn []
+                             (let [records @(:records entry)
+                                   replay (filterv #(> (:seq %) since) records)
+                                   first-seq (some-> records first :seq)]
+                               (swap! (:subscribers entry) assoc subscriber-id subscriber)
+                               (reset! (:last-active entry) (now-ms))
+                               (doseq [record replay]
+                                 ((:send! subscriber) record))
+                               {:session (:session entry)
+                                :seq (or (some-> records last :seq) 0)
+                                :replayed (count replay)
+                                :truncated? (boolean
+                                             (and first-seq
+                                                  (< since (dec first-seq))))})))))
+      :detach! (fn [id subscriber-id]
+                 (let [entry (find-entry entries id)]
+                   (locked (:lock entry)
+                           (fn []
+                             (swap! (:subscribers entry) dissoc subscriber-id)
+                             (when (empty? @(:subscribers entry))
+                               (deny-pending! entry))
+                             nil))))
+      :send! (dispatch-op :send! true)
+      :submit! (dispatch-op :submit! true)
+      :steer! (dispatch-op :steer! true)
+      :follow-up! (dispatch-op :follow-up! true)
+      :cancel! (dispatch-op :cancel! false)
+      :when-idle (dispatch-op :when-idle false)
+      :dispose! (fn [id]
+                  (dispose-entry! (find-entry entries id))
+                  nil)
+      :reap! (fn [idle-ms]
+               (if-not (pos? idle-ms)
+                 []
+                 (let [now (now-ms)]
+                   (into []
+                         (keep (fn [[id entry]]
+                                 (locked (:lock entry)
+                                         (fn []
+                                           (when-let [handle @(:handle entry)]
+                                             (when (and (empty? @(:subscribers entry))
+                                                        (>= (- now @(:last-active entry))
+                                                            idle-ms)
+                                                        (not (runtime/turn-running? handle))
+                                                        (not (runtime/compacting? handle)))
+                                               (dispose-entry! entry)
+                                               id))))))
+                         @entries))))
+      :ask! (fn [ctx request]
+              (if-let [entry (entry-by-ctx entries ctx)]
+                (let [id (str "req-" (random-uuid))
+                      answer (promise)
+                      record (protocol/with-session
+                               (cond-> {:type :request
+                                        :id id
+                                        :method :ask
+                                        :tool-name (:tool-name request)
+                                        :args (:args request)
+                                        :tool-call-id (:tool-call-id request)}
+                                 (:reason request) (assoc :reason (:reason request)))
+                               (:id entry))
+                      signal (:signal request)
+                      asked? (locked (:lock entry)
+                                     (fn []
+                                       (let [subscribers (vals @(:subscribers entry))]
+                                         (when (seq subscribers)
+                                           (swap! (:pending entry) assoc id {:answer answer})
+                                           (doseq [subscriber subscribers]
+                                             (try
+                                               ((:send! subscriber) record)
+                                               (catch Throwable _ nil)))
+                                           true))))]
+                  (if asked?
+                    (let [verdict (loop []
+                                    (cond
+                                      (realized? answer) @answer
+                                      (and signal @signal) permissions/cancelled-answer
+                                      :else (do (Thread/sleep 20) (recur))))]
+                      (swap! (:pending entry) dissoc id)
+                      verdict)
+                    (permissions/no-approver ctx request)))
+                (permissions/no-approver ctx request)))
+      :respond! (fn [record]
+                  (let [id (:id record)
+                        verdict (select-keys (or (:data record) record)
+                                             [:decision :reason :scope])]
+                    (boolean
+                     (some (fn [[_ entry]]
+                             (let [[old _] (swap-vals! (:pending entry) dissoc id)
+                                   pending (get old id)]
+                               (when pending
+                                 (deliver (:answer pending) verdict)
+                                 true)))
+                           @entries))))})))
+
+(defn- serve
+  "The `:session-registry` row: the session-keyed runtime over the injected
+   agent registry and session log, provided into the mount site's scope."
+  [ctx _config]
+  (srce/provide! ctx :sessionRegistry
+                 (service (:parent ctx)
+                          (srce/get ctx :agents)
+                          (srce/get ctx :sessions))
+                 {:in (:parent ctx)}))
+
+(srce/defplugin plugin
+  {:name :session-registry
+   :inject [:agents :sessions]
+   :provide #{:sessionRegistry}
+   :apply serve})

@@ -1,0 +1,257 @@
+(ns kmet.app.session.test-registry
+  "The session-keyed runtime's contract: sessions in two directories, lazy
+   agent creation, attach/detach and `:seq` replay, replay truncation, idle
+   reaping, and first-approval-wins routing."
+  (:require [clojure.test :refer [deftest is]]
+            [kmet.app.events :as events]
+            [kmet.app.session.backend :as backend]
+            [kmet.app.session.core :as session]
+            [kmet.app.session.registry :as registry]
+            [kmet.app.session.runtime :as runtime]
+            [kmet.app.sessions :as sessions]
+            [kmet.app.test-support :as support]
+            [kmet.test-tmp :as test-tmp]
+            [kmet.host.concurrent :as concurrent]
+            [kmet.srce.core :as srce]))
+
+(defn- fake-agents
+  "The two seams the registry uses: create! and dispose!. A created handle
+   names the session it was built over and records every send op it receives."
+  [created disposed sent]
+  {:create! (fn [_scope opts]
+              (let [id (str "agent-" (inc (count @created)))
+                    handle {:id id
+                            :ctx (keyword (str "ctx-" id))
+                            :session (fn [] (:session opts))
+                            :dispose! (fn [] (swap! disposed conj id))
+                            :send! (fn [& args] (swap! sent conj (into [id :send] args)) :sent)
+                            :submit! (fn [& args] (swap! sent conj (into [id :submit] args)) :submitted)
+                            :steer! (fn [& args] (swap! sent conj (into [id :steer] args)) :steered)
+                            :follow-up! (fn [& args] (swap! sent conj (into [id :follow-up] args)) :queued)
+                            :cancel! (fn [& args] (swap! sent conj (into [id :cancel] args)) :cancelled)
+                            :when-idle (fn [] nil)}]
+                (swap! created conj {:opts opts :handle handle})
+                handle))
+   :dispose! (fn [handle] ((:dispose! handle)))
+   :send! (fn [handle & args] (apply (:send! handle) args))
+   :submit! (fn [handle & args] (apply (:submit! handle) args))
+   :steer! (fn [handle & args] (apply (:steer! handle) args))
+   :follow-up! (fn [handle & args] (apply (:follow-up! handle) args))
+   :cancel! (fn [handle & args] (apply (:cancel! handle) args))
+   :when-idle (fn [handle & args] (apply (:when-idle handle) args))})
+
+(defn- with-registry
+  ([f] (with-registry {} f))
+  ([opts f]
+   (let [created (atom [])
+         disposed (atom [])
+         sent (atom [])
+         listeners (atom {})
+         log (sessions/service (sessions/memory-backend))
+         service (registry/service ::scope
+                                   (fake-agents created disposed sent)
+                                   log
+                                   opts)]
+     (with-redefs [events/on-every (fn [ctx listener]
+                                     (swap! listeners assoc ctx listener)
+                                     (fn []))
+                   runtime/turn-running? (constantly false)
+                   runtime/compacting? (constantly false)
+                   srce/inside? (fn [ctx ancestor] (= ctx ancestor))]
+       (f {:registry service
+           :log log
+           :created created
+           :disposed disposed
+           :sent sent
+           :listeners listeners})))))
+
+(deftest test-load-and-resolve-a-stored-session
+  (with-registry
+    (fn [{:keys [registry log created]}]
+      (let [s ((:create! log) {:dir "dir" :cwd "/tmp/project"})
+            loaded ((:load! registry) (:path s))
+            resolved ((:resolve! registry) (:id s) "dir")]
+        (is (= (:id s) (:id loaded)))
+        (is (= (:id s) (:id resolved)))
+        (is (empty? @created) "loading and resolving create no agent")
+        (is (= [] ((:entries registry) (:id s))))))))
+
+(defn- subscriber
+  [id seen]
+  {:id id
+   :send! (fn [record] (swap! seen conj record))})
+
+(defn- publish!
+  [listeners handle event]
+  ((get @listeners (:ctx handle)) event))
+
+(deftest test-list-and-resolve-over-the-ednl-backend
+  (let [base (test-tmp/temp-dir! "registry-ednl")
+        cwd (test-tmp/temp-dir! "registry-cwd")
+        log (sessions/service (backend/ednl))
+        registry (registry/service ::scope
+                                   (fake-agents (atom []) (atom []) (atom []))
+                                   log)
+        s ((:create! registry) {:dir base :cwd cwd})]
+    ((:append! log) s {:role :assistant
+                       :content [{:type :text :text "persisted"}]})
+    (is (= [(:id s)] (map :id ((:list registry) base)))
+        "the listing sees the persisted session")
+    (is (= (:id s) (:id ((:resolve! registry) (:id s) base))))
+    (is (= (:id s) (:id ((:load! registry) (:file s))))
+        "a stored file loads into the same session entry")))
+
+(deftest test-two-sessions-in-two-directories
+  (with-registry
+    (fn [{:keys [registry created]}]
+      (let [cwd-a (test-tmp/temp-dir! "registry-a")
+            cwd-b (test-tmp/temp-dir! "registry-b")
+            a ((:create! registry) {:dir "dir-a" :cwd cwd-a})
+            b ((:create! registry) {:dir "dir-b" :cwd cwd-b})]
+        (is (not= (:id a) (:id b)) "two sessions have two ids")
+        (is (= cwd-a (session/session-cwd a)))
+        (is (= cwd-b (session/session-cwd b)))
+        (is (= a ((:session registry) (:id a))))
+        (is (= b ((:session registry) (:id b))))
+        (is (empty? @created)
+            "sessions exist before any agent does")))))
+
+(deftest test-attach-is-lazy-and-replays
+  (with-registry
+    (fn [{:keys [registry created listeners]}]
+      (let [s ((:create! registry) {:dir "dir" :cwd "/tmp/project"})
+            id (:id s)
+            seen (atom [])]
+        ((:attach! registry) id (subscriber "c1" seen) {:since 0})
+        (is (empty? @created) "attach creates no agent")
+        ((:send! registry) id "hi" {})
+        (is (= 1 (count @created)) "the first send creates the agent")
+        (let [handle (:handle (first @created))]
+          (publish! listeners handle {:type :message-start
+                                      :message {:role :assistant :content []}})
+          (publish! listeners handle {:type :agent-settled
+                                      :outcome :completed}))
+        (is (= [1 2] (map :seq @seen)))
+        (is (every? #(= id (:session %)) @seen))
+        ((:detach! registry) id "c1")
+        (is (some? ((:handle registry) id))
+            "detach leaves the agent alive")
+        (let [replayed (atom [])]
+          ((:attach! registry) id (subscriber "c2" replayed) {:since 1})
+          (is (= [2] (map :seq @replayed))
+              "attach replays only records after the cursor"))))))
+
+(deftest test-read-ops-do-not-create-an-agent
+  (with-registry
+    (fn [{:keys [registry created]}]
+      (let [s ((:create! registry) {:dir "dir" :cwd "/tmp/project"})
+            id (:id s)]
+        (is (nil? ((:cancel! registry) id {:kind :user})))
+        (is (nil? ((:when-idle registry) id)))
+        (is (empty? @created)
+            "cancel and when-idle do not create an agent just to read")))))
+
+(deftest test-two-sessions-have-separate-streams-and-agents
+  (with-registry
+    (fn [{:keys [registry created listeners sent]}]
+      (let [a ((:create! registry) {:dir "dir-a" :cwd "/tmp/project-a"})
+            b ((:create! registry) {:dir "dir-b" :cwd "/tmp/project-b"})
+            id-a (:id a)
+            id-b (:id b)
+            seen-a (atom [])
+            seen-b (atom [])]
+        ((:attach! registry) id-a (subscriber "a" seen-a) {:since 0})
+        ((:attach! registry) id-b (subscriber "b" seen-b) {:since 0})
+        ((:ensure! registry) id-a)
+        ((:ensure! registry) id-b)
+        (let [[handle-a handle-b] (map :handle @created)]
+          (publish! listeners handle-a {:type :agent-settled :outcome :completed})
+          (publish! listeners handle-b {:type :agent-settled :outcome :completed}))
+        (is (= [1] (map :seq @seen-a)) "each session numbers its own stream")
+        (is (= [1] (map :seq @seen-b)))
+        (is (= [id-a] (map :session @seen-a)))
+        (is (= [id-b] (map :session @seen-b)))
+        ((:detach! registry) id-a "a")
+        (is (some? ((:handle registry) id-a)) "detach leaves the run alive")
+        (is (not-any? #(= :cancel (second %)) @sent)
+            "and never cancels it")))))
+
+(deftest test-replay-is-truncated-when-the-ring-lost-the-tail
+  (with-registry
+    {:max-records 1}
+    (fn [{:keys [registry created listeners]}]
+      (let [s ((:create! registry) {:dir "dir" :cwd "/tmp/project"})
+            id (:id s)]
+        ((:ensure! registry) id)
+        (let [handle (:handle (first @created))]
+          (publish! listeners handle {:type :message-start
+                                      :message {:role :assistant :content []}})
+          (publish! listeners handle {:type :agent-settled
+                                      :outcome :completed}))
+        (let [seen (atom [])
+              attached ((:attach! registry) id (subscriber "c1" seen) {:since 0})]
+          (is (= [2] (map :seq @seen)) "only the retained record replays")
+          (is (:truncated? attached)
+              "the client learns that its cursor predates the ring"))))))
+
+(deftest test-reap-disposes-an-idle-agent-and-keeps-the-session
+  (let [now (atom 0)]
+    (with-redefs [concurrent/monotonic-ms (fn [] @now)]
+      (with-registry
+        (fn [{:keys [registry disposed]}]
+          (let [s ((:create! registry) {:dir "dir" :cwd "/tmp/project"})
+                id (:id s)]
+            ((:ensure! registry) id)
+            (is (some? ((:handle registry) id)))
+            (reset! now 5000)
+            (is (= [id] ((:reap! registry) 1000)))
+            (is (nil? ((:handle registry) id)))
+            (is (= 1 (count @disposed)))
+            (is (= s ((:session registry) id))
+                "the session log survives the agent")
+            (is (= [] ((:reap! registry) 0))
+                "a zero timeout disables reaping")))))))
+
+(deftest test-first-approval-wins
+  (with-registry
+    (fn [{:keys [registry created]}]
+      (let [s ((:create! registry) {:dir "dir" :cwd "/tmp/project"})
+            id (:id s)
+            _ ((:ensure! registry) id)
+            ctx (:ctx (:handle (first @created)))
+            seen-a (atom [])
+            seen-b (atom [])
+            requests (atom [])]
+        ((:attach! registry) id
+                             {:id "a" :send! (fn [record]
+                                               (swap! seen-a conj record)
+                                               (when (= :request (:type record))
+                                                 (swap! requests conj record)))} {:since 0})
+        ((:attach! registry) id
+                             {:id "b" :send! (fn [record]
+                                               (swap! seen-b conj record)
+                                               (when (= :request (:type record))
+                                                 (swap! requests conj record)))} {:since 0})
+        (let [result (future ((:ask! registry) ctx {:tool-name "bash" :args {}}))]
+          (is (support/wait-until #(= 2 (count @requests)) 5000)
+              "both subscribers see the question")
+          (let [request (first @requests)]
+            (is (= id (:session request)))
+            (is (true? ((:respond! registry)
+                        {:id (:id request) :data {:decision :allow}}))
+                "the first answer is accepted")
+            (is (false? ((:respond! registry)
+                         {:id (:id request) :data {:decision :deny}}))
+                "a second answer changes nothing")
+            (is (= :allow (:decision (deref result 5000 :timeout)))
+                "the run sees the first answer, not the later denial")))))))
+
+(deftest test-no-subscriber-is-a-deny
+  (with-registry
+    (fn [{:keys [registry created]}]
+      (let [s ((:create! registry) {:dir "dir" :cwd "/tmp/project"})
+            _ ((:ensure! registry) (:id s))
+            ctx (:ctx (:handle (first @created)))
+            verdict ((:ask! registry) ctx {:tool-name "bash" :args {}})]
+        (is (= :deny (:decision verdict)))
+        (is (string? (:reason verdict)))))))

@@ -214,5 +214,6 @@
   ;; :config {:policy :ask-all}}`.
   :server
   {:bundles [[:bundle/minimal {}] [:bundle/headless {}]]
-   :rows [{:id :mode-server :plugin kmet.app.modes.server/plugin :mode true}]
+   :rows [{:id :session-registry :plugin kmet.app.session.registry/plugin}
+          {:id :mode-server :plugin kmet.app.modes.server/plugin :mode true}]
    :patch [{:id :approvals :plugin kmet.app.modes.server/approvals}]}}}

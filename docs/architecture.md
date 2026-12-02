@@ -117,7 +117,8 @@ kmet/app/
 │                         schema, export, backend), the runtime
 │                         (`runtime.clj`: state, lifecycle, submission chain,
 │                         queues, compaction, subscribers), the compaction
-│                         queue and summary, and the shared lifecycle
+│                         queue and summary, the shared lifecycle, and the
+│                         session-keyed registry (`registry.clj`)
 ├── sessions.clj        — the `:sessions` row (the log over its backend)
 ├── loop/               — the agent loop: message, state, completion,
 │                         tool_exec, the stages, and `driver.clj`/`stages.clj`
@@ -279,6 +280,7 @@ schema-validated at load).
 | `:sessions` | the log over the backend, plus the id index | `kmet.app.sessions/plugin` |
 | `:projections` | derived state over the log: inbox, boundaries, token meter | `kmet.app.projections/plugin` |
 | `:agents` | live handles, the factory seam, the send/control surface | `kmet.app.agents/plugin` |
+| `:sessionRegistry` | session-keyed runtime: create/load/list, attach/detach, lazy agent creation, `:seq` replay, per-session approvals and idle reaping | `kmet.app.session.registry/plugin` |
 | `:agentLoop` | the driver; registers the `:agents` factory | `kmet.app.loop.driver/plugin` |
 | `:retry-policy` `:loop-guard` | the loop's stages | `kmet.app.loop.stages/{retry-policy-row,loop-guard-row}` |
 | `:compactor/llm` `:compactor/vcc` | the two builtin compaction strategies (`{:prepare :summarize :supports-custom-instructions?}`); the LLM one summarizes with the model, the VCC one deterministically | `kmet.app.compaction.{llm,vcc}/plugin` |
@@ -344,6 +346,15 @@ bounded per-connection lane that drops the **oldest** record and emits
 `{:type :stream-gap :dropped n}`, so a client resyncs with `:get-state` instead
 of silently losing a message. [`serve.md`](serve.md) is the connection rules;
 [`rpc.md`](rpc.md) is the command table the rpc and server modes share.
+
+The **session-keyed runtime** (`kmet.app.session.registry`, `:sessionRegistry`)
+is the next seam: a session owns its live agent, its `:seq` event stream and its
+approval questions. Creating or loading a session does not create an agent;
+the first send, submit or steer does, and `attach` only subscribes and replays.
+Detaching leaves the run alive, and the reaper disposes an idle unattached
+agent without touching the log. The runtime mounts in the server profile; the
+socket row still serves the older per-connection transport until the session
+transport lands.
 
 ## The event bus
 
