@@ -602,7 +602,10 @@
 ;; client: the session transport the TUI attaches through
 (defn connect! [client] ((:connect! client)))
 (defn send! [conn command] ((:send! conn) command))
-(defn subscribe! [conn id listener] ((:subscribe! conn) id listener))
+(defn subscribe! [conn id listener]
+  (if (:replay-on-subscribe? conn)
+    ((:subscribe! conn) id listener {:replay? true})
+    ((:subscribe! conn) id listener)))
 
 (defn close! [conn] ((:close! conn)))
 (defn ui!

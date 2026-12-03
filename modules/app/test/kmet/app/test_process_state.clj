@@ -97,10 +97,6 @@
     'debug-enabled
     "The `--debug` switch — the process's command line, and one place owns it (the session loader's diagnostic reads it through this namespace)."}
 
-   "modules/app/src/kmet/app/modes/server.clj"
-   {'ask-route
-    "The socket server's approval route: installed by the run that serves the socket and put back when it ends. One server per process today; the per-connection surface is 10b/10c."}
-
    "modules/app/src/kmet/app/root.clj"
    {'app-root
     "The one place a process names its root (docs/architecture.md: root.clj's process-root atom stays). A second root is a second app; a test that publishes its own puts the previous one back."}
@@ -145,7 +141,7 @@
 (deftest the-guard-sees-the-trees-it-guards
   (is (every? fs/directory? source-root)
       "every scanned tree exists — the guard cannot silently narrow")
-  (is (= 26 (count (mapcat (fn [[file cells]] (map (fn [n] [file n]) (keys cells)))
+  (is (= 25 (count (mapcat (fn [[file cells]] (map (fn [n] [file n]) (keys cells)))
                            process-cells)))
       "the ledger's own size; a cell added or removed updates the map")
   (testing "the scan finds the cells the ledger lists"

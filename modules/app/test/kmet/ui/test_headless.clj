@@ -82,11 +82,16 @@
       "a key that is present but nil does not answer either"))
 
 (deftest the-profiles-that-render-nothing-stack-the-provider
-  (doseq [profile [:print :rpc :rpc-ask :server]]
+  (doseq [profile [:print :rpc :rpc-ask]]
     (let [rows (:rows (core/compose-config
                        (core/parse-args ["--profile" (name profile)])))]
       (is (some #(= 'kmet.ui.headless/plugin (:plugin %)) rows)
-          (str profile " stacks :bundle/headless")))))
+          (str profile " stacks :bundle/headless"))))
+  (let [rows (:rows (core/compose-config
+                     (core/parse-args ["--profile" "server"])))]
+    (is (some #(= 'kmet.app.modes.server/server-ui (:plugin %)) rows)
+        "server uses its session-routed UI provider")
+    (is (not-any? #(= 'kmet.ui.headless/plugin (:plugin %)) rows))))
 
 ;; ── the row's port, and the absence of one ───────────────────────────────
 

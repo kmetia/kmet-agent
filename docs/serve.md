@@ -1,8 +1,10 @@
 # Server mode
 
-`--profile server` serves the [RPC protocol](rpc.md) over a socket instead of
-stdin/stdout, and **a connection is an agent**: each client gets its own agent,
-its own session, and its own working directory.
+`--profile server` serves the **session protocol** over a socket. It is the
+same EDN command table the in-process TUI client uses
+(`kmet.app.protocol/client-commands`), backed by the process's
+`:sessionRegistry`: a connection is a protocol client, not an agent, and it
+creates, loads or attaches the sessions it wants.
 
 ```sh
 kmet --profile server                      # TCP on 127.0.0.1, an OS-chosen port
@@ -23,7 +25,7 @@ only: phase 1 is one host and one principal — many clients, one identity — a
 there is no flag that exposes the socket on an interface. `--socket` needs a
 host with unix-domain sockets (the babashka and JVM builds have them, and Jolt
 from 0.8.32); where there is none (Jolt before 0.8.32) the server says so on
-stderr and falls back to TCP loopback, so one invocation stays portable.
+stderr and falls back to TCP loopback.
 
 ## Connecting
 
@@ -39,31 +41,52 @@ The first record a client sends authenticates it:
 {:type :auth :token "…"}
 ```
 
-The answer is the connection's agent:
+The answer is the connection's protocol client:
 
 ```clojure
-{:type :ready :agent-id "7d9070f3" :session-id "1a178f32cc6-34fbe4c1"}
+{:type :ready :client-id "client-7d9070f3-…"}
 ```
 
-Every record after `:ready` — responses and events alike — carries that
-`:agent-id`, so a client that multiplexes connections into one log can always
-tell them apart. A command sent before the `:auth` is refused by name
-(`authenticate first`), a wrong token is refused (`authentication failed`), and
-either refusal closes the connection: no agent exists for a connection that has
-not authenticated.
+The client starts detached: `create-session`, `load-session`,
+`resolve-session` or `attach` binds it to a session. A command before `:auth`
+is refused by name (`authenticate first`), a wrong token is refused
+(`authentication failed`), and either refusal closes the connection.
 
 The token is generated when `--token` is absent and announced in the
-`:listening` record — the supervisor's channel, the same one the port uses. A
-token passed with `--token` is not echoed: it is already the caller's secret,
-and stdout is a log.
+`:listening` record. A token passed with `--token` is not echoed: it is already
+the caller's secret, and stdout is a log.
+
+## The session commands
+
+The command vocabulary is `kmet.app.protocol/client-commands`; the handlers are
+`kmet.app.client`. The transport-neutral facts are:
+
+- a command is one EDN map with `:type` and an optional `:id`;
+- its response repeats `:id` and names the session when it has one;
+- a run's events are stream records carrying `:session` and a monotonic
+  `:seq`;
+- `attach` with `:since` replays the session's stream after that cursor and
+  then goes live; a late listener can ask the reference client to replay its
+  record ring (`{:replay? true}`), and the TUI seam does so when the connection
+  advertises `:replay-on-subscribe?`;
+- `detach` drops the attachment without touching the run.
+
+The session lifecycle commands are `create-session`, `load-session`,
+`resolve-session`, `attach` and `detach`; prompts and queues are `prompt`,
+`steer`, `follow-up`, `abort`, `continue` and `send`; reads include `get-state`,
+`get-live-state`, `get-session`, `get-entries`, `get-tree`, `get-tools`,
+`get-resources` and `get-commands`; settings and session moves are the same
+commands the TUI's `kmet.ui.client` sends. `list-sessions` takes a `:dir`;
+`create-session` takes `:dir`, `:cwd` and `:create-opts`.
 
 ## The world a connection brings
 
-An `:auth` record may also name the world its agent runs in:
+An `:auth` record may also name the session creation defaults for connections
+that do not pass their own values to `create-session`:
 
 | Field | Meaning |
 |---|---|
-| `:cwd` | the directory the agent's session lives in: relative paths, the shell and the tool layer all resolve there |
+| `:cwd` | the directory the session's agent runs in: relative paths, the shell and the tool layer all resolve there |
 | `:config` | settings overrides, merged over the process's loaded settings |
 | `:model`, `:provider`, `:thinking`, `:models`, `:system-prompt`, `:append-system-prompt`, `:session-dir` | the per-run overrides `--model` and friends set for one run |
 
@@ -73,13 +96,14 @@ An `:auth` record may also name the world its agent runs in:
  :config {:shell-command-prefix "conda activate a &&"}}
 ```
 
-A relative `:cwd` resolves against the server's working directory.
+A relative `:cwd` resolves against the server's working directory. A `:cwd`
+that is not an existing directory is refused rather than turned into an agent
+whose every tool call resolves against a path nobody meant. The client's own
+`create-session` fields win over the auth defaults.
 
-Two connections of one server are two agents in two worlds, and no process-wide
-cell moved to make that true. Credentials are the exception: `:auth` is the
-process's, by the phase-1 single-principal decision. A `:cwd` that is not an
-existing directory is refused rather than turned into an agent whose every tool
-call resolves against a path nobody meant.
+Two connections of one server can run in two worlds, and no process-wide cell
+moved to make that true. Credentials are the exception: `:auth` is the
+process's, by the phase-1 single-principal decision.
 
 ## Limits
 
@@ -87,59 +111,102 @@ call resolves against a path nobody meant.
 |---|---|---|
 | `--max-sessions <n>` | 8 | connections served at once; `0` is no cap. A connection past the cap is answered with an error and closed. |
 | `--queue-depth <n>` | 256 | records buffered per connection. |
-| `--idle-timeout <s>` | 1800 | a connection silent this long, with no run in flight, is released and its agent disposed; `0` never reaps. |
+| `--idle-timeout <s>` | 1800 | a connection silent this long, with no run or compaction in flight, is released; `0` never reaps. |
 
 Durations are measured on the monotonic clock
 (`kmet.host.concurrent/monotonic-ms`), and a run in flight is never reaped:
-only a quiet, idle connection is.
+only a quiet, idle connection is. Releasing a connection detaches its client;
+the registry's reaper then disposes an idle unattached agent without touching
+the session log.
 
 ## A slow client, and the gap
 
-A run's records are handed to the connection's bounded queue and written by one
-writer thread, so a client that stops reading costs its own buffer and never
-the turn. When the queue is full the **oldest** record is dropped and counted;
-the next record is preceded by a gap:
+A session's records are offered to the connection's bounded lane and written by
+one writer thread, so a client that stops reading costs its own buffer and
+never the run. Command handling is serial per connection on that connection's
+own worker, so one client's blocking command does not queue behind another
+connection. When the lane is full the **oldest** record is dropped and
+counted; the next record is preceded by a gap:
 
 ```clojure
-{:type :stream-gap :dropped 1180 :agent-id "7d9070f3"}
+{:type :stream-gap :dropped 1180 :session "1a178f32cc6-34fbe4c1"}
 ```
 
 A gap means "the stream has a hole, and this many records went into it". The
-client resyncs with `get-state` (and `get-entries` for the transcript). Nothing
-is lost silently in the middle of a message: the newest record — the end of one
-— is what survives.
+client resyncs with `get-state` (and `get-entries` or `attach` with its last
+`:seq` for the transcript). Nothing is lost silently in the middle of a
+message: the newest record — the end of one — is what survives.
 
 ## Approvals
 
-`--profile server` replaces the bundle's deny-by-default approver with one that
-asks the client. When an agent's policy answers `:ask`, the question travels its
-own connection:
+`--profile server` replaces the bundle's deny-by-default approver with the
+session registry's question route. When an agent's policy answers `:ask`, the
+question travels the session's stream:
 
 ```clojure
 ;; the server asks
-{:type :request :id "req-…" :method :ask :tool-name "bash" :args {...} :agent-id "7d9070f3"}
+{:type :request :id "req-…" :method :ask :tool-name "bash" :args {...}
+ :session "1a178f32cc6-34fbe4c1"}
 
 ;; the client answers: {:decision :allow} or {:decision :deny :reason "…"}
-{:type :response :id "req-…" :data {:decision :allow}}
+{:type :respond :id "req-…" :data {:decision :allow}}
 ```
 
 The run blocks until the answer arrives — that is what a question means — so a
 client that cannot ask should keep the default approver. A connection that
-closes answers its outstanding questions with a deny.
+closes detaches; when it was the session's last subscriber, the registry
+answers its outstanding questions with a deny.
 
 The *policy* is not mounted by the profile. Stack `:bundle/gated` (or patch
 `{:id :permissions :plugin kmet.app.permissions/permissions :config {:policy :ask-all}}`)
 to have the gate decide per agent; the server's row is only the delivery seam.
 
+## Extension dialogs
+
+A run's extension dialog is a `:ui-request` record on its session stream;
+the client answers with `:respond`, exactly as the in-process TUI does:
+
+```clojure
+{:type :ui-request :id "ui-…" :kind :confirm :title "Continue?"
+ :session "1a178f32cc6-34fbe4c1" :seq 42}
+
+{:type :respond :id "ui-…" :confirmed true :cancelled false}
+```
+
+The server waits for the answer with a deadline (five minutes by default,
+configurable as the `:server-ui` row's `:request-timeout-ms`). A timeout or a
+cancelled run takes the ABI's default for the dialog kind, so a run is never
+parked forever. Output-only extension channels stay headless; the blocking
+dialog is the one a remote client must answer.
+
+## Remote clients are a subset
+
+The socket carries the protocol records, but not every local-only surface:
+
+- `:request!` is local-only: a remote renderer answers a dialog through its own
+  dialog surface, and `kmet.ui.client/request!` falls back to it when the
+  transport has no answer.
+- The in-process extension host is local-only by design — it carries services
+  and functions, not EDN. Remote extension commands run in the engine and
+  return data records.
+- Direct extension widget mounting is local-only; extension UI travels as
+  `:ui-request` stream records a client renders generically. A client
+  publishes one with the `:ui` command and its `:record` payload.
+- Built-in tool renderers live on the client; an extension-contributed
+  renderer is local-only or must become data.
+
+`kmet.app.client.socket/connect!` is the reference client for this subset.
+Its listener queue is bounded too: a listener that stops draining sees a local
+`:stream-gap` before whatever survives.
+
 ## Lifecycle
 
-A connection's socket closing disposes its agent. The server serves until its
-stdin closes — how a parent process stops one — then disposes the connections it
-still holds and exits 0. The session log is EDN on disk, so a client that wants
-a session to outlive its socket keeps the session id and resumes it
-(`switch-session`, or the registry's resume-by-id); the server adds no second
-store.
+Closing a connection detaches its client; it does not dispose the session.
+The session and its live agent stay alive until the registry reaps an idle
+unattached agent. The session log is EDN on disk, so a client that wants a
+session to outlive its socket keeps the session id and reattaches later.
 
-`--profile server --dump-state` mounts the composition's rows with the mode
-row inert and the deferred `:world` row named rather than mounted: a diagnostic
-boot opens no socket and reads no settings, and still proves the rows compose.
+The server serves until its stdin closes — how a parent process stops one —
+then releases the connections it still holds and exits 0.
+`--profile server --dump-state` mounts the composition's rows with the mode row
+inert: a diagnostic boot opens no socket and still proves the rows compose.

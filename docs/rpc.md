@@ -11,11 +11,11 @@ bb start --mode rpc                      # source checkout (babashka)
 jolt start --mode rpc                    # ...or Jolt
 ```
 
-`--profile server` serves this same protocol over a socket, one agent per
-connection. The connection rules — the bearer token, the `:hello`/`:auth`/
-`:ready` handshake, the session cap, the per-wire queue and its `:stream-gap`,
-and the world a connection brings — are in [server mode](serve.md); everything
-below is the record vocabulary the two share.
+`--profile server` serves the session protocol over a socket: the
+session-addressed command table `kmet.app.protocol/client-commands`, not this
+mode's handler table. Its handshake, session lifecycle, limits and remote
+subset are in [server mode](serve.md); this document is rpc's stdin/stdout
+vocabulary.
 
 A mode run opens a fresh session. The session-lifecycle flags are refused by
 name (`--continue needs a mode that opens a session`, exit 1) rather than
@@ -34,8 +34,7 @@ vocabulary is the rpc handler table (`kmet.app.modes.rpc/command-types`), not
 a second list; the session commands the session server adds are
 `protocol/session-commands`.
 
-The target contract is session-addressed even though the current rows are not
-yet:
+The session-addressed contract is:
 
 - a command that acts on a session carries `:session`;
 - every session-stream record carries `:session` and the session's next
@@ -46,14 +45,13 @@ yet:
 - a delivery gap is visible as `:stream-gap` with the number of dropped
   records, and replay from the client's cursor is authoritative.
 
-The current rpc row (one agent per process) and server row (one agent per
-connection) remain connection-scoped and add no `:seq`; the session runtime
-and its in-process transport move them to the contract. `create-session`,
-`attach` and `detach` are exercised by the skeleton's fake transport and
-`list-sessions` is vocabulary, but no production row serves them yet. The
+The rpc row remains connection-scoped (one agent per process) and adds no
+`:seq`. The server row serves the session contract through the session
+runtime; the in-process client and `kmet.app.client.socket` consume the same
+records. `create-session`, `attach` and `detach` are exercised by the
+skeleton's fake transport and by the server's socket client tests. The
 conformance client in `kmet.app.protocol.test-support` replays a fake run,
-attaches from a cursor, and recovers a dropped record; it is the suite the
-session server and every client reuse.
+attaches from a cursor, and recovers a dropped record.
 
 ## Transport
 
@@ -253,17 +251,18 @@ one); a `respond` without a string `:id` fails as a response. The in-process
 client's request path does carry dialogs (`kmet.ui.client/request!`), with the
 same `:respond` shape.
 
-The `:request`/`:response` pair that *is* live is the **server** row's
-approval route ([server mode](serve.md) has the handshake and the connection
-rules): a run whose policy asks sends the question on the connection
-that owns its agent, and the client answers it on the same records.
+The approval route that *is* live is the **server** row's ([server
+mode](serve.md) has the handshake and the session rules): a run whose policy
+asks sends the question on its session's stream, and the client answers it
+with the session protocol's `:respond` command.
 
 ```clojure
-;; stdout, on the server
-{:type :request :id "req-…" :method :ask :tool-name "bash" :args {...}}
+;; the server's stream
+{:type :request :id "req-…" :method :ask :tool-name "bash" :args {...}
+ :session "…"}
 
-;; stdin — answer it
-{:type :response :id "req-…" :data {:decision :allow}}
+;; the client sends
+{:type :respond :id "req-…" :data {:decision :allow}}
 ;; :data {:decision :deny :reason "…"} declines; a connection that goes away
 ;; answers its open questions with a deny
 ```

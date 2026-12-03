@@ -35,7 +35,8 @@
 (defn- model-view
   "A model record as a plain map (nil when the registry does not know it)."
   [handle]
-  (some-> (runtime/model-record handle) (into {})))
+  (when-let [m (runtime/model-record handle)]
+    (into {} m)))
 
 (defn state
   "The session's EDN state: BASE is the session summary, HANDLE is the live

@@ -89,11 +89,12 @@ outcome; the exit code follows it (0 completed, 1 error or aborted).
 
 `--profile rpc` runs the long-lived EDN protocol instead: commands on stdin,
 responses and the same event stream on stdout, plus extension dialogs and
-output channels. `--profile server` serves the same protocol on a socket, one
-agent per connection, each with the cwd and settings its client's `:auth`
-record names. See the [RPC guide](rpc.md) for the protocol and the command
-reference, and [server mode](serve.md) for the handshake, the token, the
-limits, and what happens to a client that stops reading.
+output channels. `--profile server` serves the session protocol on a socket, so a
+connection creates or attaches the sessions it wants and each one keeps the
+cwd and settings its client's `:auth` record names. See the [RPC
+guide](rpc.md) for rpc's command reference, and [server mode](serve.md) for
+the handshake, the session commands, the token, the limits, and what happens
+to a client that stops reading.
 
 ### Package subcommands
 

@@ -217,10 +217,10 @@ its layers; this page is what the build ships.
 | `:compactor/vcc` | `kmet.app.compaction.vcc/plugin` |  | `vcc` |  |  |
 | `:compaction` | `kmet.app.compaction/plugin` | `llm`, `vcc` | `compaction` |  |  |
 | `:agent-loop` | `kmet.app.loop.driver/plugin` | `agents`, `projections`, `sessions`, `system-prompt` |  |  |  |
-| `:approvals` | `kmet.app.modes.server/approvals` |  | `approvals` |  |  |
-| `:ui` | `kmet.ui.headless/plugin` |  | `ui` |  |  |
+| `:approvals` | `kmet.app.modes.server/approvals` | `sessionRegistry` | `approvals` |  |  |
 | `:session-registry` | `kmet.app.session.registry/plugin` | `agents`, `sessions` | `sessionRegistry` |  |  |
-| `:mode-server` | `kmet.app.modes.server/plugin` | `agents` |  |  | mode |
+| `:server-ui` | `kmet.app.modes.server/server-ui` | `sessionRegistry` | `ui` |  |  |
+| `:mode-server` | `kmet.app.modes.server/plugin` | `sessionRegistry` |  |  | mode |
 
 ### `:tui`
 

@@ -4,8 +4,8 @@
 
    A client is a connection-scoped value. It owns no engine object: commands
    are maps with `:type`, responses are `kmet.app.protocol` maps, and events
-   arrive as the registry's stamped session records. The same shapes are what
-   the socket transport will carry.
+   arrive as the registry's stamped session records. The socket transport in
+   `kmet.app.client.socket` carries the same shapes.
 
    The client starts detached. `create-session`, `load-session` or `attach`
    binds it to one session; `detach` drops the subscription without touching the
@@ -99,17 +99,18 @@
 (defn- attach-client!
   "Subscribe CLIENT to SESSION from SINCE. Replay is buffered so a truncation
    gap is delivered before the records it hides, not after them. A client
-   holds one session: a previous attachment is dropped first."
+   holds one session; the previous attachment is dropped only after the new
+   one succeeds, so a failed attach leaves a working client attached."
   [client session since]
-  (when-let [previous (:session @client)]
-    (when (not= previous session)
-      ((:detach! (:registry @client)) previous (:id @client))))
   (let [lock (Object.)
         buffer (atom [])
         replaying? (atom true)
         attached ((:attach! (:registry @client))
                   session (subscriber client lock buffer replaying?)
                   {:since since})]
+    (when-let [previous (:session @client)]
+      (when (not= previous session)
+        ((:detach! (:registry @client)) previous (:id @client))))
     (swap! client assoc :session (:id (:session attached)))
     (when (:truncated? attached)
       (let [dropped (max 0 (- (:first-seq attached) (inc (or since 0))))]
@@ -335,6 +336,13 @@
                                                         :emit-session-start nil)))
                                          (fail! client command
                                                 "emit-session-start requires a live agent")))))
+   :ui (fn [command]
+         (on-session client command
+                     (fn [id]
+                       (respond! client command
+                                 (protocol/success
+                                  :ui
+                                  {:value ((:ui! registry) id (:record command))})))))
    :continue (fn [command]
                (on-session client command
                            (fn [id]

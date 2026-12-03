@@ -14,18 +14,18 @@
    **Session addressing is the target shape.** A session command carries
    `:session`; every session-stream record carries `:session` plus the
    session's monotonic `:seq`, while a command response is a connection
-   record that names its session but is never replayed. The current rpc and
-   server rows are still connection-scoped (one agent per process or
-   connection) and add no `:seq` yet; the skeleton and its conformance client
-   pin the shape the session server moves to (kmetic.md § 7)."
+   record that names its session but is never replayed. The server row serves
+   this shape through the session registry; the rpc row remains
+   connection-scoped (one agent per process) and adds no `:seq`. The skeleton
+   and its conformance client pin the shape both consume (kmetic.md § 7)."
   (:require [clojure.edn :as edn]))
 
 (def session-commands
   "The session-addressed commands the skeleton defines for the session
-   server. The current rpc and server rows do not serve them yet; the fake
-   transport exercises create-session, attach and detach, and list-sessions is
-   vocabulary for the session server. The rpc command types are the rpc handler
-   table's (`kmet.app.modes.rpc/command-types`), not a second list here."
+   server. The fake transport exercises create-session, attach and detach,
+   and the server serves the same lifecycle; list-sessions is vocabulary for
+   the session server. The rpc command types are the rpc handler table's
+   (`kmet.app.modes.rpc/command-types`), not a second list here."
   #{:create-session
     :list-sessions
     :attach
@@ -39,6 +39,7 @@
     :detach :prompt :steer :follow-up :abort :continue :send
     :extension-command? :execute-extension-command :emit-event
     :emit-session-start :get-state :get-live-state :get-system-prompt
+    :ui
     :get-entries :get-session :set-entry-label :get-active-tools
     :get-commands :get-tools
     :get-resources :set-resource :set-active-tools :add-context-message

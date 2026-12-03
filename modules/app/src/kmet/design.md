@@ -103,14 +103,15 @@ replace the gate's *shape* the way it replaces `:retry-policy` or `:loop-guard`.
 The policy and the approvals seam are services; the gate's placement is not
 yet.
 
-### 3. No per-connection command surface on the server
+### 3. No per-connection extension UI output channels
 
-The server serves rpc's command language but has no per-connection command
-surface: it registers the builtins and refuses a slash command by name rather
-than running one whose reply would be dropped. A per-connection surface needs a
-per-connection `:ui` port, and the host's single process atom does not provide
-one. Neither is scheduled; the per-agent extension UI port is out for the same
-reason.
+The server routes blocking extension dialogs per run: the `:server-ui`
+provider reads the run's session from `*agent-context*`, sends a
+`:ui-request`, and waits with a deadline for the session's subscribers. What
+remains open is the output-only surface (notify, status, widgets, titles): the
+headless provider's optional channels do not carry a ctx, and the host's
+single process front-end binding does not give them one. Those stay local-only
+until a per-agent front-end binding exists.
 
 ### 4. The script sandbox's evaluator, and process isolation
 

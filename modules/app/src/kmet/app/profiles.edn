@@ -125,8 +125,8 @@
  ;; The headless UI provider: the first implementation of the `:ui` contract
  ;; (kmet.app.ui), and the only one the profiles that draw nothing need. A
  ;; profile that renders stacks it after :bundle/minimal; print and rpc inject
- ;; :ui and bind `(:port (srce/get ctx :ui))`, and the server stacks it for the
- ;; per-connection surface landing 8 adds.
+ ;; :ui and bind `(:port (srce/get ctx :ui))`. The server uses its own provider
+ ;; so run dialogs route to the session's socket subscribers.
   :bundle/headless
   {:rows [{:id :ui :plugin kmet.ui.headless/plugin}]
    :patch []}
@@ -209,15 +209,20 @@
    :rows [{:id :mode-rpc :plugin kmet.app.modes.rpc/plugin :mode true}]
    :patch []}
 
-  ;; server is rpc over a socket: one agent per connection, every record badged
-  ;; with its agent's id. `--port` picks the socket (0 asks the OS for one, and
-  ;; the mode announces it as a `:listening` record). The approvals row is the
-  ;; server's own: a run's `:ask` becomes a `:request` the client answers. The
-  ;; *policy* stays the bundle's default (allow) — a profile that wants the gate
-  ;; mounted patches in `{:id :permissions :plugin kmet.app.permissions/permissions
+  ;; server is the session protocol over a socket: a connection is a client
+  ;; over the session registry, and the same commands the in-process TUI uses
+  ;; create, load or attach its sessions. `--port` picks the socket (0 asks the
+  ;; OS for one, and the mode announces it as a `:listening` record). The
+  ;; approvals row is the registry's per-session question route: a run's `:ask`
+  ;; becomes a `:request` the session's subscribers answer. `:server-ui` does
+  ;; the same for extension dialogs, with a deadline; output-only channels stay
+  ;; headless. The *policy* stays the bundle's default (allow) — a profile that
+  ;; wants the gate mounted patches
+  ;; in `{:id :permissions :plugin kmet.app.permissions/permissions
   ;; :config {:policy :ask-all}}`.
   :server
-  {:bundles [[:bundle/minimal {}] [:bundle/headless {}]]
+  {:bundles [[:bundle/minimal {}]]
    :rows [{:id :session-registry :plugin kmet.app.session.registry/plugin}
+          {:id :server-ui :plugin kmet.app.modes.server/server-ui}
           {:id :mode-server :plugin kmet.app.modes.server/plugin :mode true}]
    :patch [{:id :approvals :plugin kmet.app.modes.server/approvals}]}}}

@@ -37,7 +37,6 @@
      "kmet.app.extensions.rows/mounted"
      "kmet.app.libs.nrepl/id-counter"
      "kmet.app.libs.nrepl/session-store"
-     "kmet.app.modes.server/ask-route"
      "kmet.app.registry/nobody-published"
      "kmet.app.registry/process-handle"
      "kmet.app.resources/warned-project-lists"

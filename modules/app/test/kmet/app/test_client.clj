@@ -196,6 +196,10 @@
         "an unknown session is a failure response, not a throw")
     ((:send! c) {:type :create-session :id "c1" :dir "d" :cwd "/tmp"})
     (is (some? ((:session c))))
+    (is (false? (:success ((:send! c) {:type :attach :id "a2"
+                                       :session "missing"}))))
+    (is (= "s1" ((:session c)))
+        "a failed attach leaves the current attachment alone")
     ((:send! c) {:type :detach :id "d1" :session "s1"})
     (is (nil? ((:session c))))
     (is (= :get-state (:command ((:send! c) {:type :get-state :id "g1"}))))

@@ -105,6 +105,8 @@ kmet/app/
 ├── agents.clj          — the `:agents` service: the handle factory + ops
 ├── client.clj          — the in-process EDN client over `:sessionRegistry`;
 │                         the TUI attaches through it and receives records
+├── client/socket.clj   — the same connection value over a socket; the server
+│                         row serves it and `socket_unix.clj` adds unix
 ├── extensions/         — the extension host: core (the bound services, the
 │                         api, the registry tags), context (per-extension SCI),
 │                         libs (the bundled set), bundled.clj (artifact
@@ -352,26 +354,31 @@ switches) and the session lifecycle (`new-session!`, `resume-session!`,
 `:cwd`, `:turn-running?`, the queue atoms); every mutator is a registry op, so
 a front end never reaches the driver.
 
-The **server** makes that value multi-agent within one principal: accepting a
-socket creates an agent, every record carries its `:agent-id`, and closing the
-socket disposes it. A connection authenticates before it gets an agent and
-brings its world (`:cwd`, `:config`, the run's overrides). Its writes are a
+The **server** is the session runtime over a socket: accepting a connection
+creates a protocol client over `:sessionRegistry`, not an agent. Its commands
+are `kmet.app.protocol/client-commands` — the same table the in-process TUI
+client uses — and its records are the registry's stamped stream plus
+connection-scoped responses, so a remote client speaks one protocol. A
+connection authenticates before it gets a client and brings its session
+creation defaults (`:cwd`, `:config`, the run's overrides). Its writes are a
 bounded per-connection lane that drops the **oldest** record and emits
 `{:type :stream-gap :dropped n}`, so a client resyncs with `:get-state` instead
-of silently losing a message. [`serve.md`](serve.md) is the connection rules;
-[`rpc.md`](rpc.md) is the command table the rpc and server modes share.
+of silently losing a message. Closing a socket detaches the client; the run
+stays alive, exactly as the registry's attach/detach rule says. Extension
+dialogs route to the run's session with a deadline; output-only extension
+channels stay headless. [`serve.md`](serve.md) is the connection rules.
 
 The **session-keyed runtime** (`kmet.app.session.registry`, `:sessionRegistry`)
-is the next seam: a session owns its live agent, its `:seq` event stream, its
-approval questions and its extension UI requests. A session move that lands on an already-registered id
-merges into that entry and disposes its previous agent, so one session keeps
-at most one live agent. Creating or loading a session does not create an agent;
-the first send, submit or steer does, and `attach` only subscribes and replays.
-Detaching leaves the run alive, and the reaper disposes an idle unattached
-agent without touching the log. The runtime mounts in the TUI and server profiles; the TUI adopts its
-resolved session through it and receives the session's records from the
-client. The socket row still serves the older per-connection transport until
-the session transport lands.
+lets a session own its live agent, its `:seq` event stream, its approval
+questions and its extension UI requests. A session move that lands on an
+already-registered id merges into that entry and disposes its previous agent,
+so one session keeps at most one live agent. Creating or loading a session does
+not create an agent; the first send, submit or steer does, and `attach` only
+subscribes and replays. Detaching leaves the run alive, and the reaper disposes
+an idle unattached agent without touching the log. The runtime mounts in the
+TUI and server profiles: the TUI adopts its resolved session through it, and
+the server serves the same registry connection by connection. The socket row
+serves this session transport; web and tk clients are the next renderers.
 
 The TUI's attached client carries the session-state projection (`get-state`)
 and the settings commands. Stable fields are cached on the engine handle and
