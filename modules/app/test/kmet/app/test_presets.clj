@@ -21,9 +21,13 @@
   (runtime/boot (core/compose-config {:profile :tui}) {}))
 
 (def ^:private config
-  "What `create!` needs to place a session somewhere disposable, rather than in
-   the agent dir a developer's kmet reads."
-  {:session-dir (test-tmp/temp-dir! "test-presets-")})
+  "A run config with no developer settings in it: a session somewhere
+   disposable rather than in the agent dir a developer's kmet reads, and no
+   :enabled-models for `init-scoped-models!` to resolve against the empty
+   catalog this boot leaves behind."
+  {:session-dir (test-tmp/temp-dir! "test-presets-")
+   :provider :opencode-go
+   :model "deepseek-v4-flash"})
 
 (def ^:private a-call
   "A tool call the gate can be asked about."
@@ -33,9 +37,10 @@
   (let [boot (booted)
         agents (srce/get (:ctx boot) :agents)]
     (try
-      (let [plain ((:create! agents) (:ctx boot) {})
+      (let [plain ((:create! agents) (:ctx boot) {:config config})
             gated ((:create! agents) (:ctx boot)
-                                     {:setup (presets/setup :bundle/gated)})]
+                                     {:config config
+                                      :setup (presets/setup :bundle/gated)})]
         (is (nil? (permissions/check (:ctx plain) a-call))
             "no policy on the chain allows, so a plain agent's call proceeds")
         (is (= "no terminal is running — nobody can ask"
