@@ -11,7 +11,6 @@
             [kmet.tui.components.container :as container]
             [kmet.app.session.core :as session]
             [kmet.app.session.export :as session-export]
-            [kmet.app.session.runtime :as engine-runtime]
             [kmet.ui.client :as runtime]
             [kmet.ui.tui.chat-history :as chat-history]
             [kmet.ui.tui.bash-execution :as be]
@@ -428,7 +427,7 @@
   [cs]
   (let [engine (:engine cs)
         opts (or (:create-opts (:header (runtime/live-session engine)))
-                 (when-let [config (engine-runtime/config engine)] {:config config}))
+                 (when-let [config (runtime/config engine)] {:config config}))
         result (runtime/new-session! engine
                                      (when opts {:create-opts opts}))]
     (when-not (:cancelled result)

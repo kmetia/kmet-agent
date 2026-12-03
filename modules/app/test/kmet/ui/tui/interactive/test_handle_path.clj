@@ -76,7 +76,7 @@
                                            :was-running false}}}))}
           engine (assoc handle
                         :tui-client conn
-                        :tui-state (atom nil)
+                        :tui-state (atom {:config {}})
                         :tui-session (atom nil))
           cs (assoc (hs/core-state engine) :session-id (atom old-id))]
       (try
