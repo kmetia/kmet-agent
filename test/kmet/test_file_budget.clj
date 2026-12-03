@@ -95,7 +95,6 @@
    "modules/app/src/kmet/app/extensions/core.cljc" {:loc 2035 :defns 148}
    "modules/app/src/kmet/app/compaction/vcc.clj" {:loc 1882 :defns 108}
    "../tui/src/kmet/tui/components/editor.clj" {:loc 1804 :defns 94}
-   "modules/app/src/kmet/app/extensions/context.cljc" {:loc 1658 :defns 64}
    "modules/app/src/kmet/app/loop/state.clj" {:loc 1648 :defns 95}
    "modules/app/src/kmet/app/libs/clj_edit.clj" {:loc 1597 :defns 108}})
 
