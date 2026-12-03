@@ -277,28 +277,33 @@
    (`:host`, `:port`, `:socket`) and handshake (`:token`, `:auth`), plus the
    optional `:session-id` and `:since` to attach after the handshake. A
    `:tui-remote` run's deferred row carries `:invocation`; `invocation-config`
-   turns it into the target and auth defaults. An attach failure closes the
-   connection and throws."
+   turns it into the target and auth defaults. `:connect!` takes optional auth
+   overrides (a run's loaded config), merged over the row's auth. An attach
+   failure closes the connection and throws."
   [config]
   (let [config (invocation-config config)
-        {:keys [session-id since]} config]
+        {:keys [session-id since]} config
+        open! (fn [auth]
+                (let [config (cond-> config
+                               auth (update :auth merge auth))
+                      conn (connect! (select-keys config
+                                                  [:host :port :socket :token :auth
+                                                   :connect-timeout-ms :command-timeout-ms]))
+                      response (when session-id
+                                 ((:send! conn)
+                                  (cond-> {:type :attach :session session-id}
+                                    (some? since) (assoc :since since))))]
+                  (if (and response (not (:success response)))
+                    (do ((:close! conn))
+                        (throw (ex-info (str "socket attach failed: " (:error response))
+                                        {:type :kmet.app/socket-attach-failed
+                                         :session session-id
+                                         :error (:error response)})))
+                    conn)))]
     {:remote? true
-     :connect!
-     (fn []
-       (let [conn (connect! (select-keys config
-                                         [:host :port :socket :token :auth
-                                          :connect-timeout-ms :command-timeout-ms]))
-             response (when session-id
-                        ((:send! conn)
-                         (cond-> {:type :attach :session session-id}
-                           (some? since) (assoc :since since))))]
-         (if (and response (not (:success response)))
-           (do ((:close! conn))
-               (throw (ex-info (str "socket attach failed: " (:error response))
-                               {:type :kmet.app/socket-attach-failed
-                                :session session-id
-                                :error (:error response)})))
-           conn)))}))
+     :connect! (fn
+                 ([] (open! nil))
+                 ([auth] (open! auth)))}))
 
 (defn- serve
   "The `:client-socket` row: provide the socket-backed `:client` value."

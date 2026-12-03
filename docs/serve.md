@@ -81,9 +81,10 @@ later reattach.
 
 The TUI keeps the minimal and terminal rows for its extension host and
 terminal surface, but mounts no local session registry or agent: all session
-reads and writes go through the attached client. The server process owns the
-agent's settings and credentials; the client's `--model`, `--provider`,
-`--thinking`, prompt and session-dir overrides ride the auth record.
+reads and writes go through the attached client. The client sends its loaded
+settings in the auth record's `:config` (merged over the server's settings for
+the session), along with `--model`, `--provider`, `--thinking`, prompt and
+session-dir overrides. Credentials remain the server process's.
 
 `--session <id|path>` is resolved on the server, `--continue` asks the
 server for this cwd's newest stored session, and `--resume` lists the

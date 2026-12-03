@@ -259,6 +259,9 @@
     ;; idempotent across retry attempts.
     (when-let [cs @cs-ref]
       (turn/set-terminal-progress! cs true)
+      ;; The first prompt creates the server agent; the pre-agent state view has
+      ;; no model, so refresh the footer from the now-live state.
+      (sync-footer-model! cs)
       (when (and (runtime/turn-running? (:engine cs))
                  (nil? @(:anim-timer cs)))
         (status/start-anim-timer! cs)
@@ -797,7 +800,7 @@
   "The `:tui-remote` path: no local registry or agent. Open the connection,
    register the run's session on the server and return the engine handle."
   [ctx client session config opts]
-  (let [conn (runtime/connect! client)]
+  (let [conn (runtime/connect! client {:config config})]
     (try
       (let [session (runtime/session-for-command!
                      conn (remote-session-command conn session opts))]

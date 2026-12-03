@@ -369,7 +369,10 @@
         (is (= {:host "127.0.0.1" :port 7777} (select-keys @seen [:host :port])))
         (is (= "t" (:token @seen)))
         (is (= "m" (get-in @seen [:auth :model])))
-        (is (string? (get-in @seen [:auth :cwd])))))))
+        (is (string? (get-in @seen [:auth :cwd])))
+        ((:connect! service) {:config {:model "client-model"}})
+        (is (= "client-model" (get-in @seen [:auth :config :model]))
+            "connect-time auth carries the run's loaded config")))))
 
 (deftest a-remote-front-end-opens-and-reattaches-a-session
   ;; The `tui-remote` startup path: a connection creates the session, then a

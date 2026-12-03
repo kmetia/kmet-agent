@@ -29,10 +29,13 @@
 ;; ─── client state ─────────────────────────────────────────────────────────
 
 (def ^:private state-record-types
-  "Records that can change a cached stable field: the model/thinking events, a
-   session start and an unknown stream gap. Run flags, queues, the system
-   prompt and tool selection read live, so their events need no invalidation."
-  #{:model-select :thinking-level-select :session-start :stream-gap})
+  "Records that can change a cached stable field: the first agent start (the
+   session leaves its pre-agent state and gains a model), the model/thinking
+   events, a session start and an unknown stream gap. Run flags, queues, the
+   system prompt and tool selection read live, so their events need no
+   invalidation."
+  #{:agent-start :model-select :thinking-level-select :session-start
+    :stream-gap})
 
 (defn state-record?
   "Whether RECORD can change a session-state field, so a cached view must be
@@ -713,7 +716,11 @@
     (events/unsubscribe! subscription)))
 
 ;; client: the session transport the TUI attaches through
-(defn connect! [client] ((:connect! client)))
+(defn connect!
+  "Open CLIENT. The two-arity form passes auth overrides (a remote run's
+   loaded config) to the transport."
+  ([client] ((:connect! client)))
+  ([client auth] ((:connect! client) auth)))
 (defn send! [conn command] ((:send! conn) command))
 
 (defn session-from-view

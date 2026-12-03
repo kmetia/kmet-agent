@@ -158,6 +158,7 @@
     (is (= [{:type :set-thinking-level :level :low}] @commands))
     (is (nil? @(:view engine)) "the mutation drops the cached view")
     (is (ui-client/state-record? {:type :model-select}))
+    (is (ui-client/state-record? {:type :agent-start}))
     (is (not (ui-client/state-record? {:type :response}))))
   (testing "a settings command with a multi-field payload"
     (let [commands (atom [])
