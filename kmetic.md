@@ -183,8 +183,12 @@ it runs in the same process.
 - Prompts for one session are serialized; different sessions run concurrently.
   One agent per session also means one writer: events are emitted from the
   engine, never from a client.
-- Every record carries a per-session monotonic `:seq`; entries carry stable ids.
-  `attach` with a cursor replays then goes live. Reconnect must be boring.
+- Every run event record carries a per-session monotonic `:seq`; entries carry
+  stable ids.
+  `attach` with a cursor replays then goes live. Reconnect must be boring. A
+  session move (rekey or merge) starts a new stream: `:seq` restarts and the
+  server emits `:stream-gap` with `:reset? true`; the client drops its cursor
+  and resyncs from the log (`get-session`), as it does after a process restart.
 - A per-connection queue is bounded. Drop the oldest record and emit
   `:stream-gap`; replay is authoritative, so a gap is recoverable.
 - Approvals are broadcast to clients attached to that session. The first answer

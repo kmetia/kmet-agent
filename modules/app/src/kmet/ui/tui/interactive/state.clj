@@ -65,6 +65,26 @@
         true)
     false))
 
+(def bash-settle-ms
+  "How long a session move waits for a cancelled bash command to record its
+   result. On expiry the move proceeds and the caller's session guard drops
+   the late result rather than letting it land in the new session."
+  1000)
+
+(defn settle-bash!
+  "Cancel a running bash command and wait (bounded by `bash-settle-ms`) for
+   its result to be recorded. A session move calls this before it leaves the
+   outgoing session; a result that misses the deadline is dropped by the
+   caller's session guard rather than landing in the new session."
+  [cs]
+  (cancel-bash! cs)
+  (if-let [f (some-> (:bash-future cs) deref)]
+    (try
+      (not= ::timeout (deref f bash-settle-ms ::timeout))
+      (catch Throwable _
+        false))
+    true))
+
 (defn find-session
   "Most recent session for the current cwd (pi: continueRecent →
    findMostRecentSession — header-based discovery in the cwd-encoded dir;
@@ -145,6 +165,7 @@
                       pending-tool-comps
                       bash-running?
                       bash-signal
+                      bash-future
                       pending-bash-components
                       pending-messages-container
                       dock-root

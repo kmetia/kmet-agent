@@ -86,10 +86,20 @@
       (throw (ex-info "a session subscriber needs an :id"
                       {:type :kmet.app/bad-session-subscriber}))))
 
+(defn- broadcast!
+  "Send RECORD to every subscriber. A failing subscriber is dropped; one dead
+   wire must not stop the session's other clients or the run."
+  [entry record]
+  (doseq [[id subscriber] @(:subscribers entry)]
+    (try
+      ((:send! subscriber) record)
+      (catch Throwable _
+        (swap! (:subscribers entry) dissoc id))))
+  record)
+
 (defn- publish!
   "Stamp EVENT as this session's next stream record, keep it for replay and
-   send it to every subscriber. A failing subscriber is dropped; one dead wire
-   must not stop the session's other clients or the run."
+   send it to every subscriber."
   [entry event max-records]
   (locked (:lock entry)
           (fn []
@@ -97,11 +107,7 @@
                                          (:seqs entry) (:id entry))]
               (reset! (:last-active entry) (now-ms))
               (remember! entry record max-records)
-              (doseq [[id subscriber] @(:subscribers entry)]
-                (try
-                  ((:send! subscriber) record)
-                  (catch Throwable _
-                    (swap! (:subscribers entry) dissoc id))))
+              (broadcast! entry record)
               record))))
 
 (defn- deny-pending!
@@ -157,13 +163,19 @@
          listen! (fn [entry handle]
                    (events/on-every (:ctx handle)
                                     (fn [event] (publish! entry event max-records))))
+         stop-listener! (fn [entry]
+                          (when-let [dispose @(:listener entry)]
+                            (reset! (:listener entry) nil)
+                            (try (dispose) (catch Throwable _ nil))))
+         detach-handle! (fn [entry]
+                          (when-let [handle @(:handle entry)]
+                            (stop-listener! entry)
+                            (reset! (:handle entry) nil)
+                            handle))
          rewire-listener! (fn [entry]
-                            (let [dispose @(:listener entry)]
-                              (reset! (:listener entry) nil)
-                              (when dispose
-                                (try (dispose) (catch Throwable _ nil)))
-                              (when-let [handle @(:handle entry)]
-                                (reset! (:listener entry) (listen! entry handle)))))
+                            (stop-listener! entry)
+                            (when-let [handle @(:handle entry)]
+                              (reset! (:listener entry) (listen! entry handle))))
          ensure-agent! (fn ensure-agent!
                          [entry]
                          (or @(:handle entry)
@@ -178,18 +190,16 @@
                                              (reset! (:listener entry)
                                                      (listen! entry handle))
                                              handle))))))
+         dispose-handle! (fn [handle]
+                           (try ((:dispose! agents) handle)
+                                (catch Throwable t
+                                  (srce/log! scope :error
+                                             "session agent teardown failed" t))))
          dispose-entry! (fn [entry]
                           (locked (:lock entry)
                                   (fn []
-                                    (when-let [handle @(:handle entry)]
-                                      (when-let [dispose @(:listener entry)]
-                                        (reset! (:listener entry) nil)
-                                        (try (dispose) (catch Throwable _ nil)))
-                                      (try ((:dispose! agents) handle)
-                                           (catch Throwable t
-                                             (srce/log! scope :error
-                                                        "session agent teardown failed" t)))
-                                      (reset! (:handle entry) nil))
+                                    (when-let [handle (detach-handle! entry)]
+                                      (dispose-handle! handle))
                                     (deny-pending! entry))))
          dispatch-op (fn [op ensure?]
                        (fn [id & args]
@@ -235,6 +245,15 @@
                                       :seqs (atom {}))
                          (some? subscribers)
                          (assoc :subscribers (atom subscribers))))
+         ;; a move replaces the stream; an attached client's cursor belongs
+         ;; to the old one, so tell it to resync instead of mistaking the new
+         ;; stream's first seq for a replay
+         notify-stream-reset! (fn [entry]
+                                (broadcast! entry
+                                            (protocol/with-session
+                                              {:type :stream-gap
+                                               :reset? true}
+                                              (:id entry))))
          relocate-entry! (fn [entry old-id new-id session]
                            (locked (:lock entry)
                                    (fn []
@@ -248,8 +267,11 @@
                                                         (-> m
                                                             (dissoc old-id)
                                                             (assoc new-id moved))))
+                                       (notify-stream-reset! moved)
                                        new-id))))
          merge-entry! (fn [entry target old-id new-id session]
+                        ;; the caller holds rekey-lock; the target's agent is
+                        ;; returned for disposal after that lock is released
                         (locked (:lock entry)
                                 (fn []
                                   (deny-pending! entry)
@@ -262,12 +284,19 @@
                                                                 (some? target-handle))
                                                          target
                                                          entry)
+                                                  target-to-dispose
+                                                  (when (and source-handle
+                                                             target-handle
+                                                             (not (identical? source-handle
+                                                                              target-handle)))
+                                                    target-handle)
                                                   subscribers (merge @(:subscribers target)
                                                                      @(:subscribers entry))]
-                                              (when (and source-handle target-handle
-                                                         (not (identical? source-handle
-                                                                          target-handle)))
-                                                (dispose-entry! target))
+                                              (when target-to-dispose
+                                                ;; detach the target under the
+                                                ;; lock; its agent goes after
+                                                ;; the rekey lock is free
+                                                (detach-handle! target))
                                               (let [moved (moved-entry base new-id session
                                                                        subscribers)]
                                                 (rewire-listener! moved)
@@ -275,17 +304,26 @@
                                                                  (-> m
                                                                      (dissoc old-id)
                                                                      (assoc new-id moved))))
-                                                new-id)))))))
+                                                (notify-stream-reset! moved)
+                                                [new-id target-to-dispose])))))))
          rekey-entry! (fn [old-id session]
-                        (locking rekey-lock
-                          (let [new-id (:id session)
-                                entry (get @entries old-id)]
-                            (cond
-                              (= old-id new-id) (same-id-rekey! old-id session)
-                              entry (if-let [target (get @entries new-id)]
-                                      (merge-entry! entry target old-id new-id session)
-                                      (relocate-entry! entry old-id new-id session))
-                              :else (do (add-entry session {}) new-id)))))
+                        (let [id (:id session)
+                              [new-id target-to-dispose]
+                              (locking rekey-lock
+                                (let [entry (get @entries old-id)]
+                                  (cond
+                                    (= old-id id)
+                                    [(same-id-rekey! old-id session) nil]
+                                    entry
+                                    (if-let [target (get @entries id)]
+                                      (merge-entry! entry target old-id id session)
+                                      [(relocate-entry! entry old-id id session) nil])
+                                    :else
+                                    (do (add-entry session {})
+                                        [id nil]))))]
+                          (when target-to-dispose
+                            (dispose-handle! target-to-dispose))
+                          new-id))
          setting-dispatch (assoc (into {}
                                        (map (fn [op] [op (dispatch-op op true)]))
                                        (concat agent-registry/setting-ops
@@ -503,12 +541,7 @@
                           (reset! (:last-active entry) (now-ms))
                           (let [record (protocol/stamp (protocol/ui-request record)
                                                        (:seqs entry) (:id entry))]
-                            (doseq [[subscriber-id subscriber] @(:subscribers entry)]
-                              (try
-                                ((:send! subscriber) record)
-                                (catch Throwable _
-                                  (swap! (:subscribers entry) dissoc subscriber-id))))
-                            record)))))}
+                            (broadcast! entry record))))))}
       setting-dispatch))))
 
 (defn- serve

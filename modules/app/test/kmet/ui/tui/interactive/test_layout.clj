@@ -399,7 +399,11 @@
                                             (reset! ensured id)
                                             {:id "agent-1" :cwd (atom "/p")})}
                :client {:connect! (fn []
-                                    {:send! (fn [command] (swap! attached conj command))
+                                    {:send! (fn [command]
+                                              (swap! attached conj command)
+                                              {:type :response
+                                               :command (:type command)
+                                               :success true})
                                      :subscribe! (fn [& _] nil)
                                      :close! (fn [])})}}
           session {:id "s1"}]
@@ -414,6 +418,72 @@
           (t/is (identical? client-conn (:tui-client engine)))
           (t/is (some? (:tui-state engine)))
           (t/is (some? (:tui-session engine))))))))
+
+(deftest test-a-failed-connect-unwinds-the-session
+  (testing "a failure after adoption and attach closes the client and disposes
+            the registry entry instead of leaving both alive"
+    (let [closed (atom false)
+          disposed (atom nil)
+          ctx {:agents {:create! (fn [& _]
+                                   (throw (ex-info "direct create used" {})))}
+               :sessionRegistry {:adopt! (fn [& _] nil)
+                                 :ensure! (fn [_]
+                                            (throw (ex-info "layout failed"
+                                                            {:type :boom})))
+                                 :dispose! (fn [id] (reset! disposed id))}
+               :client {:connect! (fn []
+                                    {:send! (fn [_]
+                                              {:type :response :success true})
+                                     :close! (fn [] (reset! closed true))})}}
+          session {:id "s1"}]
+      (with-redefs [srce/get (fn [c k] (get c k))]
+        (t/is (thrown? clojure.lang.ExceptionInfo
+                       (layout/connect-session! ctx session {} nil)))
+        (t/is (true? @closed) "the client attachment is closed")
+        (t/is (= "s1" @disposed) "the registry agent is disposed")))))
+
+(deftest test-a-failed-connect-keeps-a-shared-agent
+  (testing "a failed attach must not dispose an agent another client still
+            has attached to the session"
+    (let [closed (atom false)
+          disposed (atom false)
+          ctx {:agents {:create! (fn [& _]
+                                   (throw (ex-info "direct create used" {})))}
+               :sessionRegistry {:adopt! (fn [& _] nil)
+                                 :ensure! (fn [_]
+                                            (throw (ex-info "layout failed"
+                                                            {:type :boom})))
+                                 :state (fn [_] {:attached 1})
+                                 :dispose! (fn [_] (reset! disposed true))}
+               :client {:connect! (fn []
+                                    {:send! (fn [_]
+                                              {:type :response :success true})
+                                     :close! (fn [] (reset! closed true))})}}
+          session {:id "s1"}]
+      (with-redefs [srce/get (fn [c k] (get c k))]
+        (t/is (thrown? clojure.lang.ExceptionInfo
+                       (layout/connect-session! ctx session {} nil)))
+        (t/is (true? @closed) "the failed client is closed")
+        (t/is (false? @disposed) "the other client's agent is left alive")))))
+
+(deftest test-build-layout-unwinds-a-post-connect-failure
+  (testing "a failure after the session is attached unwinds from the layout
+            itself, not only from interactive/run"
+    (let [closed (atom false)
+          disposed (atom nil)
+          pieces {:registry {:state (fn [_] {:attached 0})
+                             :dispose! (fn [id] (reset! disposed id))}
+                  :client-conn {:close! (fn [] (reset! closed true))}
+                  :session-id "s1"}
+          impl (ns-resolve 'kmet.ui.tui.interactive.layout 'build-layout*)]
+      (t/is (some? impl) "the layout body is resolvable")
+      (with-redefs-fn {impl (fn [_ _ _ _ cleanup]
+                              (reset! cleanup pieces)
+                              (throw (ex-info "layout failed" {:type :boom})))}
+        #(t/is (thrown? clojure.lang.ExceptionInfo
+                        (layout/build-layout {} {} {} nil))))
+      (t/is (true? @closed) "the client is closed")
+      (t/is (= "s1" @disposed) "the registry agent is disposed"))))
 
 (deftest test-a-composition-without-a-registry-keeps-the-direct-agent-path
   (let [created (atom nil)

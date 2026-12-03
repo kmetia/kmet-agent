@@ -420,16 +420,16 @@
   "Pi: handleClearCommand → runtimeHost.newSession. The runtime owns the
    switch (the before/shutdown/start events, settling the in-flight turn
    and compaction, and creating the fresh session in the runtime cwd); the
-   mode cancels its bash command before the runtime's settle wait so the
-   bash result still lands in the OUTGOING session, then clears the chat,
+   mode cancels and waits for its bash command before the runtime's settle
+   wait so the result still lands in the OUTGOING session, then clears the chat,
    pending container, bash widgets, compaction queue, and editor (pi:
    editor.setText(\"\"))."
   [cs]
   (let [result (if (runtime/client-attached? (:engine cs))
-                 (do (state/cancel-bash! cs)
+                 (do (state/settle-bash! cs)
                      (runtime/new-session! (:engine cs)))
                  (runtime/new-session! (:engine cs)
-                                       {:before-settle #(state/cancel-bash! cs)}))]
+                                       {:before-settle #(state/settle-bash! cs)}))]
     (when-not (:cancelled result)
       (after-session-move! cs result)
       (when (:was-running result)
@@ -538,6 +538,7 @@
                  ;; import; the front end keeps the confirmation and the
                  ;; replay. The command follows the move when a client is
                  ;; attached, so the caches/attachment are already refreshed.
+                 (state/settle-bash! cs)
                  (let [client? (runtime/client-attached? (:engine cs))
                        result (runtime/import-session! (:engine cs) (:source plan))]
                    (if (:cancelled result)
@@ -571,6 +572,7 @@
   (try
     ;; the runtime owns the branch, the context rebuild, the compaction
     ;; queue drop and the :session-tree event
+    (state/settle-bash! cs)
     (runtime/branch-session! (:engine cs)
                              {:old-leaf old-leaf
                               :target-leaf target-leaf
@@ -800,6 +802,7 @@
                                             {:role :assistant
                                              :content "Wait for the current response to finish before forking."})
     (try
+      (state/settle-bash! cs)
       (let [result (runtime/fork! (:engine cs) entry-id)]
         (cond
           (= :unknown-entry (:error result))
@@ -840,6 +843,7 @@
                                             {:role :assistant
                                              :content "Wait for the current response to finish before cloning."})
     (try
+      (state/settle-bash! cs)
       (let [result (runtime/clone! (:engine cs))]
         (case (:error result)
           :no-session

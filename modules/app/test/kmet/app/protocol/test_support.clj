@@ -103,6 +103,15 @@
         n (:seq record)
         same-session? (= session sid)]
     (cond
+      ;; a session move replaces the stream: the reset gap invalidates the
+      ;; cursor, so the restarted stream's first seq is new, not a replay
+      (and (= :stream-gap (:type record)) (:reset? record))
+      (do (swap! client assoc
+                 :session sid
+                 :cursor 0
+                 :records (conj (:records @client) record))
+          @client)
+
       (and same-session? n (<= n cursor))
       nil
 

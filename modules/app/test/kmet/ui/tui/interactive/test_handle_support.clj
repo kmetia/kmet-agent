@@ -175,6 +175,7 @@
        :anim-timer (atom nil)
        :bash-running? (opt-or opts :bash-running? (atom false))
        :bash-signal (atom false)
+       :bash-future (atom nil)
        :pending-messages-container (container/make-container)
        :pending-bash-components (atom [])
        :pending-messages-comp (pending-messages/make-pending-messages)

@@ -31,6 +31,26 @@
       (is (false? @(:bash-running? cs)) "the running flag drops")
       (is (false? (state/cancel-bash! cs)) "an idle command reports false"))))
 
+(deftest settle-bash-cancels-and-waits
+  (testing "settle-bash! signals a running command and returns only after its
+            result was recorded; with no command it is immediate"
+    (is (true? (state/settle-bash!
+                {:bash-running? (atom false)
+                 :bash-signal (atom false)}))
+        "nothing to wait for")
+    (let [done (promise)
+          cs {:bash-running? (atom true)
+              :bash-signal (atom false)
+              :bash-future (atom done)}
+          deliverer (future (Thread/sleep 20) (deliver done true))]
+      (try
+        (is (true? (state/settle-bash! cs)))
+        (is (true? @(:bash-signal cs)) "the command is cancelled")
+        (is (false? @(:bash-running? cs)) "the running flag drops")
+        (finally
+          (deliver done true)
+          (deref deliverer 1000 nil))))))
+
 (deftest format-resume-command-conditions
   (let [root (str (fs/create-temp-dir {:dir "target" :prefix "resume-hint-"}))
         dir (str (fs/path root "sessions"))

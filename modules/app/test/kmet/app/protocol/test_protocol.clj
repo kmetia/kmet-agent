@@ -151,6 +151,15 @@
         (is (= "two" (fake/assistant-text client))
             "replay from the cursor fills the gap")))))
 
+(deftest test-a-reset-gap-replaces-the-cursor
+  (let [client (atom {:session "s" :cursor 5 :records []})]
+    (fake/deliver! client {:type :stream-gap :session "s" :reset? true})
+    (is (= 0 (:cursor @client)) "the move invalidates the cursor")
+    (fake/deliver! client {:type :message-start :session "s" :seq 1})
+    (is (= 1 (:cursor @client))
+        "the restarted stream's first record is new, not a replay")
+    (is (= [:stream-gap :message-start] (mapv :type (:records @client))))))
+
 (deftest test-a-record-port-keeps-the-local-call-and-writes-edn
   (let [calls (atom [])
         records (atom [])

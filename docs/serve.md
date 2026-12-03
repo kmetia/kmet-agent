@@ -65,6 +65,13 @@ The command vocabulary is `kmet.app.protocol/client-commands`; the handlers are
 - its response repeats `:id` and names the session when it has one;
 - a run's events are stream records carrying `:session` and a monotonic
   `:seq`;
+- a session move (a rekey or merge) replaces the stream: `:seq` restarts and
+  the server sends `:stream-gap` with `:reset? true` to every attached client.
+  A cursor-tracking client drops its cursor and resyncs from the session log
+  (`get-session`), then attaches with `:since 0`. The cursor is renderer-owned:
+  the reference client delivers the gap record and leaves tracking to its user.
+  The stream is in memory, so a server restart is the same case and the log is
+  authoritative;
 - `attach` with `:since` replays the session's stream after that cursor and
   then goes live; a late listener can ask the reference client to replay its
   record ring (`{:replay? true}`), and the TUI seam does so when the connection

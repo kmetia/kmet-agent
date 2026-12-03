@@ -728,6 +728,24 @@
     (cond-> {:session session :config config}
       presets (assoc :setup (presets/setup presets)))))
 
+(defn unwind-session!
+  "Release the session attachment CONNECT-SESSION! made when the layout
+   never became live: close the client (which detaches it) and dispose the
+   registry entry's agent only when no other client is attached. A failed
+   attach must not kill a session another client owns. Best-effort — the
+   caller is already throwing the layout's failure, so a cleanup error must
+   not replace it."
+  [{:keys [registry client-conn session-id]}]
+  (when client-conn
+    (try (runtime/close! client-conn) (catch Throwable _ nil)))
+  (when (and registry session-id)
+    (let [attached (try (some-> ((:state registry) session-id) :attached)
+                        (catch Throwable _ nil))]
+      (when (or (nil? attached)
+                (and (number? attached) (zero? attached)))
+        (try ((:dispose! registry) session-id) (catch Throwable _ nil)))))
+  nil)
+
 (defn connect-session!
   "Adopt SESSION in the composition's session registry, ensure its live agent
    and attach the client when one is mounted. A composition with no registry
@@ -743,25 +761,42 @@
         agent-opts (create-opts config session opts)
         registry (srce/get ctx :sessionRegistry)
         client (srce/get ctx :client)
-        _ (when registry ((:adopt! registry) session agent-opts))
-        client-conn (when (and registry client)
-                      (let [conn (runtime/connect! client)]
-                        (runtime/send! conn {:type :attach
-                                             :session (:id session)
-                                             :since 0})
-                        conn))
-        state-view (when client-conn (atom nil))
-        engine (cond-> (if registry
-                         ((:ensure! registry) (:id session))
-                         ((:create! agents) ctx agent-opts))
-                 state-view (assoc :tui-client client-conn
-                                   :tui-state state-view
-                                   :tui-session (atom nil)
-                                   :tui-resources (atom nil)))]
-    {:agents agents :registry registry :engine engine :client-conn client-conn}))
+        session-id (:id session)
+        conn-atom (atom nil)]
+    (try
+      (when registry ((:adopt! registry) session agent-opts))
+      (let [client-conn (when (and registry client)
+                          (let [conn (runtime/connect! client)]
+                            (reset! conn-atom conn)
+                            (let [response (runtime/send! conn {:type :attach
+                                                                :session session-id
+                                                                :since 0})]
+                              (when-not (:success response)
+                                (throw (ex-info (str "client attach failed: "
+                                                     (:error response))
+                                                {:type :kmet.app/client-attach-failed
+                                                 :session session-id
+                                                 :error (:error response)}))))
+                            conn))
+            state-view (when client-conn (atom nil))
+            engine (cond-> (if registry
+                             ((:ensure! registry) session-id)
+                             ((:create! agents) ctx agent-opts))
+                     state-view (assoc :tui-client client-conn
+                                       :tui-state state-view
+                                       :tui-session (atom nil)
+                                       :tui-resources (atom nil)))]
+        {:agents agents :registry registry :engine engine
+         :client-conn client-conn})
+      (catch Throwable t
+        (unwind-session! {:registry registry
+                          :client-conn @conn-atom
+                          :session-id session-id})
+        (throw t)))))
 
-(defn build-layout
-  "Create TUI layout and return CoreState.
+(defn- build-layout*
+  "The layout body behind `build-layout`. Create the TUI layout and return
+   CoreState.
 
    CTX is the ctx the agent runs on — the one whose `:tools`, `:sessions` and
    `:systemPrompt` the run reads, and the scope `:agents` serves. It is the
@@ -771,9 +806,12 @@
    its own.
 
    OPTS is the run's (`interactive/run`'s): the preset names a mode row gave
-   its agent are the only part this construction reads."
-  ([config session ctx] (build-layout config session ctx nil))
-  ([config session ctx opts]
+   its agent are the only part this construction reads.
+
+   CLEANUP is an atom that receives the connection pieces right after the
+   session is adopted and the client attached; `build-layout` uses it to
+   unwind a failure."
+  ([config session ctx opts cleanup]
    (let [tui-term (term/create-terminal)
          t (tui/create-tui tui-term)
 
@@ -790,6 +828,9 @@
          _ (packages/load-resources!)
          {:keys [agents registry engine client-conn]}
          (connect-session! ctx session config opts)
+         _ (reset! cleanup {:registry registry
+                            :client-conn client-conn
+                            :session-id (:id session)})
          cwd-atom (:cwd engine)
 
         ;; Migrate legacy keybinding ids in keybindings.edn (pi: migrations
@@ -893,6 +934,7 @@
                                    :pending-tool-comps pending-tool-comps
                                    :bash-running? (atom false)
                                    :bash-signal (atom false)
+                                   :bash-future (atom nil)
                                    :pending-bash-components (atom [])
                                    :pending-messages-container (container/make-container [pm])
                                    :dock-stack dock-stack})]
@@ -1190,3 +1232,19 @@
          (session-admin/restore-session! cs session true))
 
        cs))))
+
+(defn build-layout
+  "Create TUI layout and return CoreState.
+
+   A failure after the session is adopted and the client attached unwinds the
+   connection here: the client is closed and, when no other client is
+   attached, the registry agent is disposed."
+  ([config session ctx] (build-layout config session ctx nil))
+  ([config session ctx opts]
+   (let [pieces (atom nil)]
+     (try
+       (build-layout* config session ctx opts pieces)
+       (catch Throwable t
+         (when-let [p @pieces]
+           (unwind-session! p))
+         (throw t))))))

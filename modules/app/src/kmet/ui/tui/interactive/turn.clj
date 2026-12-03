@@ -151,7 +151,8 @@
   "Execute a ! or !! bash command.
    !! → exclude-from-context (output not sent to LLM)
    !  → normal execution (output goes to LLM context)
-   Pi: handleBashCommand() in interactive-mode.ts"
+   Pi: handleBashCommand() in interactive-mode.ts. Returns the background
+   future so the caller can settle it before a session move."
   [cs command exclude-from-context?]
   (debug/log "bash command: " command " (exclude-context: " exclude-from-context? ")")
 
@@ -166,7 +167,8 @@
 
       ;; Create the UI component
       ;; no :theme — the component subscribes to ui.subs/theme-sub (Stage 5)
-      (let [bash-comp (be/make-bash-execution
+      (let [session-id (some-> (runtime/live-session (:engine cs)) :id)
+            bash-comp (be/make-bash-execution
                        :command command
                        :exclude-from-context? exclude-from-context?
                        ;; link to the chat-wide expansion toggle so ctrl+o
@@ -251,7 +253,12 @@
               ;; streaming so tool_use/tool_result ordering is preserved
               ;; (pi: recordBashResult queues pending bash messages, flushed
               ;; by run-agent-turn once the run settles)
-              (runtime/add-bash-result! (:engine cs) command result exclude-from-context?)
+              (if (or (nil? session-id)
+                      (= session-id
+                         (some-> (runtime/live-session (:engine cs)) :id)))
+                (runtime/add-bash-result! (:engine cs) command result
+                                          exclude-from-context?)
+                (debug/log "bash result dropped after a session move: " command))
 
               ;; Move pending bash from pending container to chat (pi: pendingMessagesContainer)
               (when (runtime/turn-running? (:engine cs))
@@ -458,7 +465,8 @@
                 (tui/editor-set-text! @(:current-editor-atom cs) trimmed))
               (do
                 (tui/editor-add-to-history! @(:current-editor-atom cs) trimmed)
-                (handle-bash-command cs command exclude-from-context?)))))
+                (reset! (:bash-future cs)
+                        (handle-bash-command cs command exclude-from-context?))))))
 
         ;; Regular message — agent loop handles session persistence.
         ;; Input hooks (pi: input extension event) run first: a hook can

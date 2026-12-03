@@ -165,6 +165,29 @@
             ;; the fixture deletes the session tree it created
           (tu/clear-listeners! (hs/events-ctx handle)))))))
 
+(deftest handle-new-session-waits-for-the-running-bash
+  (testing "/new waits for the cancelled bash command to record its result
+            before it sends the session move; the result belongs to the
+            outgoing session, not the fresh one"
+    (let [handle (hs/new-handle)
+          old-sess (runtime/session handle)
+          done (promise)
+          cs (assoc (hs/core-state handle) :bash-future (atom done))
+          moved (future ((var session-admin/handle-new-session) cs))]
+      (try
+        (Thread/sleep 50)
+        (is (= old-sess (runtime/session handle))
+            "/new has not moved yet")
+        (deliver done true)
+        (is (not= ::timeout (deref moved 5000 ::timeout))
+            "/new finishes after the result is recorded")
+        (is (not= (:id old-sess) (:id (runtime/session handle)))
+            "the fresh session is in place")
+        (finally
+          (deliver done true)
+          (deref moved 5000 nil)
+          (tu/clear-listeners! (hs/events-ctx handle)))))))
+
 (deftest handle-new-session-extension-cancel
   (testing "a {:cancel true} :session-before-switch handler aborts /new —
             the session, agent context and editor stay untouched and no

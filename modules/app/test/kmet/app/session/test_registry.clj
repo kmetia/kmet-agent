@@ -301,7 +301,11 @@
           (is (thrown? clojure.lang.ExceptionInfo ((:session registry) old-id)))
           (is (= new-session ((:session registry) new-id)))
           (is (some? ((:handle registry) new-id))
-              "the live agent stays with the moved session"))))))
+              "the live agent stays with the moved session")
+          (is (= [{:type :stream-gap :session "new-id" :reset? true}]
+                 @seen)
+              "an attached client learns that its cursor belongs to the old
+               stream"))))))
 
 (deftest test-rekey-keeps-the-only-live-agent
   (with-registry
@@ -367,11 +371,21 @@
                 "the moving handle is the one live agent")
             (is (= [(:id b-handle)] @disposed)
                 "the target's previous agent is disposed")
+            (is (= [{:type :stream-gap :session b-id :reset? true}]
+                   @seen-a)
+                "the moving subscriber sees the stream reset")
+            (is (= [{:type :stream-gap :session b-id :reset? true}]
+                   @seen-b)
+                "the target subscriber sees the stream reset too")
             ((:ui! registry) b-id {:method :notify :message "merged"})
-            (is (= 1 (count @seen-a))
+            (is (= [:stream-gap :ui-request] (mapv :type @seen-a))
                 "the moving session's subscriber follows the merge")
-            (is (= 1 (count @seen-b))
-                "the target's subscriber stays subscribed")))))))
+            (is (= [:stream-gap :ui-request] (mapv :type @seen-b))
+                "the target's subscriber stays subscribed")
+            (is (every? #(= b-id (:session %)) @seen-b)
+                "both records name the merged session")
+            (is (= 1 (:seq (last @seen-b)))
+                "the merged stream starts at seq 1 after the reset")))))))
 
 (deftest test-ui-records-are-broadcast-and-not-replayed
   (with-registry
