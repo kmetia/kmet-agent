@@ -8,7 +8,8 @@
             [kmet.ui.tui.footer-data-provider :as fdp]
             [kmet.tui.components.editor :as editor]
             [kmet.tui.core :as tui]
-            [kmet.test-tmp :as test-tmp]))
+            [kmet.test-tmp :as test-tmp]
+            [kmet.test-utils :as tu]))
 
 (deftest test-external-editor-spawns-in-the-runtime-cwd
   (testing "the editor process gets the footer provider's cwd as :dir; a cs
@@ -25,13 +26,15 @@
                   (external-editor/handle-external-editor cs)))]
       (try
         (fs/create-dirs project)
-        (run {:current-editor-atom (atom nil)
-              :footer-provider (fdp/make-footer-data-provider
-                                :cwd-atom (atom project))
-              :tui nil})
+        (tu/with-captured-out
+          (run {:current-editor-atom (atom nil)
+                :footer-provider (fdp/make-footer-data-provider
+                                  :cwd-atom (atom project))
+                :tui nil}))
         (is (= project (:dir (last @seen)))
             "the runtime cwd is passed to the editor process")
-        (run {:current-editor-atom (atom nil) :footer-provider nil :tui nil})
+        (tu/with-captured-out
+          (run {:current-editor-atom (atom nil) :footer-provider nil :tui nil}))
         (is (= (str (fs/cwd)) (:dir (last @seen)))
             "no provider: the process cwd, as before")
         (finally (fs/delete-tree project))))))
@@ -49,7 +52,8 @@
                                    (is (= pasted (slurp (last argv))))
                                    (spit (last argv) (str edited "\n"))
                                    (delay {:exit 0}))]
-        (external-editor/handle-external-editor {:current-editor-atom (atom ed) :tui nil}))
+        (tu/with-captured-out
+          (external-editor/handle-external-editor {:current-editor-atom (atom ed) :tui nil})))
       (is (= edited (tui/editor-get-expanded-text ed)))
       (tui/editor-set-on-submit! ed #(reset! submitted %))
       (tui/handle-input ed "\r")

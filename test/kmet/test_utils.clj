@@ -30,6 +30,12 @@
   `(binding [*err* (java.io.StringWriter.)]
      ~@body))
 
+(defmacro with-captured-out
+  "Evaluate BODY with *out* captured and discarded. Returns BODY's value."
+  [& body]
+  `(binding [*out* (java.io.StringWriter.)]
+     ~@body))
+
 (defn test-engine
   "A minimal session-runtime Engine for mode-level tests: the given
    :agent-state and :session atoms (exactly as the Engine record holds

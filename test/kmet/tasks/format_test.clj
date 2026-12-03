@@ -6,7 +6,7 @@
             [clojure.test :as t]
             [babashka.fs :as fs]
             [kmet.tasks.format :as format]
-            [kmet.test-utils :refer [slash]]
+            [kmet.test-utils :refer [slash with-captured-err]]
             [kmet.test-tmp :as test-tmp]))
 
 (defn- dir-segments [p]
@@ -30,5 +30,5 @@
     (let [f (test-tmp/temp-file! ".clj")]
       (try
         (spit f "(ns t)\n\n(defn f [x]\n  x)\n")
-        (t/is (nil? (format/format! :check [f])))
+        (t/is (nil? (with-captured-err (format/format! :check [f]))))
         (finally (fs/delete-if-exists f))))))

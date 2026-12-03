@@ -335,10 +335,11 @@
         (let [a (str (fs/path global-dir "git" "github.com" "user" "repo" "packages" "a"))]
           (fs/create-dirs (str a "/extensions"))
           (spit-plugin (str a "/extensions/x.clj") "(ns sub-a)\n")
-          (let [res (pkgs/resolve-package-items
-                     {:packages ["git:github.com/user/repo//packages/a"
-                                 "git:github.com/user/repo//packages/b"]}
-                     nil)]
+          (let [res (tu/with-captured-err
+                      (pkgs/resolve-package-items
+                       {:packages ["git:github.com/user/repo//packages/a"
+                                   "git:github.com/user/repo//packages/b"]}
+                       nil))]
             (t/is (= [(slash (str a "/extensions/x.clj"))]
                      (slash (mapv :path (:extensions res)))))
             (t/is (= "git:github.com/user/repo//packages/a"

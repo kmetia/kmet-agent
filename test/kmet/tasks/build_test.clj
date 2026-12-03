@@ -13,7 +13,7 @@
             [clojure.test :refer [deftest is testing]]
             [kmet.app.version :as version-lib]
             [kmet.tasks.build :as build]
-            [kmet.test-utils :refer [slash]]
+            [kmet.test-utils :refer [slash with-captured-out]]
             [kmet.test-tmp :as test-tmp]))
 
 (deftest ^:bb-only platform-for-names-os-and-arch
@@ -347,7 +347,7 @@
   (testing "packs the real clojure artifact root"
     (let [out "target/test-pack-clojure.jar"]
       (fs/delete-if-exists out)
-      (is (= out (build/pack-extension! "extensions/clojure/src" out)))
+      (is (= out (with-captured-out (build/pack-extension! "extensions/clojure/src" out))))
       (is (fs/regular-file? out))
       (fs/delete-if-exists out)))
   (testing "rejects a root without extension.edn"
@@ -385,7 +385,8 @@
                             (build/pack-extension! dir "target/test-pack-loader.jar")))
       (spit (str dir "/extension.edn") "{:name \"ld\" :plugin ld.main/plugin :loader [:sci :jolt]}")
       (is (= "target/test-pack-loader.jar"
-             (build/pack-extension! dir "target/test-pack-loader.jar")))
+             (with-captured-out
+               (build/pack-extension! dir "target/test-pack-loader.jar"))))
       (fs/delete-tree dir)
       (fs/delete-if-exists "target/test-pack-loader.jar"))))
 
@@ -393,7 +394,7 @@
   (testing "packed jar of the clojure extension loads (fast: reused closure)"
     (let [out "target/test-pack-roundtrip.jar"]
       (fs/delete-if-exists out)
-      (build/pack-extension! "extensions/clojure/src" out)
+      (with-captured-out (build/pack-extension! "extensions/clojure/src" out))
       (try
         (let [entries (with-open [zf (java.util.zip.ZipFile. (io/file out))]
                         (set (map (fn [e] (.getName ^java.util.zip.ZipEntry e))
