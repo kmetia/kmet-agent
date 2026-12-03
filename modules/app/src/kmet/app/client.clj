@@ -619,6 +619,7 @@
      :records (fn [] (:records @client))
      :session (fn [] (:session @client))
      :subscribe! (fn [id listener] (swap! client assoc-in [:listeners id] listener))
+     :unsubscribe! (fn [id] (swap! client update :listeners dissoc id) nil)
      :ui! (fn [record]
             (when-let [session (:session @client)]
               ((:ui! (:registry @client)) session record)))

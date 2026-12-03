@@ -84,8 +84,11 @@ bb start @tasks.md "summarize the tasks"
 # Long-lived EDN RPC over stdin/stdout
 bb start --profile rpc
 
-# Serve the RPC protocol on a loopback socket
-bb start --profile server
+# Serve the session protocol on a loopback socket
+bb start --profile server --port 7777 --token secret
+
+# Attach a TUI over that socket (another terminal; add --session <id> for a second client)
+bb start --profile tui-remote --port 7777 --token secret
 ```
 
 The default provider is `opencode-go`, which reads `OPENCODE_API_KEY`. Start
@@ -150,7 +153,8 @@ Start with the [user documentation](docs/README.md):
 - [Profiles and composition](docs/profiles.md) — profiles, `--patch` layers,
   and the generated [composition catalog](docs/composition.md).
 - [RPC](docs/rpc.md) and [server](docs/serve.md) modes — drive a session over
-  EDN stdin/stdout or a socket.
+  EDN stdin/stdout or a socket; `--profile tui-remote` attaches a TUI to the
+  server.
 - [Configuration](docs/configuration.md) — settings, prompts, compaction, and
   resource paths.
 - [Providers and authentication](docs/providers.md) — API keys, OAuth, and

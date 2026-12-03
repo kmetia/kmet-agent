@@ -23,7 +23,7 @@
             [kmet.ui.tui.bash-execution :as bash-execution]
             [kmet.ui.tui.chat-history :as chat-history]
             [kmet.ui.tui.dock :as dock]
-            [kmet.ui.tui.session-selector :refer [show-session-selector]]
+            [kmet.ui.tui.session-selector :refer [show-resume-selector]]
             [kmet.host.process :as process]
             [kmet.app.libs.text :as text]
             [kmet.reakt.core :as reakt]
@@ -278,45 +278,51 @@
 
       ;; Apply command-line overrides
        (let [config (cfg/apply-cli-overrides config opts)
-             session (cond
-                       (:session opts)
-                       (let [base-dir (cfg/get-session-dir config)
-                             path (session/resolve-session-path (:session opts) base-dir)]
-                         (if path
-                           (session/load-session path)
-                           (throw (ex-info (str "No session found matching '" (:session opts) "'")
-                                           {:type :kmet.app/unknown-session
-                                            :session (:session opts)}))))
-                       (:resume opts) nil
-                       (:continue opts) (if-let [path (state/find-session config)]
-                                         ;; find-session returns the session
-                                         ;; file path — load it into a Session
-                                         ;; record so the context and chat can
-                                         ;; be restored below
-                                          (session/load-session path)
-                                         ;; pi: continueRecent — no session to
-                                         ;; continue → start a fresh one
-                                          (session/create-session (state/ensure-cwd-session-dir config (str (fs/cwd)))))
-                       :else (session/create-session (state/ensure-cwd-session-dir config (str (fs/cwd)))))
+             remote? (runtime/remote-service? (srce/get ctx :client))
+             ;; A remote run's session is opened by `connect-session!`; the
+             ;; server owns it, so there is no local session to resolve.
+             session (when-not remote?
+                       (cond
+                         (:session opts)
+                         (let [base-dir (cfg/get-session-dir config)
+                               path (session/resolve-session-path (:session opts) base-dir)]
+                           (if path
+                             (session/load-session path)
+                             (throw (ex-info (str "No session found matching '" (:session opts) "'")
+                                             {:type :kmet.app/unknown-session
+                                              :session (:session opts)}))))
+                         (:resume opts) nil
+                         (:continue opts) (if-let [path (state/find-session config)]
+                                           ;; find-session returns the session
+                                           ;; file path — load it into a Session
+                                           ;; record so the context and chat can
+                                           ;; be restored below
+                                            (session/load-session path)
+                                           ;; pi: continueRecent — no session to
+                                           ;; continue → start a fresh one
+                                            (session/create-session (state/ensure-cwd-session-dir config (str (fs/cwd)))))
+                         :else (session/create-session (state/ensure-cwd-session-dir config (str (fs/cwd))))))
              cs (layout/build-layout config session ctx opts)]
          (reset! cs-ref cs)
          (reset! live-mode cs)
          (reset! tui-ref (:tui cs))
          (when (:resume opts)
-           (show-session-selector cs (fn [] (state/ensure-session-dir (runtime/config (:engine cs))))
-                                  (fn [path]
-                                   ;; pi: emitBeforeSwitch (reason :resume) —
-                                   ;; extensions may cancel the switch
-                                    (let [result ((:resume-session! (:engine cs)) path)]
-                                      (when-not (:cancelled result)
-                                        (let [sess (:session result)
-                                              short-id (subs (:id sess) 0 (min 8 (count (:id sess))))]
-                                          (session-admin/install-live-session! cs)
-                                          (session-admin/replay-session! cs sess true)
-                                          (chat-history/chat-history-add-message! (:chat-history cs)
-                                                                                  {:role :assistant
-                                                                                   :content (str "Resumed session " short-id ".")})
-                                          (tui/tui-request-render (:tui cs))))))))
+           (show-resume-selector
+            cs
+            (fn [] (state/ensure-session-dir (runtime/config (:engine cs))))
+            (fn [path]
+              ;; pi: emitBeforeSwitch (reason :resume) — extensions may cancel
+              (let [result (runtime/switch-session! (:engine cs) path)]
+                (when-not (:cancelled result)
+                  (session-admin/after-session-move! cs result)
+                  (let [sess (or (runtime/session (:engine cs))
+                                 (:session result))
+                        short-id (subs (:id sess) 0 (min 8 (count (:id sess))))]
+                    (session-admin/replay-session! cs sess true)
+                    (chat-history/chat-history-add-message! (:chat-history cs)
+                                                            {:role :assistant
+                                                             :content (str "Resumed session " short-id ".")})
+                    (tui/tui-request-render (:tui cs))))))))
         ;; start the UI before initializing extensions so session_start
         ;; handlers can use interactive dialogs — kmet loads extensions
         ;; earlier, so the event fires once the layout + UI registry are

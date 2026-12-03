@@ -561,14 +561,14 @@
                                     :compact (fn [& [{:keys [custom-instructions
                                                              keep-user-turns
                                                              on-complete on-error]}]]
-                                               (case ((:request-compaction! engine)
-                                                      custom-instructions
-                                                      {:keep-user-turns keep-user-turns
-                                                       :on-complete (fn [result]
-                                                                      (when on-complete
-                                                                        (on-complete {:result result})))
-                                                       :on-error (fn [e]
-                                                                   (when on-error (on-error e)))})
+                                               (case (runtime/request-compaction! engine
+                                                                                  custom-instructions
+                                                                                  {:keep-user-turns keep-user-turns
+                                                                                   :on-complete (fn [result]
+                                                                                                  (when on-complete
+                                                                                                    (on-complete {:result result})))
+                                                                                   :on-error (fn [e]
+                                                                                               (when on-error (on-error e)))})
                                           ;; A run in flight defers the
                                           ;; compaction until it settles
                                           ;; (kmet's cancel is cooperative —
@@ -744,7 +744,7 @@
     ;; session is re-installed after every move it makes
     ;; (`session-admin/install-live-session!`).
     (extensions/install-front-end! surface)
-    (extensions/install-session! (runtime/live-session (:engine cs)))
+    (extensions/install-session! (runtime/front-end-session (:engine cs)))
     (extensions/install-context-sink! context-sink)
     (extensions/install-entry-sink! entry-sink)
     (when-let [front-end (:front-end (:engine cs))]

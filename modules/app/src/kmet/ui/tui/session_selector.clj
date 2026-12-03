@@ -23,6 +23,7 @@
   (:require [babashka.fs :as fs]
             [clojure.string :as str]
             [kmet.app.keybindings :as app-kb]
+            [kmet.ui.client :as client]
             [kmet.ui.tui.key-hint :as key-hint]
             [kmet.app.session.core :as session]
             [kmet.ui.tui.dock :as dock]
@@ -985,12 +986,13 @@
    showSelector — the component replaces editorContainer's content and
    done() restores the editor + focus). SESSION-DIR-FN returns the base
    sessions dir — the current-folder scope lists its cwd-encoded
-   subdirectory, the all scope walks the base dir. ON-SELECT receives the
-   chosen session path after the selector closes; the caller performs the
-   restore."
+   subdirectory, the all scope walks the base dir. OPTS may supply
+   `:current-session-file` and `:loaders` (the remote client's session-list
+   pair). ON-SELECT receives the chosen session path after the selector
+   closes; the caller performs the restore."
   ([cs session-dir-fn on-select]
    (show-session-selector cs session-dir-fn on-select {}))
-  ([cs session-dir-fn on-select & [{:keys [current-session-file]}]]
+  ([cs session-dir-fn on-select & [{:keys [current-session-file loaders]}]]
    (let [base-dir (session-dir-fn)
          ;; the current-folder scope is the session's project (pi: the
          ;; runtime cwd), so a session resumed from elsewhere browses that
@@ -1004,15 +1006,16 @@
          ;; selector through this atom once it exists
          sel-atom (atom nil)
          sel (make-session-selector
-              :loaders {:current (fn [on-progress stop?]
+              :loaders (or loaders
+                           {:current (fn [on-progress stop?]
+                                       (session/list-sessions-info
+                                        cwd-dir {:on-progress on-progress
+                                                 :stop? stop?}))
+                            :all (fn [on-progress stop?]
                                    (session/list-sessions-info
-                                    cwd-dir {:on-progress on-progress
-                                             :stop? stop?}))
-                        :all (fn [on-progress stop?]
-                               (session/list-sessions-info
-                                base-dir {:on-progress on-progress
-                                          :stop? stop?
-                                          :publish-every 100}))}
+                                    base-dir {:on-progress on-progress
+                                              :stop? stop?
+                                              :publish-every 100}))})
               :current-session-file (or current-session-file
                                         (some-> cs :session-atom deref :file))
               :on-select (fn [path]
@@ -1029,3 +1032,12 @@
                         (fn [] (dock/close! cs sel)))})
      (load-scope! sel :current :initial)
      sel)))
+
+(defn show-resume-selector
+  "Open the resume selector with this run's session source: the local scan, or
+   the attached client's session list when the engine is remote."
+  [cs session-dir-fn on-select]
+  (let [engine (:engine cs)]
+    (show-session-selector
+     cs session-dir-fn on-select
+     {:loaders (client/session-loaders engine (client/cwd engine))})))

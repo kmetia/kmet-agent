@@ -8,6 +8,7 @@ kmet                                   # the TUI (--profile tui)
 kmet --profile print "list the files"  # one prompt, then exit
 kmet --profile rpc                     # EDN command stream on stdin/stdout
 kmet --profile server --port 7777      # the session protocol on a socket
+kmet --profile tui-remote --port 7777 --token …  # a TUI attached to that server
 ```
 
 `--mode` is the older spelling of the same switch: `--mode rpc` runs the rpc
@@ -196,6 +197,7 @@ passing more than one is a usage error rather than a silent pick.
 | profile | what it does |
 |---|---|
 | `tui` | the interactive terminal UI (the default) |
+| `tui-remote` | the interactive terminal UI attached to a `server`: `--port`/`--socket` and `--token` name the server; sessions are created, loaded and attached through the socket, so several TUI clients can share one session — see [`serve.md`](serve.md) |
 | `print` | runs one prompt and exits; `-c`/`--session` resume a stored session; `--mode text` streams the answer, `--mode edn` prints the session header and events as EDN |
 | `rpc` | the long-lived EDN protocol on stdin/stdout — see [`rpc.md`](rpc.md) |
 | `server` | the session protocol on a socket: connections create or attach sessions; `--port` (0 asks the OS) or `--socket`, a bearer token, `--max-sessions` — see [`serve.md`](serve.md) |

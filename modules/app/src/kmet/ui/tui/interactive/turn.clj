@@ -153,20 +153,23 @@
    its branch is unchanged, else the captured outgoing session's log. A result
    whose branch moved is dropped rather than written to the wrong branch."
   [cs bash-session bash-leaf command result exclude-from-context?]
-  (let [live (runtime/live-session (:engine cs))]
-    (cond
-      (nil? bash-session)
-      (runtime/add-bash-result! (:engine cs) command result exclude-from-context?)
+  (if (runtime/remote? (:engine cs))
+    ;; The server owns the session log; never append to the local shadow.
+    (runtime/add-bash-result! (:engine cs) command result exclude-from-context?)
+    (let [live (runtime/live-session (:engine cs))]
+      (cond
+        (nil? bash-session)
+        (runtime/add-bash-result! (:engine cs) command result exclude-from-context?)
 
-      (not (identical? bash-session live))
-      (session/record-bash-result! bash-session command result
-                                   exclude-from-context?)
+        (not (identical? bash-session live))
+        (session/record-bash-result! bash-session command result
+                                     exclude-from-context?)
 
-      (= bash-leaf (some-> live :leaf-id deref))
-      (runtime/add-bash-result! (:engine cs) command result exclude-from-context?)
+        (= bash-leaf (some-> live :leaf-id deref))
+        (runtime/add-bash-result! (:engine cs) command result exclude-from-context?)
 
-      :else
-      (debug/log "bash result dropped after a branch move: " command))))
+        :else
+        (debug/log "bash result dropped after a branch move: " command)))))
 
 (defn- bash-pending?
   "True while the last bash future has not completed, including after a
@@ -435,13 +438,26 @@
      :set-title #(state/update-terminal-title! cs)}))
 
 (defn command-context
-  "The slash-command handler context: :runtime is the
-   session-runtime engine, :ui the front end's command-UI value
-   (interactive-command-ui), :frontend the front-end kind."
+  "The slash-command handler context: :runtime is the engine handle, :ui the
+   front end's command-UI value (interactive-command-ui), :frontend the
+   front-end kind, and :remote the client operations a remote handle answers
+   without a local agent."
   [cs]
-  {:runtime (:engine cs)
-   :ui (interactive-command-ui cs)
-   :frontend :interactive})
+  (let [engine (:engine cs)]
+    {:runtime engine
+     :ui (interactive-command-ui cs)
+     :frontend :interactive
+     :remote (when (runtime/remote? engine)
+               {:continue! #(runtime/continue-run! engine)
+                :turn-running? #(runtime/turn-running? engine)
+                :compacting? #(runtime/compacting? engine)
+                :empty-context? #(boolean (some-> (runtime/session engine)
+                                                  session/get-branch
+                                                  empty?))
+                :session #(runtime/session engine)
+                :set-session-name! #(runtime/set-session-name! engine %)
+                :request-compaction! #(runtime/request-compaction! engine %1 %2)
+                :agent-ctx #(runtime/agent-ctx engine)})}))
 
 (defn handle-submit [cs text]
   (let [trimmed (str/trim text)

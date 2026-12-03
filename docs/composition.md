@@ -298,6 +298,43 @@ its layers; this page is what the build ships.
 | `:client` | `kmet.app.client/plugin` | `sessionRegistry` | `client` |  |  |
 | `:mode-tui` | `kmet.ui.tui/plugin` | `system-prompt`, `tools` |  | {:presets [:bundle/gated]} | mode session-lifecycle |
 
+### `:tui-remote`
+
+| row | plugin | injects | provides | config | flags |
+|---|---|---|---|---|---|
+| `:logger` | `kmet.app.debug/plugin` |  |  |  |  |
+| `:world` | `kmet.app.world/plugin` |  | `world` |  | defer |
+| `:extensions` | `kmet.app.extensions/plugin` |  |  |  |  |
+| `:events` | `kmet.app.events/plugin` |  | `events` |  |  |
+| `:tools` | `kmet.app.registries/tools` |  | `tools` |  |  |
+| `:tool/read` | `kmet.app.tools.read/plugin` | `tools` |  |  |  |
+| `:tool/write` | `kmet.app.tools.write/plugin` | `tools` |  |  |  |
+| `:tool/edit` | `kmet.app.tools.edit/plugin` | `tools` |  |  |  |
+| `:tool/bash` | `kmet.app.tools.bash/plugin` | `tools` |  |  |  |
+| `:tool/codemode` | `kmet.app.tools.codemode/plugin` | `tools` |  |  | default-enabled?=false |
+| `:tool/eval` | `kmet.app.eval.plugin/plugin` | `commands`, `tools` |  |  | default-enabled?=false |
+| `:tool/tool_search` | `kmet.app.tools.search/plugin` | `tools` |  |  |  |
+| `:tool/session_recall` | `kmet.app.tools.session-recall/plugin` | `tools` |  |  |  |
+| `:commands` | `kmet.app.registries/commands` |  | `commands` |  |  |
+| `:prompts` | `kmet.app.registries/prompts` |  | `prompts` |  |  |
+| `:skills` | `kmet.app.registries/skills` |  | `skills` |  |  |
+| `:resources` | `kmet.app.resources/plugin` | `prompts`, `skills`, `tools` | `resources` |  |  |
+| `:system-prompt` | `kmet.app.system-prompt/plugin` | `resources`, `skills` | `system-prompt` |  |  |
+| `:session-persistence` | `kmet.app.session.backend/plugin` |  | `sessionPersistence` |  |  |
+| `:sessions` | `kmet.app.sessions/plugin` | `sessionPersistence` | `sessions` |  |  |
+| `:projections` | `kmet.app.projections/plugin` | `sessions` | `projections` |  |  |
+| `:agents` | `kmet.app.agents/plugin` | `projections` | `agents` |  |  |
+| `:retry-policy` | `kmet.app.loop.stages/retry-policy-row` |  | `retry-policy` |  |  |
+| `:loop-guard` | `kmet.app.loop.stages/loop-guard-row` |  | `loop-guard` |  |  |
+| `:llm` | `kmet.app.llm/plugin` |  | `llm` |  |  |
+| `:compactor/llm` | `kmet.app.compaction.llm/plugin` | `llm` | `llm` |  |  |
+| `:compactor/vcc` | `kmet.app.compaction.vcc/plugin` |  | `vcc` |  |  |
+| `:compaction` | `kmet.app.compaction/plugin` | `llm`, `vcc` | `compaction` |  |  |
+| `:agent-loop` | `kmet.app.loop.driver/plugin` | `agents`, `projections`, `sessions`, `system-prompt` |  |  |  |
+| `:ui` | `kmet.ui.tui/provider-plugin` |  | `approvals`, `ui` |  |  |
+| `:client` | `kmet.app.client.socket/plugin` |  | `client` |  | defer |
+| `:mode-tui` | `kmet.ui.tui/plugin` | `system-prompt`, `tools` |  |  | mode session-lifecycle |
+
 ## Tools
 
 The model-facing surface: each tool the minimal

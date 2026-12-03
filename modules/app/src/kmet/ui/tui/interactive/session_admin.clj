@@ -348,21 +348,24 @@
   (tui/tui-reset-screen-fill! (:tui cs)))
 
 (defn install-live-session!
-  "Point the process-wide extension session slot at the agent's live session,
-   and move the session registry (and the TUI's client attachment) with it.
-   The handle's session ops move the agent in place and install nothing (a
-   run's own binding already covers its handlers), so this front end
-   re-installs after each move: an extension command handler runs outside a run
-   and must act on the session the user just switched to. Returns nil."
+  "Point the process-wide extension session slot at the current session. On a
+   local run this also moves the session registry and client attachment; a
+   remote run's client has already followed the move, so only the local
+   extension slot and shadow session change. Returns nil."
   [cs]
-  (let [sess (runtime/live-session (:engine cs))
+  (let [engine (:engine cs)
+        remote? (runtime/remote? engine)
+        sess (runtime/front-end-session engine)
         registry (:session-registry cs)
         conn (:client-conn cs)
         session-id (:session-id cs)
         old-id (when session-id @session-id)
         new-id (:id sess)]
     (try
-      (when (and registry sess (not= old-id new-id))
+      ;; A remote client follows its own moves and attachment; only the local
+      ;; shadow registry would be rekeyed here, and its stale agent is not
+      ;; what the remote session reads. The local path still owns both.
+      (when (and (not remote?) registry sess (not= old-id new-id))
         (when conn
           (runtime/send! conn {:type :detach :session old-id}))
         ((:rekey! registry) old-id sess)
@@ -370,8 +373,10 @@
           (reset! session-id new-id))
         (when conn
           (runtime/send! conn {:type :attach :session new-id :since 0})))
-      (runtime/invalidate-state! (:engine cs))
-      (runtime/reset-session! (:engine cs))
+      (runtime/invalidate-state! engine)
+      (runtime/reset-session! engine)
+      (when (and remote? sess (:session engine))
+        (reset! (:session engine) sess))
       (finally
         (extensions/install-session! sess)))))
 
@@ -380,9 +385,13 @@
    protocol session move. The client has already rekeyed and reattached; the
    local extension slot and the view caches are this front end's."
   [cs]
-  (runtime/invalidate-state! (:engine cs))
-  (runtime/reset-session! (:engine cs))
-  (extensions/install-session! (runtime/live-session (:engine cs)))
+  (let [engine (:engine cs)]
+    (runtime/invalidate-state! engine)
+    (runtime/reset-session! engine)
+    (let [sess (runtime/front-end-session engine)]
+      (when (and (runtime/remote? engine) (:session engine) sess)
+        (reset! (:session engine) sess))
+      (extensions/install-session! sess)))
   nil)
 
 (defn after-session-move!
@@ -397,10 +406,11 @@
   nil)
 
 (defn restore-session!
-  "Restore a session into the UI and the agent: the runtime owns the swap
-   (switch-session! — the session atom, the agent's in-memory context
+  "Restore a session into the UI and the agent: a local runtime owns the
+   swap (switch-session! — the session atom, the agent's in-memory context
    rebuilt from the session branch, and the session-derived settings when
-   APPLY-SETTINGS?); this replays the branch into the chat history.
+   APPLY-SETTINGS?); a remote session already lives on the server, so this
+   replays its branch into the chat history without switching a local agent.
    session_info entries are metadata — never rendered (pi: only message
    entries are replayed on resume). When APPLY-SETTINGS? is true (startup
    resume, /resume — pi: createAgentSession), the footer refreshes with the
@@ -409,7 +419,11 @@
    override, which is not the run's. Fork and clone pass false (pi:
    navigateTree keeps the current agent state)."
   [cs sess apply-settings?]
-  ((:switch-session! (:engine cs)) sess {:apply-settings? apply-settings?})
+  ;; A remote client's session already lives on the server; switching the
+  ;; local shadow agent would only apply the settings to an agent the remote
+  ;; run never reads.
+  (when-not (runtime/remote? (:engine cs))
+    ((:switch-session! (:engine cs)) sess {:apply-settings? apply-settings?}))
   (when apply-settings?
     (when-let [entries (:tools (runtime/config (:engine cs)))]
       (runtime/apply-run-tools! (:engine cs) entries)))
@@ -426,7 +440,7 @@
    editor.setText(\"\"))."
   [cs]
   (let [engine (:engine cs)
-        opts (or (:create-opts (:header (runtime/live-session engine)))
+        opts (or (:create-opts (:header (runtime/front-end-session engine)))
                  (when-let [config (runtime/config engine)] {:config config}))
         result (runtime/new-session! engine
                                      (when opts {:create-opts opts}))]

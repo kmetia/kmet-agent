@@ -15,8 +15,11 @@
 
    The require guard (`kmet.ui.test-client-guard`) fails when a TUI namespace
    adds a direct engine require again."
-  (:require [kmet.app.debug :as debug]
+  (:require [babashka.fs :as fs]
+            [kmet.ai.models :as models]
+            [kmet.app.debug :as debug]
             [kmet.app.events :as events]
+            [kmet.app.model-resolver :as resolver]
             [kmet.app.protocol :as protocol]
             [kmet.app.session.lifecycle :as lifecycle]
             [kmet.app.session.runtime :as runtime]
@@ -73,6 +76,17 @@
   (reset-cache! engine :tui-session))
 
 (defn- client-conn [engine] (:tui-client engine))
+
+(defn remote-service?
+  "Whether CLIENT is a remote transport service (the socket row), rather than
+   the in-process client over this process's registry."
+  [client]
+  (true? (:remote? client)))
+
+(defn remote?
+  "Whether ENGINE reads through a remote connection."
+  [engine]
+  (true? (:remote? (client-conn engine))))
 
 (def no-client
   "The value `request!` answers when no attached client can answer a UI
@@ -177,6 +191,7 @@
                                 runtime/set-http-total-timeout-ms!]
    :set-run-options! [:set-run-options :options runtime/set-run-options!]
    :set-scoped-models! [:set-scoped-models :models runtime/set-scoped-models!]
+   :set-session-name! [:set-session-name :name runtime/set-session-name!]
    :set-steering-mode! [:set-steering-mode :mode runtime/set-steering-mode!]
    :set-thinking-level! [:set-thinking-level :level runtime/set-thinking-level!]})
 
@@ -204,7 +219,13 @@
 (defn add-context-message! [engine message]
   (mutate-nil! engine {:type :add-context-message :message message}
                #(runtime/add-context-message! engine message)))
-(defn agent-ctx [engine] (runtime/agent-ctx engine))
+(defn agent-ctx
+  "The ctx local extensions run on: the root a remote TUI was booted on,
+   else the live agent's child ctx."
+  [engine]
+  (if (remote? engine)
+    (:ctx engine)
+    (runtime/agent-ctx engine)))
 
 (defn apply-run-tools! [engine entries]
   (mutate! engine {:type :apply-run-tools :entries entries}
@@ -278,7 +299,21 @@
 
 (defn ensure-cwd-session-dir [base-dir cwd]
   (runtime/ensure-cwd-session-dir base-dir cwd))
-(defn extension-context [engine] (runtime/extension-context engine))
+(defn extension-context
+  "The extension context over the remote client's state, or the live local
+   engine's when the connection is in-process/none."
+  [engine]
+  (if (remote? engine)
+    (let [view (state-view engine)
+          provider (:provider view)
+          model-id (:model view)]
+      {:model (or (when (and provider model-id)
+                    (models/get-model provider model-id))
+                  (:model-record view))
+       :scoped-models (resolver/scoped-models-for-context
+                       (:scoped-models view) provider)
+       :thinking-level (:thinking-level view)})
+    (runtime/extension-context engine)))
 (defn extension-runtime [engine] (runtime/extension-runtime engine))
 (defn find-recent-session [base-dir cwd] (runtime/find-recent-session base-dir cwd))
 
@@ -325,6 +360,71 @@
                    :message message :mode mode}
            #((:queue-compaction-message! engine) message mode))
   nil)
+
+(defn- drop-record-listener!
+  [conn id]
+  (when-let [unsubscribe (:unsubscribe! conn)]
+    (unsubscribe id))
+  nil)
+
+(defn- compaction-listener
+  "A one-shot listener for REMOTE's `:compaction-end` record. It reports the
+   same outcome the local request's callbacks do and removes itself."
+  [conn id on-complete on-error]
+  (let [done? (atom false)
+        finish! (fn [f]
+                  (when (compare-and-set! done? false true)
+                    (drop-record-listener! conn id)
+                    (try (f)
+                         (catch Throwable t
+                           (debug/log "compaction callback failed: " t)))))]
+    (fn [record]
+      (when (and (= :compaction-end (:type record))
+                 (= :manual (:reason record)))
+        (cond
+          (:aborted record)
+          (finish! #(when on-complete (on-complete :aborted)))
+
+          (:error-message record)
+          (finish! #(when on-error
+                      (on-error (ex-info (:error-message record)
+                                         {:type :compaction-failed}))))
+
+          (some? (:result record))
+          (finish! #(when on-complete (on-complete true)))
+
+          :else
+          (finish! #(when on-complete (on-complete false))))))))
+
+(defn request-compaction!
+  "Request a compaction. The in-process path calls the engine directly; a
+   remote path sends the serializable request and bridges the completion
+   callbacks from the session's `:compaction-end` record."
+  [engine custom-instructions opts]
+  (if (remote? engine)
+    (let [conn (client-conn engine)
+          callbacks? (or (:on-complete opts) (:on-error opts))
+          listener-id (str "compact-" (random-uuid))
+          listener (when callbacks?
+                     (compaction-listener conn listener-id
+                                          (:on-complete opts) (:on-error opts)))]
+      (when listener
+        ((:subscribe! conn) listener-id listener))
+      (try
+        (let [result (mutate! engine
+                              (cond-> {:type :compact
+                                       :custom-instructions custom-instructions}
+                                (some? (:keep-user-turns opts))
+                                (assoc :keep-user-turns (:keep-user-turns opts)))
+                              #((:request-compaction! engine) custom-instructions opts))]
+          ;; `:compacting` starts nothing; the caller reports the refusal.
+          (when (and listener (= :compacting result))
+            (drop-record-listener! conn listener-id))
+          result)
+        (catch Throwable t
+          (when listener (drop-record-listener! conn listener-id))
+          (throw t))))
+    ((:request-compaction! engine) custom-instructions opts)))
 
 (defn queues [engine]
   (live-read engine :queues #(runtime/queues engine)))
@@ -427,10 +527,21 @@
   (or (client-session engine) (runtime/session engine)))
 
 (defn live-session
-  "Local-only: the engine's current Session for move orchestration (rekey and
-   replay), before the client attachment follows the move."
+  "The engine's current session for move orchestration: the remote session
+   snapshot a remote engine keeps, else the live local engine's."
   [engine]
-  (runtime/session engine))
+  (if (remote? engine)
+    (or (some-> engine :session deref) (session engine))
+    (runtime/session engine)))
+
+(defn front-end-session
+  "The session a front end installs after a move: a freshly fetched client
+   session over a remote connection, else the local engine's live session."
+  [engine]
+  (if (remote? engine)
+    (do (reset-session! engine)
+        (session engine))
+    (live-session engine)))
 
 (defn- move-command!
   "A session-moving command through the attached client, or FALLBACK on a
@@ -508,6 +619,7 @@
 (defn set-http-total-timeout-ms! [engine ms] (set-cmd! engine :set-http-total-timeout-ms! ms))
 (defn set-run-options! [engine options] (set-cmd! engine :set-run-options! options) nil)
 (defn set-scoped-models! [engine models] (set-cmd! engine :set-scoped-models! models))
+(defn set-session-name! [engine name] (set-cmd! engine :set-session-name! name))
 (defn set-steering-mode! [engine mode] (set-cmd! engine :set-steering-mode! mode))
 
 (defn set-entry-label! [engine entry-id label]
@@ -603,6 +715,59 @@
 ;; client: the session transport the TUI attaches through
 (defn connect! [client] ((:connect! client)))
 (defn send! [conn command] ((:send! conn) command))
+
+(defn session-from-view
+  "Build the session map the TUI's reads expect from a `get-session` response's
+   data: id, file, header and the entry/leaf atoms. A remote session has no
+   local file to load, so the client's view is the front end's session."
+  [{:keys [session header entries leaf-id]}]
+  {:id (:id session)
+   :file (:file session)
+   :header header
+   :entries (atom (vec entries))
+   :leaf-id (atom leaf-id)
+   :lock (Object.)})
+
+(defn- session-view
+  "CONN's session view (from zero), or a command failure."
+  [conn]
+  (let [response ((:send! conn) {:type :get-session :since 0})]
+    (if (:success response)
+      (:data response)
+      (command-failure response))))
+
+(defn session-for-command!
+  "Send COMMAND (create/load/resolve session) on CONN and return the session
+   view the TUI renders from. A refused command throws."
+  [conn command]
+  (let [response ((:send! conn) command)]
+    (if (:success response)
+      (session-from-view (session-view conn))
+      (throw (ex-info (str "remote session failed: " (:error response))
+                      {:type :kmet.app/remote-session-failed
+                       :command command
+                       :error (:error response)})))))
+
+(defn session-loaders
+  "The resume selector's loaders over a remote client, or nil for the local
+   engine. CWD is the project the current scope lists; the server's session
+   info carries its recorded cwd."
+  [engine cwd]
+  (when (remote? engine)
+    (let [conn (client-conn engine)
+          list! (fn []
+                  (let [response ((:send! conn) {:type :list-sessions})]
+                    (if (:success response)
+                      (get-in response [:data :sessions] [])
+                      [])))
+          canonical (try (str (fs/canonicalize cwd))
+                         (catch Throwable _ cwd))
+          current? (fn [info]
+                     (let [c (:cwd info)]
+                       (or (= cwd c) (= canonical c))))]
+      {:current (fn [_ _] (filterv current? (list!)))
+       :all (fn [_ _] (list!))})))
+
 (defn subscribe! [conn id listener]
   (if (:replay-on-subscribe? conn)
     ((:subscribe! conn) id listener {:replay? true})

@@ -56,6 +56,42 @@ The token is generated when `--token` is absent and announced in the
 `:listening` record. A token passed with `--token` is not echoed: it is already
 the caller's secret, and stdout is a log.
 
+### TUI clients
+
+`--profile tui-remote` is the terminal renderer over this protocol. It takes
+the same `--port`/`--socket`/`--token` flags as the server, named the server:
+
+```sh
+# one process serves the sessions
+kmet --profile server --port 7777 --token secret
+
+# each process is a TUI client; both attach to the same session id
+kmet --profile tui-remote --port 7777 --token secret
+kmet --profile tui-remote --port 7777 --token secret --session <id>
+```
+
+The first client creates a session through `create-session` unless
+`--session`/`--continue` names one; `/session` prints its ID, and the second
+`--session <id>` resolves it on the server (a live registry entry or a stored
+file) and attaches. Both then
+see the session's stream, prompts and settings; an approval is answered by the
+first client that responds. `q`/the TUI's exit closes the connection and
+detaches it — the session and its run stay alive for the other client or a
+later reattach.
+
+The TUI keeps the minimal and terminal rows for its extension host and
+terminal surface, but mounts no local session registry or agent: all session
+reads and writes go through the attached client. The server process owns the
+agent's settings and credentials; the client's `--model`, `--provider`,
+`--thinking`, prompt and session-dir overrides ride the auth record.
+
+`--session <id|path>` is resolved on the server, `--continue` asks the
+server for this cwd's newest stored session, and `--resume` lists the
+server's sessions. `/reload` is local-only in a remote TUI: restart the
+server to reload its extensions, settings and resources. The same remote
+subset from [Remote clients are a subset](#remote-clients-are-a-subset)
+applies.
+
 ## The session commands
 
 The command vocabulary is `kmet.app.protocol/client-commands`; the handlers are
@@ -124,7 +160,9 @@ Durations are measured on the monotonic clock
 (`kmet.host.concurrent/monotonic-ms`), and a run in flight is never reaped:
 only a quiet, idle connection is. Releasing a connection detaches its client;
 the registry's reaper then disposes an idle unattached agent without touching
-the session log.
+the session log, and drops an idle session that never wrote a log file (an
+empty created/`--resume` landing session) since there is nothing to reattach
+to.
 
 ## A slow client, and the gap
 

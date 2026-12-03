@@ -221,3 +221,79 @@
         engine (client-engine (atom {}) commands)]
     (is (= "rebuilt" (ui-client/rebuild-system-prompt! engine {:cwd "/p"})))
     (is (= [{:type :rebuild-system-prompt :cwd "/p"}] @commands))))
+
+(deftest test-remote-compaction-bridges-completion-callbacks
+  (let [listener-id (atom nil)
+        listener (atom nil)
+        unsubscribed (atom nil)
+        completed (atom nil)
+        conn {:remote? true
+              :send! (fn [_command]
+                       {:type :response :command :compact :success true
+                        :data {:value :started}})
+              :subscribe! (fn [id f]
+                            (reset! listener-id id)
+                            (reset! listener f))
+              :unsubscribe! (fn [id] (reset! unsubscribed id))}
+        engine {:tui-client conn
+                :tui-state (atom nil)
+                :tui-session (atom nil)}]
+    (is (= :started (ui-client/request-compaction!
+                     engine "keep the API"
+                     {:keep-user-turns 2
+                      :on-complete #(reset! completed %)})))
+    (is (string? @listener-id))
+    (@listener {:type :compaction-end :reason :manual :result {:summary "s"}})
+    (is (true? @completed) "a completed remote compaction reports true")
+    (is (= @listener-id @unsubscribed)
+        "the one-shot listener removes itself after reporting")))
+
+(deftest test-remote-compaction-does-not-bridge-a-refusal
+  (let [listener (atom nil)
+        unsubscribed (atom nil)
+        completed (atom nil)
+        conn {:remote? true
+              :send! (fn [_command]
+                       {:type :response :command :compact :success true
+                        :data {:value :compacting}})
+              :subscribe! (fn [_id f] (reset! listener f))
+              :unsubscribe! (fn [id] (reset! unsubscribed id))}
+        engine {:tui-client conn
+                :tui-state (atom nil)
+                :tui-session (atom nil)}]
+    (is (= :compacting (ui-client/request-compaction!
+                        engine nil {:on-complete #(reset! completed %)})))
+    (is (some? @listener) "the listener is registered before the command")
+    (is (some? @unsubscribed) "a refusal removes it again")
+    (is (nil? @completed))))
+
+(deftest test-remote-session-loaders-are-the-servers-list
+  (let [sessions [{:id "a" :path "/s/a.ednl" :cwd "/p/one"}
+                  {:id "b" :path "/s/b.ednl" :cwd "/p/two"}]
+        conn {:remote? true
+              :send! (fn [command]
+                       (case (:type command)
+                         :list-sessions {:success true
+                                         :data {:sessions sessions}}
+                         {}))}
+        engine {:tui-client conn}
+        loaders (ui-client/session-loaders engine "/p/one")]
+    (is (= ["/s/a.ednl"]
+           (mapv :path ((:current loaders) nil nil)))
+        "the current scope filters the server's list by cwd")
+    (is (= ["/s/a.ednl" "/s/b.ednl"]
+           (mapv :path ((:all loaders) nil nil))))))
+
+(deftest test-local-session-loaders-keep-the-local-default
+  (is (nil? (ui-client/session-loaders {} "/p"))))
+
+(deftest test-local-compaction-keeps-its-callbacks
+  (let [seen (atom nil)
+        engine {:request-compaction! (fn [instructions opts]
+                                       (reset! seen [instructions opts])
+                                       :started)}
+        callback (fn [_])]
+    (is (= :started (ui-client/request-compaction!
+                     engine "cut" {:keep-user-turns 1 :on-complete callback})))
+    (is (= ["cut" {:keep-user-turns 1 :on-complete callback}] @seen)
+        "an in-process engine receives the callbacks directly")))

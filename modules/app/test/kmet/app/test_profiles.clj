@@ -7,9 +7,9 @@
 
 (deftest builtin-table-is-complete
   (let [table (profiles/builtin)]
-    (is (= #{:tui :tui-ask :print :rpc :rpc-ask :server}
+    (is (= #{:tui :tui-remote :tui-ask :print :rpc :rpc-ask :server}
            (set (keys (:profiles table))))
-        "the shipped profiles: the TUI, its gated variant, print, rpc and the server")
+        "the shipped profiles: the TUI, its remote and gated variants, print, rpc and the server")
     (is (contains? (:bundles table) :bundle/minimal))
     (is (= [{:id :permissions :plugin 'kmet.app.permissions/permissions
              :config {:policy :ask-all}}]
@@ -34,6 +34,18 @@
             "the mode row opens its own session")
         (is (not-any? #{:approvals} (map :id rows))
             "the approvals row the terminal provider shadows is gone")))
+    (testing "the remote TUI differs only in its client row"
+      (let [rows (:rows (sklop/compose (sklop/layers table :tui-remote)))]
+        (is (= {:id :client :plugin 'kmet.app.client.socket/plugin
+                :defer true}
+               (some #(when (= :client (:id %)) %) rows))
+            "the socket client is deferred so the entry supplies --port/--socket/--token")
+        (is (not-any? #{:session-registry} (map :id rows))
+            "the server owns the session registry; the client mounts none")
+        (is (= {:id :mode-tui :plugin 'kmet.ui.tui/plugin :mode true
+                :session-lifecycle true}
+               (last rows))
+            "the same TUI mode opens the remote session")))
     (is (= {:id :mode-rpc :plugin 'kmet.app.modes.rpc/plugin :mode true}
            (last (:rows (sklop/compose (sklop/layers table :rpc)))))
         "and a profile with a mode row carries it last, marked :mode")))

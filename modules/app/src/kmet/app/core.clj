@@ -535,8 +535,8 @@
   (println "Usage: kmet [options] [@files...] [messages...]")
   (println)
   (println "Options:")
-  (println "  --profile <name>   Composition profile: tui (default), print, rpc, server
-                     (see docs/profiles.md)")
+  (println "  --profile <name>   Composition profile: tui (default), tui-remote, print,
+                     rpc, server (see docs/profiles.md)")
   (println "  -d, --debug        Log diagnostics to logs/kmet-debug.log")
   (println "  --list-models [search]  List available models (optional fuzzy search)")
   (println "  --generate-models  Fetch provider and image-model catalogs into ~/.kmet/agent/ and exit")
@@ -553,9 +553,9 @@
   (println "  -t, --thinking <level>  Thinking level (off, minimal, low, medium, high, xhigh, max)")
   (println "  --system-prompt <text>  Replace the system prompt (text, or a path to a file)")
   (println "  --append-system-prompt <text>  Append to the system prompt (repeatable)")
-  (println "  --port <n>         --profile server's socket (0, the default, asks the OS)")
-  (println "  --socket <path>    --profile server on a unix-domain socket where the host serves one")
-  (println "  --token <secret>   --profile server's bearer token (generated and announced when absent)")
+  (println "  --port <n>         server socket (0 asks the OS), or the tui-remote target")
+  (println "  --socket <path>    server on a unix-domain socket, or the tui-remote target")
+  (println "  --token <secret>   server bearer token (generated when absent), or the tui-remote token")
   (println "  --max-sessions <n> --profile server's connection cap (default 8, 0 = no cap)")
   (println "  --queue-depth <n>  --profile server's records buffered per connection (default 256)")
   (println "  --idle-timeout <s> --profile server releases a connection silent this long (default 1800, 0 = never)")

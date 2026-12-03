@@ -21,6 +21,7 @@
             [kmet.app.modes.server :as server-mode]
             [kmet.app.test-support :as support :refer [with-mode-run]]
             [kmet.host.concurrent :as concurrent]
+            [kmet.ui.client :as ui-client]
             [kmet.test-tmp :as test-tmp])
   (:import [java.net InetSocketAddress Socket]))
 
@@ -351,6 +352,50 @@
         (try
           (is (true? (:success (create-session! c))))
           (finally ((:close! c))))))))
+
+(deftest a-deferred-socket-client-reads-the-invocation
+  ;; `--profile tui-remote` mounts the client row with the invocation: --port
+  ;; or --socket names the target, --token authenticates, and the run
+  ;; overrides ride the auth record the server creates the agent from.
+  (let [seen (atom nil)]
+    (with-redefs [socket-client/connect!
+                  (fn [opts]
+                    (reset! seen opts)
+                    {:close! (fn [] nil)})]
+      (let [service (socket-client/service
+                     {:invocation {:port 7777 :token "t" :model "m"}})]
+        (is (true? (:remote? service)))
+        ((:connect! service))
+        (is (= {:host "127.0.0.1" :port 7777} (select-keys @seen [:host :port])))
+        (is (= "t" (:token @seen)))
+        (is (= "m" (get-in @seen [:auth :model])))
+        (is (string? (get-in @seen [:auth :cwd])))))))
+
+(deftest a-remote-front-end-opens-and-reattaches-a-session
+  ;; The `tui-remote` startup path: a connection creates the session, then a
+  ;; second connection resolves the same id and attaches. `session-for-command!`
+  ;; returns the session view the TUI renders from.
+  (with-server
+    (fn [server]
+      (let [service (fn []
+                      (socket-client/service {:port (:port server)
+                                              :token (:token server)}))
+            conn (ui-client/connect! (service))]
+        (try
+          (let [session (ui-client/session-for-command!
+                         conn {:type :create-session})
+                sid (:id session)]
+            (is (string? sid))
+            (is (true? (:remote? conn)))
+            (is (= sid ((:session conn))))
+            (is (some? (:header session)))
+            (let [second (ui-client/connect! (service))]
+              (try
+                (is (= sid (:id (ui-client/session-for-command!
+                                 second {:type :resolve-session :path sid}))))
+                (is (= sid ((:session second))))
+                (finally ((:close! second))))))
+          (finally ((:close! conn))))))))
 
 (deftest a-late-socket-listener-can-replay-history
   ;; The TUI attaches before it can build its event handler. A socket conn's

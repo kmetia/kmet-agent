@@ -310,26 +310,35 @@
     (when (and (some? config) (not (map? config)))
       (throw (ex-info "a connection's :config is a map of settings overrides"
                       {:type :kmet.app/bad-connection-config :config config})))
-    (let [create-opts (cond-> (merge (:create-opts server) (invocation/create-opts auth))
-                        config (assoc :config (merge (:settings server) config)))]
+    (let [settings (merge (:settings server) config)
+          create-opts (cond-> (merge (:create-opts server) (invocation/create-opts auth))
+                        config (assoc :config settings))]
       {:cwd (absolute-cwd! auth)
-       :dir (:session-dir create-opts)
+       :dir (or (:session-dir create-opts)
+                (cfg/get-session-dir settings))
        :create-opts create-opts})))
 
 (defn- apply-world
-  "COMMAND with CONN's auth defaults under it when it creates or starts a
-   session. The command's own fields win: a remote client that names its world
-   keeps it."
+  "COMMAND with CONN's auth defaults under it when it creates, starts or
+   resolves a session. The command's own fields win: a remote client that
+   names its world keeps it."
   [conn command]
-  (if (and (map? command)
-           (#{:create-session :new-session} (:type command)))
+  (if (map? command)
     (let [{:keys [cwd dir create-opts]} @(:world conn)
-          create? (= :create-session (:type command))]
+          type (:type command)
+          create? (= :create-session type)]
       (cond-> command
+        (and (= :resolve-session type)
+             (nil? (:base-dir command))
+             (some? dir)) (assoc :base-dir dir)
+        (and (= :list-sessions type)
+             (nil? (:dir command))
+             (some? dir)) (assoc :dir dir)
         (and create? (nil? (:cwd command)) (some? cwd)) (assoc :cwd cwd)
         (and create? (nil? (:dir command)) (some? dir)) (assoc :dir dir)
-        (some? create-opts) (assoc :create-opts
-                                   (merge create-opts (:create-opts command)))))
+        (and (#{:create-session :new-session} type)
+             (some? create-opts)) (assoc :create-opts
+                                         (merge create-opts (:create-opts command)))))
     command))
 
 (defn- detach-client!

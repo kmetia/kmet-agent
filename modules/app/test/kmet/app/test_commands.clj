@@ -261,3 +261,17 @@
     (t/is (= 1 (count @warnings)))
     (t/is (re-find #"IFn|Long" (first @warnings))
           "a non-function request capability is reported, not thrown")))
+
+(t/deftest compact-prefers-the-remote-request
+  (let [seen (atom nil)]
+    ((var builtins/handle-compact)
+     {:ui {}
+      :remote {:request-compaction! (fn [_ opts]
+                                      (reset! seen opts)
+                                      :started)}
+      :runtime {:request-compaction! (fn [& _]
+                                       (throw (ex-info "must not use the local engine" {})))}}
+     "keep:2")
+    (t/is (= 2 (:keep-user-turns @seen)))
+    (t/is (fn? (:on-complete @seen))
+          "the remote branch still reports completion")))

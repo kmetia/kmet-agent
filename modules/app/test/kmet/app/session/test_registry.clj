@@ -248,6 +248,19 @@
             (is (= [] ((:reap! registry) 0))
                 "a zero timeout disables reaping")))))))
 
+(deftest test-reap-drops-an-unpersisted-idle-session
+  (let [now (atom 0)]
+    (with-redefs [concurrent/monotonic-ms (fn [] @now)]
+      (with-registry
+        (fn [{:keys [registry]}]
+          (let [s ((:create! registry) {:dir "dir" :cwd "/tmp/project"})
+                id (:id s)]
+            (reset! now 5000)
+            (is (= [id] ((:reap! registry) 1000)))
+            (is (thrown? clojure.lang.ExceptionInfo
+                         ((:session registry) id))
+                "an empty session with no log entry is dropped")))))))
+
 (deftest test-first-approval-wins
   (with-registry
     (fn [{:keys [registry created]}]

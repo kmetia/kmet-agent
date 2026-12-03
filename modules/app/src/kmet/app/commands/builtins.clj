@@ -2,8 +2,10 @@
   "Engine-portable builtin slash commands: they run against the command
    ctx's :runtime — a front end's agent handle — and the shared command-UI
    capabilities (:message, :info, :warning, :set-title), so any front end
-   can dispatch them. The interactive mode registers its view-bound
-   commands itself (kmet.ui.tui.interactive.builtins)."
+   can dispatch them. A front end with no local agent supplies the optional
+   :remote operations (continue, session, name, compaction, agent ctx)
+   instead. The interactive mode registers its view-bound commands itself
+   (kmet.ui.tui.interactive.builtins)."
   (:require [clojure.string :as str]
             [kmet.app.debug :as debug]
             [kmet.app.commands :as commands]
@@ -21,42 +23,58 @@
     (apply f args)))
 
 (defn- handle-continue
-  [{:keys [ui] engine :runtime} _]
-  (let [agent-state (runtime/agent-state engine)]
+  [{:keys [ui remote] engine :runtime} _]
+  (if remote
     (cond
-      ;; A run may have ended in :error (network failure, retries exhausted)
-      ;; — that's exactly when /continue is useful, so only actively-running
-      ;; states refuse. Both the UI turn flag (set synchronously on submit)
-      ;; and the agent status (:thinking/:executing, set by the run future)
-      ;; are checked.
-      (or (runtime/turn-running? engine)
-          (contains? #{:thinking :executing} @(:status agent-state)))
+      ((:turn-running? remote))
       (out ui :info "Continue" "Wait for the current response to finish before continuing.")
 
-      @(:compacting? agent-state)
+      ((:compacting? remote))
       (out ui :info "Continue" "Wait for the in-progress compaction to finish before continuing.")
 
-      (empty? (loop-state/get-context agent-state))
+      ((:empty-context? remote))
       (out ui :info "Continue" "No conversation to continue.")
 
       :else
       (do (debug/log "/continue command")
-          ;; The handle's :send! starts with no message, which is what
-          ;; /continue means. A front end always hands its commands a handle;
-          ;; without one there is no run to continue.
-          (if-let [send! (:send! engine)]
-            (send! nil {:target :next-turn})
-            (out ui :warning "This front end cannot continue the session."))))))
+          ((:continue! remote))))
+    (let [agent-state (runtime/agent-state engine)]
+      (cond
+        ;; A run may have ended in :error (network failure, retries exhausted)
+        ;; — that's exactly when /continue is useful, so only actively-running
+        ;; states refuse. Both the UI turn flag (set synchronously on submit)
+        ;; and the agent status (:thinking/:executing, set by the run future)
+        ;; are checked.
+        (or (runtime/turn-running? engine)
+            (contains? #{:thinking :executing} @(:status agent-state)))
+        (out ui :info "Continue" "Wait for the current response to finish before continuing.")
+
+        @(:compacting? agent-state)
+        (out ui :info "Continue" "Wait for the in-progress compaction to finish before continuing.")
+
+        (empty? (loop-state/get-context agent-state))
+        (out ui :info "Continue" "No conversation to continue.")
+
+        :else
+        (do (debug/log "/continue command")
+            ;; The handle's :send! starts with no message, which is what
+            ;; /continue means. A front end always hands its commands a handle;
+            ;; without one there is no run to continue.
+            (if-let [send! (:send! engine)]
+              (send! nil {:target :next-turn})
+              (out ui :warning "This front end cannot continue the session.")))))))
 
 (defn- handle-name
-  [{:keys [ui] engine :runtime} args]
-  (let [sess (runtime/session engine)]
+  [{:keys [ui remote] engine :runtime} args]
+  (let [sess (if remote ((:session remote)) (runtime/session engine))]
     (cond
       (nil? sess)
       (out ui :message "No active session.")
 
       (seq args)
-      (let [sanitized (runtime/set-session-name! engine args)]
+      (let [sanitized (if remote
+                        ((:set-session-name! remote) args)
+                        (runtime/set-session-name! engine args))]
         (out ui :set-title)
         (when-not (= args sanitized)
           ;; pi: warn when normalization changed the input
@@ -70,8 +88,8 @@
         (out ui :warning "Usage: /name <name>")))))
 
 (defn- handle-export
-  [{:keys [ui] engine :runtime} args]
-  (let [sess (runtime/session engine)
+  [{:keys [ui remote] engine :runtime} args]
+  (let [sess (if remote ((:session remote)) (runtime/session engine))
         arg (session-export/parse-path-argument args)
         arg-lower (str/lower-case (or arg ""))]
     (cond
@@ -85,7 +103,12 @@
       (try
         (let [path (if (str/ends-with? arg-lower ".ednl")
                      (session-export/export-to-ednl! sess arg)
-                     (runtime/export-html! engine {:path arg}))]
+                     (if remote
+                       (session-export/export-to-html!
+                        sess (cond-> {}
+                               (some? arg) (assoc :path arg)
+                               (nil? arg) (assoc :cwd (runtime/cwd engine))))
+                       (runtime/export-html! engine {:path arg})))]
           (out ui :info "Export" (str "Session exported to: " path)))
         (catch Exception e
           (out ui :info "Export" (str "Failed to export session: "
@@ -115,13 +138,15 @@
         {:error "Usage: /compact [keep:N] [instructions]"}))))
 
 (defn- handle-compact
-  [{:keys [ui] engine :runtime} args]
+  [{:keys [ui remote] engine :runtime} args]
   (let [{:keys [custom-instructions keep-user-turns error]} (parse-compact-args args)]
     (if error
       (out ui :warning (str "Compact: " error))
       ;; A front end always hands its commands a handle; the handle owns the
       ;; deferred-compaction queue a running prompt fills.
-      (if-let [request (:request-compaction! engine)]
+      (if-let [request (if remote
+                         (:request-compaction! remote)
+                         (:request-compaction! engine))]
         (try
           (case (request custom-instructions
                          {:keep-user-turns keep-user-turns
@@ -164,9 +189,10 @@
    the root (the same tree `--dump-state` prints), while an agent's ctx holds
    what a preset composed on it. An engine with no root behind it renders its
    own agent ctx — the most specific tree a bare engine can answer."
-  [root-ctx-fn {:keys [ui] engine :runtime} _]
+  [root-ctx-fn {:keys [ui remote] engine :runtime} _]
   (out ui :info "Units"
-       (inspect/units (or (root-ctx-fn) (runtime/agent-ctx engine)))))
+       (inspect/units (or (root-ctx-fn)
+                          (if remote ((:agent-ctx remote)) (runtime/agent-ctx engine))))))
 
 (defn register-runtime-commands!
   "Register the engine-portable builtins (untagged: every front end

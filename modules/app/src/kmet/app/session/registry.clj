@@ -21,7 +21,8 @@
    subscriber the answer is the default deny (approvals) or no listener (UI
    requests). That is the routing rule the socket transport and the in-process
    client share."
-  (:require [kmet.app.agents :as agent-registry]
+  (:require [babashka.fs :as fs]
+            [kmet.app.agents :as agent-registry]
             [kmet.app.events :as events]
             [kmet.app.permissions :as permissions]
             [kmet.app.protocol :as protocol]
@@ -457,14 +458,19 @@
                           (keep (fn [[id entry]]
                                   (locked (:lock entry)
                                           (fn []
-                                            (when-let [handle @(:handle entry)]
-                                              (when (and (empty? @(:subscribers entry))
-                                                         (>= (- now @(:last-active entry))
-                                                             idle-ms)
-                                                         (not (runtime/turn-running? handle))
-                                                         (not (runtime/compacting? handle)))
-                                                (dispose-entry! entry)
-                                                id))))))
+                                            (when (and (empty? @(:subscribers entry))
+                                                       (>= (- now @(:last-active entry))
+                                                           idle-ms))
+                                              (if-let [handle @(:handle entry)]
+                                                (when (and (not (runtime/turn-running? handle))
+                                                           (not (runtime/compacting? handle)))
+                                                  (dispose-entry! entry)
+                                                  id)
+                                                ;; An empty session that never reached
+                                                ;; the log has nothing to reattach to.
+                                                (when-not (fs/exists? (:file (:session entry)))
+                                                  (swap! entries dissoc id)
+                                                  id)))))))
                           @entries))))
        :ask! (fn [ctx request]
                (if-let [entry (entry-by-ctx entries ctx)]

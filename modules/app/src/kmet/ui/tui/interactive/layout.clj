@@ -2,7 +2,8 @@
   "TUI layout construction for the interactive mode: the agent event
    handler and build-layout's widget tree, session wiring, and input
    listeners."
-  (:require [kmet.app.debug :as debug]
+  (:require [babashka.fs :as fs]
+            [kmet.app.debug :as debug]
             [kmet.host.concurrent :as concurrent]
             [kmet.app.config :as cfg]
             [kmet.tui.core :as tui]
@@ -746,53 +747,121 @@
         (try ((:dispose! registry) session-id) (catch Throwable _ nil)))))
   nil)
 
+(defn- newest-cwd-session
+  "The server's newest stored session in this cwd, or nil."
+  [conn]
+  (let [response ((:send! conn) {:type :list-sessions})
+        cwd (str (fs/cwd))
+        canonical (try (str (fs/canonicalize cwd))
+                       (catch Throwable _ cwd))
+        current? (fn [info]
+                   (let [c (:cwd info)]
+                     (or (= cwd c) (= canonical c))))]
+    (some->> (get-in response [:data :sessions])
+             (filter current?)
+             first :path)))
+
+(defn- remote-session-command
+  "The command that registers the run's session on the server: resolve
+   `--session`, load the newest server session for `--continue` (or a local
+   file a direct caller passed), otherwise create."
+  [conn session opts]
+  (cond
+    (:session opts) {:type :resolve-session :path (:session opts)}
+    (:continue opts) (if-let [path (newest-cwd-session conn)]
+                       {:type :load-session :path path}
+                       {:type :create-session})
+    (and session (:file session) (fs/exists? (:file session)))
+    {:type :load-session :path (:file session)}
+    :else {:type :create-session}))
+
+(defn- remote-engine
+  "A TUI engine handle over a remote connection: the accessors that have no
+   client command read the local ctx/config/cwd/session shadows, while every
+   protocol operation goes through the attached client. No local agent is
+   created."
+  [ctx config session client-conn]
+  {:ctx ctx
+   :config (atom config)
+   :cwd (atom (or (:cwd session)
+                  (get-in session [:header :cwd])
+                  (str (fs/cwd))))
+   :session (atom session)
+   :extension-runtime nil
+   :tui-client client-conn
+   :tui-state (atom nil)
+   :tui-session (atom nil)
+   :tui-resources (atom nil)})
+
+(defn- connect-remote-session!
+  "The `:tui-remote` path: no local registry or agent. Open the connection,
+   register the run's session on the server and return the engine handle."
+  [ctx client session config opts]
+  (let [conn (runtime/connect! client)]
+    (try
+      (let [session (runtime/session-for-command!
+                     conn (remote-session-command conn session opts))]
+        {:agents nil
+         :registry nil
+         :engine (remote-engine ctx config session conn)
+         :client-conn conn
+         :session session})
+      (catch Throwable t
+        (try (runtime/close! conn) (catch Throwable _ nil))
+        (throw t)))))
+
 (defn connect-session!
   "Adopt SESSION in the composition's session registry, ensure its live agent
-   and attach the client when one is mounted. A composition with no registry
-   keeps the direct `:agents/create!` path. Returns the pieces the layout
-   carries: `:agents`, `:registry`, `:engine` and `:client-conn`; with a
-   client, the engine handle carries `:tui-client`/`:tui-state` for the
-   protocol reads and settings."
+   and attach the client when one is mounted. A remote client gets a handle
+   over the socket instead: the server owns the agent, and the layout keeps
+   only the local ctx/config/session shadows the extension host reads. A
+   composition with no registry keeps the direct `:agents/create!` path.
+
+   Returns the pieces the layout carries: `:agents`, `:registry`, `:engine`,
+   `:client-conn` and the effective `:session` (a remote create can replace
+   the local handle)."
   [ctx session config opts]
-  (let [agents (or (srce/get ctx :agents)
-                   (throw (ex-info "the TUI needs an :agents service on its ctx: mount a loop driver (`:agentLoop`)"
-                                   {:type :kmet.app/no-agents
-                                    :ctx (:name ctx)})))
-        agent-opts (create-opts config session opts)
-        registry (srce/get ctx :sessionRegistry)
-        client (srce/get ctx :client)
-        session-id (:id session)
-        conn-atom (atom nil)]
-    (try
-      (when registry ((:adopt! registry) session agent-opts))
-      (let [client-conn (when (and registry client)
-                          (let [conn (runtime/connect! client)]
-                            (reset! conn-atom conn)
-                            (let [response (runtime/send! conn {:type :attach
-                                                                :session session-id
-                                                                :since 0})]
-                              (when-not (:success response)
-                                (throw (ex-info (str "client attach failed: "
-                                                     (:error response))
-                                                {:type :kmet.app/client-attach-failed
-                                                 :session session-id
-                                                 :error (:error response)}))))
-                            conn))
-            state-view (when client-conn (atom nil))
-            engine (cond-> (if registry
-                             ((:ensure! registry) session-id)
-                             ((:create! agents) ctx agent-opts))
-                     state-view (assoc :tui-client client-conn
-                                       :tui-state state-view
-                                       :tui-session (atom nil)
-                                       :tui-resources (atom nil)))]
-        {:agents agents :registry registry :engine engine
-         :client-conn client-conn})
-      (catch Throwable t
-        (unwind-session! {:registry registry
-                          :client-conn @conn-atom
-                          :session-id session-id})
-        (throw t)))))
+  (let [client (srce/get ctx :client)]
+    (if (runtime/remote-service? client)
+      (connect-remote-session! ctx client session config opts)
+      (let [agents (or (srce/get ctx :agents)
+                       (throw (ex-info "the TUI needs an :agents service on its ctx: mount a loop driver (`:agentLoop`)"
+                                       {:type :kmet.app/no-agents
+                                        :ctx (:name ctx)})))
+            agent-opts (create-opts config session opts)
+            registry (srce/get ctx :sessionRegistry)
+            session-id (:id session)
+            conn-atom (atom nil)]
+        (try
+          (when registry ((:adopt! registry) session agent-opts))
+          (let [client-conn (when (and registry client)
+                              (let [conn (runtime/connect! client)]
+                                (reset! conn-atom conn)
+                                (let [response (runtime/send! conn {:type :attach
+                                                                    :session session-id
+                                                                    :since 0})]
+                                  (when-not (:success response)
+                                    (throw (ex-info (str "client attach failed: "
+                                                         (:error response))
+                                                    {:type :kmet.app/client-attach-failed
+                                                     :session session-id
+                                                     :error (:error response)}))))
+                                conn))
+                state-view (when client-conn (atom nil))
+                engine (cond-> (if registry
+                                 ((:ensure! registry) session-id)
+                                 ((:create! agents) ctx agent-opts))
+                         state-view (assoc :tui-client client-conn
+                                           :tui-state state-view
+                                           :tui-session (atom nil)
+                                           :tui-resources (atom nil)))]
+            {:agents agents :registry registry :engine engine
+             :client-conn client-conn :session session})
+          (catch Throwable t
+            (unwind-session! {:registry registry
+                              :client-conn @conn-atom
+                              :session-id session-id})
+            (throw t)))))))
 
 (defn- build-layout*
   "The layout body behind `build-layout`. Create the TUI layout and return
@@ -812,10 +881,7 @@
    session is adopted and the client attached; `build-layout` uses it to
    unwind a failure."
   ([config session ctx opts cleanup]
-   (let [tui-term (term/create-terminal)
-         t (tui/create-tui tui-term)
-
-        ;; Resolve model and provider from config
+   (let [;; Resolve model and provider from config
          provider (cfg/get-provider config)
          model (models/resolve-config-model config)
 
@@ -826,12 +892,17 @@
         ;; that mount only the driver). The process's skills and prompt templates
         ;; load once, before the prompt is built from them.
          _ (packages/load-resources!)
-         {:keys [agents registry engine client-conn]}
-         (connect-session! ctx session config opts)
+         connection (connect-session! ctx session config opts)
+         session (or (:session connection) session)
+         {:keys [agents registry engine client-conn]} connection
          _ (reset! cleanup {:registry registry
                             :client-conn client-conn
                             :session-id (:id session)})
          cwd-atom (:cwd engine)
+         ;; The terminal is created only after the session is open, so a
+         ;; refused remote session cannot leave a terminal (or raw mode) behind.
+         tui-term (term/create-terminal)
+         t (tui/create-tui tui-term)
 
         ;; Migrate legacy keybinding ids in keybindings.edn (pi: migrations
         ;; runner calls migrateKeybindingsConfigFile at startup)

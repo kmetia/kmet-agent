@@ -40,9 +40,9 @@ bb start @tasks.md "summarize the tasks"
   -t, --thinking <level> Thinking level (off, minimal, low, medium, high, xhigh, max)
   --system-prompt <txt> Replace the system prompt (text, or a path to a file)
   --append-system-prompt <txt> Append to the system prompt (repeatable)
-  --port <n>            --profile server's socket (0, the default, asks the OS)
-  --socket <path>       --profile server on a unix-domain socket where the host serves one
-  --token <secret>      --profile server's bearer token (generated and announced when absent)
+  --port <n>            server socket (0 asks the OS), or the tui-remote target
+  --socket <path>       server on a unix-domain socket, or the tui-remote target
+  --token <secret>      server bearer token (generated when absent), or the tui-remote token
   --max-sessions <n>    --profile server's connection cap (default 8, 0 = no cap)
   --queue-depth <n>     --profile server's records buffered per connection (default 256)
   --idle-timeout <s>    --profile server releases a connection silent this long (default 1800, 0 = never)
@@ -91,10 +91,12 @@ outcome; the exit code follows it (0 completed, 1 error or aborted).
 responses and the same event stream on stdout, plus extension dialogs and
 output channels. `--profile server` serves the session protocol on a socket, so a
 connection creates or attaches the sessions it wants and each one keeps the
-cwd and settings its client's `:auth` record names. See the [RPC
-guide](rpc.md) for rpc's command reference, and [server mode](serve.md) for
-the handshake, the session commands, the token, the limits, and what happens
-to a client that stops reading.
+cwd and settings its client's `:auth` record names. `--profile tui-remote`
+attaches a TUI to that server (`--port` or `--socket`, plus `--token`) and
+creates, loads or attaches its session through the same protocol, so two TUIs
+can share one session. See the [RPC guide](rpc.md) for rpc's command reference,
+and [server mode](serve.md) for the handshake, the session commands, the
+token, the limits, and what happens to a client that stops reading.
 
 ### Package subcommands
 

@@ -22,9 +22,11 @@
    the ring first; the connection advertises this as `:replay-on-subscribe?` so
    the TUI client seam can request it. Remote clients are a documented subset
    (`docs/serve.md`)."
-  (:require [clojure.edn :as edn]
+  (:require [babashka.fs :as fs]
+            [clojure.edn :as edn]
             [clojure.java.io :as io]
             [kmet.app.client :as client]
+            [kmet.app.invocation :as invocation]
             [kmet.app.protocol :as protocol]
             [kmet.host.concurrent :as concurrent]
             [kmet.srce.core :as srce])
@@ -229,6 +231,8 @@
                  ([id listener] (subscribe! state id listener false))
                  ([id listener {:keys [replay?]}]
                   (subscribe! state id listener replay?)))
+   :unsubscribe! (fn [id] (swap! state update :listeners dissoc id) nil)
+   :remote? true
    :replay-on-subscribe? true
    :ui! (fn [record]
           (when-let [session (:session @state)]
@@ -241,28 +245,60 @@
 
 (declare connect!)
 
+(defn- invocation-config
+  "The socket CONFIG a deferred client row gets from the invocation: `--socket`
+   or `--port` names the target, `--token` authenticates, and the run's
+   overrides ride the auth record so the server creates the session's agent
+   with the same model, thinking level and prompt overrides this run asked
+   for. A row mounted with explicit config (a patch) is returned untouched."
+  [{:keys [invocation] :as config}]
+  (if-not invocation
+    config
+    (let [{:keys [socket port token]} invocation
+          _ (when (and (some? port) (not (pos? (long port))))
+              (throw (ex-info "the remote TUI needs a positive --port"
+                              {:type :kmet.app/bad-remote-port :port port})))
+          target (cond
+                   (some? socket) {:socket socket}
+                   (some? port) {:host "127.0.0.1" :port port}
+                   :else
+                   (throw (ex-info (str "the remote TUI needs a target: pass "
+                                        "--port <n> or --socket <path>")
+                                   {:type :kmet.app/no-remote-target})))]
+      (merge (select-keys config [:host :connect-timeout-ms :command-timeout-ms])
+             target
+             {:token token
+              :auth (merge (:auth config)
+                           (invocation/create-opts invocation)
+                           {:cwd (str (fs/cwd))})}))))
+
 (defn service
   "The `:client` value over a socket connection. CONFIG names the transport
    (`:host`, `:port`, `:socket`) and handshake (`:token`, `:auth`), plus the
-   optional `:session-id` and `:since` to attach after the handshake. An
-   attach failure closes the connection and throws."
-  [{:keys [session-id since] :as config}]
-  {:connect!
-   (fn []
-     (let [conn (connect! (select-keys config
-                                       [:host :port :socket :token :auth
-                                        :connect-timeout-ms :command-timeout-ms]))
-           response (when session-id
-                      ((:send! conn)
-                       (cond-> {:type :attach :session session-id}
-                         (some? since) (assoc :since since))))]
-       (if (and response (not (:success response)))
-         (do ((:close! conn))
-             (throw (ex-info (str "socket attach failed: " (:error response))
-                             {:type :kmet.app/socket-attach-failed
-                              :session session-id
-                              :error (:error response)})))
-         conn)))})
+   optional `:session-id` and `:since` to attach after the handshake. A
+   `:tui-remote` run's deferred row carries `:invocation`; `invocation-config`
+   turns it into the target and auth defaults. An attach failure closes the
+   connection and throws."
+  [config]
+  (let [config (invocation-config config)
+        {:keys [session-id since]} config]
+    {:remote? true
+     :connect!
+     (fn []
+       (let [conn (connect! (select-keys config
+                                         [:host :port :socket :token :auth
+                                          :connect-timeout-ms :command-timeout-ms]))
+             response (when session-id
+                        ((:send! conn)
+                         (cond-> {:type :attach :session session-id}
+                           (some? since) (assoc :since since))))]
+         (if (and response (not (:success response)))
+           (do ((:close! conn))
+               (throw (ex-info (str "socket attach failed: " (:error response))
+                               {:type :kmet.app/socket-attach-failed
+                                :session session-id
+                                :error (:error response)})))
+           conn)))}))
 
 (defn- serve
   "The `:client-socket` row: provide the socket-backed `:client` value."

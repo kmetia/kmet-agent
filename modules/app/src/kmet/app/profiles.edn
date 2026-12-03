@@ -172,6 +172,22 @@
   ;; policy decides per agent and the kernel forbids a child shadowing a service
   ;; its ancestor provides (`:bundle/gated`'s row is the only `:permissions`
   ;; provider on the agent's chain).
+  ;; the TUI attached to a server's session protocol: the same minimal and
+  ;; terminal rows, but the client row is the socket transport and there is
+  ;; no local session registry (the server owns every session and agent). The
+  ;; row is deferred so the entry mounts it with the invocation's
+  ;; `--port`/`--socket`/`--token`
+  ;; (`kmet.app.client.socket/invocation-config`), and the TUI resolves,
+  ;; creates or attaches its session through that connection. The remaining
+  ;; rows are the extension host and the terminal surface; all session reads
+  ;; and writes go through the client.
+  :tui-remote
+  {:bundles [[:bundle/minimal {}] [:bundle/terminal {}]]
+   :rows [{:id :client :plugin kmet.app.client.socket/plugin :defer true}
+          {:id :mode-tui :plugin kmet.ui.tui/plugin :mode true
+           :session-lifecycle true}]
+   :patch []}
+
   :tui-ask
   {:bundles [[:bundle/minimal {}] [:bundle/terminal {}]]
    :rows [{:id :session-registry :plugin kmet.app.session.registry/plugin}
