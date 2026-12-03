@@ -425,7 +425,6 @@
                                          (fn [path]
                                           ;; pi: emitBeforeSwitch (reason :resume)
                                           ;; — extensions may cancel the switch
-                                           (state/settle-bash! cs)
                                            (let [result (runtime/switch-session! (:engine cs) path)]
                                              (when-not (:cancelled result)
                                                (let [sess (:session result)

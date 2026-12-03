@@ -420,16 +420,12 @@
   "Pi: handleClearCommand → runtimeHost.newSession. The runtime owns the
    switch (the before/shutdown/start events, settling the in-flight turn
    and compaction, and creating the fresh session in the runtime cwd); the
-   mode cancels and waits for its bash command before the runtime's settle
-   wait so the result still lands in the OUTGOING session, then clears the chat,
+   mode lets a running bash command bind its result to the OUTGOING
+   session instead of waiting for it, then clears the chat,
    pending container, bash widgets, compaction queue, and editor (pi:
    editor.setText(\"\"))."
   [cs]
-  (let [result (if (runtime/client-attached? (:engine cs))
-                 (do (state/settle-bash! cs)
-                     (runtime/new-session! (:engine cs)))
-                 (runtime/new-session! (:engine cs)
-                                       {:before-settle #(state/settle-bash! cs)}))]
+  (let [result (runtime/new-session! (:engine cs))]
     (when-not (:cancelled result)
       (after-session-move! cs result)
       (when (:was-running result)
@@ -538,7 +534,6 @@
                  ;; import; the front end keeps the confirmation and the
                  ;; replay. The command follows the move when a client is
                  ;; attached, so the caches/attachment are already refreshed.
-                 (state/settle-bash! cs)
                  (let [client? (runtime/client-attached? (:engine cs))
                        result (runtime/import-session! (:engine cs) (:source plan))]
                    (if (:cancelled result)
@@ -567,38 +562,42 @@
    LABEL to the summary/target entry when given, and emit :session-tree.
    SUMMARY-RESULT is nil or {:summary str :usage usage-map} (the usage of
    the summarization call, recorded on the branch-summary entry — pi:
-   BranchSummaryEntry.usage)."
+   BranchSummaryEntry.usage). A running bash command is cancelled and waited
+   for; if it does not settle, the navigation is refused."
   [cs _sess old-leaf target-leaf summary-result user-msg-text from-extension? label]
-  (try
-    ;; the runtime owns the branch, the context rebuild, the compaction
-    ;; queue drop and the :session-tree event
-    (state/settle-bash! cs)
-    (runtime/branch-session! (:engine cs)
-                             {:old-leaf old-leaf
-                              :target-leaf target-leaf
-                              :summary-result summary-result
-                              :label label
-                              :from-extension? from-extension?})
-    (refresh-after-move! cs)
-    (replay-branch! cs (runtime/session (:engine cs)))
-    ;; pi: restore the user message only when the editor is empty — a draft
-    ;; the user is composing is not clobbered by navigation
-    (when (and user-msg-text
-               (str/blank? (tui/editor-get-text (:editor cs))))
-      (tui/editor-set-text! (:editor cs) user-msg-text))
-    (state/update-footer! cs)
-    (chat-history/chat-history-add-message! (:chat-history cs)
-                                            {:role :assistant
-                                             :content (if summary-result
-                                                        "Navigated to the selected point (branch summarized)."
-                                                        "Navigated to the selected point.")})
-    (tui/tui-request-render (:tui cs))
-    (catch Exception e
-      (debug/log "tree navigation failed: " e)
+  (if (state/settle-bash! cs)
+    (try
+      ;; the runtime owns the branch, the context rebuild, the compaction
+      ;; queue drop and the :session-tree event
+      (runtime/branch-session! (:engine cs)
+                               {:old-leaf old-leaf
+                                :target-leaf target-leaf
+                                :summary-result summary-result
+                                :label label
+                                :from-extension? from-extension?})
+      (refresh-after-move! cs)
+      (replay-branch! cs (runtime/session (:engine cs)))
+      ;; pi: restore the user message only when the editor is empty — a draft
+      ;; the user composing is not clobbered by navigation
+      (when (and user-msg-text
+                 (str/blank? (tui/editor-get-text (:editor cs))))
+        (tui/editor-set-text! (:editor cs) user-msg-text))
+      (state/update-footer! cs)
       (chat-history/chat-history-add-message! (:chat-history cs)
-                                              {:role :info :label "Tree"
-                                               :content (str "Navigation failed: " (ex-message e))})
-      (tui/tui-request-render (:tui cs)))))
+                                              {:role :assistant
+                                               :content (if summary-result
+                                                          "Navigated to the selected point (branch summarized)."
+                                                          "Navigated to the selected point.")})
+      (tui/tui-request-render (:tui cs))
+      (catch Exception e
+        (debug/log "tree navigation failed: " e)
+        (chat-history/chat-history-add-message! (:chat-history cs)
+                                                {:role :info :label "Tree"
+                                                 :content (str "Navigation failed: " (ex-message e))})
+        (tui/tui-request-render (:tui cs))))
+    (chat-history/chat-history-show-status!
+     (:chat-history cs)
+     "The bash command is still stopping; try navigating again.")))
 
 (defn- start-branch-summary-render-driver!
   "Request a render every 100ms while the branch summarization runs and the
@@ -802,7 +801,6 @@
                                             {:role :assistant
                                              :content "Wait for the current response to finish before forking."})
     (try
-      (state/settle-bash! cs)
       (let [result (runtime/fork! (:engine cs) entry-id)]
         (cond
           (= :unknown-entry (:error result))
@@ -843,7 +841,6 @@
                                             {:role :assistant
                                              :content "Wait for the current response to finish before cloning."})
     (try
-      (state/settle-bash! cs)
       (let [result (runtime/clone! (:engine cs))]
         (case (:error result)
           :no-session

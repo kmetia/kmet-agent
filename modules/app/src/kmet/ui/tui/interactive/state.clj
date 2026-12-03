@@ -66,23 +66,25 @@
     false))
 
 (def bash-settle-ms
-  "How long a session move waits for a cancelled bash command to record its
-   result. On expiry the move proceeds and the caller's session guard drops
-   the late result rather than letting it land in the new session."
+  "How long a branch move waits for a cancelled bash command to record its
+   result. On expiry the navigation is refused; a late result must not land on
+   the new branch."
   1000)
 
 (defn settle-bash!
   "Cancel a running bash command and wait (bounded by `bash-settle-ms`) for
-   its result to be recorded. A session move calls this before it leaves the
-   outgoing session; a result that misses the deadline is dropped by the
-   caller's session guard rather than landing in the new session."
+   its result to be recorded. A branch move calls this before it changes the
+   leaf; a result that misses the deadline aborts the navigation rather than
+   landing on the new branch."
   [cs]
   (cancel-bash! cs)
   (if-let [f (some-> (:bash-future cs) deref)]
     (try
       (not= ::timeout (deref f bash-settle-ms ::timeout))
+      (catch InterruptedException _
+        false)
       (catch Throwable _
-        false))
+        true))
     true))
 
 (defn find-session

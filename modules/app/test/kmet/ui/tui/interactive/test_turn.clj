@@ -10,6 +10,7 @@
   (:require [clojure.test :as t :refer [is testing]]
             [kmet.test-utils :as tu]
             [kmet.app.session.runtime :as runtime]
+            [kmet.ui.client :as ui-client]
             [kmet.app.tools.bash-executor :as bash-exec]
             [kmet.app.tools.shell :as shell]
             [kmet.ui.tui.interactive.turn :as turn]
@@ -44,6 +45,24 @@
         (is (= "USER_SHELL=one" (:command-prefix (first @calls)))
             "with the agent's command prefix")
         (is (= "echo hi" (:command (first @calls))))))))
+
+(t/deftest a-late-bash-result-stays-with-the-outgoing-session
+  (testing "a result that completes after the session moved appends to the
+            outgoing session log instead of the live one"
+    (let [handle (hs/new-handle)
+          old-sess (runtime/session handle)
+          cs (hs/core-state handle)
+          added (atom nil)]
+      (with-redefs [ui-client/live-session (fn [_] {:id "new-session"})
+                    ui-client/add-bash-result! (fn [& args]
+                                                 (reset! added args))]
+        ((var turn/record-bash-result!) cs old-sess
+                                        "echo hi" {:output "ok" :exit-code 0} false)
+        (is (nil? @added) "the live agent is not used")
+        (let [entry (last @(:entries old-sess))]
+          (is (= :bash (:role entry)))
+          (is (= "echo hi" (:command entry)))
+          (is (= "ok" (:output entry))))))))
 
 (t/deftest a-user-bash-command-without-shell-settings-passes-none
   (testing "an agent whose config names no shell has nothing to pass — the

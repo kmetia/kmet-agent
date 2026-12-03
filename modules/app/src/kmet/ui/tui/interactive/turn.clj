@@ -8,6 +8,7 @@
   (:require [clojure.string :as str]
             [kmet.app.debug :as debug]
             [kmet.app.config :as cfg]
+            [kmet.app.session.core :as session]
             [kmet.tui.core :as tui]
             [kmet.tui.keybindings :as tui-kb]
             [kmet.tui.theme :as th]
@@ -147,16 +148,33 @@
 
 ;; ─── Submit handler ────────────────────────────────────────────────────────
 
+(defn- record-bash-result!
+  "Record RESULT in the session the command started in: the live agent when
+   the session is still live, else the captured outgoing session's log."
+  [cs bash-session command result exclude-from-context?]
+  (if (or (nil? bash-session)
+          (identical? bash-session (runtime/live-session (:engine cs))))
+    (runtime/add-bash-result! (:engine cs) command result exclude-from-context?)
+    (session/record-bash-result! bash-session command result
+                                 exclude-from-context?)))
+
+(defn- bash-pending?
+  "True while the last bash future has not completed, including after a
+   cancel dropped the running flag but the executor is still unwinding."
+  [cs]
+  (when-let [f (some-> (:bash-future cs) deref)]
+    (not (realized? f))))
+
 (defn- handle-bash-command
   "Execute a ! or !! bash command.
    !! → exclude-from-context (output not sent to LLM)
    !  → normal execution (output goes to LLM context)
    Pi: handleBashCommand() in interactive-mode.ts. Returns the background
-   future so the caller can settle it before a session move."
+   future so the caller can settle it before a branch move."
   [cs command exclude-from-context?]
   (debug/log "bash command: " command " (exclude-context: " exclude-from-context? ")")
 
-  (if @(:bash-running? cs)
+  (if (or @(:bash-running? cs) (bash-pending? cs))
     (do
       (debug/log "bash: already running, ignoring")
       (chat-history/show-warning! (:chat-history cs)
@@ -167,7 +185,7 @@
 
       ;; Create the UI component
       ;; no :theme — the component subscribes to ui.subs/theme-sub (Stage 5)
-      (let [session-id (some-> (runtime/live-session (:engine cs)) :id)
+      (let [bash-session (runtime/live-session (:engine cs))
             bash-comp (be/make-bash-execution
                        :command command
                        :exclude-from-context? exclude-from-context?
@@ -253,12 +271,8 @@
               ;; streaming so tool_use/tool_result ordering is preserved
               ;; (pi: recordBashResult queues pending bash messages, flushed
               ;; by run-agent-turn once the run settles)
-              (if (or (nil? session-id)
-                      (= session-id
-                         (some-> (runtime/live-session (:engine cs)) :id)))
-                (runtime/add-bash-result! (:engine cs) command result
-                                          exclude-from-context?)
-                (debug/log "bash result dropped after a session move: " command))
+              (record-bash-result! cs bash-session command result
+                                   exclude-from-context?)
 
               ;; Move pending bash from pending container to chat (pi: pendingMessagesContainer)
               (when (runtime/turn-running? (:engine cs))
@@ -455,7 +469,7 @@
         (let [exclude-from-context? (str/starts-with? trimmed "!!")
               command (str/trim (subs trimmed (if exclude-from-context? 2 1)))]
           (when (seq command)
-            (if @(:bash-running? cs)
+            (if (or @(:bash-running? cs) (bash-pending? cs))
               (do
                 (chat-history/chat-history-add-message! (:chat-history cs)
                                                         {:role :assistant :content "A bash command is already running. Cancel it first."})

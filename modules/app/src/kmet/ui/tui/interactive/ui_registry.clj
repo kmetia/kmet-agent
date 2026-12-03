@@ -643,7 +643,6 @@
                                                    ;; pi: switchSession → the handle's
                                                    ;; :resume-session! (emitBeforeSwitch, load,
                                                    ;; swap, session_start) + this front end's install
-                                                          (state/settle-bash! cs)
                                                           (let [result (runtime/switch-session! (:engine cs) session-path)]
                                                             (if (:cancelled result)
                                                               {:cancelled true}
