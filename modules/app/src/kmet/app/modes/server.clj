@@ -320,6 +320,13 @@
                                    (merge create-opts (:create-opts command)))))
     command))
 
+(defn- detach-client!
+  [server conn]
+  (when-let [client @(:client conn)]
+    (try ((:close! client))
+         (catch Throwable t
+           (srce/log! (:scope server) :error "connection client detach failed" t)))))
+
 (defn- release-connection!
   "Release CONN once: detach its client, close its lanes and socket. Runs on
    the connection's own worker when commands are in flight, so a close cannot
@@ -328,10 +335,7 @@
   (when (compare-and-set! (:released? conn) false true)
     (reset! (:dead? conn) true)
     (swap! (:conns server) dissoc (:id conn))
-    (when-let [client @(:client conn)]
-      (try ((:close! client))
-           (catch Throwable t
-             (srce/log! (:scope server) :error "connection client teardown failed" t))))
+    (detach-client! server conn)
     (concurrent/close! (:commands conn))
     (concurrent/close! (:outq conn))
     ;; the lane's writer closes the socket when it drains, but a writer parked in
@@ -431,10 +435,7 @@
    no worker) is released here."
   [conn server]
   (swap! (:conns server) dissoc (:id conn))
-  (when-let [client @(:client conn)]
-    (try ((:close! client))
-         (catch Throwable t
-           (srce/log! (:scope server) :error "connection client detach failed" t))))
+  (detach-client! server conn)
   (if (and (some? @(:client conn))
            (not @(:released? conn))
            (concurrent/put! (:commands conn) :close))
