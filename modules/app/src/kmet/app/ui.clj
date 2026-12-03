@@ -43,14 +43,15 @@
 (defn port
   "The ABI capability map a run binds for PROVIDER in CTX: the answers every
    front end must give (the getters, `:custom`, `:set-theme`, terminal input),
-   the provider's `:request!` as `:request`, and its `:notify` when declared.
-   The rest of the contract stays on the provider — the port is the extension
-   host's surface, not the whole of `:ui`."
+   the provider's `:request!` as `:request`, and the provider's optional
+   capabilities (`:notify`, `:set-status`, `:set-widget`, `:set-title`, …) as
+   the port's. The rest of the contract stays on the provider — the port is the
+   extension host's surface, not the whole of `:ui`."
   [ctx provider]
   (let [request! (:request! provider)]
-    (cond-> (assoc (extensions/headless-ui-port)
-                   :request (fn [request] (request! ctx request)))
-      (:notify provider) (assoc :notify (:notify provider)))))
+    (merge (extensions/headless-ui-port)
+           (dissoc provider :kind :render-tree :request! :capabilities :port)
+           {:request (fn [request] (request! ctx request))})))
 
 (defn provide!
   "Mount PROVIDER (named PROVIDER-NAME) at `:ui` in CTX for the mount site's

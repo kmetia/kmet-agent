@@ -51,15 +51,19 @@
   ;; neither, so nothing else exercises them.
   (let [seen (atom nil)
         notify (fn [_message _type] nil)
+        set-status (fn [_key _text] nil)
         provider {:kind :test
                   :render-tree (fn [_tree] nil)
                   :request! (fn [ctx _request] (reset! seen ctx) :answered)
-                  :capabilities #{:notify}
-                  :notify notify}
+                  :capabilities #{:notify :set-status}
+                  :notify notify
+                  :set-status set-status}
         port (ui/port :provider-ctx provider)]
     (is (= :answered ((:request port) {:kind :confirm})))
     (is (= :provider-ctx @seen) "the request sees the ctx the provider mounted in")
     (is (identical? notify (:notify port)) "a declared notify rides the port")
+    (is (identical? set-status (:set-status port))
+        "and so does another optional capability")
     (is (not (contains? (ui/port :provider-ctx (dissoc provider :notify)) :notify))
         "an undeclared one stays absent")))
 

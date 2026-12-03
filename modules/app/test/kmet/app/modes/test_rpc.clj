@@ -462,6 +462,7 @@
                                   "{:type :get-state :id \"s3\"}"
                                   "{:type :clone :id \"c\"}"
                                   "{:type :get-state :id \"s4\"}"
+                                  "{:type :branch-session :id \"b\" :target-leaf nil}"
                                   "{:type :fork :id \"f\" :entry-id \"no-such-entry\"}"
                                   "{:type :switch-session :id \"bad\" :session-path \"\"}"
                                   "{:type :set-session-name :id \"bn\" :name \"  \"}"]})
@@ -488,6 +489,10 @@
                 "set-session-name sanitizes and the state reads it back")
             (is (= {:cancelled false} (:data (by-id records "c")))
                 "clone forked at the leaf")
+            (is (contains? (:data (by-id records "b")) :value)
+                "branch-session answers in the client table's shape")
+            (is (nil? (get-in (by-id records "b") [:data :value]))
+                "with the branch-summary entry, nil at the root")
             (is (not= (:id (:session switched)) (:id (:session cloned)))
                 "and the agent moved to the clone")
             (is (str/includes? (str (:error (by-id records "f"))) "Entry not found")

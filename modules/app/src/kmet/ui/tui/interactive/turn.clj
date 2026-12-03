@@ -149,14 +149,24 @@
 ;; ─── Submit handler ────────────────────────────────────────────────────────
 
 (defn- record-bash-result!
-  "Record RESULT in the session the command started in: the live agent when
-   the session is still live, else the captured outgoing session's log."
-  [cs bash-session command result exclude-from-context?]
-  (if (or (nil? bash-session)
-          (identical? bash-session (runtime/live-session (:engine cs))))
-    (runtime/add-bash-result! (:engine cs) command result exclude-from-context?)
-    (session/record-bash-result! bash-session command result
-                                 exclude-from-context?)))
+  "Record RESULT in the session the command started in: the live agent while
+   its branch is unchanged, else the captured outgoing session's log. A result
+   whose branch moved is dropped rather than written to the wrong branch."
+  [cs bash-session bash-leaf command result exclude-from-context?]
+  (let [live (runtime/live-session (:engine cs))]
+    (cond
+      (nil? bash-session)
+      (runtime/add-bash-result! (:engine cs) command result exclude-from-context?)
+
+      (not (identical? bash-session live))
+      (session/record-bash-result! bash-session command result
+                                   exclude-from-context?)
+
+      (= bash-leaf (some-> live :leaf-id deref))
+      (runtime/add-bash-result! (:engine cs) command result exclude-from-context?)
+
+      :else
+      (debug/log "bash result dropped after a branch move: " command))))
 
 (defn- bash-pending?
   "True while the last bash future has not completed, including after a
@@ -186,6 +196,7 @@
       ;; Create the UI component
       ;; no :theme — the component subscribes to ui.subs/theme-sub (Stage 5)
       (let [bash-session (runtime/live-session (:engine cs))
+            bash-leaf (some-> bash-session :leaf-id deref)
             bash-comp (be/make-bash-execution
                        :command command
                        :exclude-from-context? exclude-from-context?
@@ -271,7 +282,7 @@
               ;; streaming so tool_use/tool_result ordering is preserved
               ;; (pi: recordBashResult queues pending bash messages, flushed
               ;; by run-agent-turn once the run settles)
-              (record-bash-result! cs bash-session command result
+              (record-bash-result! cs bash-session bash-leaf command result
                                    exclude-from-context?)
 
               ;; Move pending bash from pending container to chat (pi: pendingMessagesContainer)

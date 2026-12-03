@@ -206,6 +206,12 @@ The socket carries the protocol records, but not every local-only surface:
 Its listener queue is bounded too: a listener that stops draining sees a local
 `:stream-gap` before whatever survives.
 
+A composition can replace its `:client` row with
+`kmet.app.client.socket/plugin` (`:client-socket`; config `:host`/`:port` or
+`:socket`, plus `:token`, `:auth`, optional `:session-id`/`:since`). It provides
+the same connection shape as the in-process client and advertises
+`:replay-on-subscribe?`.
+
 ## Lifecycle
 
 Closing a connection detaches its client; it does not dispose the session.

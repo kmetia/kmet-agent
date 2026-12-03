@@ -342,6 +342,16 @@
             (is (nil? ((:session c))) "detach drops the attachment"))
           (finally ((:close! c))))))))
 
+(deftest a-socket-client-service-connects
+  (with-server
+    (fn [server]
+      (let [c ((:connect!
+                (socket-client/service {:port (:port server)
+                                        :token (:token server)})))]
+        (try
+          (is (true? (:success (create-session! c))))
+          (finally ((:close! c))))))))
+
 (deftest a-late-socket-listener-can-replay-history
   ;; The TUI attaches before it can build its event handler. A socket conn's
   ;; opt-in replay delivers the records already in the ring, so a remote

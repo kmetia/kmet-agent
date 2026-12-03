@@ -230,23 +230,39 @@
 
 ;; ─── CRUD ───────────────────────────────────────────────────────────────────
 
+(def create-opts-keys
+  "The EDN subset of creation options a session header keeps: settings and
+   run overrides, not the session record or a preset setup fn."
+  [:config :model :provider :thinking :models :tools :no-context-files
+   :session-dir :system-prompt :append-system-prompt])
+
+(defn persistable-create-opts
+  "CREATE-OPTS reduced to the keys a session header can store, or nil when
+   none survive."
+  [create-opts]
+  (let [opts (select-keys create-opts create-opts-keys)]
+    (when (seq opts) opts)))
+
 (defn create-session
   "Create a new session record in DIR. No file is written until the first
    assistant message (pi: newSession + lazy _persist — G4); the record
    carries a :header {:type :session :version 1 :id :created-at :cwd
    :parent-session?} (G1) and the computed :file
    <timestamp>_<id>.ednl. opts: :cwd (defaults to the process cwd),
-   :parent-session (source session file, for forks)."
+   :parent-session (source session file, for forks), and :create-opts (the
+   run's creation options, stored on the header for a later load)."
   ([dir] (create-session dir nil))
-  ([dir {:keys [cwd parent-session]}]
+  ([dir {:keys [cwd parent-session create-opts]}]
    (let [id (generate-id [])
          ts (str (timestamp))
+         persisted-opts (persistable-create-opts create-opts)
          header (cond-> {:type :session
                          :version 1
                          :id id
                          :created-at ts
                          :cwd (or cwd (str (fs/cwd)))}
-                  parent-session (assoc :parent-session parent-session))
+                  parent-session (assoc :parent-session parent-session)
+                  persisted-opts (assoc :create-opts persisted-opts))
          file (io/file dir (str (str/replace ts #"[:.]" "-") "_" id ".ednl"))]
      (fs/create-dirs dir)
      (map->Session {:file (str (fs/canonicalize file))

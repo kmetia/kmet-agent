@@ -84,6 +84,31 @@
         (is (empty? @created) "loading and resolving create no agent")
         (is (= [] ((:entries registry) (:id s))))))))
 
+(deftest test-a-session-keeps-its-creation-options
+  (with-registry
+    (fn [{:keys [registry log]}]
+      (let [opts {:config {:model "fake"}}
+            s ((:create! log) {:dir "dir" :cwd "/tmp/project"
+                               :create-opts opts})]
+        (is (= opts (get-in s [:header :create-opts]))
+            "the creation options are part of the session header")
+        (let [loaded ((:load! registry) (:path s))]
+          (is (= "fake" (get-in ((:state registry) (:id loaded))
+                                [:config :model]))
+              "loading the session restores them"))))))
+
+(deftest test-only-edn-creation-options-are-persisted
+  (with-registry
+    (fn [{:keys [registry]}]
+      (let [s ((:create! registry)
+               {:dir "dir" :cwd "/tmp/project"
+                :create-opts {:config {:model "fake"}
+                              :session {:id "old"}
+                              :setup (fn [])}})]
+        (is (= {:config {:model "fake"}}
+               (get-in s [:header :create-opts]))
+            "the header keeps settings, not the session record or a setup fn")))))
+
 (defn- subscriber
   [id seen]
   {:id id

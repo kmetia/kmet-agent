@@ -228,7 +228,7 @@
    outgoing session. Returns {:session new} | {:cancelled true}; the front
    end owns UI cleanup (chat, editors, bash widgets)."
   ([engine] (new-session! engine nil))
-  ([engine {:keys [before-settle install!]}]
+  ([engine {:keys [before-settle install! create-opts]}]
    (let [previous-file (:file (runtime/session engine))]
      (if (extension-cancelled? (runtime/agent-ctx engine)
                                {:type :session-before-switch
@@ -250,9 +250,10 @@
                           :target-session-file previous-file})
            (let [cwd (runtime/cwd engine)
                  sessions-dir (cfg/get-session-dir (runtime/config engine))
-                 new-session (session/create-session (runtime/ensure-cwd-session-dir
-                                                      sessions-dir cwd)
-                                                     {:cwd cwd})]
+                 new-session (session/create-session
+                              (runtime/ensure-cwd-session-dir sessions-dir cwd)
+                              (cond-> {:cwd cwd}
+                                create-opts (assoc :create-opts create-opts)))]
              (debug/log "new session created: " (:id new-session))
              (switch-session! engine new-session {:apply-settings? false
                                                   :install! install!})

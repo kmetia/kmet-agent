@@ -26,7 +26,8 @@
      get-last-assistant-text get-message-count get-prompt-history get-session-name
      get-session-stats get-tree global-index-by-id legacy-encode-cwd
      legacy-session-dir-for-cwd list-sessions list-sessions-info load-session
-     make-bash-entry plan-session-import project-context project-entries
+     make-bash-entry persistable-create-opts plan-session-import
+     project-context project-entries
      record-bash-result! replace-entries! reset-leaf! resolve-session-path
      sanitize-session-name serialize-session session-cwd session-dir-for-cwd
      session-entry-text

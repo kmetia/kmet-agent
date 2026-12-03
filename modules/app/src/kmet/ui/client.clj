@@ -450,12 +450,13 @@
   (boolean (client-conn engine)))
 
 (defn new-session!
-  "Start a new session. A client move carries no options: the front end
-   cancels its own resources before sending, and the extension install stays
-   local. Without a client OPTS passes to the local engine call."
+  "Start a new session. OPTS may carry `:create-opts`, persisted on the new
+   session's header; without a client it passes to the local engine call."
   ([engine] (new-session! engine nil))
   ([engine opts]
-   (move-command! engine {:type :new-session}
+   (move-command! engine
+                  (cond-> {:type :new-session}
+                    opts (assoc :create-opts opts))
                   #((:new-session! engine) opts))))
 
 (defn fork!

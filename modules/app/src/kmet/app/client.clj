@@ -20,6 +20,7 @@
 
   (:require [kmet.app.events :as events]
             [kmet.app.protocol :as protocol]
+            [kmet.host.concurrent :as concurrent]
             [kmet.app.session.lifecycle :as lifecycle]
             [kmet.app.session.runtime :as runtime]
             [kmet.app.session.submission :as submission]
@@ -33,6 +34,12 @@
    so the in-memory ring is bounded like the registry's."
   1024)
 
+(def ui-request-timeout-ms
+  "How long an in-process dialog request waits for an answer before the caller
+   is released with the cancel/default answer. Matches the server's extension
+   dialog deadline."
+  300000)
+
 (defn- remember!
   "Append RECORD to CLIENT's bounded received-record ring."
   [client record]
@@ -44,12 +51,37 @@
                (subvec records excess)
                records)))))
 
+(defn- notify-listeners!
+  [client record]
+  (doseq [[_ listener] (:listeners @client)]
+    (try (listener record) (catch Throwable _ nil))))
+
+(defn- listen-listeners!
+  "Consume CLIENT's listener lane. A slow listener no longer delays the
+   publishing thread; a record dropped from the bounded lane becomes a
+   `:stream-gap` before what survives."
+  [client]
+  (loop []
+    (let [{:keys [value dropped]}
+          (concurrent/take-dropped! (:listener-q @client))]
+      (if (= concurrent/closed value)
+        nil
+        (do
+          (when (pos? dropped)
+            (notify-listeners!
+             client
+             (cond-> {:type :stream-gap :dropped dropped}
+               (:session @client) (assoc :session (:session @client)))))
+          (notify-listeners! client value)
+          (recur))))))
+
 (defn- deliver!
-  "Append RECORD to CLIENT's received records and notify its listeners."
+  "Append RECORD to CLIENT's received records and offer it to its listener
+   lane."
   [client record]
   (remember! client record)
-  (doseq [[_ listener] (:listeners @client)]
-    (try (listener record) (catch Throwable _ nil)))
+  (when (seq (:listeners @client))
+    (concurrent/offer! (:listener-q @client) record))
   record)
 
 (defn- subscriber
@@ -500,7 +532,9 @@
      (setting! client command :rebuild-system-prompt!
                [(select-keys command [:custom-prompt :append-prompt :cwd
                                       :context-files :prompt-guidelines])]))
-   :new-session (fn [command] (move! client command :new-session! []))
+   :new-session (fn [command]
+                  (move! client command :new-session!
+                         (when-let [opts (:create-opts command)] [opts])))
    :import-session (fn [command]
                      (move! client command :import-session! [(:path command)]))
    :fork (fn [command] (move! client command :fork! [(:entry-id command)]))
@@ -555,17 +589,31 @@
                       :session nil
                       :records []
                       :listeners {}
+                      :listener-q (concurrent/bounded-queue
+                                   (* 4 max-records))
                       :branch-summaries {}})
         handlers (command-handlers client registry)]
+    (concurrent/spawn (fn [] (listen-listeners! client)))
     {:id (:id @client)
      :send! (fn [command] (send! client handlers command))
      :request! (fn [request]
                  (let [session (when (seq (:listeners @client))
-                                 (:session @client))]
-                   (if-let [request! (and session
-                                          (:request! (:registry @client)))]
+                                 (:session @client))
+                       registry (:registry @client)
+                       request-id (or (:id request) (str "ui-" (random-uuid)))
+                       request (assoc request :id request-id)]
+                   (if-let [request! (and session (:request! registry))]
                      (if-let [answer (request! session request)]
-                       (request-answer @answer request)
+                       (let [value (try
+                                     (deref answer ui-request-timeout-ms ::timeout)
+                                     (catch InterruptedException _
+                                       ::timeout))]
+                         (if (= ::timeout value)
+                           (do (when-let [respond! (:respond! registry)]
+                                 (respond! {:id request-id
+                                            :data {:cancelled true}}))
+                               (request-answer {:cancelled true} request))
+                           (request-answer value request)))
                        protocol/no-listener)
                      protocol/no-listener)))
      :records (fn [] (:records @client))
@@ -577,7 +625,8 @@
      :close! (fn []
                (when-let [session (:session @client)]
                  ((:detach! (:registry @client)) session (:id @client))
-                 (swap! client assoc :session nil)))}))
+                 (swap! client assoc :session nil))
+               (concurrent/close! (:listener-q @client)))}))
 
 (defn service
   "The `:client` value: `:connect!` returns a fresh in-process client."

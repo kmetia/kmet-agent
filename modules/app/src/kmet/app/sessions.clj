@@ -45,10 +45,11 @@
   [:create! :load :paths :append! :entries :delete! :header])
 
 (def op-docs
-  {:create! "(create! {:dir D :cwd C :parent-session P}) → session
+  {:create! "(create! {:dir D :cwd C :parent-session P :create-opts O}) → session
              A new session handle: header `{:type :session :version 1 :id
-             :created-at :cwd}`, id equal to `(:id (header session))`. Nothing is
-             stored before the first assistant entry."
+             :created-at :cwd :create-opts?}`, id equal to
+             `(:id (header session))`. Nothing is stored before the first
+             assistant entry."
    :load "(load PATH) → session
              The handle for a stored session, header and entries read back."
    :paths "(paths DIR) → [path …]
@@ -154,7 +155,7 @@
                 (when (= :assistant (:role entry)) (reset! (:stored? session) true))
                 entry))]
       {:create!
-       (fn [{:keys [dir cwd parent-session]}]
+       (fn [{:keys [dir cwd parent-session create-opts]}]
          (let [id (id!)]
            (swap! state assoc-in [:sessions id]
                   (cond-> {:id id
@@ -165,7 +166,8 @@
                                             :id id
                                             :created-at (str (java.time.Instant/now))
                                             :cwd (or cwd dir)}
-                                     parent-session (assoc :parent-session parent-session))
+                                     parent-session (assoc :parent-session parent-session)
+                                     (seq create-opts) (assoc :create-opts create-opts))
                            :entries (atom [])
                            :leaf-id (atom nil)
                            :stored? (atom false)}))

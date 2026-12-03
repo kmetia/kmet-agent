@@ -164,6 +164,7 @@ reports whatever it reads at that moment — `:idle false` while the run unwinds
 | `switch-session` | `:session-path` (required) | `{:cancelled bool}` |
 | `fork` | `:entry-id` (required) | `{:cancelled bool :text ...}` for the client editor |
 | `clone` | — | `{:cancelled bool}` |
+| `branch-session` | `:target-leaf` (nil = root), `:old-leaf`, `:summary-result`, `:label`, `:from-extension?` | `{:value ...}` — the branch-summary entry or nil |
 | `get-entries` | `:since` (optional entry id) | `{:entries [...] :leaf-id ...}` — the entries, or those after `:since` |
 | `get-tree` | — | `{:tree [...] :leaf-id ...}` |
 | `set-session-name` | `:name` (required) | — |

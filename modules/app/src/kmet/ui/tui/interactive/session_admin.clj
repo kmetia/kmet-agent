@@ -11,6 +11,7 @@
             [kmet.tui.components.container :as container]
             [kmet.app.session.core :as session]
             [kmet.app.session.export :as session-export]
+            [kmet.app.session.runtime :as engine-runtime]
             [kmet.ui.client :as runtime]
             [kmet.ui.tui.chat-history :as chat-history]
             [kmet.ui.tui.bash-execution :as be]
@@ -425,7 +426,11 @@
    pending container, bash widgets, compaction queue, and editor (pi:
    editor.setText(\"\"))."
   [cs]
-  (let [result (runtime/new-session! (:engine cs))]
+  (let [engine (:engine cs)
+        opts (or (:create-opts (:header (runtime/live-session engine)))
+                 (when-let [config (engine-runtime/config engine)] {:config config}))
+        result (runtime/new-session! engine
+                                     (when opts {:create-opts opts}))]
     (when-not (:cancelled result)
       (after-session-move! cs result)
       (when (:was-running result)
@@ -563,9 +568,16 @@
    SUMMARY-RESULT is nil or {:summary str :usage usage-map} (the usage of
    the summarization call, recorded on the branch-summary entry — pi:
    BranchSummaryEntry.usage). A running bash command is cancelled and waited
-   for; if it does not settle, the navigation is refused."
+   for; if it does not settle, its future is abandoned and its late result is
+   dropped."
   [cs _sess old-leaf target-leaf summary-result user-msg-text from-extension? label]
-  (if (state/settle-bash! cs)
+  (let [settled? (state/settle-bash! cs)]
+    (when-not settled?
+      (when-let [f (:bash-future cs)]
+        (reset! f nil))
+      (chat-history/chat-history-show-status!
+       (:chat-history cs)
+       "The bash command did not stop; its result will be dropped."))
     (try
       ;; the runtime owns the branch, the context rebuild, the compaction
       ;; queue drop and the :session-tree event
@@ -594,10 +606,7 @@
         (chat-history/chat-history-add-message! (:chat-history cs)
                                                 {:role :info :label "Tree"
                                                  :content (str "Navigation failed: " (ex-message e))})
-        (tui/tui-request-render (:tui cs))))
-    (chat-history/chat-history-show-status!
-     (:chat-history cs)
-     "The bash command is still stopping; try navigating again.")))
+        (tui/tui-request-render (:tui cs))))))
 
 (defn- start-branch-summary-render-driver!
   "Request a render every 100ms while the branch summarization runs and the

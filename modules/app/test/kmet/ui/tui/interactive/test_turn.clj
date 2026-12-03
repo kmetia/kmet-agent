@@ -56,13 +56,28 @@
       (with-redefs [ui-client/live-session (fn [_] {:id "new-session"})
                     ui-client/add-bash-result! (fn [& args]
                                                  (reset! added args))]
-        ((var turn/record-bash-result!) cs old-sess
+        ((var turn/record-bash-result!) cs old-sess @(:leaf-id old-sess)
                                         "echo hi" {:output "ok" :exit-code 0} false)
         (is (nil? @added) "the live agent is not used")
         (let [entry (last @(:entries old-sess))]
           (is (= :bash (:role entry)))
           (is (= "echo hi" (:command entry)))
           (is (= "ok" (:output entry))))))))
+
+(t/deftest a-late-result-after-a-branch-move-is-dropped
+  (testing "a result whose branch moved is dropped, not written to the new
+            branch"
+    (let [sess {:leaf-id (atom "old") :entries (atom [])}
+          cs (hs/core-state (hs/new-handle))
+          added (atom nil)]
+      (with-redefs [ui-client/live-session (fn [_] sess)
+                    ui-client/add-bash-result! (fn [& args]
+                                                 (reset! added args))]
+        (reset! (:leaf-id sess) "new")
+        ((var turn/record-bash-result!) cs sess "old" "echo hi"
+                                        {:output "ok" :exit-code 0} false)
+        (is (nil? @added) "the live agent is not used")
+        (is (empty? @(:entries sess)) "the late result is not recorded")))))
 
 (t/deftest a-user-bash-command-without-shell-settings-passes-none
   (testing "an agent whose config names no shell has nothing to pass — the

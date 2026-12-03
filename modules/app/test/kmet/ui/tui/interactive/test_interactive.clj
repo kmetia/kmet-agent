@@ -143,6 +143,8 @@
               new-sess (runtime/session handle)]
           (is (not= (:id old-sess) (:id new-sess))
               "a fresh session is created")
+          (is (map? (get-in new-sess [:header :create-opts :config]))
+              "the new session carries the run's creation options")
           (is (= new-sess (:session ag')) "agent points at the new session")
           (is (empty? @(:messages ag'))
               "the old conversation is not carried into the new session")

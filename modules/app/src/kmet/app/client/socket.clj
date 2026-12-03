@@ -26,7 +26,8 @@
             [clojure.java.io :as io]
             [kmet.app.client :as client]
             [kmet.app.protocol :as protocol]
-            [kmet.host.concurrent :as concurrent])
+            [kmet.host.concurrent :as concurrent]
+            [kmet.srce.core :as srce])
   (:import [java.net InetSocketAddress Socket]))
 
 (def default-connect-timeout-ms
@@ -237,6 +238,41 @@
                                   :record record}))
           nil)
    :close! (fn [] (close-transport! state))})
+
+(declare connect!)
+
+(defn service
+  "The `:client` value over a socket connection. CONFIG names the transport
+   (`:host`, `:port`, `:socket`) and handshake (`:token`, `:auth`), plus the
+   optional `:session-id` and `:since` to attach after the handshake. An
+   attach failure closes the connection and throws."
+  [{:keys [session-id since] :as config}]
+  {:connect!
+   (fn []
+     (let [conn (connect! (select-keys config
+                                       [:host :port :socket :token :auth
+                                        :connect-timeout-ms :command-timeout-ms]))
+           response (when session-id
+                      ((:send! conn)
+                       (cond-> {:type :attach :session session-id}
+                         (some? since) (assoc :since since))))]
+       (if (and response (not (:success response)))
+         (do ((:close! conn))
+             (throw (ex-info (str "socket attach failed: " (:error response))
+                             {:type :kmet.app/socket-attach-failed
+                              :session session-id
+                              :error (:error response)})))
+         conn)))})
+
+(defn- serve
+  "The `:client-socket` row: provide the socket-backed `:client` value."
+  [ctx config]
+  (srce/provide! ctx :client (service config) {:in (:parent ctx)}))
+
+(srce/defplugin plugin
+  {:name :client-socket
+   :provide #{:client}
+   :apply serve})
 
 (defn connect!
   "Open a protocol connection to a server.

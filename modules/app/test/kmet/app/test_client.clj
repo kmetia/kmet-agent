@@ -113,7 +113,7 @@
      :rekey! (fn [old-id session]
                (swap! sessions (fn [m] (-> m (dissoc old-id) (assoc (:id session) session))))
                (:id session))
-     :new-session! (fn [_id]
+     :new-session! (fn [_id & _]
                      (let [id (str "s" (swap! next-id inc))
                            session (fake-session id (str id ".ednl") "/tmp/new")]
                        (swap! sessions assoc id session)
@@ -393,9 +393,44 @@
     (is (= "picked" ((:request! c) {:kind :select :title "Pick"
                                     :options ["a" "b"]})))
     (is (= {:kind :select :title "Pick" :options ["a" "b"]}
-           @(:last-request registry))
+           (dissoc @(:last-request registry) :id))
         "the request reaches the session registry as EDN")
+    (is (string? (:id @(:last-request registry)))
+        "the request carries the id the timeout can cancel")
     (is (false? ((:request! c) {:kind :confirm :title "Sure?"}))
         "a confirm answer is a boolean")
     (is (nil? ((:request! c) {:kind :input :title "Name?"}))
         "a cancelled request answers nil")))
+
+(deftest test-a-dialog-request-times-out
+  (let [answered (atom nil)
+        registry (assoc (fake-registry)
+                        :request! (fn [_ _] (promise))
+                        :respond! (fn [record]
+                                    (reset! answered record)
+                                    true))
+        c ((:connect! (client/service registry)))]
+    ((:send! c) {:type :create-session :id "c1" :dir "dir" :cwd "/tmp/project"})
+    ((:subscribe! c) "bench-ui" (fn [_] nil))
+    (with-redefs [client/ui-request-timeout-ms 20]
+      (is (nil? ((:request! c) {:kind :input :title "Name?"}))
+          "a listener that never answers releases the caller")
+      (is (true? (get-in @answered [:data :cancelled]))
+          "the pending request is answered with the cancel default")
+      (is (string? (:id @answered))
+          "by the id the client minted"))))
+
+(deftest test-a-slow-listener-does-not-block-the-publisher
+  (let [entered (promise)
+        release (promise)
+        c ((:connect! (client/service (fake-registry))))]
+    ((:send! c) {:type :create-session :id "c1" :dir "dir" :cwd "/tmp/project"})
+    ((:subscribe! c) "slow"
+                     (fn [_] (deliver entered true) (deref release 1000 nil)))
+    (let [result (future ((:send! c) {:type :get-state :id "g"}))]
+      (is (deref entered 1000 ::timeout)
+          "the listener runs on its own lane")
+      (is (not= ::timeout (deref result 200 ::timeout))
+          "the response is not parked behind the listener")
+      (deliver release true)
+      ((:close! c)))))

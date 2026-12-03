@@ -20,6 +20,7 @@
             [kmet.app.permissions :as permissions]
             [kmet.app.protocol :as protocol]
             [kmet.app.ui :as ui]
+            [kmet.app.ui-port :as ui-port]
             [kmet.host.concurrent :as concurrent]
             [kmet.srce.core :as srce]))
 
@@ -161,23 +162,31 @@
 
 (defn- serve-ui
   "The `:mode-server-ui` row: extension dialogs in a run route to that run's
-   session subscribers. Output-only channels stay headless; the blocking
-   dialog is the one a remote client must answer."
+   session subscribers, and output-only UI calls become `:ui-request` records
+   on the same stream. A dialog is the one a remote client must answer."
   [ctx config]
   (let [registry (srce/get ctx :sessionRegistry)]
     (when-not (fn? (:request! registry))
       (throw (ex-info "server UI dialogs need the :sessionRegistry service"
                       {:type :kmet.app/incomplete-service
                        :missing :sessionRegistry})))
-    (ui/provide! ctx :server
-                 {:kind :server
-                  :render-tree (fn [_tree] nil)
-                  :request! (fn [_ctx request]
-                              (ui-request! registry
-                                           (or (:request-timeout-ms config)
-                                               default-ui-request-timeout-ms)
-                                           request))
-                  :capabilities #{}})))
+    (let [output (ui-port/record-port
+                  {}
+                  (fn [record]
+                    (when-let [session (current-session-id)]
+                      (try ((:ui! registry) session record)
+                           (catch Throwable _ nil)))))]
+      (ui/provide! ctx :server
+                   (assoc output
+                          :kind :server
+                          :render-tree (fn [_tree] nil)
+                          :request! (fn [_ctx request]
+                                      (ui-request! registry
+                                                   (or (:request-timeout-ms config)
+                                                       default-ui-request-timeout-ms)
+                                                   request))
+                          :capabilities #{:notify :set-status
+                                          :set-widget :set-title})))))
 
 (srce/defplugin server-ui
   {:name :mode-server-ui
@@ -308,14 +317,17 @@
        :create-opts create-opts})))
 
 (defn- apply-world
-  "COMMAND with CONN's auth defaults under it when it creates a session. The
-   command's own fields win: a remote client that names its world keeps it."
+  "COMMAND with CONN's auth defaults under it when it creates or starts a
+   session. The command's own fields win: a remote client that names its world
+   keeps it."
   [conn command]
-  (if (and (map? command) (= :create-session (:type command)))
-    (let [{:keys [cwd dir create-opts]} @(:world conn)]
+  (if (and (map? command)
+           (#{:create-session :new-session} (:type command)))
+    (let [{:keys [cwd dir create-opts]} @(:world conn)
+          create? (= :create-session (:type command))]
       (cond-> command
-        (and (nil? (:cwd command)) (some? cwd)) (assoc :cwd cwd)
-        (and (nil? (:dir command)) (some? dir)) (assoc :dir dir)
+        (and create? (nil? (:cwd command)) (some? cwd)) (assoc :cwd cwd)
+        (and create? (nil? (:dir command)) (some? dir)) (assoc :dir dir)
         (some? create-opts) (assoc :create-opts
                                    (merge create-opts (:create-opts command)))))
     command))

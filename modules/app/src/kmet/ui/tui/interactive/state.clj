@@ -67,15 +67,15 @@
 
 (def bash-settle-ms
   "How long a branch move waits for a cancelled bash command to record its
-   result. On expiry the navigation is refused; a late result must not land on
-   the new branch."
+   result. On expiry the caller abandons the future; the branch guard drops
+   the late result instead of writing it to the new branch."
   1000)
 
 (defn settle-bash!
   "Cancel a running bash command and wait (bounded by `bash-settle-ms`) for
    its result to be recorded. A branch move calls this before it changes the
-   leaf; a result that misses the deadline aborts the navigation rather than
-   landing on the new branch."
+   leaf; on expiry the caller clears `:bash-future` and proceeds, and the
+   branch guard drops the late result."
   [cs]
   (cancel-bash! cs)
   (if-let [f (some-> (:bash-future cs) deref)]

@@ -25,12 +25,13 @@
   "A fresh EDNL backend value. Stateless: the sessions it hands out carry the
    file, the entries and the mutation lock, exactly as the legacy CLI's store built them."
   []
-  {:create! (fn [{:keys [dir cwd parent-session]}]
+  {:create! (fn [{:keys [dir cwd parent-session create-opts]}]
               (store/create-session
                dir
                (cond-> {}
                  cwd (assoc :cwd cwd)
-                 parent-session (assoc :parent-session parent-session))))
+                 parent-session (assoc :parent-session parent-session)
+                 (seq create-opts) (assoc :create-opts create-opts))))
    :load (fn [path] (store/load-session path))
    :paths (fn [dir] (listing/list-sessions dir))
    :append! (fn [session entry] (store/append-entry session entry))

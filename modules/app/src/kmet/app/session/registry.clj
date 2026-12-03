@@ -228,19 +228,26 @@
                                (let [handle (ensure-agent! entry)]
                                  (reset! (:last-active entry) (now-ms))
                                  handle)))))
+         persistable-create-opts session/persistable-create-opts
+         stamp-create-opts (fn [session create-opts]
+                             (if-let [opts (and (nil? (:create-opts (:header session)))
+                                                (persistable-create-opts create-opts))]
+                               (update session :header assoc :create-opts opts)
+                               session))
          ;; A rekey either updates the same entry, relocates it, or merges it
          ;; into an entry already registered under the target id. A merge keeps
          ;; the live side (the moving agent wins when both are live) and joins
          ;; both subscriber sets.
          same-id-rekey! (fn [old-id session]
-                          (if (get @entries old-id)
-                            (swap! entries assoc-in [old-id :session] session)
+                          (if-let [entry (get @entries old-id)]
+                            (swap! entries assoc-in [old-id :session]
+                                   (stamp-create-opts session (:create-opts entry)))
                             (add-entry session {}))
                           old-id)
          moved-entry (fn [base new-id session subscribers]
                        (cond-> (assoc base
                                       :id new-id
-                                      :session session
+                                      :session (stamp-create-opts session (:create-opts base))
                                       :records (atom [])
                                       :seqs (atom {}))
                          (some? subscribers)
@@ -333,12 +340,14 @@
                                  :refresh-resources! (dispatch-op :refresh-resources! false))]
      (merge
       {:create! (fn [{:keys [dir cwd create-opts]}]
-                  (let [session ((:create! sessions) {:dir dir :cwd cwd})]
+                  (let [session ((:create! sessions)
+                                 {:dir dir :cwd cwd
+                                  :create-opts (persistable-create-opts create-opts)})]
                     (add-entry session create-opts)
                     session))
        :load! (fn [path]
                 (let [session ((:load sessions) path)]
-                  (add-entry session {})
+                  (add-entry session (or (:create-opts (:header session)) {}))
                   session))
        :resolve! (fn [id-or-path base-dir]
                    (let [session (or (some-> (get @entries id-or-path) :session)
@@ -350,11 +359,12 @@
                        (throw (ex-info (str "unknown session: " (pr-str id-or-path))
                                        {:type :kmet.app/unknown-session
                                         :session id-or-path})))
-                     (add-entry session {})
+                     (add-entry session (or (:create-opts (:header session)) {}))
                      session))
        :adopt! (fn [session create-opts]
-                 (add-entry session create-opts)
-                 session)
+                 (let [session (stamp-create-opts session create-opts)]
+                   (add-entry session create-opts)
+                   session))
        :rekey! rekey-entry!
        :list (fn [base-dir]
                (mapv (fn [info]

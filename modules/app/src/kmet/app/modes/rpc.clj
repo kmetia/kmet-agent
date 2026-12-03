@@ -404,7 +404,9 @@
    to know the run it had in flight was settled."
   [{:keys [agents handle] :as state} _command]
   (let [was-running (runtime/turn-running? handle)
-        result ((:new-session! agents) handle)]
+        opts (when-let [config (runtime/config handle)]
+               {:create-opts {:config config}})
+        result ((:new-session! agents) handle opts)]
     (if (:cancelled result)
       (ok :new-session {:cancelled true})
       (let [sess (after-move state (:session result))]
@@ -443,6 +445,21 @@
                     (ok :fork {:cancelled false
                                :text (session/session-entry-text (:entry result))}))))
       (failed :fork "fork requires a non-empty :entry-id string"))))
+
+(defn- command-branch-session
+  "Branch the live session to TARGET-LEAF (nil = the root), optionally with a
+   SUMMARY-RESULT, label the target, rebuild the context and emit
+   :session-tree. The answer carries the branch-summary entry, or nil."
+  [{:keys [agents handle]} command]
+  (try
+    (ok :branch-session
+        {:value ((:branch-session! agents)
+                 handle
+                 (select-keys command
+                              [:old-leaf :target-leaf :summary-result
+                               :label :from-extension?]))})
+    (catch Exception e
+      (failed :branch-session (or (ex-message e) "Cannot branch the session")))))
 
 (defn- command-clone
   "Duplicate the live session at its current position (pi: clone) — a fork at
@@ -618,6 +635,7 @@
    :new-session #(command-new-session state %)
    :switch-session #(command-switch-session state %)
    :fork #(command-fork state %)
+   :branch-session #(command-branch-session state %)
    :clone #(command-clone state %)
    :set-session-name #(command-set-session-name state %)
    :get-messages #(command-get-messages state %)

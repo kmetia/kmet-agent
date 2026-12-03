@@ -34,6 +34,7 @@
 (def get-session-name store/get-session-name)
 (def load-session store/load-session)
 (def make-bash-entry store/make-bash-entry)
+(def persistable-create-opts store/persistable-create-opts)
 (def record-bash-result! store/record-bash-result!)
 (def replace-entries! store/replace-entries!)
 (def reset-leaf! store/reset-leaf!)
