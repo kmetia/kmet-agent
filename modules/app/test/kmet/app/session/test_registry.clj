@@ -394,3 +394,31 @@
               "a UI notification is not replayed on attach")
           (is (= 1 (:seq attached))
               "the cursor still names the last minted stream number"))))))
+
+(deftest test-ui-request-respond-round-trip
+  (with-registry
+    (fn [{:keys [registry]}]
+      (let [s ((:create! registry) {:dir "dir" :cwd "/tmp/project"})
+            id (:id s)
+            seen (atom nil)
+            respond! (:respond! registry)]
+        ((:attach! registry) id
+                             {:id "c1"
+                              :send! (fn [record]
+                                       (reset! seen record)
+                                       (respond! {:id (:id record)
+                                                  :data {:confirmed true}}))}
+                             {:since 0})
+        (let [answer @((:request! registry) id {:kind :confirm
+                                                :title "Proceed?"
+                                                :message "run it"})]
+          (is (= {:confirmed true} answer) "the client's answer resolves the request")
+          (is (= :ui-request (:type @seen)))
+          (is (= id (:session @seen)))
+          (is (pos? (:seq @seen)) "the request is a stamped session record")
+          (is (= :confirm (:kind @seen)))
+          (is (= @seen (edn/read-string (pr-str @seen)))
+              "a request record round-trips as EDN"))
+        ((:detach! registry) id "c1")
+        (is (nil? ((:request! registry) id {:kind :confirm}))
+            "no subscriber means no request to wait for")))))

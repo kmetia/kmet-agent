@@ -580,6 +580,7 @@
                         :set-follow-up-mode! runtime/set-follow-up-mode!
                         :set-block-images! runtime/set-block-images!
                         :set-system-prompt! runtime/set-system-prompt!
+                        :rebuild-system-prompt! lifecycle/rebuild-system-prompt!
                         :set-config! runtime/set-config!
                         :set-run-options! runtime/set-run-options!
                         :set-http-idle-timeout-ms! runtime/set-http-idle-timeout-ms!
@@ -608,6 +609,7 @@
                         ;; different act (create an agent for a stored session)
                         :resume-session! lifecycle/resume!
                         :switch-session! lifecycle/switch-session!
+                        :import-session! lifecycle/import!
                         :fork! lifecycle/fork!
                         :branch-session! lifecycle/branch-session!
                         :clone! lifecycle/clone!

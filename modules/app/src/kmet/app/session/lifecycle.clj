@@ -275,6 +275,18 @@
                 previous-file (assoc :previous-session-file previous-file)))
              {:session new-session :was-running was-running})))))))
 
+(defn- switch-to-loaded!
+  "Switch ENGINE to SESS with the session-derived settings applied, emit the
+   asynchronous :session-start, and return SESS. The one path resume and import
+   share."
+  [engine sess previous-file install!]
+  (switch-session! engine sess {:apply-settings? true :install! install!})
+  (emit-session-start-async!
+   engine
+   (cond-> {:type :session-start :reason :resume}
+     previous-file (assoc :previous-session-file previous-file)))
+  sess)
+
 (defn resume!
   "Load PATH and switch to it (pi: switchSession, reason :resume): emit
    :session-before-switch (extensions may cancel), load, switch with the
@@ -288,14 +300,59 @@
                                 :reason :resume
                                 :target-session-file path})
        {:cancelled true}
-       (let [sess (session/load-session path)]
-         (switch-session! engine sess {:apply-settings? true
-                                       :install! install!})
-         (emit-session-start-async!
-          engine
-          (cond-> {:type :session-start :reason :resume}
-            previous-file (assoc :previous-session-file previous-file)))
-         {:session sess})))))
+       {:session (switch-to-loaded! engine (session/load-session path)
+                                    previous-file install!)}))))
+
+(defn rebuild-system-prompt!
+  "Rebuild the live system prompt from EDN build options and install it with
+   those options. The resources service and the active Tool records stay on
+   the engine: a front end sends only the values it owns (the custom and
+   append prompts, the runtime cwd and the launch project's context files), so
+   the options map is safe to carry over the client."
+  [engine {:keys [custom-prompt append-prompt cwd context-files prompt-guidelines]}]
+  (let [ag (runtime/agent-state engine)
+        opts {:custom-prompt custom-prompt
+              :append-prompt append-prompt
+              :cwd (or cwd (runtime/cwd engine) (str (fs/cwd)))
+              :context-files context-files
+              :prompt-guidelines prompt-guidelines
+              :resources (runtime/resources engine)
+              :tools (runtime/active-tools engine)}
+        prompt (apply (or (:system-prompt-fn ag) skills/build-system-prompt)
+                      (mapcat identity opts))]
+    (runtime/set-system-prompt! engine prompt opts)
+    prompt))
+
+(defn import!
+  "Copy PATH into the active session's directory and resume it (pi:
+   importFromJsonl): refuse while a turn runs, emit :session-before-switch
+   (extensions may cancel; a cancelled import writes nothing), copy the file,
+   load it, switch with the session-derived settings applied, and emit
+   :session-start asynchronously. Returns
+   {:session sess :source path :path dest} | {:cancelled true}."
+  ([engine path] (import! engine path nil))
+  ([engine path {:keys [install!]}]
+   (if (runtime/turn-running? engine)
+     {:cancelled true :reason :turn-running}
+     (let [previous-file (:file (runtime/session engine))
+           dest-dir (or (some-> previous-file fs/parent str)
+                        (runtime/ensure-cwd-session-dir
+                         (cfg/get-session-dir (runtime/config engine))
+                         (str (fs/cwd))))
+           plan (session/plan-session-import path dest-dir)]
+       (if (extension-cancelled? (runtime/agent-ctx engine)
+                                 {:type :session-before-switch
+                                  :reason :resume
+                                  :target-session-file (:path plan)})
+         {:cancelled true}
+         (do
+           (session/copy-imported-session! plan)
+           (let [sess (switch-to-loaded! engine
+                                         (session/load-session (:path plan))
+                                         previous-file install!)]
+             {:session sess
+              :source (:source plan)
+              :path (:path plan)})))))))
 
 (defn branch-session!
   "Branch the live session to TARGET-LEAF (nil = the root), optionally with

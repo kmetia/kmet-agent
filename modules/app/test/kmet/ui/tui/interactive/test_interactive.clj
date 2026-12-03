@@ -11,6 +11,7 @@
   (:require [clojure.test :as t :refer [deftest is testing]]
             [kmet.ui.tui.interactive :as inter]
             [kmet.ui.tui.interactive.builtins :as builtins]
+            [kmet.ui.tui.interactive.dialogs :as interactive-dialogs]
             [kmet.ui.tui.interactive.layout :as layout]
             [kmet.ui.tui.interactive.ui-registry :as ui-registry]
             [kmet.ui.tui.interactive.state :as state]
@@ -1275,7 +1276,7 @@
     (let [signal (atom false)
           answers (atom [])
           abandon {:decision :deny :reason "abandoned for the test"}
-          watcher ((var inter/abandon-on-cancel!)
+          watcher ((var interactive-dialogs/abandon-on-cancel!)
                    {:signal signal :abandon abandon}
                    (fn [answer] (swap! answers conj answer)))]
       (try
@@ -1571,3 +1572,17 @@
     (h {:type :session-info-changed})
     (is (true? (:dirty? @session-cache))
         "a session-entry record marks the session cache stale")))
+
+(deftest ui-dialogs-route-through-the-attached-client
+  (testing "a dialog request uses the client when one is attached, so the
+            TUI's event handler mounts and answers it through the same path"
+    (let [seen (atom nil)
+          engine {:tui-client {:request! (fn [request]
+                                           (reset! seen request)
+                                           true)}}
+          cs {:engine engine}]
+      (reset! @(var inter/live-mode) cs)
+      (try
+        (is (true? (inter/request! nil {:kind :confirm :title "Proceed?"})))
+        (is (= {:kind :confirm :title "Proceed?"} @seen))
+        (finally (reset! @(var inter/live-mode) nil))))))

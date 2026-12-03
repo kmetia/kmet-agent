@@ -16,9 +16,10 @@
    replay cannot interleave with a live publish and a reaper cannot dispose an
    agent a send is starting.
 
-   Approvals are per session. A question is broadcast to every subscriber; the
-   first answer settles it, and with no subscriber the answer is the default
-   deny. That is the routing rule the socket transport and the in-process
+   Approvals and extension UI requests are per session. A question is
+   broadcast to every subscriber; the first answer settles it, and with no
+   subscriber the answer is the default deny (approvals) or no listener (UI
+   requests). That is the routing rule the socket transport and the in-process
    client share."
   (:require [kmet.app.agents :as agent-registry]
             [kmet.app.events :as events]
@@ -53,7 +54,8 @@
 
 (defn- entry-for
   "A fresh session entry. `:seqs` feeds `protocol/stamp`; `:pending` holds the
-   approval questions the session's subscribers may answer."
+   approval questions and extension UI requests the session's subscribers may
+   answer."
   [sess create-opts]
   {:id (:id sess)
    :session sess
@@ -450,16 +452,47 @@
                        verdict)
                      (permissions/no-approver ctx request)))
                  (permissions/no-approver ctx request)))
+       :request! (fn [id request]
+                   (let [entry (find-entry entries id)
+                         request-id (or (:id request) (str "ui-" (random-uuid)))
+                         answer (promise)
+                         record (protocol/stamp
+                                 (protocol/ui-request (dissoc request :id)
+                                                      request-id)
+                                 (:seqs entry) (:id entry))
+                         subscribers (locked (:lock entry)
+                                             (fn []
+                                               (when (seq @(:subscribers entry))
+                                                 (reset! (:last-active entry) (now-ms))
+                                                 (swap! (:pending entry) assoc request-id
+                                                        {:answer answer
+                                                         :ui? true
+                                                         :kind (:kind request)})
+                                                 (vals @(:subscribers entry)))))]
+                     (when (seq subscribers)
+                       (let [delivered? (atom false)]
+                         (doseq [subscriber subscribers]
+                           (try
+                             ((:send! subscriber) record)
+                             (reset! delivered? true)
+                             (catch Throwable _
+                               (swap! (:subscribers entry) dissoc (:id subscriber)))))
+                         (if @delivered?
+                           answer
+                           (do (swap! (:pending entry) dissoc request-id)
+                               nil))))))
        :respond! (fn [record]
                    (let [id (:id record)
-                         verdict (select-keys (or (:data record) record)
-                                              [:decision :reason :scope])]
+                         data (or (:data record) record)
+                         verdict (select-keys data [:decision :reason :scope])
+                         ui-answer (select-keys data [:value :confirmed :cancelled])]
                      (boolean
                       (some (fn [[_ entry]]
                               (let [[old _] (swap-vals! (:pending entry) dissoc id)
                                     pending (get old id)]
                                 (when pending
-                                  (deliver (:answer pending) verdict)
+                                  (deliver (:answer pending)
+                                           (if (:ui? pending) ui-answer verdict))
                                   true)))
                             @entries))))
        :ui! (fn [id record]

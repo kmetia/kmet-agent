@@ -14,7 +14,9 @@
    list and lifecycle, prompts and their queues, state/entries replay, the
    tool/resource/command views, model/thinking/run-option settings, tool
    selection and reload operations, session moves, approvals (`respond`) and
-   extension UI records (`ui!`)."
+   extension UI records (`ui!`). A dialog goes the other way: `:request!`
+   publishes a `:ui-request` on the session stream and blocks until the
+   client's `:respond` command resolves it."
 
   (:require [kmet.app.events :as events]
             [kmet.app.protocol :as protocol]
@@ -485,7 +487,14 @@
    :clear-compaction-queue (fn [command]
                              (setting! client command :clear-compaction-queue! []))
    :set-session-name (setting-handler client :set-session-name! :name)
+   :rebuild-system-prompt
+   (fn [command]
+     (setting! client command :rebuild-system-prompt!
+               [(select-keys command [:custom-prompt :append-prompt :cwd
+                                      :context-files :prompt-guidelines])]))
    :new-session (fn [command] (move! client command :new-session! []))
+   :import-session (fn [command]
+                     (move! client command :import-session! [(:path command)]))
    :fork (fn [command] (move! client command :fork! [(:entry-id command)]))
    :clone (fn [command] (move! client command :clone! []))
    :switch-session (fn [command]
@@ -521,6 +530,16 @@
     (catch Throwable t
       (fail! client command (or (ex-message t) (str t))))))
 
+(defn- request-answer
+  "The scalar answer from a registry UI reply for REQUEST. A cancelled or
+   missing confirm is false, matching the terminal's default."
+  [reply request]
+  (let [value (cond
+                (contains? reply :confirmed) (:confirmed reply)
+                (:cancelled reply) nil
+                :else (:value reply))]
+    (if (and (= :confirm (:kind request)) (nil? value)) false value)))
+
 (defn- client
   [registry]
   (let [client (atom {:id (str "client-" (random-uuid))
@@ -532,6 +551,15 @@
         handlers (command-handlers client registry)]
     {:id (:id @client)
      :send! (fn [command] (send! client handlers command))
+     :request! (fn [request]
+                 (let [session (when (seq (:listeners @client))
+                                 (:session @client))]
+                   (if-let [request! (and session
+                                          (:request! (:registry @client)))]
+                     (if-let [answer (request! session request)]
+                       (request-answer @answer request)
+                       protocol/no-listener)
+                     protocol/no-listener)))
      :records (fn [] (:records @client))
      :session (fn [] (:session @client))
      :subscribe! (fn [id listener] (swap! client assoc-in [:listeners id] listener))

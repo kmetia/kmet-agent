@@ -534,32 +534,23 @@
              (str "Replace current session with " (:source plan) "?")
              (fn []
                (try
-                 ;; pi: emitBeforeSwitch (reason :resume) — extensions may
-                 ;; cancel; the copy is still pending there, so a cancelled
-                 ;; import leaves no trace
-                 (if (:cancel (runtime/emit!
-                               (:engine cs)
-                               {:type :session-before-switch
-                                :reason :resume
-                                :target-session-file (:path plan)}))
-                   (chat-history/chat-history-show-status! chat "Import cancelled")
-                   (do (session/copy-imported-session! plan)
-                       (let [sess (session/load-session (:path plan))]
-                         ((:switch-session! (:engine cs)) sess {:apply-settings? true})
-                         (install-live-session! cs)
-                         (sync-footer-model! cs)
-                         (replay-session! cs sess true))
-                       ;; pi: the import switch emits session_start (reason
-                       ;; resume) like /resume — extensions restore from the
-                       ;; imported branch
-                       ;; the shared lifecycle below both drivers: the
-                       ;; handle installs nothing, and this front end's own
-                       ;; install already ran above
-                       (runtime/emit-session-start-async! (:engine cs)
-                                                          {:type :session-start :reason :resume})
+                 ;; pi: emitBeforeSwitch + copy + switch live in the engine's
+                 ;; import; the front end keeps the confirmation and the
+                 ;; replay. The command follows the move when a client is
+                 ;; attached, so the caches/attachment are already refreshed.
+                 (let [client? (runtime/client-attached? (:engine cs))
+                       result (runtime/import-session! (:engine cs) (:source plan))]
+                   (if (:cancelled result)
+                     (chat-history/chat-history-show-status! chat "Import cancelled")
+                     (do
+                       (if client?
+                         (after-session-move! cs result)
+                         (install-live-session! cs))
+                       (sync-footer-model! cs)
+                       (replay-session! cs (runtime/session (:engine cs)) true)
                        (chat-history/chat-history-show-status!
-                        chat (str "Session imported from: " (:source plan)))
-                       (tui/tui-request-render (:tui cs))))
+                        chat (str "Session imported from: " (:source result)))
+                       (tui/tui-request-render (:tui cs)))))
                  (catch Exception e
                    (import-failed! chat e))))))
           (catch Exception e

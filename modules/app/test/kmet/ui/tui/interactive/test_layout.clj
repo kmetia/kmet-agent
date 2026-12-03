@@ -10,6 +10,7 @@
             [kmet.tui.protocols :as protocols]
             [kmet.tui.core :as tui]
             [kmet.ui.tui.interactive.auth :as ia]
+            [kmet.ui.tui.interactive.dialogs :as interactive-dialogs]
             [kmet.ui.tui.interactive.layout :as layout]
             [kmet.ui.tui.interactive.session-admin :as session-admin]
             [kmet.ui.tui.interactive.ui-registry :as ui-registry]
@@ -474,3 +475,38 @@
         (with-redefs [extensions/install-session! (fn [_] nil)]
           (session-admin/after-session-move! cs {:cancelled true})
           (t/is (= "new" @session-id)))))))
+
+(deftest test-a-client-ui-request-mounts-a-dialog-and-responds
+  (testing "a dialog request delivered to the TUI's event handler is answered
+            through the client, with the confirm boolean"
+    (let [sent (atom [])
+          cs {:client-conn {:send! (fn [command] (swap! sent conj command))}
+              :tui {}}
+          handler ((var layout/make-agent-event-handler)
+                   {:cs-ref (atom cs)})]
+      (with-redefs [dock/mount! (fn [_ dlg] (protocols/handle-input dlg "\r"))
+                    dock/close-atom! (fn [_ _] nil)
+                    tui/tui-request-render (fn [_] nil)]
+        (handler {:type :ui-request :id "req-1" :kind :confirm
+                  :title "Proceed?" :message "run it"})
+        (t/is (= [{:type :respond :id "req-1" :confirmed true :cancelled false}]
+                 @sent)))
+      (testing "output records are not requests"
+        (reset! sent [])
+        (handler {:type :ui-request :id "out-1" :method :notify :message "hi"})
+        (t/is (= [] @sent))))))
+
+(deftest test-a-failed-client-dialog-answers-cancelled
+  (testing "a dialog mount failure still answers the waiting client, so the
+            request cannot hang after the listener swallowed the exception"
+    (let [sent (atom [])
+          cs {:client-conn {:send! (fn [command] (swap! sent conj command))}
+              :tui {}}]
+      (with-redefs [dock/mount! (fn [_ _] (throw (ex-info "mount failed" {})))
+                    dock/close-atom! (fn [_ _] nil)
+                    tui/tui-request-render (fn [_] nil)]
+        (t/is (nil? (interactive-dialogs/answer-client!
+                     cs {:type :ui-request :id "req-1" :kind :confirm
+                         :title "Proceed?"})))
+        (t/is (= [{:type :respond :id "req-1" :cancelled true :value nil}]
+                 @sent))))))

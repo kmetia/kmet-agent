@@ -1188,31 +1188,29 @@ a plain status line.
 #### UI requests (front-end plumbing)
 
 A front end answers host UI requests through the runtime's request/response
-pair (extension runtime UI port), not through the event stream (the in-process
-client carries the output records below separately): the runtime delivers
+pair (extension runtime UI port): the runtime delivers
 `{:type :ui-request :id ... :kind ...}` to the port's `:request` capability,
 and the front end either returns the answer in-process (blocking dialogs are
 allowed inside extension handlers) or forwards it to its client and answers
-later with `kmet.app.session.runtime/respond!`. Kinds without a dedicated
-surface auto-answer — `:select` → nil, `:confirm` → false,
+later with a `:respond` command. The in-process client is the first transport
+to carry both halves: the TUI's UI provider forwards dialog kinds through the
+attached client, the TUI event handler mounts the terminal dialog, and the
+answer resolves the session registry's pending request. Kinds without a
+dedicated surface auto-answer — `:select` → nil, `:confirm` → false,
 `:input`/`:editor`/`:custom` → nil — and `dispose!` resolves any request still
-pending with the request's default. No built-in capability routes through
-this yet: extensions mount their own components with `ui-custom`, and the
-protocol is what a front end uses for host dialogs (a future wire mode
-forwards the requests and answers asynchronously; such a port owns its own
-timeout policy and answers with the default when its deadline elapses).
+pending with the request's default. No built-in extension capability routes
+through this yet: extensions mount their own components with `ui-custom`. A
+remote mode owns its own timeout policy and answers with the default when its
+deadline elapses.
 
 ##### RPC mode
 
 The RPC front end (`kmet.app.modes.rpc`) binds `{:mode :rpc :has-ui true}` and
-bridges the methods the protocol can carry (pi: `rpc-extension-ui.md`):
+bridges the output methods the protocol can carry (pi: `rpc-extension-ui.md`).
+Dialogs are not on this row yet: the extension ABI carries no host-built
+dialogs, and the in-process client is the first transport with the
+request/respond pair (see *UI requests* above).
 
-- **dialogs** — `:select`/`:confirm`/`:input`/`:editor` requests become
-  `{:type :ui-request :id ... :method ...}` records; the client answers
-  with `{:type :respond :id ... :value/:confirmed/:cancelled ...}`. A valid
-  answer is silent (pi writes no `extension_ui_response` record). A request
-  carrying `:timeout` auto-resolves with its default when the deadline
-  elapses; `dispose!` does the same for anything still pending.
 - **output channels** — `ui-notify`, `ui-set-status`, `ui-set-title`,
   `ui-chat-info`, `ui-set-editor-text` and `ui-paste-to-editor` write
   fire-and-forget records. `ui-set-widget` forwards only string lines; a
@@ -1233,9 +1231,8 @@ are dispatchable over `prompt`: a single-line `/<name>` runs through the
 command registry with the RPC command-UI value, whose output capabilities
 write the records above. `/eval` is dispatchable the same way when the
 `:tool/eval` row is mounted; that row also mounts the eval tool. The transport
-serves commands serially, so a command handler that blocks on a dialog parks
-the reader until the answer (or the request's `:timeout`) — answer dialogs
-asynchronously, or give the request a timeout.
+serves commands serially, so a command handler that blocks delays the next
+line.
 
 ##### In-process TUI
 
@@ -1248,6 +1245,17 @@ receives them as EDN, in order with the event records and carrying the
 session's `:seq`; they are notifications, not replayable log entries, so an
 attach does not repeat them. `ui-set-widget` records only string lines, for
 the same reason RPC does.
+
+Dialog requests take the client's request/respond path: the TUI's `:request`
+capability sends a stamped `:ui-request` carrying `:kind` through the attached
+client, the TUI event handler mounts the same local dialog, and the answer
+returns as a `:respond` command (`:confirmed` for `:confirm`, `:value` for
+`:select`/`:input`/`:editor`, `:cancelled` when the dialog closed). With no
+client listener the provider mounts the dialog directly. The extension
+context/runtime functions themselves are the in-process host — they carry
+services and callables, not EDN — so a remote client never receives them; its
+extension commands run in the engine, and their output is the data records
+above.
 
 #### Tag aliases — named tag-level components
 

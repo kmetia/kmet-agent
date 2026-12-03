@@ -3,8 +3,7 @@
 `--mode rpc` runs kmet headless and long-lived: commands arrive as EDN maps
 on stdin, protocol records go out as EDN maps on stdout. It is the transport
 for editor plugins, test harnesses, and any program that wants streaming
-access to a session without a terminal — and the first front end to answer
-extension dialogs asynchronously.
+access to a session without a terminal.
 
 ```sh
 kmet --mode rpc                          # packaged binary
@@ -238,7 +237,7 @@ view, so a client can build a command palette without guessing.
 ## Extension UI
 
 The RPC port binds `{:mode :rpc :has-ui true}`: an extension's `ctx.mode` is
-`:rpc` and `ctx.has-ui` is true. Dialogs and output channels cross the wire as
+`:rpc` and `ctx.has-ui` is true. Output channels cross the wire as
 `:ui-request` records carrying their own `:id`. The record shape is shared with
 the in-process TUI (`kmet.app.ui-port/record-port`), which renders the call
 locally and publishes the same record on its client stream.
@@ -247,10 +246,12 @@ locally and publishes the same record on its client stream.
 
 kmet's extension ABI (`kmet.extension`) carries no host-built dialogs —
 `select`, `confirm`, `input` and `editor` are not capabilities a kmet extension
-can call — so no `:ui-request` of those kinds is produced, and `respond`
-resolves nothing. It is still accepted, silently, because the id is what
-correlates an answer (pi writes no response record for a valid one); a
-`respond` without a string `:id` fails as a response.
+can call — so the RPC row produces no `:ui-request` of those kinds, and
+`respond` resolves nothing there. It is still accepted, silently, because the
+id is what correlates an answer (pi writes no response record for a valid
+one); a `respond` without a string `:id` fails as a response. The in-process
+client's request path does carry dialogs (`kmet.ui.client/request!`), with the
+same `:respond` shape.
 
 The `:request`/`:response` pair that *is* live is the **server** row's
 approval route ([server mode](serve.md) has the handshake and the connection

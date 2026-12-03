@@ -6,15 +6,18 @@
    directly. Stable state (config, cwd, model, thinking, scoped models, run
    options, shell) uses the attached `:client` connection's EDN projection.
    Live state, session reads, resources, active-tool prompt data, submission,
-   events, branch summaries, settings and session moves are commands.
-   Extension context/runtime, set-system-prompt options and extension dialogs
-   stay local-only. A test engine or a composition without a registry falls
-   back to the local engine accessors.
+   events, branch summaries, settings, session moves, imports and prompt
+   rebuilds are commands. Extension UI dialogs use the client's
+   request/respond pair. The in-process extension host (its context and
+   runtime functions) stays local-only by design, because it is not EDN. A test
+   engine or a composition without a registry falls back to the local engine
+   accessors.
 
    The require guard (`kmet.ui.test-client-guard`) fails when a TUI namespace
    adds a direct engine require again."
   (:require [kmet.app.debug :as debug]
             [kmet.app.events :as events]
+            [kmet.app.protocol :as protocol]
             [kmet.app.session.lifecycle :as lifecycle]
             [kmet.app.session.runtime :as runtime]
             [kmet.app.session.submission :as submission]
@@ -70,6 +73,22 @@
   (reset-cache! engine :tui-session))
 
 (defn- client-conn [engine] (:tui-client engine))
+
+(def no-client
+  "The value `request!` answers when no attached client can answer a UI
+   request; the caller's local dialog surface answers instead."
+  ::no-client)
+
+(defn request!
+  "Ask the attached client to answer a UI request (a dialog) and block for its
+   answer. `no-client` when no client is attached or no listener can answer."
+  [engine request]
+  (if-let [conn (client-conn engine)]
+    (if-let [request! (:request! conn)]
+      (let [answer (request! request)]
+        (if (= answer protocol/no-listener) no-client answer))
+      no-client)
+    no-client))
 
 (defn- client-data
   "COMMAND's :data when the attached client succeeds; nil on failure or no
@@ -456,6 +475,16 @@
   (move-command! engine {:type :switch-session :path path}
                  #((:resume-session! engine) path)))
 
+(defn import-session!
+  "Copy PATH into the active session's directory and follow the imported
+   session. The engine owns the copy, the before-switch event and the switch;
+   the TUI keeps the confirmation and the local replay."
+  [engine path]
+  (if (client-conn engine)
+    (move-command! engine {:type :import-session :path path}
+                   #(lifecycle/import! engine path))
+    (lifecycle/import! engine path)))
+
 (defn branch-session!
   "Branch the live session to OPTS' leaf and follow the branch."
   [engine opts]
@@ -484,12 +513,16 @@
   (mutate! engine {:type :set-entry-label :entry-id entry-id :label label}
            #(session-tree/set-label! (runtime/session engine) entry-id label)))
 
-(defn set-system-prompt!
-  "Local-only: OPTS carries the prompt builder's resources service and tool
-   records, which are not EDN. The agent-side rebuild is a future command."
-  [engine prompt opts]
-  (runtime/set-system-prompt! engine prompt opts)
-  nil)
+(defn rebuild-system-prompt!
+  "Rebuild the live system prompt from EDN OPTS; the engine adds its resources
+   service and active tool records. Returns the prompt."
+  [engine opts]
+  (if-let [conn (client-conn engine)]
+    (let [response ((:send! conn) (assoc opts :type :rebuild-system-prompt))]
+      (if (:success response)
+        (get-in response [:data :value])
+        (command-failure response)))
+    (lifecycle/rebuild-system-prompt! engine opts)))
 
 (defn set-thinking-level! [engine level]
   (set-cmd! engine :set-thinking-level! level))

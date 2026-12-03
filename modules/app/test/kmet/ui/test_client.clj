@@ -26,6 +26,9 @@
               :get-system-prompt {:type :response :command :get-system-prompt
                                   :success true
                                   :data {:system-prompt "prompt"}}
+              :rebuild-system-prompt {:type :response :command :rebuild-system-prompt
+                                      :success true
+                                      :data {:value "rebuilt"}}
               :get-active-tools {:type :response :command :get-active-tools
                                  :success true
                                  :data [{:name "read"}]}
@@ -198,3 +201,23 @@
                 :tui-state (atom nil)}]
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"client command failed"
                           (ui-client/set-thinking-level! engine :low)))))
+
+(deftest test-ui-requests-use-the-client
+  (let [seen (atom nil)
+        engine {:tui-client {:request! (fn [request]
+                                         (reset! seen request)
+                                         "Yes")}}]
+    (is (= "Yes" (ui-client/request! engine {:kind :confirm :title "Proceed?"})))
+    (is (= {:kind :confirm :title "Proceed?"} @seen))
+    (is (= ui-client/no-client
+           (ui-client/request! {} {:kind :confirm}))
+        "no client means the caller's local surface answers")
+    (is (= ui-client/no-client
+           (ui-client/request! {:tui-client {}} {:kind :confirm}))
+        "a connection without a request method falls back too")))
+
+(deftest test-system-prompt-rebuilds-use-the-client
+  (let [commands (atom [])
+        engine (client-engine (atom {}) commands)]
+    (is (= "rebuilt" (ui-client/rebuild-system-prompt! engine {:cwd "/p"})))
+    (is (= [{:type :rebuild-system-prompt :cwd "/p"}] @commands))))

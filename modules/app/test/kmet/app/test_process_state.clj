@@ -107,8 +107,10 @@
 
    "modules/app/src/kmet/ui/tui/interactive.clj"
    {'live-mode
-    "The running terminal mode. One interactive TUI per process because the terminal is: a server's headless profiles never load this tree."
-    'pending-answers
+    "The running terminal mode. One interactive TUI per process because the terminal is: a server's headless profiles never load this tree."}
+
+   "modules/app/src/kmet/ui/tui/interactive/dialogs.clj"
+   {'pending-answers
     "The dialogs the one terminal is waiting on. Teardown denies them, so a tool call never waits on a dialog nobody can answer."}})
 
 (defn- source-files

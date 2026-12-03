@@ -40,6 +40,7 @@
             [kmet.ui.tui.suspend :refer [handle-suspend]]
             [kmet.ui.tui.tool-execution :as tool-execution]
             [kmet.ui.tui.interactive.builtins :as builtins]
+            [kmet.ui.tui.interactive.dialogs :as interactive-dialogs]
             [kmet.ui.tui.interactive.resources :as resources]
             [kmet.ui.tui.interactive.session-admin :as session-admin]
             [kmet.ui.tui.interactive.state :as state]
@@ -598,6 +599,10 @@
 
       (:model-select :thinking-level-select)
       (on-model-change deps evt)
+
+      :ui-request
+      (when-let [cs @(:cs-ref deps)]
+        (interactive-dialogs/answer-client! cs evt))
 
       :error
       ;; a terminal error (the loop reports it once, before the settle); the

@@ -46,7 +46,7 @@
      "kmet.app.tools.mutation/tails"
      "kmet.app.tools.script/bridge-queue"
      "kmet.ui.tui.interactive/live-mode"
-     "kmet.ui.tui.interactive/pending-answers"}
+     "kmet.ui.tui.interactive.dialogs/pending-answers"}
    :dynamic
    #{"kmet.app.extensions.core/*agent-context*"
      "kmet.app.libs.clj-edit/*match-clean*"

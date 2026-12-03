@@ -659,25 +659,18 @@
               ;; pi: _rebuildSystemPrompt with new sources — the prompt is
               ;; built over the CURRENTLY active tool set (pi:
               ;; getActiveToolNames), so a pre-reload set-active-tools
-              ;; restriction survives the reload. The resources service reads
-              ;; settings live, so the selection is current without an apply.
-              active-tools (runtime/active-tools (:engine cs))
+              ;; restriction survives the reload. The engine adds the
+              ;; resources service and the active tool records to these EDN
+              ;; options, so a remote client can ask for the same rebuild.
               system-prompt-opts {:custom-prompt (cfg/get-custom-prompt config)
                                   :append-prompt (cfg/get-append-system-prompt config)
-                                  ;; the resources service reads settings live: a
-                                  ;; reloaded selection filters the prompt's
-                                  ;; skills and the template lookup
-                                  :resources (runtime/resources (:engine cs))
                                   ;; the cwd line follows the runtime cwd (a session
                                   ;; from another project may be active); context
                                   ;; files and everything else project-scoped stay
                                   ;; with the launch dir
                                   :cwd (state/runtime-cwd cs)
                                   :context-files (context/load-project-context-files
-                                                  (cfg/get-agent-dir) (str (fs/cwd)))
-                                  :tools active-tools}
-              system-prompt (apply skills/build-system-prompt
-                                   (mapcat identity system-prompt-opts))]
+                                                  (cfg/get-agent-dir) (str (fs/cwd)))}]
           ;; the runtime reads the config for session dirs and new sessions
           (runtime/set-config! (:engine cs) config)
           (theme-ctrl/set-config! (:theme-controller cs) config)
@@ -695,7 +688,7 @@
               (expandable-text/expandable-text-set-expanded! hdr (= :expanded mode)))
             (when-let [lr (:loaded-resources-comp cs)]
               (loaded-resources/loaded-resources-set-expanded! lr (= :expanded mode))))
-          (runtime/set-system-prompt! (:engine cs) system-prompt system-prompt-opts)
+          (runtime/rebuild-system-prompt! (:engine cs) system-prompt-opts)
           (loaded-resources/loaded-resources-set-sections!
            (:loaded-resources-comp cs) (resources/build-loaded-resource-sections))
           ;; pi: settingsManager.reload() — re-seed the live image settings

@@ -88,7 +88,8 @@
    :cycle-model! :set-thinking-level!
    :cycle-thinking-level! :set-scoped-models! :set-auto-compaction!
    :set-compactor! :set-steering-mode! :set-follow-up-mode!
-   :set-block-images! :set-system-prompt! :set-config! :set-run-options!
+   :set-block-images! :set-system-prompt! :rebuild-system-prompt!
+   :set-config! :set-run-options!
    :set-http-idle-timeout-ms! :set-http-total-timeout-ms! :clear-queues!
    :refresh-loop-stages! :apply-run-tools! :refresh-resources!
    :add-context-message! :add-bash-result! :branch-summary!
@@ -97,13 +98,14 @@
 
 (def session-ops
   "The session-lifecycle ops a handle answers by name: the moves a front end's
-   /new, /session, fork, clone and branch commands need, plus the session's name
-   and HTML export. `:resume-session!` loads a stored session and switches to
+   /new, /session, import, fork, clone and branch commands need, plus the
+   session's name and HTML export. `:resume-session!` loads a stored session and switches to
    it, as opposed to the registry's `:resume!`, which creates a new agent for
    one. Same call shape as `setting-ops` (`(op handle & args)`); each moves the
    session of the agent it was called with, and none installs it into the
    process's extension slot."
-  [:new-session! :resume-session! :switch-session! :fork! :branch-session! :clone!
+  [:new-session! :resume-session! :switch-session! :import-session!
+   :fork! :branch-session! :clone!
    :set-session-name! :export-html!])
 
 (def run-ops

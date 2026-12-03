@@ -22,12 +22,12 @@
             [kmet.ui.tui.theme-controller :as theme-ctrl]
             [kmet.ui.tui.bash-execution :as bash-execution]
             [kmet.ui.tui.chat-history :as chat-history]
-            [kmet.ui.tui.dialogs :as dialogs]
             [kmet.ui.tui.dock :as dock]
             [kmet.ui.tui.session-selector :refer [show-session-selector]]
             [kmet.host.process :as process]
             [kmet.app.libs.text :as text]
             [kmet.reakt.core :as reakt]
+            [kmet.ui.tui.interactive.dialogs :as interactive-dialogs]
             [kmet.ui.tui.interactive.layout :as layout]
             [kmet.ui.tui.interactive.session-admin :as session-admin]
             [kmet.ui.tui.interactive.state :as state]))
@@ -132,116 +132,21 @@
 ;; the running TUI's CoreState, or nil outside a run
 (defonce ^:private live-mode (atom nil))
 
-;; promises callers are parked on while their dialog waits; teardown denies
-;; them, so a stopped TUI never leaves a tool call waiting on a dialog that can
-;; never be answered
-(defonce ^:private pending-answers (atom #{}))
-
-(defn- abandon-on-cancel!
-  "Arm the watcher that answers an open dialog with OPTS' `:abandon` answer
-   once its `:signal` — the run's cancel flag — is set: a question about a run
-   that is gone can never be answered, so it must not park its caller. The poll
-   is a timer thunk, which runs on the loop thread, because closing the dialog
-   disposes a component. Returns the timer id for the caller to cancel when the
-   dialog closes first, nil when the dialog names no run."
-  [{:keys [signal abandon]} answer!]
-  (when (and signal abandon)
-    (timers/every! 100 (fn [] (when @signal (answer! abandon))))))
-
-(defn- wait-for-dialog!
-  "Mount the dialog MAKE builds — given ANSWER!, which closes the dialog and
-   delivers its value — on CS's dock, and block until one of its callbacks
-   answers. Returns that value, or nil when the mode tears down first (the
-   promise joins `pending-answers` before the mount, and run's teardown denies
-   every one of them). OPTS may carry the run's `:signal` and the `:abandon`
-   answer it implies — see abandon-on-cancel!."
-  [cs make opts]
-  (let [dlg-atom (atom nil)
-        result (promise)
-        close! (fn [] (dock/close-atom! cs dlg-atom))
-        answer! (fn [value]
-                  (close!)
-                  (deliver result value))
-        dlg (make answer!)
-        ;; armed only once the dialog is on the dock (below): the poll closes
-        ;; it, and a close racing the mount could dispose a panel the stack
-        ;; publishes afterwards. The `finally` disarms it, so a mount that
-        ;; throws cannot leave the poll answering a dialog nobody will show.
-        watcher (atom nil)]
-    (reset! dlg-atom dlg)
-    (swap! pending-answers conj result)
-    (try
-      (dock/mount! cs dlg)
-      (tui/tui-request-render (:tui cs))
-      (reset! watcher (abandon-on-cancel! opts answer!))
-      (deref result)
-      (finally
-        (some-> @watcher timers/cancel!)
-        (swap! pending-answers disj result)))))
-
-(defn- choose!
-  "Mount a selector over OPTIONS on CS's dock and return the chosen label, nil
-   when it is cancelled or the mode tears down first. Blocks. OPTS as in
-   wait-for-dialog!."
-  ([cs title options] (choose! cs title options nil))
-  ([cs title options opts]
-   (wait-for-dialog!
-    cs (fn [answer!]
-         (dialogs/make-selector-dialog title options
-                                       answer! #(answer! nil)
-                                       (th/get-current-theme)))
-    opts)))
-
-(defn- type-in!
-  "Mount a one-line input dialog on CS's dock and return the submitted text,
-   nil when it is cancelled or the mode tears down first. Blocks."
-  [cs title prefill]
-  (wait-for-dialog!
-   cs (fn [answer!]
-        (dialogs/make-input-dialog title answer! #(answer! nil)
-                                   (th/get-current-theme) prefill))
-   nil))
-
-(defn- selected-value
-  "The value CHOSEN names among OPTIONS: a map option's `:value`, a plain
-   option itself. nil when nothing was chosen."
-  [options chosen]
-  (when chosen
-    (if (every? map? options)
-      (:value (some #(when (= chosen (str (:label %))) %) options))
-      chosen)))
-
-(defn- dialog-title
-  "TITLE and MESSAGE as the selector's one title block (a newline keeps the
-   dialog's chrome one line high)."
-  [request]
-  (let [title (or (:title request) "Confirm")
-        message (str (:message request))]
-    (if (str/blank? message) title (str title "\n" message))))
-
 (defn request!
   "Answer a UI request through the live TUI — the `:ui` provider's `:request!`.
-   `:confirm`, `:select` and `:input` mount the dialog and block until it is
-   answered; every other kind takes the ABI's default answer, because no other
-   kind has a terminal answer yet. Outside a run every kind degrades the same
-   way (`kmet.app.extensions.core/ui-request-default`).
-
-   Blocks the caller until the dialog is answered, so it must not run on the
-   TUI's own threads: the permission gate calls it from the agent's run thread,
-   and a future front-end surface that answers extension requests from a render
-   or input thread must use the ABI's asynchronous `request-pending`/`respond!`
-   pair instead."
+   Dialog kinds (confirm/select/input/editor) travel the attached client as a
+   `:ui-request` record and block until the TUI's event handler answers with
+   `:respond`; a composition without a client listener answers locally. Every
+   other kind takes the ABI's default answer. Blocks the caller, so it must not
+   run on the TUI's own render or input thread."
   [_ctx request]
   (let [default (extensions/ui-request-default (:kind request))]
     (if-let [cs @live-mode]
-      (case (:kind request)
-        :confirm (= "Yes" (choose! cs (dialog-title request) ["Yes" "No"]))
-        :select (let [options (vec (:options request))]
-                  (selected-value options
-                                  (choose! cs (dialog-title request)
-                                           (mapv #(str (if (map? %) (:label %) %))
-                                                 options))))
-        :input (type-in! cs (dialog-title request) (or (:prefill request) (:value request)))
+      (if (#{:confirm :select :input :editor} (:kind request))
+        (let [answer (runtime/request! (:engine cs) request)]
+          (if (= answer runtime/no-client)
+            (interactive-dialogs/answer-local! cs request)
+            answer))
         default)
       default)))
 
@@ -340,9 +245,9 @@
       (tui/tui-add-input-listener tui listener)
       (try
         (ask-answer
-         (choose! cs (ask-title ctx request) ask-choices
-                  {:signal (:signal request)
-                   :abandon permissions/cancelled-answer}))
+         (interactive-dialogs/choose! cs (ask-title ctx request) ask-choices
+                                      {:signal (:signal request)
+                                       :abandon permissions/cancelled-answer}))
         (finally (tui/tui-remove-input-listener tui listener))))
     {:decision :deny :reason "no terminal is running — nobody can ask"}))
 
@@ -486,8 +391,7 @@
          (reset! live-mode nil)
         ;; an approval or dialog that is still up can never be answered once the
         ;; terminal is gone: deny it rather than park its caller forever
-         (doseq [p @pending-answers]
-           (deliver p nil))
+         (interactive-dialogs/deny-pending!)
         ;; A stopped mode must be fully released: the tree, the runtime
         ;; sinks, the theme callback/watcher and the reakt queue
         ;; (teardown-mode! — findings 2 and 10), then the extension UI

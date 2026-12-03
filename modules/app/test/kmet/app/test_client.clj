@@ -24,6 +24,7 @@
                                                 :seq 5}])})
         subscribers (atom {})
         next-id (atom 0)
+        last-request (atom nil)
         emit! (fn [session record]
                 (doseq [[_ subscriber] (get @subscribers session)]
                   ((:send! subscriber) record)))]
@@ -108,6 +109,7 @@
      :set-scoped-models! (fn [_id models] models)
      :set-run-options! (fn [_id options] options)
      :set-session-name! (fn [_id name] name)
+     :rebuild-system-prompt! (fn [_id opts] (str "prompt:" (:cwd opts)))
      :rekey! (fn [old-id session]
                (swap! sessions (fn [m] (-> m (dissoc old-id) (assoc (:id session) session))))
                (:id session))
@@ -135,8 +137,21 @@
                           (swap! sessions assoc id session)
                           {:session session}))
      :switch-session! (fn [_id path] {:cancelled false :path path})
+     :import-session! (fn [_id path]
+                        (let [id (str "imported-" (swap! next-id inc))
+                              session (fake-session id (str id ".ednl") "/tmp/imported")]
+                          (swap! sessions assoc id session)
+                          {:session session :source path :path (:file session)}))
      :request-compaction! (fn [_id _instructions _opts] :scheduled)
      :tree (fn [_id] [{:id "root" :children []}])
+     :last-request last-request
+     :request! (fn [_id request]
+                 (reset! last-request request)
+                 (doto (promise)
+                   (deliver (case (:kind request)
+                              :confirm {:confirmed false}
+                              :select {:value "picked"}
+                              {:cancelled true}))))
      :respond! (fn [_record] true)
      :ui! (fn [id record]
             (let [record (assoc record :type :ui-request :id "ui-1" :session id :seq 7)]
@@ -344,3 +359,39 @@
                                 :custom-instructions nil
                                 :replace-instructions? false})
                    [:data :value])))))
+
+(deftest test-import-and-system-prompt-rebuild-are-commands
+  (let [registry (fake-registry)
+        c ((:connect! (client/service registry)))]
+    ((:send! c) {:type :create-session :id "c1" :dir "dir" :cwd "/tmp/project"})
+    (is (= "prompt:/tmp/project"
+           (get-in ((:send! c) {:type :rebuild-system-prompt :id "r1"
+                                :cwd "/tmp/project"
+                                :context-files [{:path "AGENTS.md" :content "x"}]})
+                   [:data :value]))
+        "the engine rebuilds the prompt from EDN options")
+    (let [old-id ((:session c))
+          imported ((:send! c) {:type :import-session :id "i1"
+                                :path "/tmp/foreign.ednl"})]
+      (is (= :import-session (:command imported)))
+      (is (= imported (edn/read-string (pr-str imported)))
+          "an import response round-trips as EDN")
+      (is (= "/tmp/foreign.ednl" (get-in imported [:data :value :source]))
+          "the answer names the source")
+      (is (string? (get-in imported [:data :value :path])))
+      (is (not= old-id ((:session c))) "the client follows the imported session"))))
+
+(deftest test-ui-requests-travel-the-client
+  (let [registry (fake-registry)
+        c ((:connect! (client/service registry)))]
+    ((:send! c) {:type :create-session :id "c1" :dir "dir" :cwd "/tmp/project"})
+    ((:subscribe! c) "bench-ui" (fn [_] nil))
+    (is (= "picked" ((:request! c) {:kind :select :title "Pick"
+                                    :options ["a" "b"]})))
+    (is (= {:kind :select :title "Pick" :options ["a" "b"]}
+           @(:last-request registry))
+        "the request reaches the session registry as EDN")
+    (is (false? ((:request! c) {:kind :confirm :title "Sure?"}))
+        "a confirm answer is a boolean")
+    (is (nil? ((:request! c) {:kind :input :title "Name?"}))
+        "a cancelled request answers nil")))

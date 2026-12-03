@@ -177,7 +177,7 @@ kmet/ui/
 │                         subscribes to its records. Stable state uses the
 │                         client's `get-state` view; live state, session
 │                         reads and mutations are commands. The in-process
-│                         extension host and `/import` stay local-only
+│                         extension host stays local-only
 ├── shared.clj          — the helpers the front ends share
 └── tui/
     ├── interactive/    — the interactive cluster: layout, turn, session admin,
@@ -293,8 +293,8 @@ schema-validated at load).
 | `:sessions` | the log over the backend, plus the id index | `kmet.app.sessions/plugin` |
 | `:projections` | derived state over the log: inbox, boundaries, token meter | `kmet.app.projections/plugin` |
 | `:agents` | live handles, the factory seam, the send/control surface | `kmet.app.agents/plugin` |
-| `:client` | in-process EDN client: create/load/attach/detach, prompt/steer/follow-up/abort, state and entries, tools/resources/commands, model/thinking/run-option settings, reload ops, session moves, approvals and extension UI records | `kmet.app.client/plugin` |
-| `:sessionRegistry` | session-keyed runtime: create/load/list, attach/detach, lazy agent creation, `:seq` replay, per-session approvals and idle reaping | `kmet.app.session.registry/plugin` |
+| `:client` | in-process EDN client: create/load/attach/detach, prompt/steer/follow-up/abort, state and entries, tools/resources/commands, model/thinking/run-option settings, prompt rebuilds, reload ops, session moves and imports, approvals, extension UI records and dialog request/respond | `kmet.app.client/plugin` |
+| `:sessionRegistry` | session-keyed runtime: create/load/list, attach/detach, lazy agent creation, `:seq` replay, per-session approvals and extension UI request/respond, idle reaping | `kmet.app.session.registry/plugin` |
 | `:agentLoop` | the driver; registers the `:agents` factory | `kmet.app.loop.driver/plugin` |
 | `:retry-policy` `:loop-guard` | the loop's stages | `kmet.app.loop.stages/{retry-policy-row,loop-guard-row}` |
 | `:compactor/llm` `:compactor/vcc` | the two builtin compaction strategies (`{:prepare :summarize :supports-custom-instructions?}`); the LLM one summarizes with the model, the VCC one deterministically | `kmet.app.compaction.{llm,vcc}/plugin` |
@@ -362,8 +362,8 @@ of silently losing a message. [`serve.md`](serve.md) is the connection rules;
 [`rpc.md`](rpc.md) is the command table the rpc and server modes share.
 
 The **session-keyed runtime** (`kmet.app.session.registry`, `:sessionRegistry`)
-is the next seam: a session owns its live agent, its `:seq` event stream and its
-approval questions. A session move that lands on an already-registered id
+is the next seam: a session owns its live agent, its `:seq` event stream, its
+approval questions and its extension UI requests. A session move that lands on an already-registered id
 merges into that entry and disposes its previous agent, so one session keeps
 at most one live agent. Creating or loading a session does not create an agent;
 the first send, submit or steer does, and `attach` only subscribes and replays.
@@ -378,14 +378,15 @@ and the settings commands. Stable fields are cached on the engine handle and
 invalidated by the records that can change them (`:model-select`,
 `:thinking-level-select`, `:session-start`, `:stream-gap`) or by the mutation
 that changes them, so a frame's repeated reads cost one request per change.
-Session moves (new, fork, clone, resume/switch and branch) and the session reads
-that replay them are protocol commands; `/import` still copies the file and
-switches locally, and extension context/runtime and the service-bearing
-options of `set-system-prompt!` remain local-only until the protocol carries
-their projections. Live state, prompt submission, event
-emission, extension-command execution, context/bash appends, resource
-refresh/selection, active-tool prompt data, session reads and entry labels are
-protocol commands.
+Session moves (new, fork, clone, resume/switch and branch), imports and the
+system-prompt rebuild are protocol commands; the session reads that replay a
+move are commands too. Extension dialogs use the client's `:ui-request`/
+`:respond` pair. The in-process extension host (its context and runtime
+functions) stays local-only by design: it is not EDN, and a remote client's
+extension commands run in the engine with data records as their output. Live
+state, prompt submission, event emission, extension-command execution,
+context/bash appends, resource refresh/selection, active-tool prompt data,
+session reads and entry labels are protocol commands.
 
 ## The event bus
 

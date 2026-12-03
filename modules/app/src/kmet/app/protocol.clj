@@ -43,7 +43,8 @@
     :get-commands :get-tools
     :get-resources :set-resource :set-active-tools :add-context-message
     :add-bash-result
-    :respond :set-model :switch-model :cycle-model :set-thinking-level
+    :respond :rebuild-system-prompt :import-session
+    :set-model :switch-model :cycle-model :set-thinking-level
     :cycle-thinking-level :set-config :set-scoped-models :set-run-options
     :set-auto-compact :set-compactor :set-steering-mode :set-follow-up-mode
     :set-block-images :set-http-idle-timeout :set-http-total-timeout
@@ -52,6 +53,11 @@
     :clear-queues :queue-compaction-message :abort-compaction
     :clear-compaction-queue :set-session-name :new-session :fork
     :clone :switch-session :branch-session :compact :get-tree})
+
+(def no-listener
+  "The answer a transport's `:request!` gives when no attached client can
+   answer a UI request. A caller with a local dialog surface falls back to it."
+  ::no-listener)
 
 (defn success
   "A success response carrying DATA as its `:data` payload; nil DATA omits the
