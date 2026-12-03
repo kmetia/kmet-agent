@@ -9,7 +9,8 @@
             [kmet.app.registries :as registries]
             [kmet.app.registry :as registry]
             [kmet.app.resources :as resources]
-            [kmet.srce.core :as srce]))
+            [kmet.srce.core :as srce]
+            [kmet.test-utils :as tu]))
 
 (defn- handle
   "A registry handle with SPECS — `[name owner]` pairs — registered under
@@ -173,7 +174,7 @@
     (with-settings {:resources {:skills ["-a"]}}
       {:resources {:skills ["a"]}}
       (fn [_ _]
-        (is (= #{"b" "c"} (enabled s :skill))
+        (is (= #{"b" "c"} (tu/with-captured-err (enabled s :skill)))
             "a project plain name invalidates the whole type list")))))
 
 (deftest project-applies-over-global-not-defaults
@@ -241,7 +242,7 @@
   (let [s (service [])]
     (with-settings nil {:resources {:tools ["ghost"]}}
       (fn [_ _]
-        (is (empty? ((:unavailable s) :tool :project))
+        (is (empty? (tu/with-captured-err ((:unavailable s) :tool :project)))
             "a plain project entry invalidates the whole list")))))
 
 (deftest unavailable-reader-checks-its-arguments
