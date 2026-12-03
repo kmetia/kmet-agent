@@ -4,7 +4,9 @@ An extension customises kmet with slash commands, tools, event handlers,
 hooks, CLI flags, custom message/entry renderers, UI contributions, and more.
 It is an ordinary Clojure namespace with an explicit contract: it depends on
 `kmet.extension` — plus the kernel's public `kmet.srce.core` when it names its
-plugin var — and is loaded, reloaded and unloaded while kmet runs.
+plugin var — and is loaded, reloaded and unloaded while kmet runs. Access is
+trusted: every loaded `kmet.*` namespace is reachable by reference (see
+[Trusted access](#trusted-access)).
 
 This guide covers authoring, packaging and testing an extension. The
 [contract reference](../modules/app/src/kmet/extension.md) owns the API
@@ -64,6 +66,23 @@ permission policy, which still judges the arguments a hook settled on. The
 contract reference's [Hooks](../modules/app/src/kmet/extension.md#hooks) has
 the details, and `extensions/clojure/` and `extensions/tree-sitter/` are the
 in-repo consumers.
+
+## Trusted access
+
+Extensions are trusted code. Every loaded `kmet.*` namespace is reachable by
+reference on both loader backends — `kmet.app.*` internals and `kmet.loader.*`
+included — so vars, protocols, records and atoms keep their identity. There is
+no allow-list or deny-list. The documented shared layers (`kmet.tui.*`,
+`kmet.app.libs.*`, `kmet.host.*`, `kmet.net.*`, `kmet.mcp.*`, `kmet.reakt.*`,
+`kmet.hikap.*`, `kmet.srce.core`) and the bundled libraries are loaded from
+the extension's own ns forms before its context is built, then shared by
+reference. A `kmet.*` namespace that is not loaded on the host fails like any
+other missing namespace; declare external libraries in the extension's
+`deps.edn`. Unload releases the extension's own namespaces and jars, never
+host vars it shared.
+
+The contract reference owns the full policy:
+[§ Allowed namespaces and isolation](../modules/app/src/kmet/extension.md#allowed-namespaces-and-isolation).
 
 ## Rows an extension mounts
 
@@ -304,14 +323,15 @@ Internal dependencies are declared in each file's `ns` form:
             nil)})
 ```
 
-Requires that don't resolve to a file under the extension root (kmet core
-namespaces, built-ins, declared libraries) are left to the normal classpath.
+Requires that don't resolve to a file under the extension root are left
+to the loader: declared libraries and built-ins follow the deps/classpath
+path, and loaded `kmet.*` namespaces are shared by reference from the host.
 
 An extension's **own** namespaces always resolve internally — regardless of
 their prefix. A manifest-dir extension named `tree-sitter` may therefore
 have its entry require `kmet.extensions.tree-sitter.tools`: the loader
 probes the ns path under the extension root and resolves those requires
-before the shared-namespace allowlist is consulted.
+before host sharing or a classpath lookup.
 The extension name defaults to the directory name (`:name` in the manifest
 overrides it).
 
@@ -455,14 +475,16 @@ in the contract reference's
   extension needing it declares a Maven dep, served by Jolt's native
   loader (its Maven copy uses `definline`, which SCI rejects).
 - Single-file extensions (plain `.clj` files, no directory) cannot carry a
-  `deps.edn` — they can use the fixed set and the shared libraries, and
-  nothing else.
+  `deps.edn` — they can use the bundled set, the documented shared layers and
+  every loaded host namespace, but no external library.
 
 ## Outbound HTTP (`kmet.net.http`)
 
 All outbound HTTP from an extension goes through `kmet.net.http` — the
-single proxy-aware boundary shared by reference with the host. Requiring
-`babashka.http-client` directly fails the load with an actionable error.
+single proxy-aware boundary shared by reference with the host. It is the
+portable choice: `babashka.http-client` is not part of the portable shared
+surface, so a direct use resolves to the host's copy where present and
+otherwise needs its own `deps.edn` entry.
 
 ```clojure
 (ns my-ext.main
@@ -489,7 +511,7 @@ Under the SCI host contexts (bb and the JVM, and a `:sci`-only extension on
 Jolt) extension code runs without `future`/`pmap`/`pcalls` — SCI is a pure
 interpreter with no bundled `Executor`, while `babashka` injects `future`
 only at the host level (`sci/init {:namespaces {'clojure.core {'future …}}}`).
-`kmet` deliberately does **not** forward it; use the whitelisted helper
+`kmet` deliberately does **not** forward it; use the shared helper
 `kmet.host.concurrent/spawn` (the same daemon-`Thread` helper the shipped
 adapters already copied):
 
@@ -556,10 +578,10 @@ component nothing references is reclaimed by the render loop's sweep even
 when a drop site forgets `dispose`. That backstop is not a contract —
 `ui-set-widget` replacement, dialog close and `/reload` dispose
 deterministically, and anything GC cannot release (timers, subprocesses,
-listeners, `with-let` cleanups) still requires `dispose`. A `kmet.tui.*` require that
-is not part of the shared set (or a `kmet.app.*` / `kmet.srce.*` (except
-`kmet.srce.core`) / `kmet.loader*` require) fails the load with an explicit
-error — the loader is host machinery, never part of the shared set.
+listeners, `with-let` cleanups) still requires `dispose`. Access is trusted:
+a loaded `kmet.tui.*`, `kmet.app.*`, `kmet.srce.*` or `kmet.loader.*`
+namespace resolves by reference; a name that is not loaded on the host fails
+like any other missing namespace.
 
 Transient notifications use `ui-notify`: `(ext/ui-notify api "Done" :info)`
 flashes a message in the TUI, and an optional opts map —

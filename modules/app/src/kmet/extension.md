@@ -93,37 +93,36 @@ Every extension runs in its own isolated context, forked from one shared base:
 - Rebinding the *root* of a shared var (`alter-var-root`, `alter-meta!`) is
   not isolated across extensions — don't monkey-patch the shared layers.
 
-What an extension may require is a fixed, enforced list:
+Access is **trusted**: installing an extension is trusting it. Every
+loaded `kmet.*` namespace is reachable by reference — `kmet.app.*` internals,
+`kmet.ui.*`, `kmet.loader.*` and the extension host included. There is no
+allow-list, no deny-list and no empty "share list": a `kmet.*` require
+resolves through the host's dynamic delegate, so vars, protocols, records and
+atoms keep their identity. The policy is the same on the SCI and Jolt backends
+(the engine only finds loaded host namespaces; it never re-evaluates an app
+namespace).
 
-- `kmet.extension` — the whole contract surface (every wrapper below).
-- `kmet.srce.core` — the kernel's public plugin/ctx/service surface, so an
-  extension can define plugins, provide services and use the ctx tree directly.
-  Only this one namespace is shared; the `kmet.srce.*` sub-namespaces stay
-  host machinery.
-- The shared layers `kmet.tui.*`, `kmet.app.libs.*`, `kmet.host.*`, `kmet.net.*`,
-  `kmet.mcp.*` and the `kmet.reakt.*` / `kmet.hikap.*` framework modules,
-  shared by reference with the host (there is nothing to reimplement; the
-  authoring guide's § Building UI covers the component library).
-  `kmet.app.libs.*` is app-owned but self-contained: it may require only
-  `kmet.host.*`, `kmet.net.*` and its own subtree.
-- The shared renderer namespaces `kmet.ui.tui.tool-renderers`,
-  `kmet.ui.tui.key-hint` and `kmet.app.keybindings`.
-- `clojure.*` and `babashka.*` builtins, and the fixed bundled set below.
-- The host FFI namespace: `babashka.ffi` on babashka and the JVM, `jolt.ffi`
-  on Jolt (see § Bundled extension libraries for the host-conditional
-  require).
+The documented shared layers — `kmet.extension`, `kmet.srce.core`, the
+`kmet.tui.*` components and renderer namespaces, `kmet.app.libs.*`,
+`kmet.host.*`, `kmet.net.*`, `kmet.mcp.*` and the `kmet.reakt.*` /
+`kmet.hikap.*` frameworks — are loaded from the extension's own ns forms
+before its context is built, then shared by reference. They are not an access
+gate: any other loaded `kmet.*` namespace resolves on demand, and an unloaded
+one fails like any other missing namespace.
 
-Any other kmet namespace — internals such as the rest of `kmet.app.*`,
-`kmet.srce.*` (except `kmet.srce.core`),
-and the loader `kmet.loader*` (host machinery) — fails the load with an
-explicit error.
+The bundled third-party set (`rewrite-clj`, `edamame`, `clojure.tools.reader`,
+`clojure.spec`, `cljfmt`, `parinferish`), `clojure.*` and `babashka.*`
+builtins, and the host FFI are shared the same way. External libraries are
+served per extension from its `deps.edn`; unloaded names there fail with a
+load error.
 
 Two capabilities are routed rather than free, because they cross the host
-boundary: outbound HTTP goes through `kmet.net.http` (requiring
-`babashka.http-client` fails the load), and background work through
-`kmet.host.concurrent/spawn` (the SCI host contexts have no
-`future`/`pmap`/`pcalls`). Both are covered — options, examples and
-rationale — in the authoring guide
+boundary: outbound HTTP goes through `kmet.net.http` (the proxy-aware,
+portable boundary; `babashka.http-client` is not part of the portable shared
+surface and would need a `deps.edn` entry where the host lacks it), and
+background work through `kmet.host.concurrent/spawn`
+(the SCI host contexts have no `future`/`pmap`/`pcalls`). Both are covered —
+options, examples and rationale — in the authoring guide
 ([`docs/extensions.md`](../../../../docs/extensions.md)).
 
 ### Bundled extension libraries (fixed set)
@@ -132,7 +131,7 @@ kmet ships a fixed set of libraries in **both** artifacts and shares them by
 reference with every extension context and `codemode` script: bb's bundled
 ports serve the names on babashka, and `jolt dist` AOT-compiles kmet's pinned
 Maven deps into the Jolt binary. On both hosts the library is loaded once
-(extensions through `host-requires!`, scripts on the first `codemode` call),
+(extensions through the preload of their own ns forms, scripts on the first `codemode` call),
 so sharing costs nothing per user and keeps `identical?`/protocol identity.
 Requiring a set member needs **no `deps.edn`** and no host-conditional code.
 The set is enumerated in `kmet.app.extensions.libs`:

@@ -47,8 +47,9 @@ libraries are pinned below it. A leaf that both the app's business code and the
 components read therefore lives in `host` (or `net` when it is a wire/auth
 boundary), never in either of them. The exception is `kmet.app.libs.*`:
 app-domain helpers that extensions also need. It stays app-ranked for the guard,
-may require only `kmet.host.*` and `kmet.net.*` and its own subtree, and is the
-one app prefix the extension context shares (`extension.md` § allowed
+may require only `kmet.host.*` and `kmet.net.*` and its own subtree. The
+extension's own ns forms load it on demand (all loaded `kmet.*`
+namespaces are reachable by reference; see `extension.md` § allowed
 namespaces).
 Themes are the TUI's now: `kmet.tui.theme` is loaded by the TUI row and read by
 the widgets and extensions, while app business code no longer reaches it.
@@ -77,8 +78,10 @@ The guard reads both hosts' reader branches, so a `#?(:jolt …)` require counts
 
 The extension contract sits above the app tree, beside it:
 `modules/app/src/kmet/extension.clj` (`kmet.extension`) is the contract
-namespace; the shared layers and the app-owned `kmet.app.libs.*` subtree are
-injected beside it, and `kmet.app.extensions` is its runtime.
+namespace; the documented shared layers and the extension's declared host
+requires are loaded from its own ns forms and shared by reference; every
+loaded `kmet.*` namespace is reachable, and
+`kmet.app.extensions` is its runtime.
 
 ### The app tree (`modules/app/src/kmet/app`)
 
@@ -115,7 +118,7 @@ kmet/app/
 │                         request/respond pair
 ├── libs/               — app-owned helpers shared with extensions (archive,
 │                         clj-edit, clj-eval, edit-diff, host, nrepl, path,
-│                         ranking, text); the allowlisted set is
+│                         ranking, text); the shared set is
 │                         self-contained
 ├── session/            — the log (core, store, listing, context, stats, tree,
 │                         schema, export, backend), the runtime
@@ -828,5 +831,523 @@ eval tool's description and `(help)` name the shared script surface
 (aliases, require-able namespaces and bundled libs) without depending on
 `codemode`, since either row can be selected alone. The host-specific half is
 `(help :surface)`: the environment records the base namespace map and the
+host's class-table shape when it builds, and the topic renders the aliases,
+every copied `clojure.*`/`babashka.*` namespace, the bundled roots, the
+class surface and the limits from that record — so the
+manual names what the sandbox actually copied, not what the host claims, and
+`(all-ns)` stays the live authority. The require boundary error names the same
+categories (kmet-owned, not loaded at build, outside the roots), so a failed
+`require` is a discovery step. Host-specific sandbox differences stay in the
+manual, not in the model-facing text. A mounted eval
+source's id is also a help topic — `(help :license)` lists that source's
+description and verbs, while `(help)` gives it one summary/count line and
+derives the topic list from the mounted sources. `list` reads the disk index
+across both roots (the built environment's pinned roots when the session has
+one, else the command cwd), so it shows the library rather than one session's
+cache and marks each entry `(cwd)` or `(global)` and shadowed. `index` instead
+searches the live environment and reports `Eval inactive` when the session has
+none. `list` then appends the session's live-only definitions after the saved
+entries, in the order global, cwd, live, when that session already has a built
+environment. `drop` deletes the files directly
+and unbinds the live name only when that session already has an environment,
+so a drop never builds one. The environment build
+seeds the call vocabulary and the standard aliases and core refers before
+evaluating the library, and each definition's per-call primitives (`emit`, `cwd`, the process
+wrappers and the tool bridge) read the current call's state rather than the
+call that compiled them. Parallel calls serialize on a per-session lock, the
+deadline starts after it is taken, and `:dispose!` clears every environment;
+the tool's `:prompt-guidelines` therefore steer a multi-step task into one
+call — one call per phase, many forms per call. A broken library file is
+reported under `:failures` and skipped. The pure parse and address rules
+live in `kmet.app.eval.definitions`, the library listing in
+`kmet.app.eval.library`, the result ring in `kmet.app.eval.results`, the
+write/save path in `kmet.app.eval.persistence`, the source seeding in
+`kmet.app.eval.seed`, and the record/scope model in `kmet.app.eval.env`.
 
-[Showing lines 1-748 of 1329 (50.0KB limit). Use offset=749 to continue.]
+Eval keeps each call's output/error body in a bounded per-session ring,
+newest first. `(result)` lists the recent ids with status, size and a
+clipped head; `(result :last)` reads the newest, `(result ID)`
+reads the first 6,000 characters and `(result ID :offset N :limit M)`
+reads a slice. A call using `result` is not stored back, so slicing a
+large result cannot evict it. The ring holds the script body, not the final
+`[eval: …]` change report or error status. A truncated result keeps its tail
+and names the read form in its notice; an errored result carries its id
+after the error. Like codemode, eval evaluates a call's top-level forms one
+at a time, so an error begins `ERROR` (after the values of earlier forms) and,
+with several forms, names the failing form and what already ran; a successful
+multi-form call interleaves emitted text and values: earlier non-definition
+values one line each and the last value in full; an error is reported at its
+event. The result ring is eval-specific, since it is read
+back with the sandbox's `result` verb.
+`(help :results)` states the emission, cap, truncation and error
+contract. `(help)` is the one-call discovery path: one summary line per
+built-in help topic, one summary/count line per mounted source, every
+built-in verb with its arglists and one-line contract, then the library
+counts and failures. A source's full description and verb catalog stay in
+`(help :source-id)`, and the scope roots stay in `(help :library)`, so the
+first `(help)` stays bounded. A string names a topic case-insensitively
+(`(help "library")`); a symbol names a definition (`(help 'name)`), whose
+whole docstring and any `;;` prose immediately after it are its help text.
+`(describe 'name :source)` reads the defining form and `:file` names its
+file. `(index "text")` searches loaded and live definitions and mounted
+source verbs by name, docstring and source text; it is the model-facing
+counterpart of `/eval index`.
+
+Every library record carries its model-visible interface, parsed from the
+defining form without evaluation: `:doc` (the docstring, else an attr-map or
+symbol `:doc`) and `:arglists` (for `defn`/`defn-`/`defmacro`, and the
+parameter vector of a `defmethod`). `(library)`, `(help :library)`
+and `/eval list` show them, so an existing file gains its interface when its
+source has one. `(describe 'name)` resolves a library definition, a
+source-provided key, or a live definition that was never written (a failed
+write or an errored call) and returns `{:name :kind :arglists :file :scope
+:source}` by default: `:doc` is omitted from an entry with a `:source`, and
+nil-valued fields are omitted; `(describe 'name key)` returns one field,
+including `:doc`. `:source` is
+the stored defining form for a written definition (no generated `(ns …)`
+header) or the retained in-memory form for an unwritten one, and a source
+verb's `:source` metadata when the source supplies it. `:file` is nil for
+source-provided and unwritten entries; a written definition reports `:scope
+:global` or `:cwd`, and a shadowed global record is visible in
+`(library)` and the disk listings with `:active false`. Load, write and
+unbind failures carry `:scope` too. Source verbs carry the same keys as
+metadata on their values (`with-meta`), which `normalize-source` validates and
+`source-var` puts on the SCI var, so `(meta #'license/add!)` works; the plural
+`(sources)` stays the registered-source listing and includes each verb's
+doc and arglists. A non-blank docstring is the save contract: an undocumented new
+definition stays live for the session and is not written; its result line
+says `live only, not saved`, `(help :library)` lists it under
+session-only definitions, and `(describe 'name :doc)` is nil. A
+redefinition of a saved name without a docstring is not written; the saved
+file keeps its documented version. A redefinition of a saved definition with
+a docstring is written automatically to the file that defines it, keeping
+that file's layer; a failed file is still the file for its names, so
+redefining repairs it.
+`(save ...)` is only for a live-only definition. A `defmethod` is covered
+by its multimethod.
+`(save 'name "doc")` saves a live-only definition without
+re-evaluating or resending it: it inserts the docstring into the retained
+source, writes the record, and the next prompt manifest shows it saved. A
+`defmethod` is saved with its already-saved multimethod. It refuses an already
+saved name, a source-provided or extension definition, a method whose
+multimethod is not saved, and a kind without a docstring slot (`declare` or
+`defonce`).
+
+Prompt discovery. Prompt start appends one hidden `:eval-library` custom
+message (`kmet.app.session.context/eval-library-listing`,
+`kmet.app.loop.state/sync-eval-library-listing!`) only when its text changed
+since the branch's last one and only while the `eval` tool is selected. The
+message is a bounded, deterministic preview: the built-in help topics as one
+summary line each, mounted source descriptions, then `name [arglists]
+(scope[, shadowed]) — first doc line` (or `(no docstring)` for a legacy
+entry), with whole definitions dropped behind `… N more; (library)`. The
+help topics are always worth the one message, so an eval-selected session
+learns the topics even when its library is empty. Never a source dump and
+never a system-prompt rebuild, so listing a definition costs no prefix miss.
+Loaded is not saved: a session with a built environment lists its loaded
+records with scope and active state, while one without lists the disk index
+as saved and says it loads on the first eval; when the session has live-only
+definitions, the same line adds `N session-only; (help :library)`, so the
+saved list does not hide them and names the way to list both. Mounted eval
+sources add one line each, from their registration-time `:description` — the
+sync never builds an environment and never invokes a source, so announcing
+one costs no source call. Source verbs stay out of the manifest;
+`(help :license)` and `(sources)` remain the detailed discovery paths. The
+first call that builds an environment reports a non-empty loaded set and
+every load failure in its result: `:details :loaded` is a bounded preview with
+the full `:loaded-count`, `:failures` carries every failure, and the result
+lines bound long lists, correcting any drift. A library that has always been
+empty and has no mounted source is silent only when the manifest carries no
+help topics; the eval service always supplies them, so an eval-selected
+session learns the topics on its first prompt. When a previously listed set
+empties, the next prompt gets one correction.
+
+Limits: a definition file is the defining form only — its `(ns …)` requires are
+not stored, so the standard aliases and core refers are replayed and anything
+else must be self-contained. A file's generated `(ns …)` form runs before the aliases.
+Files load sorted by path within each layer, global before cwd; a `defmethod`
+file needs its `defmulti` file, and interdependent files can load out of
+order. A global definition cannot depend on a cwd definition (the cwd layer
+loads later), a shadowed global still runs its top-level side effects, and
+moving a global definition to cwd can break other global files. Dropping a
+shadowed `defmulti` re-evaluates the next record for that address, but
+methods from the other layer may need a rebuild. A move updates the file and
+the record only; it never re-evaluates. Dropping a `defmethod` address
+deletes its actual file and removes only that method; the multimethod and its
+other methods stay live. A multi-name `declare` writes its whole source under
+each name; dropping or moving one is refused unless every address that file
+defines is in the request. A hand-written file with several top-level
+definitions behaves the same way: dropping or moving one address refuses
+until all of them are requested, and a redefinition edits the named form in
+place so the siblings survive. Distinct addresses never share a file: a
+spelling that the readable sanitizer would collapse (`a?`/`a!`) gains a short
+address digest. A source-provided key may be redefined live but is never
+written. A definition without a docstring is live-only: it has no library
+file, so patch/edit-form/move refuse it, and drop/forget unbinds it as
+unwritten. A
+call that ends in a normal error writes nothing; definitions it evaluated
+before the error stay live and are forgettable. `(patch 'name old new)`
+replaces the first structurally equal subform inside the named definition,
+re-evaluates the definition, and only then writes the file; the report line
+joins the call's result lines. An unknown old form, a changed definition name,
+a result without a docstring, or a failed re-evaluation leaves the file and
+the live definition untouched.
+A source-provided key or an unwritten live definition (whose file is not
+authoritative) is refused. `(edit-form 'name new-source)` replaces the
+whole definition through the same engine, re-evaluates it, and only then
+writes the file; a failed parse, changed name/namespace, result without a
+docstring, failed re-evaluation, or failed write leaves the file and the live
+definition untouched. A timed-out
+or aborted call is not tracked, because its interpreter
+may still be running. A failed write is
+reported and the live definition remains until the process ends, with the old
+file authoritative for the next build. A failed delete or unbind is reported;
+a failed unbind leaves the live definition until a restart. An `/eval reload`
+builds a fresh sandbox: file side effects run again, ad-hoc namespace state
+(extra requires, aliases, `in-ns`) is lost, and only files plus session-only
+definitions carry over (replayed in name order; source-key shadows are not
+replayed). A build failure keeps the old sandbox. A session environment and
+its lock are retained until the agent is disposed; deleting a session does not
+release them, and two sessions in one home share the files but not the live
+environment.
+A cwd scope is one layer per normalized cwd, shared by sessions with that
+cwd; worktrees and subdirectories are separate scopes by design, and
+symlinks are separate because the key uses the normalized path, not
+`realpath`. `(library)`
+lists every record the current environment loaded, active and shadowed.
+Build failures are reported once, on the next result, and then cleared;
+`/eval list` still shows them from the disk index.
+Interpreted build code is bounded by a per-file deadline and one overall
+build budget; host-blocked top-level code still has the sandbox's
+interrupt-grace limitation. Source functions are synchronous extension code
+and are not interrupted—keep them fast. Definition report lines are appended
+after the script's output budget, not counted inside it.
+
+The bridge pool is process-wide **by decision**: it is a bound, not a setting,
+and everything per-run travels in the submission's `:bindings`, so two agents
+share the pool and still run in their own cwd and shell. The cell is in
+`kmet.app.test-process-state`'s ledger with that reason.
+
+## Pluggable UI
+
+`:ui` is a capability service, not an inherited widget set. Required of every
+provider: `:kind`, `:render-tree`, `:request!`, `:capabilities`; everything else
+(`:widget-set`, `:input!`, `:notify`) is optional and must be named in
+`:capabilities`, so a consumer asks what the provider it has can do instead of
+probing. `kmet.app.ui/check` fails at the mount, naming the provider and the
+missing key, and `port` gives a mode the ABI map it binds
+(`kmet.app.front-end/install!`).
+
+The providers the tree ships are `:ui/headless` — nothing renders and every
+dialog answers the ABI's own default, so it is the base print/rpc/server stack
+rather than a stub — and `:ui/terminal` (`kmet.ui.tui/provider-plugin`, half of
+the TUI's two rows). A `ui-tk` provider and a web provider are separate
+development.
+
+A consumer declares `{:ui :optional}` so an absent provider does not hold its
+fiber pending, and upgrades itself when a richer UI attaches. The upgrade is a
+dispose-and-remount, so a UI consumer must be stateless: its state is the
+session log, the agent handle and the widget tree, never its `apply` closure.
+The one-line division to keep straight: **`kmet.tui` renders components;
+`kmet.ui` decides which backend renders.**
+
+## Modes
+
+A mode is a row (`:mode true`) and the profile is the selector — there is no
+`:modes` service and no listing registry, because `--dump-config` already prints
+the mode rows. The headless modes are `kmet.app.modes/{print,rpc,server}`;
+interactive is `kmet.ui.tui`, which is also the terminal `:ui` provider, and it
+can be both because a row names a plugin by var (a rank-3 provider costs a
+rank-2 mode no require). `kmet.test-layer-guard` holds the boundary in both
+directions: a business namespace never requires `kmet.ui.**`, `kmet.tui.**`,
+`kmet.tk.**` or a mode row, and a front end reaches the engine through the
+session runtime rather than the loop, its stages or the retired session engine.
+An extension cannot add a mode — the mode row is scanned before boot — but it
+can contribute the commands and tools a mode offers.
+
+## Reload and the turn boundary
+
+The kernel is synchronous (a provider change runs the refresh pass to a fixpoint
+before the call returns), so *when* the app allows a reload is the app's rule:
+at the turn's closing boundary, never mid-turn.
+
+- The boundary is `:agent-settled`. `kmet.app.loop/settle-boundary!` drains
+  `kmet.app.runtime`'s queue **before** the emit, so the event means both "no
+  turn in flight" and "no pending refresh": a tool thread's mount is invisible
+  to the turn that submitted it and live when the event fires.
+- `kmet.app.runtime/boundary!` admits **one** boundary at a time per root: turns
+  run on futures, and two drains at once would mount plugin code concurrently
+  (the pass flag does not prevent it — a `plugin!` that loses the pass runs its
+  `apply` inline).
+- A thread that must mount or provide **submits** (`submit!`) instead of
+  mutating; `kmet.app.test-submit-guard` holds every structural kernel call site
+  to a written owner-side reason and refuses one in the tool layer, the mode
+  rows or the UI. The kernel's half is in `srce.md` §3–§4.
+- **A request's tool list is one capture**: the wire list, the declared set and
+  the dispatch resolve against the snapshot taken when the request was built, so
+  a tool unloaded mid-request still runs for the request that offered it and a
+  tool added mid-request is not dispatched.
+- **Disposal never waits.** A teardown does not block on quiescence — the
+  boundary is where quiescence is decided — and a teardown that finds work in
+  flight cancels it. A remounted dependent is stateless, for the same reason the
+  UI upgrade is: its state lives in a service handle, not in `apply`'s closure.
+  A disposer that cannot finish inline hands back an undelivered promise instead
+  of blocking: `dispose!` reports it as `:undoing` and the kernel never derefs
+  it (`srce.md` §4). Two places wait: **exit** — `shutdown!` derefs the
+  subtree's handles against `teardown-timeout-ms` — and the **extension host**,
+  where a wholesale unload and a reload before it remounts wait for the outgoing
+  code's release (`unload-timeout-ms`). Both expire into a warning: the teardown
+  never throws, and nothing else is late for anything.
+- **A setup may be asynchronous too, and the mount is what waits.** A row whose
+  `apply` returns a promise stays `:starting` (its names invisible, dependent
+  rows `:pending`), and `runtime/mount-rows!` awaits the `:setup` handles
+  against `startup-timeout-ms` before returning — so `boot`, a deferred row and
+  `presets/mount!` all see decided fibers without repeating the wait. A row
+  still `:starting` after that is a `:kmet.app/boot-failed` naming the setup
+  that did not settle, not a hang. The kernel still awaits nothing — the
+  owner's next `settle!` is what advances a delivered setup.
+
+## Inspection
+
+`--dump-config` answers "what is composed" without booting; `--dump-state` and
+`/units` answer "what is mounted". One renderer (`kmet.app.inspect/units`), two
+entry points, both handed the process root — so a command and a flag cannot
+compute two listings that drift. One unit per line, path first, parents before
+children, fibers in mount order:
+
+- a **ctx** line is a path and its child count;
+- a **fiber** line is its state, its `inject` (an optional dependency marked
+  `?`), what it `provides` and its effect labels, plus the two facts a
+  registration table could never show: a `:pending` fiber's `waiting-for` and a
+  `:failed` one's error.
+
+`--dump-state` boots a **diagnostic** composition (`{:diagnose? true}`), so a row
+that stays `:pending` or ends `:failed` is a line in the tree instead of a boot
+error — a dump that failed on the very state it exists to explain would be
+useless exactly when it is wanted. It mounts every row except the `:defer` ones
+and prints them as a trailing `deferred: …` line. Effect labels are the
+inspection contract (`srce.md` §4): a catch-all label makes the line useless.
+
+## Architecture and portability
+
+### Layer boundaries
+
+The workspace has one module (`app`, rank 4); the loader, reakt, hikap, srce,
+tk, tui, host, net, mcp, ai and sklop are separate projects pinned below it. A
+namespace may require only a file in a strictly lower-ranked module
+(`kmet.test-module-deps`), and a module's `:deps` is its src edge list
+(`kmet.test-modules-manifest`).
+
+- `kmet.loader.*` is an outer library: third-party deps and itself, no other
+  `kmet.*` namespace.
+- `kmet.reakt.*` is the reactive engine; `kmet.reakt.weak` is the one namespace
+  allowed to touch `java.lang.ref`.
+- `kmet.hikap.*` is the toolkit-agnostic UI framework over reakt and the host
+  helpers; `kmet.tui.*` and `kmet.tk.*` are backends over it and the engine
+  never requires them.
+- `kmet.host.*` and `kmet.net.*` are generic, self-contained libraries (files,
+  processes, concurrency, HTTP, JSON/YAML, auth). They may require each other
+  and standard/third-party code, never app, UI or AI.
+- `kmet.mcp.*` is the MCP client above host/net; `kmet.ai.*` is the provider and
+  auth library, with `kmet.ai.llm` the transport row.
+- `kmet.sklop.*` owns the composition row language and mount primitives; it is
+  data-only and never loads a plugin or reads a process value.
+- `kmet.app.*` is the application and `kmet.ui.*` its TUI front end. The
+  business tree never requires `kmet.ui.**`, `kmet.tui.**`, `kmet.tk.**` or a
+  mode row (`kmet.test-layer-guard`). `kmet.app.libs.*` is the app-owned shared
+  helper subtree extensions may require; it may require only `kmet.host.*`,
+  `kmet.net.*` and its own subtree.
+- `kmet.tasks.*` lives under `tasks/kmet/tasks/`, is never required by shipped
+  code, and is not packaged.
+
+Facilities are extended at the layer that owns them, never copied into the
+caller: upper layers call the `kmet.tui.*` / `kmet.host.*` / `kmet.net.*` API,
+and a variant belongs in that lower layer. Prefer `defrecord` over `deftype`,
+protocols for extension points, and atoms for mutable state. Prefer explicit
+runtime registration tables/maps over compile-time multimethod registries; use
+`defn-` and `def-` for implementation details that are not public API.
+
+The registries a front end or extension can reach — commands, tools, skills and
+prompt templates — live in the app root **ctx**, one service per registry
+(`:tools`, `:commands`, `:prompts`, `:skills`). The process handle
+(`kmet.app.registries/process-handle`) routes each tag to its service, and
+`kmet.app.registry/current` reads the one the composition published. Adding a
+tool or a command is a registry write on that handle, and a plugin that adds one
+never re-provides. Hooks, markdown transformers, themes, the UI port, and the
+renderers and flags the ABI registers are entries in the same registry
+mechanism (`:kmet/hook`, `:kmet/theme`, `:kmet/ui-port`,
+`:kmet/entry-renderer`, `:kmet/message-renderer`, `:kmet/flag`) under an owner
+path. Unload is one `deregister-owner!` per tag; `/units` prints the unit tree
+instead.
+
+### Session runtime and front ends
+
+The session-keyed runtime (`kmet.app.session.registry`, `:sessionRegistry`) is
+the one live-agent owner. The first send, submit or steer creates the agent;
+`attach` subscribes and replays its `:seq` stream; `detach` leaves the run
+alive; the reaper disposes an idle unattached agent without touching the log.
+The server serves the same registry connection by connection, and the TUI
+adopts its resolved session through the in-process client.
+
+The event stream is the API. `kmet.app.events` owns the vocabulary and the
+owner a registration carries; `on!` registers through the registrant's ctx, so
+a listener hears only its own subtree, and `emit!` dispatches by the mode the
+event declares. `kmet.app.wire` is the projection a headless consumer reads. A
+front end that needs data not on the stream extends the event, not the reader.
+
+Extension UI splits into runtime capabilities (the front end installs the
+selected agent's map with its surface; a run binds its own over it) and the
+front-end UI port (`extensions/install-front-end!`, registered under
+`[:app :ui]`). Dialogs ask through `request-ui!`/`respond!`, so an asynchronous
+client can answer later; the degraded headless answers and the per-front-end
+capability table are in
+[`extension.md`](../modules/app/src/kmet/extension.md).
+
+The in-process extension host stays local-only by design: it carries services
+and callables, not EDN, and a remote client's extension commands run in the
+engine with data records as their output. Front ends use the session runtime's
+surface and never require `kmet.app.loop` or its driver
+(`kmet.test-layer-guard`); the RPC front end ([`rpc.md`](rpc.md)) is the
+headless consumer.
+
+### Session storage façade
+
+`kmet.app.session.core` re-exports the storage API (`store`, `listing`,
+`context`, `stats`, `tree`) as `(def name impl/name)` aliases; dependents
+require the façade, and `modules/app/test/kmet/app/session/test_facade.clj`
+pins its exact public surface. Two consequences for tests and REPL work:
+
+- The aliases capture values at load time — after redefining an
+  implementation var, reload `core` (or the whole tree) too.
+- A `with-redefs` on a façade alias cannot intercept a call made inside an
+  implementation namespace. `context`, `stats` and `tree` call
+  `store/get-branch`, `store/get-entry` and `store/append-entry` directly
+  (`context/derive-context-settings`, `context/append-context-edit!`,
+  `context/build-context`, `stats/get-prompt-history`,
+  `stats/get-last-assistant-text`, `tree/common-ancestor-id`,
+  `tree/fork-session`), so stubbing `session/get-branch` only affects callers
+  that go through the façade — redef the implementation var when the code
+  under test runs inside those namespaces.
+
+### Portable host rules
+
+- Prefer `babashka.fs`, `babashka.process`, `clojure.string` and
+  `clojure.java.io`; avoid `java.io.*`/`java.nio.file.*` imports and Java type
+  hints. All outbound HTTP goes through `kmet.net.http`.
+- Durations and deadlines use `kmet.host.concurrent/monotonic-ms` (timeouts,
+  sleep slices, backoff, idle reaping, elapsed counters) — never
+  `System/currentTimeMillis`, which steps. The wall clock is only for absolute
+  values and comparisons with externally-produced wall-clock data (token/JWT
+  expiry, epoch ids, file mtimes, persisted cross-process TTLs).
+- Host reader features are `:bb` and `:jolt`, never `:clj`. For a portable
+  host carve-out use `#?(:jolt X :default Y)`.
+- `kmet.app.core/-main` ends with `System/exit` on the entry's exit code: Jolt
+  waits for non-daemon threads before exiting, as the JVM does, so the agent
+  pool behind `future` would otherwise hold the process open after `/quit`;
+  the explicit exit also covers any thread stuck outside that pool. bb exits
+  on its own and the call is harmless there.
+- `babashka.fs` and `babashka.process` are built into babashka and vendored by
+  Jolt, so only the JVM resolves the Maven copies. Test-only libraries go in
+  the root `deps.edn`'s `:dev` alias (a module's `:deps` is its `src` edge
+  list); tooling-only dependencies belong in `bb.edn`/`deps.edn`.
+- On Termux use `$TMPDIR` or another explicit writable directory rather than
+  `/tmp`; `java.io.tmpdir` is unreliable there. Normalize zip entry
+  separators before containment checks and normalize `fs/relativize` results
+  with `fs/normalize` before comparing or using them as path segments.
+- The shell setting resolves a custom path first, then `/bin/bash`, `which
+  bash`, and `sh`; Windows uses Git Bash and WSL uses the WSL shell.
+
+## Development workflow
+
+The task implementation lives in `tasks/kmet/tasks/`; packaging and
+cross-host build details are covered in the user-facing
+[`docs/building.md`](building.md) guide.
+
+```sh
+bb start           # Interactive TUI (kmet.app.core/-main)
+jolt start         # The native-host equivalent
+bb test            # Fast test suites (excludes ^:slow tests)
+bb test-ext        # Only the slow (^:slow) test suites
+bb lint            # clj-kondo over both reader views (babashka + jolt)
+bb format          # cljfmt (fix) / bb format-check (verify)
+bb clean           # Build artifacts, caches and logs (--dry-run lists them)
+bb check           # Verify all source namespaces compile
+bb check-catalog   # docs/composition.md matches the built-in composition
+bb check-bundled-extensions  # extensions/ artifacts match their manifests
+bb generate-catalog          # Rewrite docs/composition.md
+bb generate-models           # Delegate to ../ai (network)
+bb check-model-data          # Offline catalog validation
+bb slop                      # SCBench verbosity/erosion (--dups lists clones)
+bb pack-extension <src-dir> [out.jar]
+bb help            # Task entry points
+```
+
+`bb tasks` prints one-line summaries; `bb <task> --help` (the same task works
+under `jolt`) prints a task's full usage, arguments and notes.
+
+The dev host uses the sibling `../loader`, `../reakt`, `../hikap`, `../srce`,
+`../tk`, `../tui`, `../host`, `../net`, `../mcp`, `../ai` and `../sklop`
+checkouts (`bb.edn`; the JVM dev aliases in `deps.edn`). The default
+coordinates stay pinned, so a fresh checkout builds without the siblings.
+`jolt` invocations that read `deps.edn` take `-A:dev`.
+
+The `*-changed` tasks are the iteration loop — they cover only the current
+changes (git diff vs HEAD plus untracked): `test-changed` runs the changed test
+namespaces and the test namespaces paired with changed source namespaces, while
+`lint-changed` follows the require graph to reach dependents:
+
+```sh
+bb changed              # List changed files
+bb test-changed         # Changed/paired namespaces (non-slow)
+bb test-ext-changed     # ...only the slow ones
+bb lint-changed         # Lint changed files plus affected dependents
+bb format-check-changed # (or bb format-changed to write the fix)
+```
+
+The full gates — `bb test`, `bb test-ext`, `bb lint` (0 findings required) and
+`bb format-check` — are slow. Use the changed-file tasks while iterating and
+run the full gates when requested or before release. Lint must have zero
+errors, warnings and informational findings.
+
+nREPL: `bb nrepl` (7801, no port file), `bb nrepl-jvm [port]` (7803) and
+`jolt -A:dev nrepl-server 7802`; JVM and Jolt share `.nrepl-port`, so pass a
+port when both run. The running host's nREPL is the inner loop for edits and
+reloads; restart after protocol, record or macro redefinitions. The TUI cannot
+be driven from a REPL — use print mode or the capture scripts under
+`scripts/capture/` for real terminal behavior.
+
+### Guards
+
+The structural rules above are tests, not conventions. The ones that hold this
+document are:
+
+| Guard | Holds |
+|---|---|
+| `kmet.test-module-deps` | ranks stay strictly downward; a module's `deps.edn` is its `src` edge list in both directions |
+| `kmet.test-modules-manifest` | `modules.edn`, `bb.edn` `:paths`, `deps.edn`'s embed list and the packagers name the same trees |
+| `kmet.test-seam-requires` | a namespace requires no module above its own rank; `kmet.ai` names no `KMET_*` env var (the agent dir arrives as an argument) |
+| `kmet.test-layer-guard` | the business tree never requires the front ends (UI, TUI, Tk, a mode row); a front end reaches the runtime, not the loop |
+| `kmet.test-front-end-policy` | a front end names the process's resource policy and expansion chain where it wires a run; the TUI reads a handle, not the engine |
+| `kmet.test-no-global-node` | the retired process node and store names appear nowhere |
+| `kmet.test-retirement` | no namespace carries the retired `kmet.agent.*` prefix |
+| `kmet.test-process-exit-guard` | `System/exit` only in `kmet.app.core/-main` and the model generators' `-main`s |
+| `kmet.test-self-contained` | the generic libraries require no app, UI, AI or framework namespace |
+| `kmet.test-http-boundary` | kmet's own source uses `kmet.net.http`; no other namespace requires `babashka.http-client` or spawns `curl` |
+| `kmet.app.test-process-state` | every remaining process cell has a written reason, checked both directions |
+| `kmet.app.test-submit-guard` | structural kernel calls only from the owner's side |
+| `bb check-catalog` | `docs/composition.md` matches the built-in composition |
+| `bb check-bundled-extensions` | every `extensions/` artifact matches its manifest and layout |
+
+The extension host's access policy has its own guards: `test-extension-namespace-isolation`
+loads an app internal outside the documented shared layers and requires the
+loader namespace, and `test-extension-host-installs-no-access-policy` asserts
+the host installs neither `allow` nor `deny` and keeps no validation list.
+
+The kernel's own gates (contract tests, self-containment, the no-`scope` ban)
+are in [`srce.md`](../modules/srce/src/kmet/srce/srce.md).
+
+The commit-msg hook installed by `sh scripts/install_hooks.sh` refuses
+co-author trailers, AI session links, machine addresses and generated-with
+footers at commit time; the attribution workflow
+(`.github/workflows/attribution.yml`) checks the same rules over a pushed or
+PR range. It is the repository's only CI check.

@@ -230,8 +230,8 @@
           (fs/delete-if-exists link))))))
 
 (t/deftest test-extension-context-has-slurp-spit
-  ;; slurp/spit are absent from SCI's builtin clojure.core; the context
-  ;; injects the host fns (see build-context-namespaces), so extensions
+  ;; slurp/spit are absent from SCI's builtin clojure.core; the base
+  ;; context injects the host fns (see build-shared-context), so extensions
   ;; can read/write files without babashka.fs workarounds
   (extensions/clear-extensions!)
   (let [dir (test-tmp/temp-dir! "test-ext-slurp-")]
@@ -289,9 +289,9 @@
   ;; bb's clojure.spec.alpha is a bundled port bb does not preload (unlike
   ;; tools.reader), and its Maven copy fails under SCI (spec.gen.alpha's
   ;; locking2 macro expands monitor-enter, which SCI's core lacks) — the
-  ;; context requires the port and injects it by reference
-  ;; (spec-port-namespaces), so extensions get working clojure.spec.alpha
-  ;; without deps.edn pins. file-seq is likewise absent from SCI's core and
+  ;; extension's own ns form is preloaded on the host and shared by
+  ;; reference, so extensions get working clojure.spec.alpha without
+  ;; deps.edn pins. file-seq is likewise absent from SCI's core and
   ;; injected with slurp/spit (cljfmt.io's FileEntity protocol needs it).
   ;; Jolt loads the Maven spec.alpha through its native loader; both hosts
   ;; now run the same fixture cleanup after loading its source.
@@ -627,6 +627,12 @@
         (extensions/unload-all-extensions!)
         (fs/delete-tree dir)))))
 
+(t/deftest test-extension-host-installs-no-access-policy
+  (let [source (slurp (io/resource "kmet/app/extensions/context.cljc"))]
+    (t/is (not (str/includes? source "loader/allow")))
+    (t/is (not (str/includes? source "loader/deny")))
+    (t/is (not (str/includes? source "validate-entry-requires")))))
+
 (t/deftest test-extension-namespace-isolation
   (extensions/clear-extensions!)
   (letfn [(load
@@ -661,42 +667,30 @@
           (t/is (nil? (:error result)) (str "loaded: " (:error result)))
           (extensions/unload-all-extensions!))))
 
-    (testing "app-namespace requires are rejected with an actionable error"
-      (let [result (load "app" "(ns bad-app (:require [kmet.app.commands :as c]))\n(defn init [api] nil)\n")]
-        (t/is (some? (:error result)))
-        (t/is (str/includes? (:error result)
-                             (str "may depend only on kmet.extension, kmet.tui.*,"
-                                  " kmet.app.libs.*, kmet.host.*, kmet.net.*, kmet.mcp.*,"
-                                  " kmet.reakt.*, kmet.hikap.* and kmet.srce.core")))))
-    (testing "the loader is host machinery — not shared, not requireable"
+    (testing "app internals are shared by reference (trusted access)"
+      ;; The extension's own ns form names the app internal: the preload
+      ;; loads it on the host and the loader shares it by reference.
+      (let [result (load "app-internal"
+                         (str "(ns app-internal (:require [kmet.app.version :as v]))\n"
+                              "(defn init [_api]\n"
+                              "  (when-not (string? (v/kmet-version))\n"
+                              "    (throw (ex-info \"app internal failed\" {}))))\n"))]
+        (t/is (nil? (:error result)) (str "loaded: " (:error result)))))
+    (testing "the loader namespace is reachable by reference"
       (let [result (load "loader-ns"
-                         (str "(ns bad-loader (:require [kmet.loader.core :as ldr]))\n"
-                              "(defn init [api] nil)\n"))]
-        (t/is (some? (:error result)))
-        (t/is (str/includes? (:error result) "host machinery")
-              (str "got: " (:error result))))
-      ;; a *top-level* require evaluates in the extension's own context;
-      ;; unlike a host-called init's require (which follows the ambient
-      ;; host context, loader.md §3), this proves the loader is absent
-      ;; from the injected share map — an injected namespace would
-      ;; resolve and the require would succeed
-      (let [result (load "loader-top"
-                         (str "(ns loader-top (:require [kmet.extension :as ext]))\n"
-                              "(require 'kmet.loader.core)\n"
-                              "(defn init [api] nil)\n"))]
-        (t/is (some? (:error result)))
-        (t/is (str/includes? (:error result) "host machinery")
-              (str "got: " (:error result)))))
+                         (str "(ns loader-access (:require [kmet.loader.core :as ldr]))\n"
+                              "(defn init [_api]\n"
+                              "  (when-not (fn? ldr/root)\n"
+                              "    (throw (ex-info \"loader failed\" {}))))\n"))]
+        (t/is (nil? (:error result)) (str "loaded: " (:error result)))))
     (testing "a kmet.tui.* typo is rejected (sci would NPE silently)"
       (let [result (load "typo" "(ns bad-typo (:require [kmet.tui.theem :as t]))\n(defn init [api] nil)\n")]
         (t/is (some? (:error result)))
-        (t/is (str/includes? (:error result)
-                             "not part of the kmet.tui.* library shared with extensions"))))
+        (t/is (str/includes? (:error result) "kmet.tui.theem"))))
     (testing "a shared-library typo is rejected (sci would NPE silently)"
       (let [result (load "lib-typo" "(ns bad-lib-typo (:require [kmet.host.hashh :as h]))\n(defn init [api] nil)\n")]
         (t/is (some? (:error result)))
-        (t/is (str/includes? (:error result)
-                             "not part of the shared library layers"))))
+        (t/is (str/includes? (:error result) "kmet.host.hashh"))))
     (testing "valid kmet.tui.* requires load and share the real library"
       (let [result (load "tui" "(ns good-tui\n  (:require [kmet.tui.components.text :as text]\n            [kmet.tui.protocols :as protocols]))\n(defn init [api]\n  (let [c (text/make-text \"hi\")]\n    (when-not (vector? (protocols/render c 20))\n      (throw (ex-info \"render failed\" {})))))\n")]
         (t/is (nil? (:error result)) (str "loaded: " (:error result)))))
@@ -721,21 +715,17 @@
                                         "        (throw (ex-info \"archive failed\" {}))))))\n")
                          dir)]
         (t/is (nil? (:error result)) (str "loaded: " (:error result)))))
-    (testing "the whitelisted built-in renderer namespace loads and shares direct vars"
+    (testing "the shared built-in renderer namespace loads and shares direct vars"
       (let [result (load "renderer" "(ns good-renderer\n  (:require [kmet.ui.tui.tool-renderers :as renderers]))\n(defn init [_api]\n  (when-not (fn? renderers/render-edit-call)\n    (throw (ex-info \"renderer failed\" {}))))\n")]
         (t/is (nil? (:error result)) (str "loaded: " (:error result)))))
     (testing "kmet.net.http loads and works from SCI (the outbound-HTTP boundary)"
       (let [result (load "http-lib" "(ns good-http-lib\n  (:require [kmet.net.http :as http]))\n(defn init [api]\n  (when-not (fn? http/request)\n    (throw (ex-info \"http failed\" {}))))\n")]
         (t/is (nil? (:error result)) (str "loaded: " (:error result)))))
-    (testing "direct babashka.http-client requires are rejected with an actionable error"
-      (let [result (load "http-direct" "(ns bad-http-direct\n  (:require [babashka.http-client :as http]))\n(defn init [api] nil)\n")]
-        (t/is (some? (:error result)))
-        (t/is (str/includes? (:error result) "kmet.net.http")
-              "the rejection names the proxy-aware boundary")))
     (testing "the host FFI namespace is shared (babashka.ffi / jolt.ffi)"
-      (@#'ext-context/host-requires!)
-      ;; An older JVM cannot load org.babashka/ffi (it needs the JDK 22+ FFM
-      ;; API), so host-requires! leaves the namespace unshared there.
+      ;; An older JVM cannot load org.babashka/ffi (it needs the JDK 22+
+      ;; FFM API), so the preload leaves the namespace unshared there.
+      (try (require (if (host/jolt?) 'jolt.ffi 'babashka.ffi))
+           (catch Throwable _ nil))
       (when (find-ns (if (host/jolt?) 'jolt.ffi 'babashka.ffi))
         (let [ffi-ns (if (host/jolt?) "jolt.ffi" "babashka.ffi")
               result (load "ffi" (str "(ns good-ffi\n  (:require [" ffi-ns " :as ffi]))\n"

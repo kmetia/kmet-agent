@@ -83,8 +83,9 @@
             [kmet.loader.core :as loader]
             ;; Jolt only: pulls the fixed bundled extension set into the
             ;; app's require closure (jolt dist AOT-compiles it). bb/JVM
-            ;; load the same namespace in host-requires! on the first
-            ;; extension load (its requires resolve to the bb ports there).
+            ;; load the same namespace from the extension preload when a
+            ;; require names a member (its requires resolve to the bb ports
+            ;; there).
             #?(:jolt [kmet.app.extensions.libs])
             #?(:jolt [kmet.loader.jolt-loader :as loader-jolt])
             [kmet.extension]
@@ -1631,10 +1632,6 @@
                            (:deps (edn/read-string
                                    (or (context/jar-entry-source (:root artifact) "deps.edn") "{}")))
                            (context/deps-of-root artifact)))
-                  jar-info (when jar? (context/jar-namespaces (:root artifact)))
-                  owns-ns? (if artifact
-                             (fn [ns-sym] (context/artifact-owns-ns? artifact jar-info ns-sym))
-                             (constantly false))
                   deps-resolver (context/make-deps-resolver deps (:jars ext))
             ;; Force the closure resolution HERE, in host scope: during the
             ;; context's SCI eval, require/requiring-resolve run through the
@@ -1654,7 +1651,7 @@
                                 (throw (ex-info (str "Extension " name
                                                      " file does not start with (ns ...)")
                                                 {:path path}))))
-                  l (context/create-loader loader-kind ext artifact owns-ns? deps-resolver
+                  l (context/create-loader loader-kind ext artifact deps-resolver
                                            (when-not artifact
                                              {file-ns {:file (str file) :source file-source}}))]
               ;; bb-only: a native bb-bundled lib's Maven copy is served to

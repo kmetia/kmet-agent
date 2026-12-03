@@ -64,8 +64,8 @@
    "modules/app/src/kmet/app/extensions/context.cljc"
    {'jars-cache
     "The extension loader's jar-set cache, keyed by a `deps.edn` map. Its values are derived from the classpath, which does not change in a running process."
-    'shared-context-cache
-    "The shared SCI base context every extension context forks from: built once (thousands of copied vars) and immutable afterwards."}
+    'shared-context-base
+    "The minimal SCI base context every extension context forks from: built once and immutable afterwards."}
 
    "modules/app/src/kmet/app/session/store.clj"
    {'report-wrong-shape

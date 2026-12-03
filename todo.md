@@ -9,7 +9,7 @@ runtime), 5 (in-process transport and TUI client) and 6 (socket transport)
 are landed. Steps 1, 2 and 4 can run alongside each other; step 7 waits for
 the session model to need it.
 
-- [ ] 1. Loader policy: dynamic host delegate, no `allow` or `deny` in the
+- [x] 1. Loader policy: dynamic host delegate, no `allow` or `deny` in the
       extension host, trusted-access test on SCI and Jolt. Update
       `extension.md` and the authoring guide.
 - [ ] 2. `kmet.plugin`: recommended facade, demo conformance extension, docs.
@@ -30,9 +30,3 @@ the session model to need it.
 The in-process extension host (`extension-context`/`extension-runtime`) is not
 a residual: it carries services and callables, not EDN, and stays local-only
 by design. Remote extension commands run in the engine and return data records.
-
-## Session runtime after step 6
-
-- `docs/architecture.md` still ends with a truncation marker introduced by
-  `f3429f2c`. Restore the missing tail from the prior revision and reconcile
-  the later edits; it is a docs defect, not a transport one.

@@ -4,8 +4,12 @@
    extension factory). Extensions may also use the shared library layers
    kmet.tui.* (generic TUI components; pi: @earendil-works/pi-tui) and
    kmet.host.* / kmet.net.* / kmet.reakt.* / kmet.hikap.* (generic, self-contained
-   utilities and the framework modules they compose) — injected by
-   reference, never re-evaluated. Everything else in kmet.* is off-limits.
+   utilities and the framework modules they compose) — shared by
+   reference when the extension's own ns forms require them, never
+   re-evaluated. Access is trusted: every loaded kmet.* namespace is
+   reachable by reference on demand (kmet.app.* internals and
+   kmet.loader.* included); there is no allow-list, deny-list or fixed
+   app-namespace access surface.
 
    **Building UI**: extensions build their own components with kmet.tui.*
    (Container/Text/SelectList/Input/... + kmet.tui.theme for styling) and

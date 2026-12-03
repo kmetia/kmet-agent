@@ -1,12 +1,11 @@
 (ns kmet.app.extensions.test-libs
-  "The shared-library lists against the source trees, the packed-jar roundtrip, and
-   extension hooks living in the host's registry (order and disposal)."
-  (:require [clojure.test :as t :refer [testing]]
+  "The packed-jar roundtrip and extension hooks living in the host's
+   registry (order and disposal)."
+  (:require [clojure.test :as t]
             [clojure.string :as str]
             [clojure.java.io :as io]
             [babashka.fs :as fs]
             [kmet.app.extensions.core :as extensions]
-            [kmet.app.extensions.context :as ext-context]
             [kmet.app.registry :as registry]
             [kmet.app.skills :as skills]
             [kmet.app.test-support :as support]
@@ -16,87 +15,6 @@
 
 ;; The extension host is the composition's: boot one for the namespace.
 (t/use-fixtures :once support/with-composition)
-
-;; ─── The shared-library lists vs the source trees ────────────────────────
-
-(def ^:private host-backend-namespaces
-  "Shared-layer namespaces deliberately outside the extension lists: each
-   loads host resources at namespace load, so host-requires!'s eager require
-   cannot pull it on every host."
-  '#{kmet.tui.clipboard-win         ;; user32/kernel32 FFI at namespace load
-     kmet.tui.terminal-jline        ;; imports org.jline.* (bb/JVM only)
-     kmet.tui.terminal-native-unix  ;; Jolt/Unix backend (.jolt source)
-     kmet.tui.terminal-native-win}) ;; Jolt/Windows backend (.jolt source)
-
-(def ^:private app-shared-namespaces
-  "Shared-layer namespaces an extension may require that are not the framework's
-   own, all in this module's tree: `kmet.app.keybindings` (the definitions and
-   manager), `kmet.ui.tui.key-hint` (the styled hint renderer) and
-   `kmet.ui.tui.tool-renderers` (the built-in tool renderers an extension's
-   tools render through)."
-  '#{kmet.app.keybindings kmet.ui.tui.key-hint kmet.ui.tui.tool-renderers})
-
-(def ^:private internal-namespaces
-  "Shared-layer namespaces deliberately outside the extension lists because
-   they are the host's own machinery, not a surface an extension renders
-   through: `kmet.tui.frame` is the render loop's one-frame pass — an
-   extension renders components, it does not drive frames."
-  '#{kmet.tui.frame})
-
-(defn- library-ns-name
-  "The namespace symbol for source file P under DIR, read from its path; PREFIX
-   is prefixed unless it is empty (a module whose tree spans namespaces)."
-  [prefix dir p]
-  (symbol (str (when (seq prefix) (str prefix "."))
-               (-> (str/replace (str (fs/relativize (fs/path dir) p)) "\\" "/")
-                   (str/replace #"\.(clj|cljc|jolt|bb)$" "")
-                   (str/replace "_" "-")
-                   (str/replace "/" ".")))))
-
-(defn- shared-source-namespaces
-  "Every namespace defined in the shared TUI/library module trees and the
-   extracted reakt/hikap checkouts — the lists' universe, host backends
-   included so the test can pin their exclusion."
-  []
-  (let [roots [["kmet.tui" "../tui/src/kmet/tui"]
-               ;; the library modules: their namespaces are shared by the app
-               ;; and the extension contexts
-               ["" "../host/src"]
-               ["" "../net/src"]
-               ["" "../mcp/src"]
-               ["kmet.app.libs" "modules/app/src/kmet/app/libs"]
-               ["kmet.hikap" "../hikap/src/kmet/hikap"]
-               ["kmet.reakt" "../reakt/src/kmet/reakt"]]]
-    (into #{}
-          (mapcat (fn [[prefix dir]]
-                    (map #(library-ns-name prefix dir %)
-                         (concat (fs/glob dir "*.{clj,cljc,jolt,bb}")
-                                 (fs/glob dir "**/*.{clj,cljc,jolt,bb}")))))
-          roots)))
-
-(t/deftest test-shared-library-lists-match-the-source-trees
-  (testing "the extension shared-library lists and the source trees agree:
-            a namespace added or removed without updating its list fails"
-    (let [entries (into (set @#'ext-context/tui-library-namespaces)
-                        (concat @#'ext-context/libs-library-namespaces
-                                @#'ext-context/mcp-library-namespaces))
-          sources (shared-source-namespaces)
-          known (into entries (into host-backend-namespaces
-                                    (into app-shared-namespaces internal-namespaces)))]
-      (t/is (< 60 (count entries)) "the lists are real, not empty")
-      (t/is (< 60 (count sources)) "the source scan found the trees")
-      (t/is (empty? (remove known sources))
-            (str "shared namespaces missing from the lists: "
-                 (vec (sort (remove known sources)))))
-      (t/is (empty? (remove (into sources app-shared-namespaces) entries))
-            (str "stale shared-library list entries: "
-                 (vec (sort (remove (into sources app-shared-namespaces) entries)))))
-      (t/is (empty? (filter entries host-backend-namespaces))
-            "host backends stay out of the eagerly-required lists")
-      (t/is (every? fs/exists? ["modules/app/src/kmet/app/keybindings.clj"
-                                "modules/app/src/kmet/ui/tui/key_hint.clj"
-                                "modules/app/src/kmet/ui/tui/tool_renderers.clj"])
-            "the shared-layer list entries have source files"))))
 
 (t/deftest ^:slow ^:bb-only test-packed-clojure-jar-roundtrip
   ;; end-to-end jar distribution for a real shipped extension: pack

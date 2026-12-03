@@ -25,7 +25,7 @@
      "kmet.app.debug/write-failure-reported?"
      "kmet.app.debug/write-lock"
      "kmet.app.extensions.context/jars-cache"
-     "kmet.app.extensions.context/shared-context-cache"
+     "kmet.app.extensions.context/shared-context-base"
      "kmet.app.extensions.core/cli-flag-values"
      "kmet.app.extensions.core/context-sink-atom"
      "kmet.app.extensions.core/entry-sink-atom"

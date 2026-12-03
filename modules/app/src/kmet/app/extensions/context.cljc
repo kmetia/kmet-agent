@@ -98,38 +98,13 @@
    should omit them from deps.edn and use the bundled copy — JSON, YAML and
    HTTP have the kmet.net.json/yaml/http seams. Plain Maven libs bb happens
    to preload whose copies run fine, and libs injected as bundled ports
-   under clojure.*/rewrite-clj/edamame (shared-namespace? handles those, see
+   under clojure.*/rewrite-clj/edamame (host-shared-name? handles those, see
    bundled-artifacts for the closure exclusion), are deliberately not
    listed."
   #{"cheshire/cheshire"
     "clj-commons/clj-yaml"
     "http-kit/http-kit"
     "selmer/selmer"})
-
-(def ^:private bundled-port-namespaces
-  "bb-bundled namespaces that are reduced custom ports, not the Maven
-   sources: bb pre-loads them and serves them under its own require, and
-   the raw Maven copies fail under SCI (tools.reader 1.3+ has deftypes
-   implementing the java.io.Closeable interface, which SCI's deftype
-   rejects). Injected by reference like the adapted libs — a declared
-   Maven version cannot win for these, because it would not evaluate."
-  '#{clojure.tools.reader
-     clojure.tools.reader.edn
-     clojure.tools.reader.reader-types})
-
-(def ^:private bb-shared-namespaces
-  "bb pre-loads these adapted-lib namespaces at startup (rewrite-clj ports,
-    edamame) and their Maven copies cannot run under SCI: rewrite-clj/edamame
-    require clojure.tools.reader.impl.* (impl.inspect dispatches on the
-    removed PersistentArrayMap$Seq class). Injected by reference into
-    extension contexts like the custom ports, so extensions resolving them
-    get the bundled copy and must not declare the Maven libs in deps.edn."
-  '#{rewrite-clj.node
-     rewrite-clj.parser
-     rewrite-clj.paredit
-     rewrite-clj.zip
-     rewrite-clj.zip.subedit
-     edamame.core})
 
 (def ^:private host-ffi-namespace
   "The host FFI namespace extension contexts share by reference: babashka.ffi
@@ -188,113 +163,6 @@
    needed — ordinary classes need no entry here."
   (delay [(class (java.security.MessageDigest/getInstance "SHA-256"))
           (.getSuperclass (class (java.security.MessageDigest/getInstance "SHA-256")))]))
-
-(def ^:private tui-library-namespaces
-  "The generic TUI layer and the supported app-level tool renderers shared
-   with extension contexts. Required once before per-extension contexts are
-   built; injected by reference so component and protocol identity is shared.
-   Host backends stay out (terminal-jline imports org.jline.*;
-   terminal-native-* are Jolt .jolt sources) — the drift guard in
-   kmet.app.extensions.test-libs keeps this list and the source trees in sync."
-  '[kmet.tui.autocomplete
-    kmet.tui.border
-    kmet.tui.clipboard
-    kmet.tui.core
-    kmet.tui.fuzzy
-    kmet.tui.highlight
-    kmet.tui.hikap
-    kmet.tui.host
-    kmet.tui.keybindings
-    kmet.tui.keys
-    kmet.tui.macros
-    kmet.tui.markdown
-    kmet.tui.protocols
-    kmet.tui.terminal
-    kmet.tui.terminal-escape
-    kmet.tui.terminal-image
-    kmet.tui.theme
-    kmet.tui.timers
-    kmet.tui.utils
-    kmet.tui.wake
-    kmet.tui.components.alt-screen-flash
-    kmet.tui.components.box
-    kmet.tui.components.cancellable-loader
-    kmet.tui.components.container
-    kmet.tui.components.dynamic-border
-    kmet.tui.components.editing
-    kmet.tui.components.editor
-    kmet.tui.components.expandable-text
-    kmet.tui.components.filler
-    kmet.tui.components.filter-panel
-    kmet.tui.components.h-stack
-    kmet.tui.components.image
-    kmet.tui.components.input
-    kmet.tui.components.markdown
-    kmet.tui.components.scroll-view
-    kmet.tui.components.select-list
-    kmet.tui.components.settings-list
-    kmet.tui.components.spacer
-    kmet.tui.components.spinner
-    kmet.tui.components.stack
-    kmet.tui.components.text
-    kmet.tui.components.v-stack
-    kmet.tui.components.truncated-text
-    kmet.ui.tui.key-hint
-    kmet.ui.tui.tool-renderers
-    kmet.app.keybindings])
-
-(def ^:private libs-library-namespaces
-  "The shared library layer whitelisted into extension contexts: the
-   app-owned `kmet.app.libs.*` helpers, the generic `kmet.host.*` and
-   `kmet.net.*` helpers and the
-   kmet.reakt.*/kmet.hikap.* framework modules they compose. Every namespace
-   is self-contained (`kmet.test-self-contained` enforces `kmet.host.*`,
-   `kmet.net.*` and `kmet.app.libs.*`; the frameworks likewise require only
-   lower-ranked code),
-   so the whole layer is whitelisted. Required once here
-   so they exist when a per-extension context is built — injection is by
-   reference, never re-evaluated, so any protocols they define keep their
-   identity. Host backends stay out (kmet.tui.clipboard-win loads user32.dll
-   at namespace load) — the drift guard in kmet.app.extensions.test-libs keeps
-   this list and the source trees in sync."
-  '[kmet.app.libs.archive
-    kmet.app.libs.clj-edit
-    kmet.app.libs.clj-eval
-    kmet.app.libs.edit-diff
-    kmet.app.libs.host
-    kmet.app.libs.nrepl
-    kmet.app.libs.path
-    kmet.app.libs.ranking
-    kmet.app.libs.text
-    kmet.host.concurrent
-    kmet.net.jwt
-    kmet.host.edn-store
-    kmet.host.fs
-    kmet.net.http
-    kmet.net.json
-    kmet.net.jsonrpc
-    kmet.net.oauth
-    kmet.host.process
-    kmet.net.sse
-    ;; the framework modules they compose
-    kmet.reakt.core
-    kmet.reakt.weak
-    kmet.hikap.alias
-    kmet.hikap.component
-    kmet.hikap.core])
-
-(def ^:private mcp-library-namespaces
-  "The MCP client module's namespaces shared with extension contexts. The
-   module is a rank-2 layer above host/net; the mcp-adapter extension consumes it
-   through the same shared-library allowlist as kmet.host.*, kmet.net.*. Required once
-   here so they exist when a per-extension context is built; the drift guard
-   in kmet.app.extensions.test-libs keeps this list and the source tree in
-   sync."
-  '[kmet.mcp.auth
-    kmet.mcp.client
-    kmet.mcp.transport
-    kmet.mcp.transport.http
-    kmet.mcp.transport.stdio])
 
 (defn- ns-path
   "The classpath path for NS-SYM: namespace-munged (dashes → underscores),
@@ -390,23 +258,6 @@
                 (when (.exists f)
                   {:source (slurp f) :display (str f)})))
             source-extensions))))
-
-(defn artifact-owns-ns?
-  "True when NS-SYM is one of ARTIFACT's own namespaces. Strict layout, so
-   membership derives from paths, never file contents: dirs probe the fs,
-   resource dirs the resource prefix, jars check JAR-INFO (the
-   entry/namespace sets collected once at load; nil for the others)."
-  [{:keys [kind root prefix] :as artifact} jar-info ns-sym]
-  (case kind
-    :jar (contains? (:namespaces jar-info) ns-sym)
-    :resource-file (= ns-sym (:entry-ns artifact))
-    :resource-dir
-    (boolean (some (fn [ext]
-                     (io/resource (str prefix "/" (ns-path ns-sym) ext)))
-                   source-extensions))
-    (boolean (some (fn [ext]
-                     (.exists (io/file (str root) (str (ns-path ns-sym) ext))))
-                   source-extensions))))
 
 (defn deps-of-root
   "The :deps map from deps.edn of ARTIFACT (an artifact map — a :dir/:jar
@@ -514,119 +365,79 @@
                     [k (sci/copy-var* v sci-ns)])))
           (ns-interns ns-sym))))
 
-(defn- tui-layer?
-  "Is namespace name N one of the shared TUI layers? The one place the set is
-   spelled out — shared-namespace? (the SCI injection and the native host
-   filter) and shared-tui-namespaces both read it."
-  [n]
-  (or (str/starts-with? n "kmet.tui.")
-      (= n "kmet.ui.tui.tool-renderers")
-      (= n "kmet.ui.tui.key-hint")
-      (= n "kmet.app.keybindings")))
-
-(def ^:private library-layer-roots
-  "The namespace roots of the shared library layers: the app-owned
-   kmet.app.libs.* helpers extensions also need, the generic `kmet.host.*`
-   and `kmet.net.*` helpers, the kmet.mcp.* client module and the framework modules they
-   compose — kmet.reakt.* (the reactive engine) and kmet.hikap.* (the hiccup
-   engine). Each is a self-contained whole, so the root prefix is the rule."
-  ["kmet.app.libs." "kmet.host." "kmet.net." "kmet.mcp." "kmet.reakt." "kmet.hikap."])
-
-(defn- library-layer?
-  "Is namespace name N in one of the shared library layers? (see tui-layer?)"
-  [n]
-  (boolean (some #(str/starts-with? n %) library-layer-roots)))
-
-(defn- srce-layer?
-  "Is namespace name N the shared srce kernel surface? Only the public
-   kmet.srce.core entry point is shared — the sub-namespaces (ctx, fiber,
-   event) stay host machinery, so an extension that needs the kernel uses
-   the single contract namespace the way every other consumer does."
-  [n]
-  (= n "kmet.srce.core"))
-
 (def ^:private bundled-extension-lib-predicate
   "Is namespace name N part of the fixed bundled extension set? The set's
    membership rule lives beside its enumeration (kmet.app.extensions.libs,
    bundled-library-namespace?); the lazy resolve keeps the set's libraries
-   off the extension machinery's load path — host-requires! loads them on
-   the first extension (codemode's require-host-namespaces! on the first
-   script). The set's clojure.* members — spec.alpha, tools.reader,
-   core.async, rrb-vector — are admitted by shared-namespace?'s host clauses
-   and port sets instead."
+   off the extension machinery's load path until a require actually names
+   one (codemode resolves the same set for scripts)."
   (delay @(requiring-resolve 'kmet.app.extensions.libs/bundled-library-namespace?)))
 
-(defn- shared-namespace?
-  "Is NS-OBJ a host namespace extension contexts share? The scan's rule,
-   used by the SCI path (which copies the vars into its context) and by the
-   Jolt native path (which filters the host root with the same names).
-   kmet.extension itself and the clojure.core patches are added on top by
-   build-context-namespaces."
-  [ns-obj]
-  (let [n (str (ns-name ns-obj))]
-    (and (not (str/starts-with? n "sci."))
-         (not= n "clojure.core")
-         ;; plain-bundled libraries whose Maven versions run
-         ;; under SCI (data.json, tools.cli, data.csv, ...)
-         ;; are NOT injected — they resolve through the
-         ;; load-fn, so a declared Maven version wins over
-         ;; the host classpath; clojure.data.xml is not
-         ;; provided at all. The adapted ports (core.async,
-         ;; bundled-port-namespaces, bb-shared-namespaces),
-         ;; the fixed bundled extension set
-         ;; (bundled-extension-lib-predicate) and the kmet layers stay
-         ;; injected: their Maven copies fail under SCI, so
-         ;; the bundled copy is the only working one.
-         (not (or (str/starts-with? n "clojure.data.")
-                  (and (str/starts-with? n "clojure.tools.")
-                       (not (contains? bundled-port-namespaces
-                                       (ns-name ns-obj))))))
-         (or (str/starts-with? n "clojure.")
-             (str/starts-with? n "babashka.")
-             (= (ns-name ns-obj) host-ffi-namespace)
-             (contains? bb-shared-namespaces (ns-name ns-obj))
-             (@bundled-extension-lib-predicate n)
-             (tui-layer? n)
-             (library-layer? n)
-             (srce-layer? n)))))
+(defn- kmet-name?
+  "Is N in the kmet.* namespace space?"
+  [n]
+  (str/starts-with? (str n) "kmet."))
 
-(defn- shared-namespace-names
-  "The shared host namespaces' names, scanned from all-ns: the native
-   backend's host-root filter (create-jolt-loader) and the SCI base
-   context's cache key (shared-context — the namespaces copied into the
-   base; the set changing invalidates it). kmet.extension is the one
-   explicit extra, the contract namespace itself (the clojure.core patches
-   ride on clojure.core, which every host has without asking a loader)."
-  []
-  (into (sorted-set 'kmet.extension)
-        (keep (fn [ns-obj] (when (shared-namespace? ns-obj) (ns-name ns-obj))))
-        (all-ns)))
+(defn- host-shared-name?
+  "Is namespace name N one the host shares by reference? These are the
+   host-owned families where re-evaluating source would duplicate a
+   registry, protocol or port: kmet.* (every loaded app namespace), the
+   clojure.*/babashka.* builtins, the host FFI and the fixed bundled
+   third-party set (its ports included). Everything else follows the deps,
+   source and classpath path, so a declared library version wins."
+  [n]
+  (let [sym (symbol n)]
+    (or (kmet-name? n)
+        (str/starts-with? n "clojure.")
+        (str/starts-with? n "babashka.")
+        (= sym host-ffi-namespace)
+        (@bundled-extension-lib-predicate n))))
 
-(defn- build-context-namespaces
-  "The shared namespace map for the base extension context (see
-   shared-context): kmet.extension (the contract), the clojure.*/babashka.*
-   builtins (incl. slurp/spit, which SCI's builtin clojure.core lacks but
-   bb's env has), and the shared library layers kmet.tui.* and the
-   kmet.host.* / kmet.net.* / kmet.mcp.* / kmet.reakt.* / kmet.hikap.* stack.
-   The loader (kmet.loader.*) lives outside this tree — host machinery,
-   deliberately not extension-visible. clojure.java.io/resource is the host
-   lookup here; an extension's artifact-scoped resource fn is merged onto
-   its fork instead (create-sci-loader). Values are deref'd (see
-   shared-var-map): host Var objects cannot enter a SCI context."
-  []
-  (into {'kmet.extension (shared-var-map 'kmet.extension)
-         ;; slurp/spit/file-seq are absent from SCI's builtin clojure.core —
-         ;; inject the host fns so extensions can read/write files directly
-         ;; (the mcp-adapter used to work around this with babashka.fs
-         ;; read-all-lines/write-bytes; file-seq is needed by libs such as
-         ;; cljfmt.io's FileEntity protocol). sci merges these into its core.
-         'clojure.core {'slurp (deref #'slurp)
-                        'spit (deref #'spit)
-                        'file-seq (deref #'file-seq)}}
-        (keep (fn [ns-obj]
-                (when (shared-namespace? ns-obj)
-                  [(ns-name ns-obj) (shared-var-map (ns-name ns-obj))]))
-              (all-ns))))
+(defn- on-bare-thread
+  "Run F on a bare thread and return its value. Inside a babashka SCI
+   evaluation the namespace-registry functions are scoped to the SCI
+   context; a bare thread (no conveyed bindings) sees the host's global
+   namespaces. Exceptions are rethrown on the calling thread."
+  [f]
+  (let [result (atom ::pending)
+        t (Thread. (fn [] (reset! result (try (f) (catch Throwable e e)))))]
+    (.start t)
+    (.join t)
+    (let [v @result]
+      (if (instance? Throwable v) (throw v) v))))
+
+(defn- host-namespace-loaded?
+  "Is NS-SYM a loaded host namespace? The source provider leaves a loaded
+   host-shared name to share-host-namespace! instead of serving source for
+   it; an unloaded clojure.*/babashka.*/bundled name can still resolve from
+   its source or declared dependency."
+  [ns-sym]
+  (if (host/jolt?)
+    (some? (find-ns ns-sym))
+    (on-bare-thread #(some? (find-ns ns-sym)))))
+
+(defn- shareable-host-name?
+  "Is NS-SYM a host-shared name that is loaded on the host right now?"
+  [ns-sym]
+  (and (host-shared-name? (str ns-sym))
+       (host-namespace-loaded? ns-sym)))
+
+(defn- share-host-namespace!
+  "Install the loaded host namespace NS-SYM into the SCI context
+   CTX by reference. The lookup and copy run as the host: each intern is
+   copied with sci/copy-var* so vars, protocols, records and atoms keep
+   their identity. The loader calls this when a require has no extension
+   source and the name is one of the host-shared families (kmet.*,
+   clojure.*/babashka.* builtins, the FFI and the bundled ports). Other
+   third-party libraries stay on the deps/source path. Host namespaces are
+   shared, never released with the extension. Returns true when installed."
+  [ctx ns-sym]
+  (when (host-shared-name? (str ns-sym))
+    (let [install! (fn []
+                     (when-let [host-ns (find-ns ns-sym)]
+                       (sci/add-namespace! ctx ns-sym (shared-var-map (ns-name host-ns)))
+                       true))]
+      (if (host/jolt?) (install!) (on-bare-thread install!)))))
 
 (defn ns-form-of-source
   "The (ns ...) form at the start of the SOURCE string, or nil when there
@@ -638,6 +449,24 @@
         (when (and (list? form) (= 'ns (first form)))
           form)))
     (catch Exception _ nil)))
+
+(defn- ns-clause
+  "The (:require ...) / (:use ...) / (:require-macros ...) reference form of
+   an ns form, or nil (ns forms: (ns name docstring? attr-map? & refs))."
+  [ns-form clause-key]
+  (some #(when (and (seq? %) (= clause-key (first %))) %)
+        (filter #(not (or (string? %) (map? %))) (nnext ns-form))))
+
+(defn- require-libspec-libs
+  "The library symbols of an ns :require / :require-macros / :use clause
+   (each libspec is a bare symbol or a [lib ...] vector)."
+  [clause]
+  (keep (fn [spec]
+          (cond
+            (symbol? spec) spec
+            (and (vector? spec) (seq spec) (symbol? (first spec))) (first spec)
+            :else nil))
+        clause))
 
 (defn jar-artifact?
   "True when ARTIFACT is a jar/zip artifact (both hosts keep those
@@ -861,140 +690,6 @@
       (throw (ex-info (str "Bundled extension resource missing: " path)
                       {:path path :resource path})))))
 
-(defn- ns-clause
-  "The (:require ...) / (:use ...) / (:require-macros ...) reference form of
-   an ns form, or nil (ns forms: (ns name docstring? attr-map? & refs))."
-  [ns-form clause-key]
-  (some #(when (and (seq? %) (= clause-key (first %))) %)
-        (filter #(not (or (string? %) (map? %))) (nnext ns-form))))
-
-(defn- require-libspec-libs
-  "The library symbols of an ns :require / :require-macros / :use clause
-   (each libspec is a bare symbol or a [lib ...] vector)."
-  [clause]
-  (keep (fn [spec]
-          (cond
-            (symbol? spec) spec
-            (and (vector? spec) (seq spec) (symbol? (first spec))) (first spec)
-            :else nil))
-        clause))
-
-(defn- validate-entry-requires!
-  "Fail fast with an actionable error when NS-FORM (the entry ns form, or
-   any internal extension ns form validated by the load-fn) requires a
-   kmet.* namespace outside the shared set (kmet.extension + kmet.tui.* +
-   the shared library layers + kmet.srce.core) or the extension's own
-   internal namespaces
-   (OWNS-NS?, a
-   path-derived predicate — those resolve regardless of their prefix),
-   or requires babashka.http-client directly (outbound HTTP must
-   go through kmet.net.http). Without this the error would be silent:
-   sci's require machinery NPEs on a load-fn failure and swallows the
-   original exception."
-  [ext-name ns-form tui-namespaces libs-namespaces owns-ns?]
-  ;; NOTE: :refer [defcomponent] (a macro referred without a namespaced
-  ;; use) leaves no libspec — the ns symbol never appears. SCI resolves
-  ;; referred macros through the already-required ns, so validation only
-  ;; needs the :require entries; nothing extra to check here.
-  (doseq [clause-key [:require :require-macros :use]
-          lib (require-libspec-libs (ns-clause ns-form clause-key))]
-    (let [s (str lib)]
-      (cond
-        ;; the extension's own internal namespace — always resolvable
-        ;; (strict layout: membership derives from paths, not contents)
-        (owns-ns? lib) nil
-
-        ;; the loader is host machinery: extensions never need it (their
-        ;; requires are served by the loader itself), so it is not shared
-        ;; into contexts and requires of it fail like any other unshared
-        ;; internal
-        (str/starts-with? s "kmet.loader")
-        (throw (ex-info
-                (str "Extension " ext-name " requires " lib
-                     " — the loader is host machinery and is not part of"
-                     " the extension contract")
-                {:extension ext-name :ns lib}))
-
-        (str/starts-with? s "kmet.tui.")
-        ;; tui-namespaces covers what is loaded NOW; the library-root list
-        ;; covers what CAN be shared (lazily-loaded internal nss validate
-        ;; before their requires are loaded — e.g. review/dialogs needing
-        ;; kmet.tui.macros on second load).
-        (when-not (or (contains? tui-namespaces lib)
-                      (contains? (set tui-library-namespaces) lib))
-          (throw (ex-info
-                  (str "Extension " ext-name " requires " lib
-                       " — not part of the kmet.tui.* library shared with extensions")
-                  {:extension ext-name :ns lib})))
-
-        ;; the shared set is the injection allowlist PLUS the full library
-        ;; roots: tui-namespaces/libs-namespaces only cover namespaces
-        ;; loaded at context-build time, but a lazily-loaded internal ns
-        ;; (e.g. review/dialogs requiring kmet.tui.macros on second load)
-        ;; must validate against what CAN be shared, not what happens to
-        ;; be loaded. The load-fn serves kmet.tui.* from the host anyway.
-        (#{"kmet.ui.tui.tool-renderers" "kmet.ui.tui.key-hint"
-           "kmet.app.keybindings"} s)
-        (when-not (or (contains? tui-namespaces lib)
-                      (contains? (set tui-library-namespaces) lib))
-          (throw (ex-info
-                  (str "Extension " ext-name " requires " lib
-                       " — not part of the shared renderer library surface")
-                  {:extension ext-name :ns lib})))
-
-        (library-layer? s)
-        (when-not (or (contains? libs-namespaces lib)
-                      (contains? (set libs-library-namespaces) lib)
-                      (contains? (set mcp-library-namespaces) lib))
-          (throw (ex-info
-                  (str "Extension " ext-name " requires " lib
-                       " — not part of the shared library layers"
-                       " (kmet.host.*, kmet.net.*, kmet.mcp.*, kmet.reakt.*, kmet.hikap.*)")
-                  {:extension ext-name :ns lib})))
-
-        ;; the srce kernel is shared by reference (its public entry point
-        ;; only — sub-namespaces stay host machinery), so an extension can
-        ;; define plugins, provide services and use the ctx tree directly
-        (= s "kmet.srce.core")
-        nil
-
-        ;; direct outbound HTTP is not available to extensions — the
-        ;; proxy-aware kmet.net.http boundary is shared by reference
-        (= s "babashka.http-client")
-        (throw (ex-info
-                (str "Extension " ext-name " requires babashka.http-client"
-                     " — extensions must use kmet.net.http (the proxy-aware"
-                     " outbound-HTTP boundary) instead")
-                {:extension ext-name :ns lib}))
-
-        (and (str/starts-with? s "kmet.")
-             (not= lib 'kmet.extension))
-        (throw (ex-info
-                (str "Extension " ext-name " requires " lib
-                     " — extensions may depend only on kmet.extension, kmet.tui.*,"
-                     " kmet.app.libs.*, kmet.host.*, kmet.net.*, kmet.mcp.*, kmet.reakt.*,"
-                     " kmet.hikap.* and kmet.srce.core")
-                {:extension ext-name :ns lib}))))))
-
-(defn- shared-tui-namespaces
-  "The set of TUI and supported renderer namespace symbols currently loaded
-   (what the context injection shares with extensions)."
-  []
-  (set (keep (fn [ns-obj]
-               (when (tui-layer? (str (ns-name ns-obj)))
-                 (ns-name ns-obj)))
-             (all-ns))))
-
-(defn- shared-libs-namespaces
-  "The set of loaded namespace symbols in the shared library layers
-   (kmet.app.libs.*, kmet.host.*, kmet.net.*, kmet.mcp.*, kmet.reakt.*, kmet.hikap.* —
-   what the context injection shares with extensions)."
-  []
-  (set (keep (fn [ns-obj]
-               (when (library-layer? (str (ns-name ns-obj)))
-                 (ns-name ns-obj)))
-             (all-ns))))
-
 #?(:jolt
    (defn- closure-jars
      "The dependency source ROOTS for DEPS-MAP on Jolt — the equivalent of
@@ -1157,86 +852,58 @@
         (try-add-class! ctx fq))))
   nil)
 
+(defn- layout-checked-source
+  "The source map for NS-SYM, after checking that its ns form declares the
+   requested namespace. The strict-layout error names the file and expected
+   path; a single-file extension uses the same check against its literal
+   source."
+  [ext-name ns-sym {:keys [source display]}]
+  (let [ns-form (ns-form-of-source source)]
+    (when-not (= ns-sym (second ns-form))
+      (throw (ex-info (str "Extension " ext-name " strict layout violation: "
+                           display " declares " (second ns-form)
+                           ", expected " ns-sym)
+                      {:extension ext-name :ns ns-sym}))))
+  {:file display :source source})
+
+(defn- own-source
+  "The layout-checked own source for NS-SYM, or nil when the extension does
+   not define it."
+  [ext-name artifact literal ns-sym]
+  (or (when-let [entry (and literal (get literal ns-sym))]
+        (layout-checked-source ext-name ns-sym entry))
+      (when-let [entry (and artifact (artifact-source artifact ns-sym))]
+        (layout-checked-source ext-name ns-sym entry))))
+
 (defn- make-source-fn
   "Per-extension namespace resolver for the loader's :sources: own
    artifact (or, for a single-file extension, its literal LITERAL source
-   keyed by ns symbol), declared deps (closure resolved lazily on first
-   library require), then bb-bundled classpath namespaces. kmet.* beyond
-   the contract and undeclared non-bundled libraries are rejected with
-   actionable errors — extensions must depend only on kmet.extension.
+   keyed by ns symbol), declared deps, then classpath sources for non-host
+   names. kmet.* names and loaded host-shared names (builtins, FFI, bundled
+   ports) are left to the loader's share hook, so they are never
+   re-evaluated; a declared third-party dep still wins over a host copy.
+   Undeclared non-bundled libraries fail with an actionable error.
 
-   Every own-artifact source is require-validated on load (not just the
-   entry namespace): a forbidden/misspelled kmet.* require or a direct
-   babashka.http-client require in an internal namespace fails with the
-   same actionable messages as the entry check. The source's (ns ...)
-   must also match the requested symbol (strict layout is enforced at
-   load, not just pack time) — otherwise the failure surfaces later as
-   a missing init fn."
-  [ext-name artifact owns-ns? deps-resolver tui-namespaces libs-namespaces literal]
+   Every own-artifact source is layout-checked on load (not just the entry
+   namespace): the source's (ns ...) must match the requested symbol, and a
+   single-file extension's source must declare its own namespace."
+  [ext-name artifact deps-resolver literal]
   (fn [ns-sym]
-    (or (when-let [{:keys [source display]} (and literal (get literal ns-sym))]
-          (validate-entry-requires! ext-name (ns-form-of-source source)
-                                    tui-namespaces libs-namespaces owns-ns?)
-          {:file display :source source})
-        (when-let [{:keys [source display]} (and artifact (artifact-source artifact ns-sym))]
-          (let [ns-form (ns-form-of-source source)]
-            (when-not (= ns-sym (second ns-form))
-              (throw (ex-info (str "Extension " ext-name " strict layout violation: "
-                                   display " declares " (second ns-form)
-                                   ", expected " ns-sym)
-                              {:extension ext-name :ns ns-sym})))
-            (validate-entry-requires! ext-name ns-form
-                                      tui-namespaces libs-namespaces
-                                      owns-ns?))
-          {:file display :source source})
+    (or (own-source ext-name artifact literal ns-sym)
         (when-let [entries (and deps-resolver (deps-resolver))]
-          (some (fn [e] (dep-source e ns-sym))
-                entries))
-        (when-not (str/starts-with? (str ns-sym) "kmet.")
-          (resource-source ns-sym))
-        (throw (ex-info
-                (cond
-                  ;; the loader is host machinery (see build-context-namespaces)
-                  (str/starts-with? (str ns-sym) "kmet.loader")
-                  (str "Extension " ext-name " requires " ns-sym
-                       " — the loader is host machinery and is not part of the extension contract")
-
-                  (or (str/starts-with? (str ns-sym) "kmet.tui.")
-                      (= (str ns-sym) "kmet.ui.tui.tool-renderers")
-                      (= (str ns-sym) "kmet.ui.tui.key-hint")
-                      (= (str ns-sym) "kmet.app.keybindings"))
-                  (str "Extension " ext-name " requires " ns-sym
-                       " — the shared TUI/renderer library is shared by reference and was"
-                       " not loaded when this context was built")
-
-                  (library-layer? (str ns-sym))
-                  (str "Extension " ext-name " requires " ns-sym
-                       " — the shared library layers (kmet.app.libs.*, kmet.host.*, kmet.net.*,"
-                       " kmet.mcp.*, kmet.reakt.*, kmet.hikap.*) are shared by"
-                       " reference and were not loaded when this context was built")
-
-                  (str/starts-with? (str ns-sym) "kmet.")
-                  (str "Extension " ext-name " requires " ns-sym
-                       " — extensions may depend only on kmet.extension, kmet.tui.*,"
-                       " kmet.app.libs.*, kmet.host.*, kmet.net.*, kmet.mcp.*, kmet.reakt.*,"
-                       " kmet.hikap.* and kmet.srce.core")
-
-                  :else
-                  (str "Extension " ext-name " requires " ns-sym
-                       " — not declared in deps.edn and not a babashka-bundled library"))
-                {:extension ext-name :ns ns-sym})))))
-
-(def ^:private spec-port-namespaces
-  "bb-bundled clojure.spec ports (spec.alpha and, transitively, its
-   spec.gen.alpha / core.specs.alpha deps). bb does not preload them at
-   startup (unlike tools.reader / rewrite-clj), and the Maven copies fail
-   under SCI — spec.gen.alpha's locking2 macro expands to
-   monitor-enter/monitor-exit, which SCI's core lacks — so they are
-   required here (bb serves its own ports) and injected by reference into
-   extension contexts by the all-ns scan in build-context-namespaces.
-   Extensions (e.g. cljfmt.config) get a working clojure.spec.alpha
-   without deps.edn pins."
-  '[clojure.spec.alpha])
+          (some (fn [e] (dep-source e ns-sym)) entries))
+        ;; A kmet.* name is left to the loader's share hook, never
+        ;; re-evaluated from source: sharing vars by reference keeps
+        ;; registries, protocols and atoms single. A loaded host-shared
+        ;; clojure/babashka/bundled name is shared the same way; an
+        ;; unloaded one may still resolve from source or a declared dep.
+        (when-not (or (kmet-name? ns-sym)
+                      (shareable-host-name? ns-sym))
+          (or (resource-source ns-sym)
+              (throw (ex-info
+                      (str "Extension " ext-name " requires " ns-sym
+                           " — not declared in deps.edn and not a babashka-bundled library")
+                      {:extension ext-name :ns ns-sym})))))))
 
 (defn- seed-context-classes!
   "Pre-register every bb-imports FQ name plus the runtime-classes (factory-made
@@ -1253,43 +920,11 @@
       (catch Throwable _ nil)))
   nil)
 
-(defn- require-host-ffi!
-  "Load the host FFI namespace so build-context-namespaces shares it:
-   babashka.ffi on babashka and the JVM, jolt.ffi on Jolt. The JVM's standalone
-   org.babashka/ffi needs the JDK 22+ FFM API — an older JVM keeps running
-   without the namespace (the fallback the clipboard backend documents)
-   instead of failing every extension load."
-  []
-  #?(:jolt (require 'jolt.ffi)
-     :bb (require 'babashka.ffi)
-     :default (try (require 'babashka.ffi)
-                   (catch Throwable _ nil)))
-  nil)
-
-(defn- host-requires!
-  "Require the shared library layers before a per-extension context is
-   built, so the all-ns scan in build-context-namespaces finds them.
-   kmet.app.extensions.libs is the fixed bundled extension set (see there):
-   on Jolt it is already loaded (statically required for the build
-   closure), on bb/JVM this first extension load pulls it in. bb-only ports
-   (clojure.spec, rewrite-clj, tools.reader — SCI-incompatible Maven
-   sources with bb-bundled replacements) are required only on bb: Jolt uses
-   the Maven copies from the fixed set instead."
-  []
-  (require 'clojure.core.async)
-  (apply require (concat tui-library-namespaces libs-library-namespaces
-                         mcp-library-namespaces))
-  (require 'kmet.app.extensions.libs)
-  (when-not (host/jolt?)
-    (apply require (concat spec-port-namespaces bb-shared-namespaces)))
-  (require-host-ffi!)
-  nil)
-
 (defn load-themes-from-dir!
   "Apply THEME-DIR's theme files through the shared kmet.tui.theme library and
    return the themes that loaded. The theme store is an extension-ABI shared
-   library — host-requires! loads it with the rest of the TUI layer on the
-   first extension load — and this namespace owns that call-time door, so
+   library — loaded on demand through requiring-resolve — and this
+   namespace owns that call-time door, so
    plain app code (resource discovery in kmet.app.extensions.core) never
    requires kmet.tui.* at the ns level."
   [dir]
@@ -1315,44 +950,34 @@
   []
   (if (host/jolt?) #{:jolt :clj} #{:bb :clj}))
 
-(defonce ^:private shared-context-cache
-  ;; {:names (sorted-set shared ns symbols) :ctx sci context} — see shared-context
-  (atom nil))
-
 (defn- build-shared-context
-  "The base SCI context every extension context forks from: the shared
-   namespace map (build-context-namespaces) with the bb imports and the
-   runtime classes seeded. The copied shared vars (thousands) are built
-   once here, not per extension; forks then add only their own environment
-   deltas."
+  "The base SCI context every extension context forks from: the
+   clojure.core file helpers SCI lacks, the bb imports and the runtime
+   classes seeded. Host namespaces are not copied here; each fork installs
+   a required host namespace on demand (share-host-namespace!)."
   []
-  (let [ctx (sci/init {:namespaces (build-context-namespaces)
+  (let [ctx (sci/init {:namespaces {'clojure.core
+                                    ;; slurp/spit/file-seq are absent from
+                                    ;; SCI's builtin clojure.core — inject
+                                    ;; the host fns so extensions can use them
+                                    {'slurp (deref #'slurp)
+                                     'spit (deref #'spit)
+                                     'file-seq (deref #'file-seq)}}
                        :classes {:allow :all}
                        :imports bb-imports
                        :features (reader-features)})]
     (seed-context-classes! ctx)
     ctx))
 
+(defonce ^:private shared-context-base
+  ;; Built once; forks add their own environment deltas. Host namespaces are
+  ;; shared per fork, never into this base.
+  (delay (build-shared-context)))
+
 (defn- shared-context
-  "The cached base context, built on first use and rebuilt when the shared
-   namespace name set changes (shared-namespace-names): host-requires!
-   loads the library roots up front, but app code can lazily load more
-   clojure.*/babashka.* namespaces, and a context built before that would
-   not inject them. Forks hold their own env snapshots, so a rebuild never
-   affects already-loaded extensions. Locked: extension loads could be
-   concurrent."
+  "The base context every extension forks from (see build-shared-context)."
   []
-  (let [names (shared-namespace-names)]
-    (or (when-let [cached @shared-context-cache]
-          (when (= names (:names cached))
-            (:ctx cached)))
-        (locking shared-context-cache
-          (let [cached @shared-context-cache]
-            (if (and cached (= names (:names cached)))
-              (:ctx cached)
-              (let [ctx (build-shared-context)]
-                (reset! shared-context-cache {:names names :ctx ctx})
-                ctx)))))))
+  @shared-context-base)
 
 (defn- missing-class-of
   "The class to register for an eval failure with message MSG, or nil.
@@ -1452,70 +1077,163 @@
          (fs/move tmp target {:replace-existing true}))
        dir)))
 
-#?(:jolt
-   (do
-     (defn- own-source-entries
-       "The extension's own source files under ROOT (a directory or a jar
-        archive): maps of {:rel path-below-root :display path-for-errors
-        :source text} for every .clj/.cljc/.jolt entry the strict lookups
-        in artifact-source would serve. Dep roots are deliberately not
-        walked: they are external libraries."
-       [root]
-       (if (fs/directory? root)
-         (for [f (->> (concat (fs/list-dir root) (fs/glob root "**/*"))
-                      (filter fs/regular-file?)
-                      distinct)
-               ;; Slash-normalize the rel key: File/Path render with "\" on
-               ;; Windows on both hosts now (jolt#1110 fixed the Jolt side),
-               ;; while the loader's ns/resource names below are "/"-spelled.
-               ;; Verified 2026-10-01 on jolt v0.8.15-46-g005d134b: dropping
-               ;; the replace fails 53 kmet.app.extensions.test-libs assertions
-               ;; on Jolt/Windows.
-               :let [rel (str/replace
-                          (str (fs/normalize (fs/relativize root (str f))))
-                          "\\" "/")]
-               :when (contains? #{"clj" "cljc" "jolt"} (fs/extension rel))]
-           {:rel rel :display (str f) :source (slurp (str f))})
-         (for [rel (jar-entry-names root)
-               :when (contains? #{"clj" "cljc" "jolt"} (fs/extension rel))]
-           {:rel rel
-            :display (str root "!/" rel)
-            :source (jar-entry-source root rel)})))
+(def ^:private own-source-extensions
+  "Source suffixes an extension artifact may contain; .jolt is included so
+   the Jolt layout check and the preload see it on every host."
+  #{"clj" "cljc" "jolt" "bb"})
 
-     (defn- validate-native-sources!
-       "Validate EXT-NAME's own sources before the Jolt native reader reads
-        any: it never calls back into kmet, so the checks the SCI path makes
-        lazily in its source provider (make-source-fn) happen here, up
-        front, over the artifact's own files — dep roots are deliberately
-        skipped, they are external libraries. Two checks: every declared ns
-        must live where its name munges to (otherwise the strict-layout
-        reader can never find it — the SCI path's 'strict layout
-        violation'), and every ns form must satisfy the extension
-        contract's requires. ROOT is a directory or a jar archive."
-       [ext-name root owns-ns? tui-namespaces libs-namespaces]
-       (doseq [{:keys [rel display source]} (own-source-entries root)
-               :let [ext (fs/extension rel)
-                     ns-form (ns-form-of-source source)]
-               :when ns-form]
-         (let [relative (subs rel 0 (- (count rel) (inc (count ext))))]
-           (when-not (= relative (ns-path (second ns-form)))
-             (throw (ex-info (str "Extension " ext-name " strict layout violation: "
-                                  display " declares " (second ns-form)
-                                  ", which the loader would look for at "
-                                  (ns-path (second ns-form)))
-                             {:extension ext-name :ns (second ns-form)}))))
-         (validate-entry-requires! ext-name ns-form tui-namespaces libs-namespaces owns-ns?)))))
+(defn- jar-source-entries
+  "Source entries in JAR under PREFIX (empty for the whole artifact), limited
+   to EXTS. DISPLAY-PREFIX prefixes the display path used in errors."
+  [jar prefix exts display-prefix]
+  (for [name (jar-entry-names jar)
+        :when (and (str/starts-with? name prefix)
+                   (contains? exts (fs/extension name)))]
+    {:rel (subs name (count prefix))
+     :display (str display-prefix name)
+     :source (jar-entry-source jar name)}))
+
+(defn- own-source-entries
+  "The extension's own source files under ROOT (a directory or a jar
+   archive): maps of {:rel path-below-root :display path-for-errors
+   :source text} for every .clj/.cljc/.jolt/.bb entry the strict lookups
+   in artifact-source would serve. Dep roots are deliberately not
+   walked: they are external libraries."
+  [root]
+  (if (fs/directory? root)
+    (for [f (->> (concat (fs/list-dir root) (fs/glob root "**/*"))
+                 (filter fs/regular-file?)
+                 distinct)
+          ;; Slash-normalize the rel key: File/Path render with backslash on
+          ;; Windows on both hosts now (jolt#1110 fixed the Jolt side),
+          ;; while the loader's ns/resource names are "/"-spelled.
+          :let [rel (str/replace
+                     (str (fs/normalize (fs/relativize root (str f))))
+                     "\\" "/")]
+          :when (contains? own-source-extensions (fs/extension rel))]
+      {:rel rel :display (str f) :source (slurp (str f))})
+    (jar-source-entries root "" own-source-extensions (str root "!/"))))
+
+(defn- resource-dir-entries
+  "Own source entries for a resource-dir artifact PREFIX, from a classpath
+   directory or jar entry. Returns {:rel :display :source} maps, or nil when
+   the resource tree cannot be enumerated (an embedded host); the entry
+   namespace still seeds the preload in that case."
+  [prefix]
+  (try
+    (when-let [url (or (io/resource prefix)
+                       (io/resource (str prefix "/extension.edn")))]
+      (case (.getProtocol url)
+        "file"
+        (let [f (fs/path (str (io/file (.toURI url))))
+              root (if (fs/directory? f) f (fs/parent f))]
+          (own-source-entries root))
+        "jar"
+        (let [conn (.openConnection url)
+              jar (io/file (.toURI (.getJarFileURL conn)))]
+          (jar-source-entries jar (str prefix "/")
+                              own-source-extensions (str url "!/")))
+        nil))
+    (catch Throwable _ nil)))
+
+(defn- extension-source-entries
+  "Every own source the extension can load, plus whether the scan is
+   complete: the literal map for a single file, the artifact tree for a
+   dir/jar, the resource tree for a bundled artifact. A resource tree that
+   cannot be enumerated still yields the entry namespace, but complete? is
+   false so a failed kmet.* preload can be left to the loader instead of
+   being mistaken for a missing host namespace."
+  [artifact literal entry-ns]
+  (cond
+    literal
+    {:entries (map (fn [[ns-sym {:keys [file source]}]]
+                     {:rel (str ns-sym) :display file :source source})
+                   literal)
+     :complete? true}
+
+    (= :resource-dir (:kind artifact))
+    (if-let [entries (seq (resource-dir-entries (:prefix artifact)))]
+      {:entries entries :complete? true}
+      {:entries (when-let [entry (and entry-ns (artifact-source artifact entry-ns))]
+                  [{:rel (str entry-ns) :display (:display entry) :source (:source entry)}])
+       :complete? false})
+
+    (= :resource-file (:kind artifact))
+    {:entries (when-let [entry (and entry-ns (artifact-source artifact entry-ns))]
+                [{:rel (str entry-ns) :display (:display entry) :source (:source entry)}])
+     :complete? true}
+
+    (:root artifact)
+    {:entries (own-source-entries (:root artifact)) :complete? true}
+
+    :else {:entries [] :complete? false}))
+
+(defn- validate-source-layout!
+  "Every own source's declared namespace must live at its strict ns path.
+   The Jolt native reader cannot find a misplaced file (it never calls back
+   into kmet), and the SCI path reports the same violation when it reads the
+   requested namespace; checking the whole artifact up front gives both
+   backends the same actionable load error."
+  [ext-name entries]
+  (doseq [{:keys [rel display source]} entries
+          :let [ext (fs/extension rel)
+                ns-form (ns-form-of-source source)]
+          :when ns-form]
+    (let [relative (subs rel 0 (- (count rel) (inc (count ext))))]
+      (when-not (= relative (ns-path (second ns-form)))
+        (throw (ex-info (str "Extension " ext-name " strict layout violation: "
+                             display " declares " (second ns-form)
+                             ", which the loader would look for at "
+                             (ns-path (second ns-form)))
+                        {:extension ext-name :ns (second ns-form)}))))))
+
+(defn- preload-host-requires!
+  "Require the host-shared namespaces an extension's own source files name,
+   before its SCI context is built. Inside a babashka SCI evaluation the
+   host registry is invisible and a host require would deadlock, so the
+   extension's own ns forms are the dynamic list: every kmet.*, builtin,
+   FFI and bundled require is loaded here, while declared third-party
+   libraries stay on the deps/source path. Own internal namespaces are
+   skipped. A kmet.* require that a complete scan knows is not an own
+   namespace fails the extension load; an incomplete scan (an unenumerable
+   resource tree) leaves it to the loader."
+  [ext-name artifact literal entry-ns]
+  (let [{:keys [entries complete?]} (extension-source-entries artifact literal entry-ns)
+        _ (when (and complete? artifact (not= :resource-file (:kind artifact)))
+            (validate-source-layout! ext-name entries))
+        forms (keep #(ns-form-of-source (:source %)) entries)
+        own (into #{} (keep second) forms)
+        libs (distinct
+              (mapcat #(mapcat (fn [key]
+                                 (require-libspec-libs (ns-clause % key)))
+                               [:require :require-macros :use])
+                      forms))]
+    (doseq [lib libs
+            :when (and (not (contains? own lib))
+                       (host-shared-name? (str lib)))]
+      (try
+        (require lib)
+        (catch Throwable e
+          ;; An incomplete scan cannot tell an extension-internal kmet.*
+          ;; namespace from a missing host one; leave it to the loader. A
+          ;; complete scan knows the difference, so a failed host require is
+          ;; the extension's error.
+          (when (and complete? (kmet-name? lib))
+            (throw (ex-info (str "Extension " ext-name " requires " lib
+                                 " — the host could not load it")
+                            {:extension ext-name :ns lib}
+                            e))))))))
 
 (defn- create-sci-loader
-  "The SCI backend's per-extension loader: a fork of the shared base context
-   (shared-context — the injected contract + builtins + shared library
-   layers, with the imports and classes already seeded) carrying this
-   extension's source provider, :load-fn and, for artifact extensions, an
-   artifact-scoped clojure.java.io/resource merged onto the fork. Runs on
-   babashka, the JVM and — for manifests declaring :sci without a native
-   alternative — Jolt; the reader features follow the host (reader-features)."
-  [ext artifact owns-ns? deps-resolver literal
-   tui-namespaces libs-namespaces]
+  "The SCI backend's per-extension loader: a fork of the minimal base
+   context carrying this extension's source provider, :load-fn, the host
+   share-fn (share-host-namespace!) and, for artifact extensions, an
+   artifact-scoped clojure.java.io/resource merged onto the fork. Host
+   namespaces the extension's ns forms require were preloaded by
+   preload-host-requires! and are shared by reference. Runs on babashka,
+   the JVM and — for manifests declaring :sci without a native alternative
+   — Jolt; the reader features follow the host (reader-features)."
+  [ext artifact deps-resolver literal]
   ;; the extension's own resources shadow the host's inside the context: a
   ;; jar's entries and a declared dep's roots answer io/resource. The base
   ;; context carries the host lookup; the per-extension fn is merged per
@@ -1529,47 +1247,33 @@
                        (:jar-files ext)))]
     (loader-sci/sci-loader
      {:id (str "ext:" ext-name)
-      :sources (make-source-fn ext-name artifact owns-ns? deps-resolver
-                               tui-namespaces libs-namespaces literal)
+      :sources (make-source-fn ext-name artifact deps-resolver literal)
+      :share-fn share-host-namespace!
       :base (shared-context)
       :namespaces (when resource-fn
-                    {'clojure.java.io {'resource resource-fn}})
+                    ;; the full host intern map plus the artifact-scoped
+                    ;; resource lookup: a bare {:resource …} map would make
+                    ;; SCI treat clojure.java.io as loaded and hide io/file
+                    {'clojure.java.io
+                     (assoc (shared-var-map 'clojure.java.io)
+                            'resource resource-fn)})
       :sci-opts {:classes {:allow :all}
                  :imports bb-imports
                  :features (reader-features)}
       :eval-fn eval-extension-source})))
 
 #?(:jolt
-   (defn- jolt-host-builtin?
-     "May the native Jolt loader ask the host root for NM on demand? The
-      loaded-namespace scan (shared-namespace-names) cannot cover stdlib names
-      no host namespace has needed yet — rewrite-clj's custom zipper requires
-      clojure.zip — so the classpath loader's host view passes the standard
-      families (clojure.*/babashka.*) through lazily. The exclusions keep the
-      declared-deps isolation: clojure.data.*/clojure.tools.* and the spec
-      artifacts are ordinary Maven deps on Jolt (its resolver drops clojure's
-      transitive spec.alpha), so a declared version must win over any host
-      copy. NM is an :ns name or an :ns/var name."
-     [nm]
-     (let [n (str nm)
-           n (if-let [i (str/index-of n "/")] (subs n 0 i) n)]
-       (and (or (str/starts-with? n "clojure.")
-                (str/starts-with? n "babashka."))
-            (not (str/starts-with? n "clojure.data."))
-            (not (str/starts-with? n "clojure.tools."))
-            (not (or (str/starts-with? n "clojure.spec.")
-                     (str/starts-with? n "clojure.core.specs.")))))))
-
-#?(:jolt
    (defn- create-jolt-loader
      "The native backend's per-extension loader: own sources from a directory
       root, a jar, an embedded directory root, or an exact embedded source
-      mapping for a single file; plus the dep roots (jars load in place), with
-      the shared contract as the filtered host root. Own filesystem sources are
-      validated up front because the native reader never calls back into kmet;
-      bundled embedded artifacts are gated by bb check-bundled-extensions."
-     [ext-name artifact owns-ns? deps-resolver literal
-      tui-namespaces libs-namespaces]
+      mapping for a single file; plus the dep roots (jars load in place). The
+      host view admits the host-shared families (kmet.* on demand, builtins,
+      FFI and bundled ports); anything else stays on the extension's own
+      roots/deps, so a declared third-party version is not shadowed. Own
+      filesystem sources are validated up front because the native reader never
+      calls back into kmet; bundled embedded artifacts are gated by bb
+      check-bundled-extensions."
+     [ext-name artifact deps-resolver literal]
      (let [native (:native artifact)
            mapped-file? (and native (= :resource-file (:kind artifact)))
            embedded? (boolean native)
@@ -1583,22 +1287,15 @@
            roots (into (if root [root] []) dep-roots)
            sources (when mapped-file?
                      {(str (:entry-ns artifact)) (:path artifact)})]
-       (when-not embedded?
-         (validate-native-sources! ext-name root owns-ns? tui-namespaces libs-namespaces))
        (loader-jolt/classpath
         roots
         {:id (str "ext:" ext-name)
          :sources sources
          :parent (loader-jolt/host-view
                   (loader-jolt/root)
-                  (shared-namespace-names)
-                  ;; the stdlib families resolve lazily; the fixed bundled
-                  ;; extension set loads eagerly, so this catches a set
-                  ;; sub-namespace outside its require chain while the host
-                  ;; copy still wins per the set's contract
-                  {:also (fn [nm]
-                           (or (jolt-host-builtin? nm)
-                               (@bundled-extension-lib-predicate nm)))})}))))
+                  #{}
+                  {:allow-loader? true
+                   :also host-shared-name?})}))))
 
 (defn host-loader-preference
   "Loader backends available on this host, most preferred first: Jolt has
@@ -1638,22 +1335,22 @@
 
 (defn create-loader
   "Build the isolated loader for one extension on the selected backend
-   (LOADER-KIND :sci/:jolt — see select-loader-kind). Both backends get the
-   same contract (the contract namespace + builtins + kmet.tui.* and the
-   kmet.host.*/kmet.net.*/kmet.mcp.*/kmet.reakt.*/kmet.hikap.* layers; the loader itself
-   deliberately excluded) and the same extension sources
-   and dep closure — they differ in what that means: injected namespace maps
-   and a source provider under SCI, the filtered host root and real source
-   roots under the native Jolt loader."
-  [loader-kind ext artifact owns-ns? deps-resolver literal]
-  (host-requires!)
+   (LOADER-KIND :sci/:jolt — see select-loader-kind). Both backends share one
+   access policy: every loaded host namespace resolves by reference, with no
+   allow/deny list and no fixed app list. The extension's own ns forms name
+   the host-shared namespaces to preload (preload-host-requires!); they
+   differ in the mechanism — a source provider plus a require-time share hook
+   under SCI, the host view as a dynamic delegate under the native Jolt
+   loader — and in the extension sources and dep closure each serves."
+  [loader-kind ext artifact deps-resolver literal]
+  (let [entry-ns (or (:entry-ns ext)
+                     (some-> (:plugin ext) namespace symbol)
+                     (first (keys literal)))]
+    (preload-host-requires! (:name ext) artifact literal entry-ns))
   #?(:jolt
      (case loader-kind
-       :jolt (create-jolt-loader (:name ext) artifact owns-ns? deps-resolver literal
-                                 (shared-tui-namespaces) (shared-libs-namespaces))
-       :sci (create-sci-loader ext artifact owns-ns? deps-resolver literal
-                               (shared-tui-namespaces) (shared-libs-namespaces)))
+       :jolt (create-jolt-loader (:name ext) artifact deps-resolver literal)
+       :sci (create-sci-loader ext artifact deps-resolver literal))
      :default
-     (create-sci-loader ext artifact owns-ns? deps-resolver literal
-                        (shared-tui-namespaces) (shared-libs-namespaces))))
+     (create-sci-loader ext artifact deps-resolver literal)))
 

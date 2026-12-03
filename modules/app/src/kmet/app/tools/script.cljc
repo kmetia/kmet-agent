@@ -431,7 +431,7 @@
 
 (defn- core-fns []
   ;; SCI's builtin clojure.core lacks slurp/spit/file-seq (the extensions'
-  ;; build-context-namespaces carries the same patches) — inject the host
+  ;; build-shared-context carries the same patches) — inject the host
   ;; fns, resolving relative paths against the current call's cwd like the
   ;; tools. The functions read *call-state* at call time so a kept definition
   ;; follows the current call.

@@ -100,7 +100,7 @@
         ;; host, net, ai and sklop are the app's module edges (pinned above for
         ;; the packager); mcp is a root edge.
         kmet/loader {:git/url "https://github.com/kmetia/loader.git"
-                     :git/sha "a5015459a68c89535558d4908a4ff698e0fc7d97"}
+                     :git/sha "3596da2d44be9006f40961440ca7b19516841d96"}
         kmet/reakt {:git/url "https://github.com/kmetia/reakt.git"
                     :git/sha "e1e93d384906b208b40106f6035e6186d6ba843c"}
         kmet/hikap {:git/url "https://github.com/kmetia/hikap.git"
@@ -108,7 +108,7 @@
         kmet/srce {:git/url "https://github.com/kmetia/srce.git"
                    :git/sha "b3e78d4a70385d71237a517421345cc01ba09c27"}
         kmet/tui {:git/url "https://github.com/kmetia/tui.git"
-                  :git/sha "74c69a8d97f97371215a0a924f7780224ff80ef7"}
+                  :git/sha "f83a30debb17be470d6f697baa387dbb491993f6"}
 
         ;; The app module root. babashka uses bb.edn's flat :paths; a JVM
         ;; classpath resolves the external projects through those coordinates.
