@@ -197,7 +197,7 @@
         plugin (symbol (str ns-name "/plugin"))]
     (fs/create-dirs (fs/parent source))
     (spit (str root "/extension.edn")
-          (pr-str (assoc manifest :plugin plugin)))
+          (pr-str (merge {:loader [:sci :jolt]} manifest {:plugin plugin})))
     (spit source
           (str "(ns " ns-name " (:require [kmet.srce.core :as srce]))\n"
                "(srce/defplugin plugin {:name :ext/" (:name manifest) "\n"

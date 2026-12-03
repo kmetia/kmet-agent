@@ -18,7 +18,7 @@
             [kmet.hikap.alias :as alias]
             [kmet.tui.theme :as theme]
             [kmet.app.test-support :as support]
-            [kmet.test-utils :refer [spit-plugin]]
+            [kmet.test-utils :as tu :refer [spit-plugin]]
             [kmet.app.tools.registry :as tools-registry]
             [kmet.test-tmp :as test-tmp]))
 
@@ -342,5 +342,8 @@
     (t/is (nil? (extensions/await-release! "delivered" delivered))
           "a settled handle returns immediately"))
   (with-redefs [extensions/unload-timeout-ms 0]
-    (t/is (nil? (extensions/await-release! "stuck" (promise)))
-          "an undelivered handle expires into a warning, not a wait")))
+    (let [[released text]
+          (tu/captured-err #(extensions/await-release! "stuck" (promise)))]
+      (t/is (nil? released) "an undelivered handle expires, it does not wait")
+      (t/is (str/includes? text "did not finish releasing")
+            "and the expiry names the handle on stderr"))))
