@@ -64,7 +64,8 @@
    through the runtime capabilities, so it works in every front end —
    including headless print/json mode. The ui capabilities dispatch through
    the front-end port and are inert before the interactive layout exists
-   (and in headless mode).")
+   (and in headless mode)."
+  (:require [kmet.srce.core :as srce]))
 
 ;; ─── API key docs ─────────────────────────────────────────────────────────
 ;; The api map passed to init/shutdown carries:
@@ -105,6 +106,18 @@
 ;;              the layout exists / in headless mode
 ;;   :models  — provider/model facades (get-all, find, auth status, …)
 ;;   :session — live session (append entry/message, labels, name)
+
+;; ─── Services ─────────────────────────────────────────────────────────────
+
+(defn provide!
+  "Provide VALUE as service NAME from the extension's ctx. With
+   `{:in ctx}` the service lands in an ancestor's store while its lifetime
+   stays the extension's: `{:in (app-root api)}` makes it app-wide.
+   Returns a single-shot disposer; unload also disposes it."
+  ([api name value]
+   (srce/provide! (:ctx api) name value))
+  ([api name value {:keys [in]}]
+   (srce/provide! (:ctx api) name value {:in (or in (:ctx api))})))
 
 ;; ─── Wrappers (extensions call these; api is the map from init) ───────────
 

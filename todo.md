@@ -4,16 +4,17 @@ Only open items remain; completed work is in git history.
 
 ## kmetic migration
 
-From `kmetic.md` §12. Steps 0 (protocol skeleton), 3 (session-keyed
-runtime), 5 (in-process transport and TUI client) and 6 (socket transport)
-are landed. Steps 1, 2 and 4 can run alongside each other; step 7 waits for
+From `kmetic.md` §12. Steps 0 (protocol skeleton), 1 (loader policy),
+2 (`kmet.extension`), 3 (session-keyed runtime), 5 (in-process transport and TUI
+client) and 6 (socket transport) are landed. Step 4 is open; step 7 waits for
 the session model to need it.
 
 - [x] 1. Loader policy: dynamic host delegate, no `allow` or `deny` in the
       extension host, trusted-access test on SCI and Jolt. Update
       `extension.md` and the authoring guide.
-- [ ] 2. `kmet.plugin`: recommended facade, demo conformance extension, docs.
-      Migrate in-repo extensions where useful; do not gate third parties.
+- [x] 2. `kmet.extension`: recommended facade (`provide!`), demo conformance
+      extension, docs. In-repo extensions may use it; third parties are not
+      gated.
 - [ ] 4. Agent loop state machine: transition table and effect executor from
       the turn and attempt branches. Test cancellation, retry, compaction and
       queue drain.

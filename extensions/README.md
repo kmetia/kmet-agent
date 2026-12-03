@@ -166,6 +166,7 @@ keep both up to date whenever the contract changes.
 
 | Extension | Description |
 |-----------|-------------|
+| `extension-demo.clj` | Repo-only conformance demo for `kmet.extension` (excluded from the bundle): a command, a tool, an ancestor service and a declarative child row. Not loaded by default |
 | `grep-tool.clj` | Opt-in `grep` tool — regex search over file contents, matching lines only (`file:line: text`, 100-match cap), runtime-cwd resolution, bash-style result rendering (not a builtin) |
 | `find-tool.clj` | Opt-in `find` tool — regex match against file names/paths, path-only results (200 cap), runtime-cwd resolution, bash-style result rendering |
 | `ls-tool.clj` | Opt-in `ls` tool — directory listing sorted by name, long form with type/size, runtime-cwd resolution, bash-style result rendering |

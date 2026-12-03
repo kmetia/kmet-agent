@@ -247,6 +247,21 @@ loader construction, and source evaluation — lives in
 into it; the `(:ui api)`, `(:models api)` and `(:session api)` maps are used via
 the wrappers below or directly.
 
+### Services
+
+```clojure
+(ext/provide! api :my-ext/service value)
+                    ; provide on the extension's own ctx
+(ext/provide! api :my-ext/service value {:in (ext/app-root api)})
+                    ; provide to the app; the provider's lifetime is still
+                    ; the extension's
+```
+
+`provide!` takes the kernel's `:in` ancestor scope and returns a disposer;
+unload disposes it. A service key is a keyword; a second provider on the same
+realm path is refused by the kernel, so replacement is a composition patch,
+not a shadow.
+
 ### Identity
 
 ```clojure

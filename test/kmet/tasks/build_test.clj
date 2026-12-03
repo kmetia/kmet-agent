@@ -409,7 +409,8 @@
 (deftest ^:bb-only bundle-validator-accepts-the-committed-manifest
   (let [manifest (build/validate-bundled-extensions!)]
     (is (= 10 (count (:artifacts manifest))))
-    (is (= [] (:exclude manifest)))))
+    (is (= ["extension-demo.clj"] (:exclude manifest))
+        "the conformance demo is repo-only")))
 
 (deftest ^:bb-only bundle-validator-discovery-is-convention-based
   ;; the completeness scan: top-level .clj files and <name>/src dirs are

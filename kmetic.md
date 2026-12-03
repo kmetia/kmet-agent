@@ -16,7 +16,7 @@ The changes are:
 - keep the existing tools and their model-facing schemas;
 - keep the loader and the extension install protocol;
 - give extensions full access to app Clojure namespaces;
-- make `kmet.plugin` the recommended authoring ABI, not an enforced boundary;
+- make `kmet.extension` the recommended authoring ABI, not an enforced boundary;
 - make the session the durable unit and the agent the live unit;
 - let many clients attach to one session;
 - decouple the UI at the protocol level, in process first and remotely later;
@@ -28,7 +28,7 @@ The changes are:
 | Product | one kmet app | one kmet app; kmetic is a codename |
 | Front end | TUI first, in process | engine and session server first; TUI is a client, in process initially |
 | Model surface | tool rows | unchanged: tool rows |
-| Extensions | loader contexts with an allowed-namespace gate | loader contexts with full app access; recommended `kmet.plugin` |
+| Extensions | loader contexts with an allowed-namespace gate | loader contexts with full app access; recommended `kmet.extension` |
 | Composition | profiles, bundles, patches, catalog | unchanged |
 | Client boundary | direct service calls | EDN protocol; in-process transport first |
 
@@ -86,10 +86,16 @@ Consequences:
 - There is no source guard, namespace blacklist or capability map. Installing
   an extension is trusting it.
 
-## 4. Recommended ABI: `kmet.plugin`
+## 4. Recommended ABI: `kmet.extension`
 
-**Decision:** `kmet.plugin` is the recommended authoring surface. It is not
+**Decision:** `kmet.extension` is the recommended authoring surface. It is not
 enforced, not a stability gate and not a second extension mechanism.
+
+**Naming:** the facade stays `kmet.extension`. `kmet.srce.core` already owns
+the plugin vocabulary (`defplugin`, `plugin!`, `:inject`, `:provide`); a
+separate `kmet.plugin` namespace would suggest a second plugin mechanism.
+Plugin maps stay plain data (or `srce/defplugin`); the facade adds the missing
+service helper.
 
 It documents and wraps the stable authoring path:
 
@@ -103,15 +109,15 @@ It documents and wraps the stable authoring path:
 Rules:
 
 - Internals are available; the ABI is the stable path, not the only path.
-- In-repo extensions migrate to `kmet.plugin` where it is useful. A bundled
-  extension may use internals; it does not get an enforcement exemption because
-  there is no enforcement.
-- A demo or conformance extension uses only `kmet.plugin` to prove the surface
+- In-repo extensions may use the `kmet.extension` facade; a bundled extension
+  may use internals. It does not get an enforcement exemption because there is
+  no enforcement.
+- A demo or conformance extension uses only `kmet.extension` to prove the surface
   exists. It is not a gate for third-party extensions.
-- `kmet.plugin` is the one documented authoring namespace. The old
-  `kmet.extension` public facade is retired in the same change; the runtime
-  namespaces under `kmet.app.extensions.*` remain implementation. Pre-1.0,
-  in-repo extensions move with it.
+- `kmet.extension` is the one documented extension-authoring namespace. The
+  facade is extended in place with `provide!`, while the kernel's
+  `kmet.srce.core` keeps the plugin vocabulary; the runtime namespaces under
+  `kmet.app.extensions.*` remain implementation.
 - Pre-1.0, the recommended ABI may break. In-repo consumers move in the same
   change. Internals may break without notice.
 
@@ -224,7 +230,7 @@ states, not plugin rows.
 - A plugin that needs a different loop replaces the `:agent-loop` row. It does
   not mount a phase beside the existing loop.
 - Run-level state is pinned. A reload affects the next run, not the run in
-  flight. The machine is internal to the loop row; `kmet.plugin` exposes policy
+  flight. The machine is internal to the loop row; `kmet.extension` exposes policy
   services and boundary events, not mutable loop state.
 - Hooks run at declared boundaries: before request, after response, before
   tool, after tool, before settle. They do not run between arbitrary states.
@@ -297,7 +303,7 @@ records go over a socket later.
 - Extension UI is protocol data: notices, status and custom records that a
   client renders generically. Direct `kmet.ui.*` access or widget mounting is
   allowed by full app access but is local-only; it will not work on a remote
-  client. `kmet.plugin` recommends the data path.
+  client. `kmet.extension` recommends the data path.
 - Built-in tool renderers live on the client. An extension-contributed renderer
   is local-only or becomes data; it cannot be shipped to a remote client.
 - Test that every protocol record round-trips as EDN. This is the guard that
@@ -339,7 +345,7 @@ The critical path is `0 -> 3 -> 5 -> 6`. Steps 1, 2 and 4 can run alongside 3.
 |---|---|---|
 | 0. Protocol skeleton | This record, the protocol shape, a fake model and a fake client | A fake client replays a fake run; every command and record is EDN |
 | 1. Loader policy | Dynamic host delegate; no `allow` or `deny` in the extension host; docs updated | An extension requires an app internal, calls it and unloads cleanly on both SCI and Jolt; no fixed app-namespace share list |
-| 2. `kmet.plugin` | Recommended authoring facade, demo conformance extension, docs; in-repo extensions migrate where useful | The demo uses only the recommended surface; one documented authoring namespace; third parties are not gated |
+| 2. `kmet.extension` | Recommended authoring facade, demo conformance extension, docs | The demo uses only the recommended surface; one documented authoring namespace; third parties are not gated |
 | 3. Session-owned agents | Session-keyed runtime, `attach`/`detach`, lazy creation, idle reaping, `:seq` replay, approval routing | Two sessions in two directories run concurrently; attach replays; detach leaves the run alive; reconnect mid-run; gap recovery; first approval wins |
 | 4. Agent loop state machine | Transition table and effect executor extracted from the turn and attempt branches | Every event has a transition; cancellation, retry, compaction and queue drain match the current loop |
 | 5. In-process transport and TUI client | Client row, EDN transport, require guard, protocol coverage, extension UI data, client-side tool renderers | TUI has no engine requires; every protocol record round-trips as EDN; the client passes the conformance suite |
@@ -419,4 +425,4 @@ the architecture changes that remain.
 If a change needs a second product, a second registry, a second loader, an
 enforced ABI, a per-phase loop plugin, or a client that reads engine internals,
 it is wrong for this change. The answer is a row, a service, an effect, a protocol record, or the
-recommended `kmet.plugin` path.
+recommended `kmet.extension` path.
