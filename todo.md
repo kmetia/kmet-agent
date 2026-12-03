@@ -2,6 +2,29 @@
 
 Only open items remain; completed work is in git history.
 
+## Remote TUI follow-ups
+
+Fix these before proceeding with the next steps.
+
+- [ ] Multi-client session moves: a rekey/merge (new, fork, clone, switch)
+      sends `:stream-gap :reset? true` with the new session id to every
+      subscriber, but non-initiating clients keep the old `:session` id. Adopt
+      the new id from the gap and resync the attached client.
+- [ ] Remote `--resume` selector rename/delete: the picker lists the server's
+      sessions, but delete and rename still touch local files and bypass the
+      server registry.
+- [ ] Remote `/export`: the transcript is read from the server but the file is
+      written on the client. Decide whether export is server-side or document
+      the loopback-only behavior.
+- [ ] Remote `/reload`: currently rejected because it cannot reload the
+      server's extensions/settings/resources. Add a server reload command or
+      keep the restart instruction as a documented limit.
+- [ ] Automated two-TUI integration test: cover two clients creating/attaching
+      one session, receiving the same stream, and surviving a session move.
+- [ ] Client-config payload: the TUI sends its full loaded config in the auth
+      `:config`, which is persisted in the session header. Decide whether to
+      send the full config or only the settings keys a remote session needs.
+
 ## kmetic migration
 
 From `kmetic.md` §12. Steps 0 (protocol skeleton), 1 (loader policy),
