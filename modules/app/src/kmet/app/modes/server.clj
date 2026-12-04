@@ -302,9 +302,9 @@
 
 (defn- auth-world
   "The session creation defaults CONN's AUTH record brings. The invocation's
-   run overrides are the base; the connection's `:config` is merged over the
-   process settings, and its `:cwd` is absolutized. The client's own
-   `create-session` command may override any field."
+   run overrides are the base; the connection's full loaded `:config` is
+   merged over the process settings, and its `:cwd` is absolutized. The
+   client's own `create-session` command may override any field."
   [server auth]
   (let [config (:config auth)]
     (when (and (some? config) (not (map? config)))
@@ -320,8 +320,9 @@
 
 (defn- apply-world
   "COMMAND with CONN's auth defaults under it when it creates, starts or
-   resolves a session. The command's own fields win: a remote client that
-   names its world keeps it."
+   resolves a session, and with the server's session root under a rename or
+   delete. The command's own fields win otherwise: a remote client that names
+   its world keeps it."
   [conn command]
   (if (map? command)
     (let [{:keys [cwd dir create-opts]} @(:world conn)
@@ -330,6 +331,10 @@
       (cond-> command
         (and (= :resolve-session type)
              (nil? (:base-dir command))
+             (some? dir)) (assoc :base-dir dir)
+        ;; the session-admin operations write/delete on disk: the server's
+        ;; session root decides what they may touch, never the client
+        (and (#{:rename-session :delete-session} type)
              (some? dir)) (assoc :base-dir dir)
         (and (= :list-sessions type)
              (nil? (:dir command))

@@ -457,6 +457,7 @@
                 :session #(runtime/session engine)
                 :set-session-name! #(runtime/set-session-name! engine %)
                 :request-compaction! #(runtime/request-compaction! engine %1 %2)
+                :export! #(runtime/export-session! engine %)
                 :agent-ctx #(runtime/agent-ctx engine)})}))
 
 (defn handle-submit [cs text]

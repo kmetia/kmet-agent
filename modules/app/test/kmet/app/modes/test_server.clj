@@ -19,6 +19,7 @@
             [kmet.app.client.socket :as socket-client]
             [kmet.app.extensions.core :as extensions]
             [kmet.app.modes.server :as server-mode]
+            [kmet.app.session.core :as session]
             [kmet.app.test-support :as support :refer [with-mode-run]]
             [kmet.host.concurrent :as concurrent]
             [kmet.ui.client :as ui-client]
@@ -370,9 +371,11 @@
         (is (= "t" (:token @seen)))
         (is (= "m" (get-in @seen [:auth :model])))
         (is (string? (get-in @seen [:auth :cwd])))
-        ((:connect! service) {:config {:model "client-model"}})
-        (is (= "client-model" (get-in @seen [:auth :config :model]))
-            "connect-time auth carries the run's loaded config")))))
+        ((:connect! service) {:config {:model "client-model"
+                                       :ui {:theme :dark}}})
+        (is (= {:model "client-model" :ui {:theme :dark}}
+               (get-in @seen [:auth :config]))
+            "connect-time auth carries the run's full loaded config")))))
 
 (deftest a-remote-front-end-opens-and-reattaches-a-session
   ;; The `tui-remote` startup path: a connection creates the session, then a
@@ -767,6 +770,186 @@
             (finally
               ((:close! a))
               ((:close! b)))))))))
+
+(deftest a-connection-config-is-persisted-whole
+  ;; The TUI sends its full loaded config, not a remote-only subset; the
+  ;; server stamps it into the session header as creation options.
+  (let [dir (fs/absolutize "target/test-server-worlds/config")]
+    (fs/create-dirs dir)
+    (with-server
+      (fn [server]
+        (let [config {:model "client-model"
+                      :ui {:theme :dark :output-pad 2}
+                      :tools {:exposure :deferred}}
+              c (socket-client/connect!
+                 {:port (:port server) :token (:token server)
+                  :auth {:cwd (str dir) :config config}})]
+          (try
+            (let [created ((:send! c) {:type :create-session
+                                       :dir (str (support/sessions-dir))})
+                  stored (get-in ((:send! c) {:type :get-session :id "whole"})
+                                 [:data :header :create-opts :config])]
+              (is (true? (:success created)))
+              (is (= config (select-keys stored (keys config)))
+                  "the session header keeps the client's full loaded config"))
+            (finally ((:close! c)))))))))
+
+(deftest a-remote-resume-selector-edits-the-server-log
+  ;; The resume selector lists the server's sessions; rename and delete must
+  ;; write the server's log, not a client-side file.
+  (with-server
+    (fn [server]
+      (let [c (socket-client/connect!
+               {:port (:port server) :token (:token server)
+                :auth {:cwd (project-cwd)}})
+            c2 (socket-client/connect!
+                {:port (:port server) :token (:token server)
+                 :auth {:cwd (project-cwd)}})
+            created ((:send! c) {:type :create-session
+                                 :dir (str (support/sessions-dir))})
+            sid (get-in created [:data :session-id])
+            path (get-in created [:data :session-file])]
+        (try
+          ((:send! c2) {:type :attach :id "a2" :session sid :since 0})
+          ((:send! c) {:type :prompt :id "p1" :message "persist"})
+          (is (support/wait-until
+               #(some (fn [r] (= :agent-settled (:type r))) ((:records c)))
+               30000))
+          (let [renamed ((:send! c) {:type :rename-session :id "r1"
+                                     :path path :name "Remote name"})
+                listed ((:send! c) {:type :list-sessions :id "l1"
+                                    :dir (str (support/sessions-dir))})]
+            (is (true? (:success renamed)))
+            (is (= "Remote name"
+                   (:name (some #(when (= path (:path %)) %)
+                                (get-in listed [:data :sessions])))))
+            (is (support/wait-until
+                 #(some (fn [r] (and (= :session-info-changed (:type r))
+                                     (= "Remote name" (:name r))))
+                        ((:records c2)))
+                 5000)
+                "another attached client learns the new name"))
+          (let [refused ((:send! c) {:type :delete-session :id "d1"
+                                     :path path})]
+            (is (false? (get-in refused [:data :ok]))
+                "an attached session is protected from deletion"))
+          (let [stored (session/create-session
+                        (str (fs/path (support/sessions-dir) "stored"))
+                        {:cwd (project-cwd)})
+                _ (session/append-entry stored
+                                        {:role :assistant
+                                         :content "stored"})
+                stored-path (:file stored)
+                deleted ((:send! c) {:type :delete-session :id "d2"
+                                     :path stored-path})]
+            (is (true? (get-in deleted [:data :ok]))
+                "a stored session is deleted")
+            (is (not (fs/exists? stored-path))))
+          (finally
+            ((:close! c))
+            ((:close! c2))))))))
+
+(deftest a-remote-session-admin-refuses-outside-paths
+  ;; An authenticated client may not turn the admin commands into arbitrary
+  ;; filesystem writes/deletes outside the server's session root.
+  (let [outside (session/create-session
+                 (test-tmp/temp-dir! "outside-session-")
+                 {:cwd (project-cwd)})
+        _ (session/append-entry outside {:role :assistant :content "outside"})
+        path (:file outside)]
+    (with-server
+      (fn [server]
+        (let [c (socket-client/connect!
+                 {:port (:port server) :token (:token server)
+                  :auth {:cwd (project-cwd)}})]
+          (try
+            (let [renamed ((:send! c) {:type :rename-session :id "r1"
+                                       :path path :name "outside"})
+                  deleted ((:send! c) {:type :delete-session :id "d1"
+                                       :path path})]
+              (is (false? (:success renamed)))
+              (is (false? (:success deleted)))
+              (is (fs/exists? path))
+              (is (nil? (session/get-session-name
+                         (session/load-session path)))))
+            (finally ((:close! c)))))))))
+
+(deftest a-remote-export-runs-on-the-server
+  ;; /export must use the server's live agent (system prompt and tools), not
+  ;; reserialize a client-side transcript snapshot.
+  (let [path (str (fs/absolutize "target/test-server-export.html"))]
+    (with-server
+      (fn [server]
+        (let [c (socket-client/connect!
+                 {:port (:port server) :token (:token server)
+                  :auth {:cwd (project-cwd)}})]
+          (try
+            ((:send! c) {:type :create-session
+                         :dir (str (support/sessions-dir))})
+            ((:send! c) {:type :prompt :id "p1" :message "export me"})
+            (is (support/wait-until
+                 #(some (fn [r] (= :agent-settled (:type r)))
+                        ((:records c)))
+                 30000))
+            (let [exported ((:send! c) {:type :export-session :id "e1"
+                                        :format :html :path path})]
+              (is (true? (:success exported)))
+              (is (= path (get-in exported [:data :path])))
+              (is (fs/exists? path))
+              (is (str/includes? (slurp path) "export me")))
+            (finally
+              ((:close! c))
+              (fs/delete-if-exists path))))))))
+
+(deftest two-remote-clients-share-a-session-across-a-move
+  ;; Two TUI-shaped clients create/attach one session, see the same stream,
+  ;; and survive a move: the non-initiating client learns the new id from the
+  ;; reset gap and can address the moved session again.
+  (with-server
+    (fn [server]
+      (let [connect! (fn []
+                       (socket-client/connect!
+                        {:port (:port server) :token (:token server)}))
+            a (connect!)
+            b (connect!)]
+        (try
+          (let [created ((:send! a) {:type :create-session
+                                     :dir (str (support/sessions-dir))})
+                sid (get-in created [:data :session-id])
+                attached ((:send! b) {:type :attach :id "a1"
+                                      :session sid :since 0})]
+            (is (true? (:success attached)))
+            ((:send! a) {:type :prompt :id "p1" :message "shared"})
+            (doseq [c [a b]]
+              (is (support/wait-until
+                   #(some (fn [r] (= :agent-settled (:type r)))
+                          ((:records c)))
+                   30000)))
+            (let [moved ((:send! a) {:type :new-session :id "n1"})
+                  new-id (get-in moved [:data :value :session :id])]
+              (is (string? new-id))
+              (is (not= sid new-id))
+              (is (support/wait-until #(= new-id ((:session b))) 5000)
+                  "the non-initiating client adopts the new id from the gap")
+              (is (= new-id ((:session a))))
+              (is (some (fn [r] (and (= :stream-gap (:type r))
+                                     (:reset? r)
+                                     (= new-id (:session r))))
+                        ((:records b))))
+              (let [state ((:send! b) {:type :get-state :id "s2"})]
+                (is (true? (:success state)))
+                (is (= new-id (get-in state [:data :id]))))
+              ((:send! b) {:type :prompt :id "p2" :message "after move"})
+              (doseq [c [a b]]
+                (is (support/wait-until
+                     #(some (fn [r] (and (= :message-start (:type r))
+                                         (= new-id (:session r))))
+                            ((:records c)))
+                     30000)
+                    "both clients receive the moved session's stream"))))
+          (finally
+            ((:close! a))
+            ((:close! b))))))))
 
 (deftest a-connections-cwd-must-exist
   (with-server

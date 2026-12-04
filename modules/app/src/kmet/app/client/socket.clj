@@ -126,12 +126,19 @@
 
 (defn- update-session!
   [state record]
-  (when (and (not @(:closed? @state))
-             (= :response (:type record))
-             (:success record))
+  (when-not @(:closed? @state)
     (cond
-      (= :detach (:command record)) (swap! state assoc :session nil)
-      (:session record) (swap! state assoc :session (:session record)))))
+      ;; a reset gap is a session move: every attached client adopts the new
+      ;; id, then resyncs from the new stream
+      (and (= :stream-gap (:type record))
+           (:reset? record)
+           (:session record))
+      (swap! state assoc :session (:session record))
+
+      (and (= :response (:type record)) (:success record))
+      (cond
+        (= :detach (:command record)) (swap! state assoc :session nil)
+        (:session record) (swap! state assoc :session (:session record))))))
 
 (defn- fail-pending!
   [state error]

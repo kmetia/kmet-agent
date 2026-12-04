@@ -22,11 +22,13 @@
    requests). That is the routing rule the socket transport and the in-process
    client share."
   (:require [babashka.fs :as fs]
+            [clojure.string :as str]
             [kmet.app.agents :as agent-registry]
             [kmet.app.events :as events]
             [kmet.app.permissions :as permissions]
             [kmet.app.protocol :as protocol]
             [kmet.app.session.core :as session]
+            [kmet.app.session.export :as session-export]
             [kmet.app.session.runtime :as runtime]
             [kmet.app.session.views :as views]
             [kmet.app.wire :as wire]
@@ -144,6 +146,40 @@
   (or (get @entries id)
       (throw (ex-info (str "unknown session: " (pr-str id))
                       {:type :kmet.app/unknown-session :session id}))))
+
+(defn- canonical-file
+  [path]
+  (try (str (fs/canonicalize path))
+       (catch Throwable _ (str path))))
+
+(defn- entry-by-file
+  "The registry entry whose session file is PATH, or nil. A deleted or
+   not-yet-created file still compares by its literal path."
+  [entries path]
+  (let [path (canonical-file path)]
+    (some (fn [[_ entry]]
+            (when (= path (canonical-file (:file (:session entry))))
+              entry))
+          @entries)))
+
+(defn- session-path!
+  "PATH canonical when it is an existing `.ednl` file under BASE-DIR; throws a
+   typed error otherwise. The socket server passes its own session root, never
+   a client-supplied one."
+  [path base-dir]
+  (let [raw-path path
+        path (try (some-> path fs/canonicalize str) (catch Throwable _ nil))
+        root (try (some-> base-dir fs/canonicalize str) (catch Throwable _ nil))]
+    (when-not (and path root
+                   (str/ends-with? path ".ednl")
+                   (fs/regular-file? path)
+                   (fs/starts-with? (fs/path path) (fs/path root)))
+      (throw (ex-info (str "a session path must be an .ednl file under the session root: "
+                           (pr-str raw-path))
+                      {:type :kmet.app/outside-session-root
+                       :path raw-path
+                       :base-dir base-dir})))
+    path))
 
 (defn service
   "The `:sessionRegistry` value serving SCOPE over the `:agents` registry and
@@ -362,6 +398,72 @@
                                         :session id-or-path})))
                      (add-entry session (or (:create-opts (:header session)) {}))
                      session))
+       :rename-session! (fn [path name base-dir]
+                          (let [path (session-path! path base-dir)
+                                entry (entry-by-file entries path)
+                                rename! (fn []
+                                          (let [sanitized
+                                                (session/sanitize-session-name name)]
+                                            (if-let [handle (some-> entry :handle deref)]
+                                              (runtime/set-session-name! handle sanitized)
+                                              (let [sess (or (:session entry)
+                                                             ((:load sessions) path))]
+                                                (session/append-session-info! sess sanitized)
+                                                (when entry
+                                                  (publish!
+                                                   entry
+                                                   {:type :session-info-changed
+                                                    :session-file (:file sess)
+                                                    :name sanitized}
+                                                   max-records))
+                                                sanitized))))]
+                            (if entry
+                              (locked (:lock entry) rename!)
+                              (rename!))))
+       :delete-session! (fn [path base-dir]
+                          (let [path (session-path! path base-dir)
+                                entry (entry-by-file entries path)
+                                delete! (fn []
+                                          (if (and entry
+                                                   (or (some? @(:handle entry))
+                                                       (seq @(:subscribers entry))))
+                                            {:ok false
+                                             :method :unlink
+                                             :error "cannot delete a live or attached session"}
+                                            (try
+                                              ((:delete! sessions)
+                                               (or (:session entry)
+                                                   ((:load sessions) path)))
+                                              (when entry
+                                                (swap! entries dissoc (:id entry)))
+                                              {:ok true}
+                                              (catch Throwable t
+                                                {:ok false
+                                                 :method :unlink
+                                                 :error (ex-message t)}))))]
+                            (if entry
+                              (locked (:lock entry) delete!)
+                              (delete!))))
+       :export! (fn [id {:keys [format path]}]
+                  (let [entry (find-entry entries id)
+                        sess (:session entry)
+                        handle @(:handle entry)]
+                    (if (= :ednl format)
+                      (do
+                        (when (or (nil? path) (= "" (str path)))
+                          (throw (ex-info "EDNL export needs a path"
+                                          {:type :export-error
+                                           :path path})))
+                        (session-export/export-to-ednl! sess path))
+                      (if handle
+                        (runtime/export-html! handle {:path path})
+                        (session-export/export-to-html!
+                         sess
+                         (cond-> {}
+                           path (assoc :path path)
+                           (nil? path) (assoc :cwd
+                                              (or (session/session-cwd sess)
+                                                  (str (fs/cwd))))))))))
        :adopt! (fn [session create-opts]
                  (let [session (stamp-create-opts session create-opts)]
                    (add-entry session create-opts)

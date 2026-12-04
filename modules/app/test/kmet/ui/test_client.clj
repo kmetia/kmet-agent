@@ -268,22 +268,52 @@
     (is (some? @unsubscribed) "a refusal removes it again")
     (is (nil? @completed))))
 
+(deftest test-a-remote-move-marks-the-initiator
+  (let [move (atom nil)
+        engine {:tui-client {:remote? true
+                             :send! (fn [_]
+                                      {:success true
+                                       :data {:value
+                                              {:session {:id "new"}}}})}
+                :tui-state (atom nil)
+                :tui-session (atom nil)
+                :session-move move}]
+    (is (= {:session {:id "new"}}
+           (ui-client/switch-session! engine "/s/new.ednl")))
+    (is (= "new" @move)
+        "the initiator's gap must not replay the move again")))
+
 (deftest test-remote-session-loaders-are-the-servers-list
   (let [sessions [{:id "a" :path "/s/a.ednl" :cwd "/p/one"}
                   {:id "b" :path "/s/b.ednl" :cwd "/p/two"}]
+        calls (atom [])
         conn {:remote? true
               :send! (fn [command]
+                       (swap! calls conj command)
                        (case (:type command)
                          :list-sessions {:success true
                                          :data {:sessions sessions}}
+                         :rename-session {:success true
+                                          :data {:value "renamed"}}
+                         :delete-session {:success true
+                                          :data {:ok true :method :unlink}}
                          {}))}
-        engine {:tui-client conn}
+        engine {:tui-client conn
+                :tui-session (atom {:dirty? false})}
         loaders (ui-client/session-loaders engine "/p/one")]
     (is (= ["/s/a.ednl"]
            (mapv :path ((:current loaders) nil nil)))
         "the current scope filters the server's list by cwd")
     (is (= ["/s/a.ednl" "/s/b.ednl"]
-           (mapv :path ((:all loaders) nil nil))))))
+           (mapv :path ((:all loaders) nil nil))))
+    (is (= "renamed" ((:rename loaders) "/s/a.ednl" "renamed")))
+    (is (true? (:dirty? @(:tui-session engine)))
+        "a rename invalidates the cached session view")
+    (is (= {:ok true :method :unlink}
+           ((:delete loaders) "/s/a.ednl")))
+    (is (= [{:type :rename-session :path "/s/a.ednl" :name "renamed"}
+            {:type :delete-session :path "/s/a.ednl"}]
+           (take-last 2 @calls)))))
 
 (deftest test-local-session-loaders-keep-the-local-default
   (is (nil? (ui-client/session-loaders {} "/p"))))

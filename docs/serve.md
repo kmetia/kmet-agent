@@ -81,17 +81,21 @@ later reattach.
 
 The TUI keeps the minimal and terminal rows for its extension host and
 terminal surface, but mounts no local session registry or agent: all session
-reads and writes go through the attached client. The client sends its loaded
-settings in the auth record's `:config` (merged over the server's settings for
-the session), along with `--model`, `--provider`, `--thinking`, prompt and
-session-dir overrides. Credentials remain the server process's.
+reads and writes go through the attached client. The client sends its full
+loaded config in the auth record's `:config` (merged over the server's
+settings for the session), along with `--model`, `--provider`, `--thinking`,
+prompt and session-dir overrides. The resulting creation options are stored in
+the session header, so a later load restores the same settings. Credentials
+remain the server process's; they are not part of the config.
 
 `--session <id|path>` is resolved on the server, `--continue` asks the
 server for this cwd's newest stored session, and `--resume` lists the
-server's sessions. `/reload` is local-only in a remote TUI: restart the
-server to reload its extensions, settings and resources. The same remote
-subset from [Remote clients are a subset](#remote-clients-are-a-subset)
-applies.
+server's sessions; the picker's rename and delete actions edit the server's
+log. `/export` writes on the server — the live agent supplies the system
+prompt and tools, and a relative path resolves there. `/reload` is local-only
+in a remote TUI: restart the server to reload its extensions, settings and
+resources. The same remote subset from
+[Remote clients are a subset](#remote-clients-are-a-subset) applies.
 
 ## The session commands
 
@@ -103,12 +107,15 @@ The command vocabulary is `kmet.app.protocol/client-commands`; the handlers are
 - a run's events are stream records carrying `:session` and a monotonic
   `:seq`;
 - a session move (a rekey or merge) replaces the stream: `:seq` restarts and
-  the server sends `:stream-gap` with `:reset? true` to every attached client.
-  A cursor-tracking client drops its cursor and resyncs from the session log
-  (`get-session`), then attaches with `:since 0`. The cursor is renderer-owned:
-  the reference client delivers the gap record and leaves tracking to its user.
-  The stream is in memory, so a server restart is the same case and the log is
-  authoritative;
+  the server sends `:stream-gap` with `:reset? true` and the new `:session` id
+  to every attached client. The initiating client also gets the new id in its
+  command response; every other client adopts it from the gap. A
+  cursor-tracking client drops its cursor and resyncs from the session log
+  (`get-session`), then attaches with `:since 0`. The reference socket client
+  updates its `:session` from the gap, and the TUI resyncs its transcript. The
+  cursor is renderer-owned: the reference client delivers the gap record and
+  leaves tracking to its user. The stream is in memory, so a server restart is
+  the same case and the log is authoritative;
 - `attach` with `:since` replays the session's stream after that cursor and
   then goes live; a late listener can ask the reference client to replay its
   record ring (`{:replay? true}`), and the TUI seam does so when the connection
@@ -116,12 +123,17 @@ The command vocabulary is `kmet.app.protocol/client-commands`; the handlers are
 - `detach` drops the attachment without touching the run.
 
 The session lifecycle commands are `create-session`, `load-session`,
-`resolve-session`, `attach` and `detach`; prompts and queues are `prompt`,
+`resolve-session`, `attach` and `detach`; `rename-session` and
+`delete-session` edit a stored session under the connection's session root for
+the resume selector (an outside path is refused, and a live or attached
+session cannot be deleted); prompts and queues are `prompt`,
 `steer`, `follow-up`, `abort`, `continue` and `send`; reads include `get-state`,
 `get-live-state`, `get-session`, `get-entries`, `get-tree`, `get-tools`,
-`get-resources` and `get-commands`; settings and session moves are the same
-commands the TUI's `kmet.ui.client` sends. `list-sessions` takes a `:dir`;
-`create-session` takes `:dir`, `:cwd` and `:create-opts`.
+`get-resources` and `get-commands`; `export-session` takes `:format`
+(`:html`/`:ednl`) and `:path` and writes the file on the server; settings and
+session moves are the same commands the TUI's `kmet.ui.client` sends.
+`list-sessions` takes a `:dir`; `create-session` takes `:dir`, `:cwd` and
+`:create-opts`.
 
 ## The world a connection brings
 
@@ -131,7 +143,7 @@ that do not pass their own values to `create-session`:
 | Field | Meaning |
 |---|---|
 | `:cwd` | the directory the session's agent runs in: relative paths, the shell and the tool layer all resolve there |
-| `:config` | settings overrides, merged over the process's loaded settings |
+| `:config` | the client's full loaded settings, merged over the process's loaded settings |
 | `:model`, `:provider`, `:thinking`, `:models`, `:system-prompt`, `:append-system-prompt`, `:session-dir` | the per-run overrides `--model` and friends set for one run |
 
 ```clojure
@@ -240,6 +252,8 @@ The socket carries the protocol records, but not every local-only surface:
   publishes one with the `:ui` command and its `:record` payload.
 - Built-in tool renderers live on the client; an extension-contributed
   renderer is local-only or must become data.
+- `/reload` is local-only: it has no server command, so a remote TUI names
+  the restart instead.
 
 `kmet.app.client.socket/connect!` is the reference client for this subset.
 Its listener queue is bounded too: a listener that stops draining sees a local

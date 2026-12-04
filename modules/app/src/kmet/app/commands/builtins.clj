@@ -87,6 +87,20 @@
         (out ui :info "Name" (str "Session name: " current))
         (out ui :warning "Usage: /name <name>")))))
 
+(defn- export-path
+  "Write SESS as FORMAT. A remote front end must supply `:export!`; a
+   remote handle without one fails instead of silently writing on the client."
+  [remote engine sess format arg]
+  (if remote
+    (if-let [export! (:export! remote)]
+      (export! {:format format :path arg})
+      (throw (ex-info "this remote front end has no server-side export"
+                      {:type :kmet.app/unsupported-export
+                       :format format})))
+    (if (= :ednl format)
+      (session-export/export-to-ednl! sess arg)
+      (runtime/export-html! engine {:path arg}))))
+
 (defn- handle-export
   [{:keys [ui remote] engine :runtime} args]
   (let [sess (if remote ((:session remote)) (runtime/session engine))
@@ -101,14 +115,8 @@
 
       :else
       (try
-        (let [path (if (str/ends-with? arg-lower ".ednl")
-                     (session-export/export-to-ednl! sess arg)
-                     (if remote
-                       (session-export/export-to-html!
-                        sess (cond-> {}
-                               (some? arg) (assoc :path arg)
-                               (nil? arg) (assoc :cwd (runtime/cwd engine))))
-                       (runtime/export-html! engine {:path arg})))]
+        (let [format (if (str/ends-with? arg-lower ".ednl") :ednl :html)
+              path (export-path remote engine sess format arg)]
           (out ui :info "Export" (str "Session exported to: " path)))
         (catch Exception e
           (out ui :info "Export" (str "Failed to export session: "

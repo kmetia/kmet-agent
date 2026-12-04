@@ -75,10 +75,22 @@
           (notify-listeners! client value)
           (recur))))))
 
+(defn- adopt-gap!
+  "Adopt the new session id a reset gap names, so a client that did not
+   initiate the move still addresses the stream it now receives. A transport
+   gap (dropped records) carries no `:reset?` and changes nothing."
+  [client record]
+  (when (and (= :stream-gap (:type record))
+             (:reset? record)
+             (:session record))
+    (swap! client assoc :session (:session record)))
+  record)
+
 (defn- deliver!
   "Append RECORD to CLIENT's received records and offer it to its listener
    lane."
   [client record]
+  (adopt-gap! client record)
   (remember! client record)
   (when (seq (:listeners @client))
     (concurrent/offer! (:listener-q @client) record))
@@ -527,6 +539,29 @@
    :clear-compaction-queue (fn [command]
                              (setting! client command :clear-compaction-queue! []))
    :set-session-name (setting-handler client :set-session-name! :name)
+   :rename-session (fn [command]
+                     (respond! client command
+                               (protocol/success
+                                :rename-session
+                                {:value ((:rename-session! registry)
+                                         (:path command) (:name command)
+                                         (:base-dir command))})))
+   :delete-session (fn [command]
+                     (respond! client command
+                               (protocol/success
+                                :delete-session
+                                ((:delete-session! registry) (:path command)
+                                                             (:base-dir command)))))
+   :export-session (fn [command]
+                     (on-session client command
+                                 (fn [id]
+                                   (respond! client command
+                                             (protocol/success
+                                              :export-session
+                                              {:path
+                                               ((:export! registry) id
+                                                                    (select-keys command
+                                                                                 [:format :path]))})))))
    :rebuild-system-prompt
    (fn [command]
      (setting! client command :rebuild-system-prompt!

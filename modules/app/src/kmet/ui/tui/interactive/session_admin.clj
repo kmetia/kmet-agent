@@ -394,6 +394,36 @@
       (extensions/install-session! sess)))
   nil)
 
+(defn adopt-gap!
+  "Adopt a reset stream gap's new session id on a remote TUI and resync the
+   transcript. The client that initiated the move follows its command
+   response; every other client learns the move only from the gap."
+  [cs {:keys [session reset?]}]
+  (let [engine (:engine cs)
+        new-id session
+        move (:session-move engine)
+        marker (some-> move deref)]
+    (when (and reset? new-id (runtime/remote? engine))
+      (cond
+        ;; the gap beat the move command's response: the response path owns
+        ;; the UI update, so record that it was seen and leave it there
+        (= :pending marker)
+        (do (reset! move :seen) nil)
+
+        ;; the response beat the gap: the command path already replayed it
+        (= new-id marker)
+        (do (reset! move nil) nil)
+
+        :else
+        (let [old-id (some-> (:session-id cs) deref)]
+          (when (not= old-id new-id)
+            (when-let [session-id (:session-id cs)]
+              (reset! session-id new-id))
+            (refresh-after-move! cs)
+            (when-let [sess (runtime/front-end-session engine)]
+              (replay-session! cs sess true))
+            true))))))
+
 (defn after-session-move!
   "Adopt RESULT's moved session: point the session-id atom at it and refresh
    the caches and extension slot. A cancellation or an error carries no

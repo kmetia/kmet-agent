@@ -57,8 +57,9 @@ These are load-bearing and not obvious from the code:
   an agent store would be a second one, and the server's own rule is "sessions
   are already EDN files; the server adds no new store".
 - **`:auth` is process-wide by decision** (phase 1 is one principal). A
-  connection brings `:cwd` and `:config`, not credentials. Multi-tenancy later
-  is `token → principal → child ctx`, one level above agents.
+  connection brings `:cwd` and its full loaded `:config`, not credentials;
+  multi-tenancy later is `token → principal → child ctx`, one level above
+  agents.
 - **A teardown and a setup may both hand work back; the kernel still never
   waits.** A disposer that cannot finish inline returns an undelivered promise
   and `dispose!` answers it as `:undoing [{:label :handle}]`, so the lifetime's

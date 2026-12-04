@@ -249,6 +249,78 @@
   (testing "unknown event types fall through the :default clause"
     (is (nil? ((make-handler) {:type :some-future-event})))))
 
+(deftest a-remote-gap-adopts-the-moved-session
+  (testing "a reset gap carries the new session id to every client"
+    (let [replayed (atom nil)
+          conn {:remote? true
+                :send! (fn [_command]
+                         {:success true
+                          :data {:session {:id "new" :file "/tmp/new.ednl"
+                                           :cwd "/tmp"}
+                                 :header {:type :session :id "new"}
+                                 :entries []
+                                 :leaf-id nil
+                                 :count 0}})}
+          engine {:tui-client conn
+                  :tui-session (atom nil)
+                  :session (atom {:id "old"})
+                  :config (atom {})
+                  :cwd (atom "/tmp")}
+          cs (state/map->CoreState {:engine engine
+                                    :session-id (atom "old")})]
+      (with-redefs [session-admin/replay-session!
+                    (fn [_ sess _] (reset! replayed sess))]
+        (is (true? (session-admin/adopt-gap!
+                    cs {:type :stream-gap :reset? true :session "new"})))
+        (is (= "new" @(:session-id cs)))
+        (is (= "new" (:id @(:session engine))))
+        (is (= "new" (:id @replayed)))))))
+
+(deftest a-remote-initiator-gap-does-not-replay-twice
+  (testing "the move response already owns the initiator's UI update"
+    (let [replayed (atom 0)
+          engine {:tui-client {:remote? true
+                               :send! (fn [_]
+                                        (throw (ex-info "must not fetch"
+                                                        {})))}
+                  :tui-session (atom nil)
+                  :session (atom {:id "new"})
+                  :session-move (atom "new")
+                  :config (atom {})
+                  :cwd (atom "/tmp")}
+          cs (state/map->CoreState {:engine engine
+                                    :session-id (atom "old")})]
+      (with-redefs [session-admin/replay-session!
+                    (fn [& _] (swap! replayed inc))]
+        (is (nil? (session-admin/adopt-gap!
+                   cs {:type :stream-gap :reset? true :session "new"})))
+        (is (zero? @replayed))
+        (is (nil? @(:session-move engine)))
+        (is (= "old" @(:session-id cs))
+            "the command response owns the id update")))))
+
+(deftest a-remote-initiator-gap-before-response-waits-for-the-command
+  (testing "a gap that beats the response is consumed by the response path"
+    (let [replayed (atom 0)
+          engine {:tui-client {:remote? true
+                               :send! (fn [_]
+                                        (throw (ex-info "must not fetch"
+                                                        {})))}
+                  :tui-session (atom nil)
+                  :session (atom {:id "old"})
+                  :session-move (atom :pending)
+                  :config (atom {})
+                  :cwd (atom "/tmp")}
+          cs (state/map->CoreState {:engine engine
+                                    :session-id (atom "old")})]
+      (with-redefs [session-admin/replay-session!
+                    (fn [& _] (swap! replayed inc))]
+        (is (nil? (session-admin/adopt-gap!
+                   cs {:type :stream-gap :reset? true :session "new"})))
+        (is (= :seen @(:session-move engine)))
+        (is (zero? @replayed))
+        (is (= "old" @(:session-id cs)))))))
+
 (deftest tool-execution-parallel-correlation
   (testing "parallel tool calls each own a component; end events correlate by id
             and clear their own elapsed ticker (pi: pendingTools Map)"
@@ -1571,7 +1643,10 @@
     (h {:type :outside-the-vocabulary})
     (is (= {:thinking-level :old} @cache)
         "a non-state record leaves the view alone")
-    (h {:type :session-info-changed})
+    (with-redefs [state/update-footer! (fn [_])
+                  state/update-terminal-title! (fn [_])
+                  tui/tui-request-render (fn [_])]
+      (h {:type :session-info-changed}))
     (is (true? (:dirty? @session-cache))
         "a session-entry record marks the session cache stale")))
 

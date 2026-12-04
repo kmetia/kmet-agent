@@ -987,12 +987,14 @@
    done() restores the editor + focus). SESSION-DIR-FN returns the base
    sessions dir — the current-folder scope lists its cwd-encoded
    subdirectory, the all scope walks the base dir. OPTS may supply
-   `:current-session-file` and `:loaders` (the remote client's session-list
-   pair). ON-SELECT receives the chosen session path after the selector
-   closes; the caller performs the restore."
+   `:current-session-file`, `:loaders` (the remote client's session-list
+   pair), and `:rename-session`/`:delete-session` (the remote server's
+   operations; absent for a local scan). ON-SELECT receives the chosen
+   session path after the selector closes; the caller performs the restore."
   ([cs session-dir-fn on-select]
    (show-session-selector cs session-dir-fn on-select {}))
-  ([cs session-dir-fn on-select & [{:keys [current-session-file loaders]}]]
+  ([cs session-dir-fn on-select & [{:keys [current-session-file loaders
+                                           rename-session delete-session]}]]
    (let [base-dir (session-dir-fn)
          ;; the current-folder scope is the session's project (pi: the
          ;; runtime cwd), so a session resumed from elsewhere browses that
@@ -1018,6 +1020,8 @@
                                               :publish-every 100}))})
               :current-session-file (or current-session-file
                                         (some-> cs :session-atom deref :file))
+              :rename-session rename-session
+              :delete-session delete-session
               :on-select (fn [path]
                            (hide! @sel-atom)
                            (on-select path))
@@ -1037,7 +1041,12 @@
   "Open the resume selector with this run's session source: the local scan, or
    the attached client's session list when the engine is remote."
   [cs session-dir-fn on-select]
-  (let [engine (:engine cs)]
+  (let [engine (:engine cs)
+        loaders (client/session-loaders engine (client/cwd engine))
+        current-file (:file (client/session engine))]
     (show-session-selector
      cs session-dir-fn on-select
-     {:loaders (client/session-loaders engine (client/cwd engine))})))
+     {:loaders loaders
+      :current-session-file current-file
+      :rename-session (:rename loaders)
+      :delete-session (:delete loaders)})))

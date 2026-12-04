@@ -109,6 +109,10 @@
      :set-scoped-models! (fn [_id models] models)
      :set-run-options! (fn [_id options] options)
      :set-session-name! (fn [_id name] name)
+     :rename-session! (fn [_path name _base-dir] name)
+     :delete-session! (fn [_path _base-dir] {:ok true})
+     :export! (fn [_id {:keys [format path]}]
+                (str "exported-" (name format) "-" path))
      :rebuild-system-prompt! (fn [_id opts] (str "prompt:" (:cwd opts)))
      :rekey! (fn [old-id session]
                (swap! sessions (fn [m] (-> m (dissoc old-id) (assoc (:id session) session))))
@@ -232,6 +236,23 @@
                        [:data :answered])))
     (is (= [{:id "root" :children []}]
            (get-in ((:send! c) {:type :get-tree :id "tr1"}) [:data :tree])))))
+
+(deftest test-session-admin-and-export-commands
+  (let [registry (fake-registry)
+        c ((:connect! (client/service registry)))]
+    ((:send! c) {:type :create-session :id "c1" :dir "dir" :cwd "/tmp/project"})
+    (is (= "renamed"
+           (get-in ((:send! c) {:type :rename-session :id "r1"
+                                :path "/s/a.ednl" :name "renamed"})
+                   [:data :value])))
+    (is (= {:ok true}
+           (get-in ((:send! c) {:type :delete-session :id "d1"
+                                :path "/s/b.ednl"})
+                   [:data])))
+    (is (= "exported-html-/tmp/out.html"
+           (get-in ((:send! c) {:type :export-session :id "e1"
+                                :format :html :path "/tmp/out.html"})
+                   [:data :path])))))
 
 (deftest test-extension-ui-records-travel-the-client
   (let [registry (fake-registry)

@@ -262,6 +262,31 @@
     (t/is (re-find #"IFn|Long" (first @warnings))
           "a non-function request capability is reported, not thrown")))
 
+(t/deftest export-prefers-the-remote-export
+  (let [seen (atom nil)
+        info (atom nil)]
+    ((var builtins/handle-export)
+     {:ui {:info (fn [label content] (reset! info [label content]))}
+      :remote {:session (fn [] {:id "s"})
+               :export! (fn [opts]
+                          (reset! seen opts)
+                          "/server/out.html")}
+      :runtime {:export-html! (fn [& _]
+                                (throw (ex-info "must not use the local engine" {})))}}
+     "out.html")
+    (t/is (= {:format :html :path "out.html"} @seen))
+    (t/is (= ["Export" "Session exported to: /server/out.html"] @info))))
+
+(t/deftest export-requires-a-remote-writer
+  (let [messages (atom [])]
+    ((var builtins/handle-export)
+     {:ui {:info (fn [label content] (swap! messages conj [label content]))}
+      :remote {:session (fn [] {:id "s"})}
+      :runtime {}}
+     "out.html")
+    (t/is (= 1 (count @messages)))
+    (t/is (str/includes? (second (first @messages)) "no server-side export"))))
+
 (t/deftest compact-prefers-the-remote-request
   (let [seen (atom nil)]
     ((var builtins/handle-compact)

@@ -21,6 +21,7 @@
             [kmet.app.events :as events]
             [kmet.app.model-resolver :as resolver]
             [kmet.app.protocol :as protocol]
+            [kmet.app.session.export :as session-export]
             [kmet.app.session.lifecycle :as lifecycle]
             [kmet.app.session.runtime :as runtime]
             [kmet.app.session.submission :as submission]
@@ -546,17 +547,42 @@
         (session engine))
     (live-session engine)))
 
+(defn- end-move!
+  "Consume ENGINE's move marker after COMMAND's response. A gap seen before
+   the response already made the gap handler skip; a gap after it matches the
+   moved id. Either way the initiator must not replay the move again. A move
+   that keeps the session id (a branch) leaves no marker."
+  [engine result previous-id]
+  (when-let [move (:session-move engine)]
+    (let [id (get-in result [:session :id])]
+      (cond
+        (= :seen @move) (reset! move nil)
+        (and id (not= id previous-id)) (reset! move id)
+        :else (reset! move nil))))
+  result)
+
 (defn- move-command!
   "A session-moving command through the attached client, or FALLBACK on a
    composition without one. The client follows the move itself; the session
-   cache is dropped because the moved session replays from zero."
+   cache is dropped because the moved session replays from zero. A remote TUI
+   marks the move so the reset gap does not replay the same move a second
+   time."
   [engine command fallback]
-  (let [result (if (client-conn engine)
-                 (mutate! engine command fallback)
-                 (fallback))]
-    (invalidate-state! engine)
-    (reset-session! engine)
-    result))
+  (let [move (:session-move engine)
+        conn (client-conn engine)
+        previous-id (when-let [session (:session conn)] (session))]
+    (when move (reset! move :pending))
+    (let [result (try
+                   (if conn
+                     (mutate! engine command fallback)
+                     (fallback))
+                   (catch Throwable t
+                     (when move (reset! move nil))
+                     (throw t)))]
+      (end-move! engine result previous-id)
+      (invalidate-state! engine)
+      (reset-session! engine)
+      result)))
 
 (defn client-attached?
   "Whether ENGINE reads and mutates through an attached client."
@@ -755,10 +781,25 @@
                        :command command
                        :error (:error response)})))))
 
+(defn export-session!
+  "Export the attached session on the server, or the local engine when no
+   client is attached. OPTS: `:format` (`:html`/`:ednl`) and `:path`."
+  [engine {:keys [format path]}]
+  (if (client-conn engine)
+    (get-in (command-data! engine {:type :export-session
+                                   :format (or format :html)
+                                   :path path})
+            [:path])
+    (if (= :ednl format)
+      (session-export/export-to-ednl! (runtime/session engine) path)
+      (runtime/export-html! engine {:path path}))))
+
 (defn session-loaders
   "The resume selector's loaders over a remote client, or nil for the local
    engine. CWD is the project the current scope lists; the server's session
-   info carries its recorded cwd."
+   info carries its recorded cwd. The map also carries the remote rename and
+   delete operations so the selector edits the server's log, not a local
+   file."
   [engine cwd]
   (when (remote? engine)
     (let [conn (client-conn engine)
@@ -771,9 +812,21 @@
                          (catch Throwable _ cwd))
           current? (fn [info]
                      (let [c (:cwd info)]
-                       (or (= cwd c) (= canonical c))))]
+                       (or (= cwd c) (= canonical c))))
+          send! (fn [command]
+                  (let [response ((:send! conn) command)]
+                    (if (:success response)
+                      (:data response)
+                      (command-failure response))))]
       {:current (fn [_ _] (filterv current? (list!)))
-       :all (fn [_ _] (list!))})))
+       :all (fn [_ _] (list!))
+       :rename (fn [path name]
+                 (let [value (:value (send! {:type :rename-session
+                                             :path path :name name}))]
+                   (invalidate-session! engine)
+                   value))
+       :delete (fn [path]
+                 (send! {:type :delete-session :path path}))})))
 
 (defn subscribe! [conn id listener]
   (if (:replay-on-subscribe? conn)

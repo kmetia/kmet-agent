@@ -604,9 +604,19 @@
       (:model-select :thinking-level-select)
       (on-model-change deps evt)
 
+      :session-info-changed
+      (when-let [cs @(:cs-ref deps)]
+        (state/update-footer! cs)
+        (state/update-terminal-title! cs)
+        (tui/tui-request-render (:tui cs)))
+
       :ui-request
       (when-let [cs @(:cs-ref deps)]
         (interactive-dialogs/answer-client! cs evt))
+
+      :stream-gap
+      (when-let [cs @(:cs-ref deps)]
+        (session-admin/adopt-gap! cs evt))
 
       :error
       ;; a terminal error (the loop reports it once, before the settle); the
@@ -790,6 +800,9 @@
                   (get-in session [:header :cwd])
                   (str (fs/cwd))))
    :session (atom session)
+   ;; set by a local move command and consumed by the gap handler, so the
+   ;; initiator does not replay the move twice (it also gets the gap)
+   :session-move (atom nil)
    :extension-runtime nil
    :tui-client client-conn
    :tui-state (atom nil)
@@ -800,6 +813,9 @@
   "The `:tui-remote` path: no local registry or agent. Open the connection,
    register the run's session on the server and return the engine handle."
   [ctx client session config opts]
+  ;; The full loaded config travels, not a filtered remote-only subset: the
+  ;; server folds it into the session's creation options, and the header keeps
+  ;; it for a later load. Credentials are separate and stay on the server.
   (let [conn (runtime/connect! client {:config config})]
     (try
       (let [session (runtime/session-for-command!
