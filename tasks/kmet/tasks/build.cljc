@@ -154,6 +154,13 @@
          (sort-by (comp str :lib))
          vec)))
 
+(defn pinned-checkouts
+  "The sibling checkouts bb.edn resolves that deps.edn pins, as a deterministic
+   [{:lib :root :sha}]. Reads the repository's deps.edn and bb.edn."
+  []
+  (dependency-pins (edn/read-string (slurp "deps.edn"))
+                   (edn/read-string (slurp "bb.edn"))))
+
 (defn- git-output
   "Trimmed stdout of git ARGS in DIR, or nil when git fails (a non-zero exit or
    no git executable)."

@@ -126,6 +126,11 @@
   check-pins {:doc "Verify every sibling checkout HEAD matches its deps.edn :git/sha\n\nSame check `bb dist` runs before packaging; a mismatch, missing checkout or dirty tree exits 1."
               :requires ([kmet.tasks.build :as build])
               :task (help/with-help (build/check-dependency-pins! false))}
+  check-deps {:doc "Run the pinned sibling checkouts' own test suites
+
+Runs check-pins first, then `bb test` in every sibling checkout, or only the named libs (`bb check-deps loader ai`). Needs the sibling checkouts; each dependency owns its tests."
+              :requires ([kmet.tasks.deps :as deps])
+              :task (help/with-help (deps/check-deps! *command-line-args*))}
   generate-models {:doc "Regenerate the committed provider + image model catalogs (network)\n\nRuns in the sibling ../ai checkout, which owns the catalogs; provider catalogs come from models.dev + the live sources, the image catalog from OpenRouter. Either failure exits 1."
                    :requires ([babashka.process :as p])
                    :task (help/with-help (p/shell {:dir "../ai"} "bb" "generate-models"))}

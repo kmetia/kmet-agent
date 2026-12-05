@@ -69,6 +69,9 @@ user-facing); implementation notes sit beside their source. `perf.md`,
 - The changed-file tasks are the normal loop: `bb changed`, `bb test-changed`,
   `bb test-ext-changed`, `bb lint-changed`, `bb format-check-changed` (or
   `bb format-changed`).
+- `bb check-deps` runs `bb test` in every pinned sibling checkout (or the
+  named libs) after `bb check-pins`; it needs the checkouts, and each
+  dependency owns its tests.
 - `bb check` verifies source namespaces. Never hand-edit generated catalogs:
   `bb generate-models`/`bb check-model-data` run in the sibling `../ai`
   checkout (the tasks delegate), and `kmet --generate-models` writes the user

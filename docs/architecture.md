@@ -1274,6 +1274,7 @@ bb lint            # clj-kondo over both reader views (babashka + jolt)
 bb format          # cljfmt (fix) / bb format-check (verify)
 bb clean           # Build artifacts, caches and logs (--dry-run lists them)
 bb check           # Verify all source namespaces compile
+bb check-deps      # Pinned sibling checkouts' own test suites (after check-pins)
 bb check-catalog   # docs/composition.md matches the built-in composition
 bb check-bundled-extensions  # extensions/ artifacts match their manifests
 bb generate-catalog          # Rewrite docs/composition.md
