@@ -1,5 +1,4 @@
-;; Live tool-exposure verification (todo.md § Tool exposure and declared sets,
-;; P5 — "Verification beyond tests").
+;; Live tool-exposure and declared-set verification beyond the test suite.
 ;;
 ;; Three rounds through kmet's own derivations — registry/get-all-tools,
 ;; registry/get-contributed-tools and loop.state/declared-tools-for, the

@@ -1,5 +1,5 @@
-;; Live composed-run verification of tool exposure (todo.md § Tool exposure,
-;; P5 leftover 2 — "a composed-app run of the same check").
+;; Live composed-run verification of tool exposure: a composed-app run of the
+;; same check.
 ;;
 ;; `scripts/live_tool_exposure_check.bb` proves the derivation and the wire: it
 ;; builds its tool table with `register-tool!` / `register-tool-source!` and

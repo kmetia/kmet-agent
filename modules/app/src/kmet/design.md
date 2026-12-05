@@ -144,6 +144,18 @@ publishes its surface into the handle's `:front-end` slot and the host reads
 that first, but a command handler (or an extension's own fiber) still reads
 the process install — which is why a connection must not take the slot.
 
+### 6. A permanent provider removal has no restart vocabulary
+
+The kernel re-evaluates a provider's dependents when the provider set changes.
+A required dependent whose name is gone goes `:pending` and stays there — the
+same state a failed provider leaves. A reload that provides the name again
+satisfies it, but a permanent removal (an extension unload that provided into
+the app root, or a composition edit that deletes the row) has no answer beyond
+"restart the process". Decide whether the composition tool (§1) reports
+`:restart-required` for that case or leaves the dependent pending for a later
+reload, and test both the reload and the permanent-removal path; do not leave
+an unbounded wait.
+
 ## Not doing
 
 - Forking the repo, or rewriting `kmet.host.*` / `kmet.net.*` / `kmet.ai.*` / `kmet.tui.*` /
@@ -152,6 +164,11 @@ the process install — which is why a connection must not take the slot.
   documented decision).
 - `:ui/web` before a second toolkit provider proves the capability contract;
   `ui-tk` is its own development.
+- Binding the server beyond loopback before a process-isolation tier: phase 1
+  is one host and one principal, with a token.
+- Per-capability extension rows in v1: an extension is one lifecycle row; a
+  capability that needs independent patchability is promoted in a later
+  composition change.
 - The pi-alignment deferred families: session-format migration, browser
   transport, telemetry.
 - Rewriting the TUI as view-model + renderer — the front end's work was file

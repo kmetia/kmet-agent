@@ -260,7 +260,10 @@ the wrappers below or directly.
 `provide!` takes the kernel's `:in` ancestor scope and returns a disposer;
 unload disposes it. A service key is a keyword; a second provider on the same
 realm path is refused by the kernel, so replacement is a composition patch,
-not a shadow.
+not a shadow. A required dependent goes `:pending` when its provider is
+disposed and stays pending until a provider returns or the process restarts;
+reporting that as `:restart-required` is still open ([`design.md`](design.md)
+§ Open at HEAD).
 
 ### Identity
 

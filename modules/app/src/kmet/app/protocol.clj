@@ -17,7 +17,8 @@
    record that names its session but is never replayed. The server row serves
    this shape through the session registry; the rpc row remains
    connection-scoped (one agent per process) and adds no `:seq`. The skeleton
-   and its conformance client pin the shape both consume (kmetic.md § 7)."
+   and its conformance client pin the shape both consume; `docs/serve.md`
+   owns the connection rules."
   (:require [clojure.edn :as edn]))
 
 (def session-commands

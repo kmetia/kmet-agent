@@ -1,5 +1,4 @@
-;; Live prompt-cache verification (todo.md § Prompt-caching parity with pi,
-;; Verification beyond tests).
+;; Live prompt-cache verification beyond the test suite.
 ;;
 ;; Three rounds per model through kmet's own request path —
 ;; kmet.ai.llm/send-message, i.e. the payload builder, the headers, the
