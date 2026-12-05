@@ -1,6 +1,12 @@
 (ns kmet.app.loop
   "Agent conversation loop — orchestrates user input, LLM calls, and tool execution.
-   State machine: IDLE → THINKING → EXECUTING → THINKING → ... → IDLE
+   The loop is a two-level dispatcher: `run-turn!` runs one request/tool turn
+   and returns `:continue` (another turn), `:settle` (settle unless a steer or
+   cancel landed), or a terminal outcome; `attempt-routes` maps each
+   `run-attempt!` outcome. Both are prompt-scoped: idle/preparing, run
+   claiming and queue ownership stay in the driver/runtime, `:streaming` is a
+   UI status, and `:aborted`/`:error` are outcomes, not states.
+   Status: IDLE → THINKING → EXECUTING → THINKING → ... → IDLE
 
    Queues (pi: steeringQueue / followUpQueue) live in
    kmet.app.loop.state (steer!, follow-up!, the queue modes, and the
@@ -752,9 +758,11 @@
 
 (defn- attempt-succeeded!
   "The request succeeded: reset the retry/overflow-recovery bookkeeping, then
-   turn the response into the next turn step — a tool batch or a final
-   response. A step is {:step :continue :turn t :tool-calls ts :must-run b};
-   every other return is a terminal attempt outcome."
+   turn the response into the turn the attempt loop runs next:
+     {:step :continue :turn t} — another turn is definitely needed;
+     {:step :settle :turn t}   — a final response; the inner loop settles
+                                 unless a steer or cancel landed;
+     {:status ...}             — a terminal attempt outcome."
   [{:keys [agent stages text-buf]} t result request-tools]
   (let [retried @(:retry-count agent)]
     ;; A retried LLM call succeeded — reset the budget
@@ -769,9 +777,8 @@
     (let [tool-calls (:tool-calls result)
           turn' (inc t)
           settled {:status :settled :turn turn'}
-          continue-step (fn [calls must-run]
-                          {:step :continue :turn turn'
-                           :tool-calls calls :must-run must-run})]
+          continue-step {:step :continue :turn turn'}
+          settle-step {:step :settle :turn turn'}]
       (if (seq tool-calls)
         (case (tools-phase! agent stages t result request-tools)
           ;; the guard settles the run with the explanation as the final text
@@ -782,20 +789,21 @@
                     "(threshold " (:loop-guard-threshold @(:cfg agent)) ")"))
               settled)
           :settled settled
-          ;; a :finish-turn / :turn-end decision asked for one more request
-          :continue (continue-step tool-calls true)
-          (continue-step tool-calls false))
+          ;; a tool batch, with or without a :finish-turn/:turn-end decision,
+          ;; always asks for another request
+          continue-step)
         (case (final-phase! agent t result)
           :end settled
-          :continue (continue-step [] true)
-          (continue-step [] false))))))
+          :continue continue-step
+          settle-step)))))
 
 (defn- run-turn!
   "One turn of an attempt: drain the steering queue, run the request, and
-   interpret the outcome. Returns {:step :continue :turn t :tool-calls ts
-   :must-run b} for the next turn of the attempt, or a terminal attempt
-   outcome map — {:status :settled | :aborted | :retry | :overflow | :error
-   …}, the step's absence of :step telling the two apart."
+   interpret the outcome. Returns one of:
+     {:step :continue :turn t} — another turn is needed;
+     {:step :settle :turn t}   — a final response; the inner loop settles
+                                 unless a steer or cancel arrived;
+     {:status ...}             — a terminal attempt outcome."
   [{:keys [agent] :as attempt} t]
   ;; The injection drains the steering queue and refreshes the pending
   ;; display (pi: message_start → queue_update)
@@ -848,6 +856,10 @@
                       ;; one table carries one copy, and it is the decorated
                       ;; one (:will-retry) the front end reads
                       (state/emit agent event)))
+        abort! (fn []
+                 (state/set-agent-status! agent :idle)
+                 (agent-end nil false)
+                 {:status :aborted})
         attempt {:agent agent
                  :stages stage-map
                  :retry-decide (get-in stage-map [:retry-policy :call])
@@ -865,20 +877,19 @@
       ;; only when the model stops calling tools and no messages are
       ;; queued (pi: runLoop while(true)).
       (loop [turn 0]
-      ;; Inner loop: LLM → tools → steer → ... → settle
-        (let [inner (loop [t turn prev-tool-calls [] must-run true]
-                      (if (or @(:signal agent)
-                              (and (not must-run)
-                                   (empty? prev-tool-calls)
-                                   (empty? @(:steering agent))))
-                        (if @(:signal agent)
-                          (do (state/set-agent-status! agent :idle)
-                              (agent-end nil false)
-                              {:status :aborted}) ;; cancelled — exit quietly
-                          {:status :settled :turn t})
+      ;; Inner loop: LLM → tools → steer → ... → settle. `:continue` is a
+      ;; definite next turn; `:settle` is a final response the inner loop
+      ;; settles unless a steer or cancel landed since.
+        (let [inner (loop [t turn]
+                      (if @(:signal agent)
+                        (abort!) ;; cancelled — exit quietly
                         (let [step (run-turn! attempt t)]
-                          (if (= :continue (:step step))
-                            (recur (:turn step) (:tool-calls step) (:must-run step))
+                          (case (:step step)
+                            :continue (recur (:turn step))
+                            :settle (cond
+                                      @(:signal agent) (abort!)
+                                      (seq @(:steering agent)) (recur (:turn step))
+                                      :else {:status :settled :turn (:turn step)})
                             step))))]
           (if (contains? #{:retry :overflow :aborted :error} (:status inner))
             ;; RETRY/OVERFLOW/ABORTED/ERROR are already fully-tagged outcomes
@@ -926,12 +937,16 @@
            (before-settle! agent))))
 
 (def ^:private attempt-routes
-  "The prompt state machine's routing table: one handler per `run-attempt!`
-   outcome. A handler receives the driver context — `:agent`, `:on-done`,
-   `:on-error`, `:begin-attempt!` (fresh accumulator) and
-   `:continue-attempt!` (drain the queue, then begin) — and the attempt's
-   outcome, and returns `:again` to run another attempt or `:stop` to settle
-   the prompt. `run-agent-turn` owns the `recur`."
+  "The attempt level of the prompt's two-level dispatcher: one handler per
+   `run-attempt!` outcome. The turn level is `run-turn!`, which returns
+   `:continue`, `:settle`, or a terminal outcome. A handler receives the driver
+   context — `:agent`, `:on-done`, `:on-error`, `:begin-attempt!` (fresh
+   accumulator) and `:continue-attempt!` (drain the queue, then begin) — and
+   the attempt's outcome, and returns `:again` to run another attempt or
+   `:stop` to settle the prompt. `run-agent-turn` owns the `recur`. The machine
+   is prompt-scoped: idle/preparing, run claiming, queue ownership and
+   streaming status stay outside the loop, and `:aborted`/`:error` are
+   outcomes, not states."
   {:settled
    (fn [{:keys [agent on-done continue-attempt!]} outcome]
      ;; pi: _handlePostAgentRun's post-run compaction check, then
@@ -1015,6 +1030,12 @@
                (do (state/set-agent-status! agent :idle)
                    :stop))))))})
 
+(defn- attempt-route
+  "The handler for OUTCOME, or a named failure when the table has no route."
+  [outcome]
+  (or (attempt-routes outcome)
+      (throw (ex-info "Unknown attempt outcome" {:outcome outcome}))))
+
 (defn- settle-boundary!
   "The turn's closing boundary: apply what other threads submitted while the
    prompt ran, then let the kernel settle.
@@ -1081,8 +1102,8 @@
               ask for one (pi: _runBeforeSettleBoundary); with no attempt
               pending the prompt settles — on-done runs and :agent-settled
               fires from the finally.
-   The attempt/retry state machine dispatches each `run-attempt!` outcome
-   through `attempt-routes`; a handler returns :again (another attempt) or
+   The prompt's attempt dispatcher routes each `run-attempt!` outcome through
+   `attempt-routes`; a handler returns :again (another attempt) or
    :stop (settle), and this function owns the `recur`.
 
    Cancellation: cancel-turn sets the signal and delivers {:cancelled true}
@@ -1219,9 +1240,7 @@
                       ;; Unreachable: run-attempt! returns one of the five
                       ;; outcomes. Throwing (rather than ignoring a failed
                       ;; look-up) names the culprit.
-                      handler (or (attempt-routes (:status outcome))
-                                  (throw (ex-info "Unknown attempt outcome"
-                                                  {:outcome outcome})))]
+                      handler (attempt-route (:status outcome))]
                   (when (= :again (handler driver outcome))
                     (recur))))
               (catch Exception e

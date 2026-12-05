@@ -20,7 +20,7 @@ The changes are:
 - make the session the durable unit and the agent the live unit;
 - let many clients attach to one session;
 - decouple the UI at the protocol level, in process first and remotely later;
-- make the agent loop an explicit state machine owned by one row;
+- make the agent loop's turn and attempt dispatch explicit and owned by one row;
 - keep one mount and lifecycle model: everything is a plugin.
 
 | | current | target |
@@ -219,11 +219,25 @@ it runs in the same process.
 
 ## 8. Agent loop as a state machine
 
-**Decision:** the loop stays one row and one explicit state machine. The
-`:agent-loop` row owns the run and provides the `:agentLoop` service. It is the
-only owner of cancellation, retries, queue drain and settlement. The phases are
-states, not plugin rows.
+**Decision:** the loop stays one row with two explicit dispatch levels, not a
+flat agent-lifetime chart. The `:agent-loop` row owns the run and provides the
+`:agentLoop` service. It is the only owner of cancellation, retries, queue drain
+and settlement. The phases are states, not plugin rows.
 
+- **Turn level.** `run-turn!` runs one request: drain steering, prepare the
+  request, call the provider, and interpret the result as a tool batch or a
+  final response. It returns `:continue` (another turn), `:settle` (a final
+  response the inner loop settles unless a steer or cancel landed; a follow-up
+  is drained by the attempt loop), or a terminal attempt outcome.
+- **Attempt level.** `run-attempt!` loops turns until it returns one of
+  `:settled`, `:error`, `:aborted`, `:retry` or `:overflow`.
+  `attempt-routes` is the transition table: one handler per outcome, which runs
+  the effect functions and returns `:again` or `:stop`.
+- **Prompt scope.** The machine is prompt-scoped. `:idle`/`:preparing`, run
+  claiming, queue ownership and submission live in the driver/runtime;
+  `:streaming` is a UI status fed by provider callbacks, not a control state;
+  `:aborted` and `:error` are terminal outcomes, not states with outgoing
+  transitions.
 - `:retry-policy`, `:loop-guard` and `:compaction` remain policy services. The
   loop reads them once when a run starts. A policy may answer a retry, guard or
   compaction question; it does not own a state or add a transition.
@@ -238,49 +252,38 @@ states, not plugin rows.
   that session's agent. The loop owns the run's queue and settlement. Different
   sessions run concurrently.
 
+The loop's states are phases within one prompt:
+
 ```text
-:idle        -> :preparing      prompt, steer or follow-up accepted
-:preparing   -> :requesting     prompt and context ready
-:requesting  -> :streaming      response starts streaming
-:requesting  -> :tooling        non-streamed response with tool calls
-:requesting  -> :settling       non-streamed final response
-:requesting  -> :retry-wait     transient error, retry budget left
-:requesting  -> :compacting     context overflow
-:requesting  -> :error          terminal error
-:streaming   -> :tooling        tool calls to execute
-:streaming   -> :settling       final response, no calls
-:streaming   -> :retry-wait     transient error, retry budget left
-:streaming   -> :compacting     context overflow
-:streaming   -> :error          terminal error
-:tooling     -> :preparing      another turn in the same run
-:tooling     -> :settling       no further calls
-:settling    -> :idle           settled; follow-up queue empty
-:settling    -> :preparing      follow-up queued
-:retry-wait  -> :requesting     backoff elapsed
-:compacting  -> :requesting     compaction delivered
-:compacting  -> :error          compaction failed
-any          -> :aborted        cancellation
-any          -> :error          terminal error
-:aborted     -> :preparing      next prompt after abort
-:error       -> :preparing      next prompt after error
+:requesting -> :tooling       response with tool calls
+:requesting -> :requesting    steer landed while the final response finished
+:requesting -> :settling      final response, non-retryable error, or guard
+:requesting -> :retry-wait    transient error, retry budget left
+:requesting -> :compacting    context overflow
+:requesting -> done           cancelled
+:tooling    -> :requesting    another turn in the same attempt
+:tooling    -> :settling      finish-turn / turn-end settled the attempt
+:retry-wait -> :requesting    backoff elapsed
+:retry-wait -> done           cancelled during backoff
+:compacting -> :requesting    compaction delivered
+:compacting -> :settling      compaction failed; surface and run the settle check
+:settling   -> :requesting    queued message or boundary continuation
+:settling   -> done           pending flushes, settle boundary, :agent-settled
+                              (on-done only after a settled outcome)
 ```
 
-A transition is a pure function:
+`attempt-routes` is the executable table for the attempt outcomes; `run-turn!`
+is the total turn dispatcher. A handler may run effects; a separate pure
+interpreter is not required, because the decisions depend on tool execution,
+boundaries, compaction and cancellation. The effects are the existing
+operations: `:emit`, `:append`, `:request`, `:execute-tools`, `:compact`,
+`:sleep`, `:abort` and the queue drain. Protocol events such as `:turn-start`,
+the message and tool events and `:agent-settled` are effects, not states.
 
-```clojure
-(defn transition [state event]
-  [next-state effects])
-```
-
-The loop row executes the effects: `:emit`, `:append`, `:request`,
-`:execute-tools`, `:compact`, `:sleep`, `:abort` and the queue drain. Protocol
-events such as `:turn-start`, the message and tool events and `:agent-settled`
-are effects of transitions, not states.
-
-Migration is a refactor, not a rewrite: extract the branches of the turn and
-attempt functions into transitions, keep the existing side-effect functions as
-the effect executor, and test the transition table plus cancellation, retry,
-compaction and queue-drain paths against the current behavior.
+Migration is incremental: the two dispatchers exist; the remaining work is to
+keep their outcome sets closed and tested, not to flatten them into an
+agent-lifetime chart. A new phase that needs to be a row is a replacement of
+the `:agent-loop` row, not a fourth dispatcher.
 
 ## 9. Protocol-decoupled UI
 
@@ -347,7 +350,7 @@ The critical path is `0 -> 3 -> 5 -> 6`. Steps 1, 2 and 4 can run alongside 3.
 | 1. Loader policy | Dynamic host delegate; no `allow` or `deny` in the extension host; docs updated | An extension requires an app internal, calls it and unloads cleanly on both SCI and Jolt; no fixed app-namespace share list |
 | 2. `kmet.extension` | Recommended authoring facade, demo conformance extension, docs | The demo uses only the recommended surface; one documented authoring namespace; third parties are not gated |
 | 3. Session-owned agents | Session-keyed runtime, `attach`/`detach`, lazy creation, idle reaping, `:seq` replay, approval routing | Two sessions in two directories run concurrently; attach replays; detach leaves the run alive; reconnect mid-run; gap recovery; first approval wins |
-| 4. Agent loop state machine | Transition table and effect executor extracted from the turn and attempt branches | Every event has a transition; cancellation, retry, compaction and queue drain match the current loop |
+| 4. Loop dispatch | Attempt outcome table and turn dispatcher documented and guarded; prompt-scoped phases, no agent-lifetime chart | Every attempt outcome routes; the turn `:continue`/`:settle` contract is explicit; cancellation, retry, compaction and queue drain match the current loop |
 | 5. In-process transport and TUI client | Client row, EDN transport, require guard, protocol coverage, extension UI data, client-side tool renderers | TUI has no engine requires; every protocol record round-trips as EDN; the client passes the conformance suite |
 | 6. Socket transport | The same records over a socket; web and tk clients follow | The same conformance suite passes over the socket; remote clients are a documented subset |
 | 7. Subagents and background tasks | Session-owned subagents and process jobs, if needed | IDs, output rings, kill and session disposal; a restart reports `:lost`, never fake recovery |
@@ -367,8 +370,10 @@ and a rewrite of the TUI widget library.
 - A cwd guard: two sessions in two directories resolve every path in their own
   tree.
 - A session format version test.
-- A loop transition-table test: every event has a transition; cancellation,
-  retry, compaction and queue drain keep the current outcomes.
+- A loop dispatch test: every attempt outcome routes and an unknown outcome
+  throws; the turn `:continue`/`:settle` contract, `:agent-end`, `on-done`
+  and `:agent-settled` ordering hold; cancellation, retry, compaction and
+  queue drain keep the current outcomes.
 - A no-phase-rows check: cancellation, retry, compaction and settlement stay
   inside the loop row; policy stages are services.
 - A trusted-access test: an extension requires an app internal, calls it, and
@@ -412,8 +417,8 @@ plugins with no loader, a copied engine, a new repository, profiles and catalog
 dropped, and a 12–18k LOC target. That is not this change.
 
 Kept from the old proposal: the server-first ownership model, session-owned
-agents, many clients, lazy agents, the explicit agent-loop state machine,
-protocol-decoupled clients, trusted plugins and UI as data.
+agents, many clients, lazy agents, the explicit agent-loop turn/attempt
+dispatch, protocol-decoupled clients, trusted plugins and UI as data.
 
 Rejected: the fork, the new repository and namespace, the eval-only tool
 surface, dropping the loader and install protocol, dropping profiles and the

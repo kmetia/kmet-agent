@@ -142,6 +142,41 @@
             "consumption reports the drained queue"))
     (t/is (= :idle @(:status agent)) "agent idle after run")))
 
+(t/deftest test-loop-late-steer-continues-the-attempt
+  ;; A steer queued while the final response is finishing is a continuation
+  ;; reason: run-turn!'s :settle step runs another turn in the same attempt
+  ;; rather than settling and opening a new attempt.
+  (let [calls (atom 0)
+        seen (atom [])
+        events (atom [])
+        agent (support/make-agent-state :on-event (fn [e] (swap! events conj e)))]
+    (with-redefs [cfg/get-api-key (fn [_] "test-key")
+                  llm/send-message
+                  (fn [opts]
+                    (swap! seen conj (:messages opts))
+                    (future
+                      (when (= 1 (swap! calls inc))
+                        (state/steer! agent "late steer"))
+                      (when-let [on-text (:on-text opts)]
+                        (on-text "response"))
+                      (when-let [on-done (:on-done opts)]
+                        (on-done :stop))
+                      :done))]
+      @(loop/run-agent-turn agent
+                            {:message "hi"
+                             :on-done (fn [_])
+                             :on-error (fn [_])}))
+    (t/is (= 2 @calls) "the late steer runs a second turn")
+    (t/is (= ["hi" "late steer"]
+             (mapv #(get-in % [:content 0 :text])
+                   (filter #(= :user (:role %)) (second @seen))))
+          "the second request carries the steered message")
+    (t/is (= 1 (count (filter #(= :agent-start (:type %)) @events)))
+          "the continuation stays in the same attempt")
+    (t/is (= 1 (count (filter #(= :agent-end (:type %)) @events)))
+          "one :agent-end for the attempt")
+    (t/is (empty? @(:steering agent)) "the steering queue drained")))
+
 (t/deftest test-loop-followup-continues-run
   (let [calls (atom 0)
         done-count (atom 0)

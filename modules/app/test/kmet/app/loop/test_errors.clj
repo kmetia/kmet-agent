@@ -49,6 +49,32 @@
           (t/is (some? as-idx) ":agent-settled emitted on cancel")
           (t/is (< ae-idx as-idx) ":agent-settled follows :agent-end on cancel"))))))
 
+;; A cancel that lands after the provider response but before the attempt
+;; settles is checked by the turn's :settle step, not lost.
+(t/deftest test-loop-cancel-before-final-settles
+  (let [events (atom [])
+        dones (atom 0)
+        agent (support/make-agent-state :on-event (fn [e] (swap! events conj e)))]
+    (with-redefs [cfg/get-api-key (fn [_] "test-key")
+                  llm/send-message
+                  (fn [opts]
+                    (future
+                      (when-let [on-text (:on-text opts)]
+                        (on-text "final"))
+                      (reset! (:signal agent) true)
+                      (when-let [on-done (:on-done opts)]
+                        (on-done :stop))
+                      :done))]
+      @(loop/run-agent-turn agent
+                            {:message "hi"
+                             :on-done (fn [_] (swap! dones inc))
+                             :on-error (fn [_])}))
+    (t/is (zero? @dones) "a cancelled final response does not call on-done")
+    (t/is (= :idle @(:status agent)))
+    (let [settled (first (filter #(= :agent-settled (:type %)) @events))]
+      (t/is (= 1 (count (filter #(= :agent-end (:type %)) @events))))
+      (t/is (= :aborted (:outcome settled))))))
+
 ;; ─── Error events ─────────────────────────────────────────────────────────
 
 (t/deftest test-loop-error-event-emitted

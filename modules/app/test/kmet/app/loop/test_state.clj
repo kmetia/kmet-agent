@@ -459,6 +459,18 @@
   (let [agent (support/make-agent-state)]
     (t/is (= :off @(:thinking agent)))))
 
+;; ─── Attempt dispatch ─────────────────────────────────────────────────────
+
+(t/deftest test-loop-attempt-outcomes-are-total
+  (t/is (= #{:settled :error :aborted :retry :overflow}
+           (set (keys @#'loop/attempt-routes)))
+        "the route table covers every outcome run-attempt! can return")
+  (t/is (every? fn? (vals @#'loop/attempt-routes))
+        "each outcome maps to a handler")
+  (t/is (thrown? clojure.lang.ExceptionInfo
+                 (#'loop/attempt-route :unexpected))
+        "an unknown outcome is a named failure, not a silent no-op"))
+
 ;; ─── Pure phase helpers of run-agent-turn ─────────────────────────────────
 
 (t/deftest test-normalize-llm-result

@@ -315,6 +315,7 @@
 
 (t/deftest test-loop-lifecycle-events
   (let [events (atom [])
+        done-at (atom nil)
         agent (support/make-agent-state :on-event (fn [e] (swap! events conj e)))]
     (with-redefs [cfg/get-api-key (fn [_] "test-key")
                   llm/send-message
@@ -328,7 +329,7 @@
       ;; deref inside with-redefs keeps the rebinding until the turn completes
       @(loop/run-agent-turn agent
                             {:message "hi"
-                             :on-done (fn [_])
+                             :on-done (fn [_] (reset! done-at (dec (count @events))))
                              :on-error (fn [_])}))
     (let [types (mapv :type @events)]
       (doseq [t [:agent-start :turn-start :message-start
@@ -339,7 +340,9 @@
             as-idx (first (keep-indexed #(when (= :agent-settled (:type %2)) %1) @events))]
         (t/is (some? ae-idx) ":agent-end emitted")
         (t/is (some? as-idx) ":agent-settled emitted")
-        (t/is (< ae-idx as-idx) ":agent-settled follows :agent-end"))
+        (t/is (< ae-idx as-idx) ":agent-settled follows :agent-end")
+        (t/is (some? @done-at) "on-done ran")
+        (t/is (< @done-at as-idx) "on-done runs before :agent-settled"))
       (t/is (some #(= :idle (:status %))
                   (filter #(= :status (:type %)) @events))
             "final status should be :idle")
