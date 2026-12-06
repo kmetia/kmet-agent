@@ -300,13 +300,14 @@
 
    The service reads it when an eval environment is built and on each later
    eval call (the build's read is reused by the first call and receives that
-   call's `:signal`); `/eval sources` and help read it too. It receives
-   `{:cwd :project-dir :agent-dir :signal :verbs}`; a throwing source or a
-   bad shape contributes nothing and is reported. OPTS may carry `:owner` —
-   an extension passes its own owner path so unload disposes the source and
-   `/config` groups the source's verbs by that extension — and `:description`,
-   one line the eval manifest lists without invoking the source. Returns the
-   deregister fn."
+   call's `:signal`); `/eval sources` and `(help :source-id)` use the returned
+   `:doc` and verbs. It receives `{:cwd :project-dir :agent-dir :signal
+   :verbs}`; a throwing source or a bad shape contributes nothing and is
+   reported. OPTS may carry `:owner` — an extension passes its own owner path
+   so unload disposes the source and `/config` groups the source's verbs by
+   that extension — and `:description`, a one-line registration summary. The
+   eval manifest names the source by id and points at `(help :source-id)`.
+   Returns the deregister fn."
   ([reg id sources-fn] (register-eval-source! reg id sources-fn nil))
   ([reg id sources-fn opts]
    (when-not (fn? sources-fn)

@@ -841,7 +841,7 @@ categories (kmet-owned, not loaded at build, outside the roots), so a failed
 `require` is a discovery step. Host-specific sandbox differences stay in the
 manual, not in the model-facing text. A mounted eval
 source's id is a help keyword — `(help :license)` lists that source's
-description and verbs, while `(help)` gives it one summary/count line.
+description and verbs, while `(help)` gives it one count/entry-point line.
 `/eval list` reads the disk index
 across both roots (the built environment's pinned roots when the session has
 one, else the command cwd), so it shows the library rather than one session's
@@ -882,7 +882,7 @@ event. The result ring is eval-specific, since it is read
 back with the sandbox's `result` verb.
 `(help 'result)` states the emission, cap, truncation and error
 contract. `(help)` is the one-call discovery path: every enabled built-in
-verb with its arglists and one-line summary, one summary/count line per
+verb with its arglists and one-line summary, one count/entry-point line per
 mounted source, the library counts and failures, and the `(help :surface)`
 pointer. A source's full description and verb catalog stay in
 `(help :source-id)`, so the first `(help)` stays bounded. A symbol names an
@@ -938,8 +938,9 @@ Prompt discovery. Prompt start appends one hidden `:eval-library` custom
 message (`kmet.app.session.context/eval-library-listing`,
 `kmet.app.loop.state/sync-eval-library-listing!`) only when its text changed
 since the branch's last one and only while the `eval` tool is selected. The
-message is a bounded, deterministic preview: failed saved definitions
-first, then loaded saved definitions and session-only definitions, each as
+message is a bounded, deterministic preview. Its definition section lists
+failed saved definitions first, then loaded saved definitions and session-only
+definitions, each as
 `name [arglists] (scope[, shadowed|failed]) — first doc line` (or
 `(no docstring)` for a legacy entry), plus one short
 `:source-id — (help :source-id)` line per mounted source. Whole definition

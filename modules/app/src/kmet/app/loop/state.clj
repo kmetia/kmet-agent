@@ -501,13 +501,13 @@ Be precise and concise in your responses."}}]
 (defn sync-eval-library-listing!
   "Tell the model which eval-library definitions this session has, when the set
    or its loaded/saved state changed since the context's last manifest. With a
-   built environment the text lists its loaded records with scope and active
-   state; without one it lists the disk index as saved, loaded on the first
-   eval. Never builds an environment and never invokes a source: mounted eval
-   sources are announced from their registration descriptions, so the model
-   learns `ext.mcp` and its peers exist. Selection-aware: appended only while
-   the eval tool is selected. Returns the message, or nil when there was
-   nothing new to say."
+   built environment the text lists its saved and session-only records with
+   scope and active state; without one it lists the disk index as saved,
+   loaded on the first eval. Never builds an environment and never invokes a
+   source: mounted eval sources are named by id with their help entry point,
+   so the model learns `ext.mcp` and its peers exist. Selection-aware: appended
+   only while the eval tool is selected. Returns the message, or nil when
+   there was nothing new to say."
   [agent]
   (when-let [sess (:session agent)]
     (let [selected (tools/select-tools (tool-table agent) (tool-selection agent))

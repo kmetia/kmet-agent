@@ -176,11 +176,13 @@
   (sort-by (fn [entry] (if (= :failed (:load-status entry)) 0 1)) entries))
 
 (defn- source-entry-line
-  "One manifest line for SOURCE: its id and the sandbox help entry point."
-  [{:keys [id]}]
-  (let [display (eval-format/source-id id :keyword)
-        help-arg (if (keyword? id) (str id) (pr-str (str id)))]
-    (str "- " display " — (help " help-arg ")")))
+  "One manifest line for SOURCE (an id or `{:id …}`): its help entry point."
+  [source]
+  (let [id (if (map? source) (:id source) source)
+        s (str id)
+        s (if (str/starts-with? s ":") (subs s 1) s)
+        topic (keyword (str/replace s "/" "."))]
+    (str "- " topic " — (help " topic ")")))
 
 (defn- eval-listing-text
   "INTRO plus LINES, dropping whole lines from the end until the text fits

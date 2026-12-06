@@ -12,7 +12,7 @@
     (assoc :load-status :failed :load-error (:load-error record))))
 
 (defn library-entries
-  "The service's `(eval/library)` value: every loaded record, with `:scope`
+  "The service's `:library` value: every loaded record, with `:scope`
    and `:active` set. A cwd record shadows the global record of the same
    name."
   [env]
@@ -44,8 +44,8 @@
 
 (defn session-only-entries
   "The session's unwritten live definitions as listing entries: they have no
-   library file, so they are discoverable through (eval/help) and
-   (eval/describe) but not through (eval/library)."
+   library file, so they are discoverable through (help) and the prompt
+   manifest but not through the service's `:library` reader."
   [env]
   (->> @(:unwritten-records env)
        (map (fn [[name record]]

@@ -769,12 +769,13 @@
   "One index line for SOURCE: its id, enabled verb count and the help keyword
    that expands its catalog, or its error."
   [{:keys [error verbs] :as source}]
-  (if error
-    (str "- " (eval-format/source-id source :keyword) ": " error)
-    (let [n (count verbs)]
-      (str "- " (eval-format/source-id source :keyword)
-           " (" n " verb" (when (not= 1 n) "s") ")"
-           " — (help " (source-topic source) ")"))))
+  (let [topic (source-topic source)]
+    (if error
+      (str "- " topic ": " error)
+      (let [n (count verbs)]
+        (str "- " topic
+             " (" n " verb" (when (not= 1 n) "s") ")"
+             " — (help " topic ")")))))
 
 (defn- help-source-entry
   "VALUE's source-supplied interface metadata plus its owner and call kind."
@@ -2308,7 +2309,7 @@
                         {:name raw-name})))))
 
 (defn- describe-request
-  "The service's `:describe` reader: NAME as `(eval/describe)` resolves it in
+  "The service's `:describe` reader: NAME as `/eval describe` resolves it in
    the session's built environment, else the saved disk index, else a mounted
    source's verb, else a built-in user verb. Never builds an environment."
   [service {:keys [session cwd name]}]
@@ -2334,14 +2335,13 @@
 (defn- service-manifest
   "The prompt manifest for SESSION: the built environment's loaded records when
    it has one, else the disk index described as saved. Never builds an
-   environment and never invokes a source; a source contributes only its
-   registration-time `:description`. The disk view is cached per cwd until the
-   files' paths, sizes or modification times change."
+   environment and never invokes a source; mounted sources contribute only
+   their ids, so the manifest can name each help entry point. The disk view is
+   cached per cwd until the files' paths, sizes or modification times change."
   [service {:keys [session cwd]}]
   (let [session (or session (extensions/get-session))
         env (when session (get @(:envs service) (:id session)))
-        sources (mapv #(select-keys % [:id :description])
-                      (source-registrations service))]
+        sources (mapv :id (source-registrations service))]
     (if env
       {:loaded? true
        :entries (library-entries env)

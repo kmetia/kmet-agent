@@ -123,6 +123,10 @@
     (t/is (str/includes? text "Library: empty."))
     (t/is (str/includes? text "Sources: 1 mounted"))
     (t/is (str/includes? text "- :mcp — (help :mcp)")))
+  (let [text (session/eval-library-listing
+              {:loaded? true :entries [] :sources [{:id "mcp"}]})]
+    (t/is (str/includes? text "- :mcp — (help :mcp)")
+          "a string source id gets a keyword help entry point"))
   (let [sources (mapv (fn [i]
                         {:id (keyword (str "source-" i))
                          :description (apply str (repeat 200 "z"))})

@@ -90,13 +90,13 @@
                                 opts)))))
 
 (defn library-for
-  "The service's `(eval/library)` value for an explicit SESSION."
+  "The service's `:library` value for an explicit SESSION."
   [service session]
   (binding [extensions/*agent-context* {:session (constantly session)}]
     ((:library service))))
 
 (defn eval-library
-  "The service's `(eval/library)` value with the run's session binding."
+  "The service's `:library` value with the run's session binding."
   [env]
   (library-for (:service env) (:session env)))
 

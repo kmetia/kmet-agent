@@ -94,7 +94,7 @@
          " — " (or doc-line "*no docstring*"))))
 
 (defn- describe-text
-  "The Markdown view of one `(eval/describe)` entry: its interface, file,
+  "The Markdown view of one `/eval describe` entry: its interface, file,
    source, and the docstring only when the entry has no source."
   [cwd {:keys [name kind doc arglists file scope source]}]
   (let [arg (some-> (eval-format/arglists-text arglists) str/trim not-empty)
