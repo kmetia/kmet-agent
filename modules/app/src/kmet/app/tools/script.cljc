@@ -1106,7 +1106,7 @@
   (write-text path content (:cancelled *call-state*)))
 
 (defn- edit-verb
-  "Replace one or more exact occurrences of OLD-TEXT in PATH; a vector of [old new] pairs matches all against the original text and writes once. Each OLD must occur exactly once; zero or several occurrences is an error."
+  "Replace one or more exact occurrences of OLD-TEXT in PATH; a vector of [old new] pairs matches all against the original text and writes once. Each OLD must occur exactly once; zero or several occurrences is an error. Returns the replaced-block message."
   ([path old-text new-text]
    (edit-text path old-text new-text (:cancelled *call-state*)))
   ([path edits]
@@ -1383,19 +1383,19 @@
    'session-recall #'session-recall-verb})
 
 (defn- edit-form-verb
-  "Apply a structured whole-form edit (same arguments as the clojure_edit tool)."
+  "Apply a structured whole-form edit (same arguments as the clojure_edit tool). Returns the tool result map."
   {:arglists '([{:keys [file_path form_identifier form_type operation content]}])}
   [args]
   (clj-edit/edit-form (assoc args :cwd (call-cwd))))
 
 (defn- replace-sexp-verb
-  "Replace one form with another (same arguments as clojure_edit_replace_sexp)."
+  "Replace one form with another (same arguments as clojure_edit_replace_sexp). Returns the tool result map."
   {:arglists '([{:keys [file_path match_form new_form replace_all operation]}])}
   [args]
   (clj-edit/replace-sexp (assoc args :cwd (call-cwd))))
 
 (defn- paren-repair-verb
-  "Repair unbalanced delimiters (same arguments as clojure_paren_repair)."
+  "Repair unbalanced delimiters (same arguments as clojure_paren_repair). Returns the tool result map."
   {:arglists '([{:keys [file_path format]}])}
   [args]
   (clj-edit/paren-repair (assoc args :cwd (call-cwd))))

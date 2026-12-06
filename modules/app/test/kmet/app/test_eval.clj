@@ -32,7 +32,8 @@
     (t/is (str/includes? (:content live) "(save 'user/loose"))
     (let [kept (support/eval! env "(save 'loose \"Loose doc.\")")]
       (t/is (not (:is-error kept)) (:content kept))
-      (t/is (str/includes? (:content kept) "[eval: defined user/loose")))
+      (t/is (str/includes? (:content kept) "[eval: defined user/loose"))
+      (t/is (= 1 (count (re-seq #"\[eval: defined user/loose" (:content kept))))))
     (t/is (fs/exists? (support/library-file env :cwd "user" "loose.clj")))
     (t/is (str/includes?
            (slurp (support/library-file env :cwd "user" "loose.clj"))
@@ -44,6 +45,35 @@
              (:content
               (support/eval! env
                              "(some #(= \"user/loose\" (:name %)) (library))"))))))
+
+(t/deftest test-edit-verbs-return-a-status
+  (let [env (support/eval-ctx)
+        path (str (fs/path (:cwd env) "status.clj"))]
+    (t/is (str/includes? (:content (support/eval! env "(core/write \"status.txt\" \"alpha\")"))
+                         "wrote 5 bytes to status.txt"))
+    (t/is (str/includes? (:content (support/eval! env "(core/edit \"status.txt\" \"alpha\" \"beta\")"))
+                         "replaced 1 block in status.txt"))
+    (t/is (:is-error (support/eval! env "(core/edit \"status.txt\" \"missing\" \"x\")")))
+    (fs/create-dirs (str (fs/path (:cwd env) "status-dir")))
+    (t/is (:is-error (support/eval! env "(core/write \"status-dir\" \"x\")")))
+    (t/is (= "true"
+             (:content (support/eval! env "(core/emit (string? (core/write \"status2.txt\" \"x\")))"))))
+    (spit path "(ns status)\n\n(defn f [] 1)\n")
+    (t/is (= "true"
+             (:content (support/eval! env "(core/emit (some? (clj/edit-form {:file_path \"status.clj\" :form_type \"defn\" :form_identifier \"f\" :operation \"replace\" :content \"(defn f [] 2)\"})))"))))
+    (t/is (= "true"
+             (:content (support/eval! env "(core/emit (:is-error (clj/edit-form {:file_path \"status.clj\" :form_type \"defn\" :form_identifier \"missing\" :operation \"replace\" :content \"(defn missing [] 1)\"})))"))))
+    (support/eval! env "(defn loose [] :ok)")
+    (t/is (str/includes?
+           (:content (support/eval! env "(core/emit (let [s (save 'loose \"Doc.\")] [(:name s) (:scope s) (:action s)]))"))
+           "[\"user/loose\" :cwd :save]"))
+    (support/eval! env "(defn moving \"Moving.\" [] 1)")
+    (t/is (str/includes?
+           (:content (support/eval! env "(core/emit (let [s (eval/move 'moving :global)] [(:name s) (:scope s) (:action s)]))"))
+           "[\"user/moving\" :global :move]"))
+    (t/is (= ":forget"
+             (first (str/split-lines
+                     (:content (support/eval! env "(core/emit (:action (eval/forget 'loose)))"))))))))
 
 (t/deftest test-the-eval-vocabulary-is-unqualified
   (let [env (support/eval-ctx)]

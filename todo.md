@@ -239,17 +239,17 @@ Scope: model-facing verbs that change files or definitions — `write`, `edit`,
 `move` (after §0 drops `patch`/`edit-form`). `sleep`, `emit` and `emit-image`
 are side-effect-only and out of scope.
 
-- [ ] Audit the list; every edit verb returns a non-nil status. `save` and
+- [x] Audit the list; every edit verb returns a non-nil status. `save` and
   `move` currently return nil, and `forget` returns the raw name; give them a
   status (the report line or a map with `:name`/`:scope`/`:action`) and keep
   one source of truth so the return and the call's change report do not print
   the same thing twice.
-- [ ] Confirm `write`/`edit` (success strings) and the `clj/*` edit verbs
+- [x] Confirm `write`/`edit` (success strings) and the `clj/*` edit verbs
   (result maps) already return status; add regression tests for success and
   refusal.
-- [ ] Document the return status in the help/surface text; no edit verb
+- [x] Document the return status in the help/surface text; no edit verb
   documents or returns nil.
-- [ ] Keep non-edit side-effect verbs (`sleep`, `emit`, `emit-image`) as they
+- [x] Keep non-edit side-effect verbs (`sleep`, `emit`, `emit-image`) as they
   are.
 
 ## 7. Implementation order

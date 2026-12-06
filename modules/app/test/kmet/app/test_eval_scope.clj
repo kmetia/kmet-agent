@@ -185,12 +185,14 @@
     (write-scoped! env :cwd "user/f" "(defn f \"F.\" [] :cwd)")
     (let [moved (support/eval! env "(eval/move 'user/f :global)")]
       (t/is (not (:is-error moved)) (:content moved))
-      (t/is (str/includes? (:content moved) "[eval: moved user/f")))
+      (t/is (str/includes? (:content moved) "[eval: moved user/f"))
+      (t/is (= 1 (count (re-seq #"\[eval: moved user/f" (:content moved))))))
     (t/is (fs/exists? global))
     (t/is (not (fs/exists? cwd)))
     (let [forgot (support/eval! env "(eval/forget 'user/f)")]
       (t/is (not (:is-error forgot)) (:content forgot))
-      (t/is (str/includes? (:content forgot) "[eval: forgot user/f (global)]")))
+      (t/is (str/includes? (:content forgot) "[eval: forgot user/f (global)]"))
+      (t/is (= 1 (count (re-seq #"\[eval: forgot user/f" (:content forgot))))))
     (t/is (not (fs/exists? global)))))
 
 (t/deftest an-invalid-scope-fails-before-the-environment-is-built

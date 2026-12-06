@@ -234,7 +234,7 @@
    Refuses a name that is already saved (a documented redefinition, or a
    method redefinition, is the edit path), source-provided, an extension,
    a method whose multimethod is not saved, or a kind with no docstring
-   slot."
+   slot. Returns a status map with :name, :scope and :action."
   [env raw-name doc]
   (let [name (when-let [raw (->name raw-name)]
                (qualify-name (env-ns env) raw))]
@@ -251,5 +251,8 @@
           result (apply-definition! env (save-edit record method? doc))]
       (if-let [error (:error result)]
         (bad-request! (str "save failed: " error) {:name name})
-        (do (swap! (:change-lines env) conj (:line result))
-            nil)))))
+        (do
+          (swap! (:change-lines env) conj (:line result))
+          {:name name
+           :scope (or (:scope (:entry result)) (:scope record))
+           :action :save})))))

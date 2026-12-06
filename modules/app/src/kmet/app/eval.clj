@@ -509,7 +509,7 @@
   (fn [text] (index-text @env-ref text)))
 
 (defn- forget-verb
-  "Forget a saved definition or restore a source value."
+  "Forget a saved definition or restore a source value. Returns a status map with :name, :scope and :action."
   {:arglists '([name])}
   [env-ref]
   (fn [name] (request-forget! @env-ref name)))
@@ -535,19 +535,23 @@
     ([name key] (describe @env-ref name key))))
 
 (defn- save-verb
-  "Save a session-only definition, adding DOC when the live form has none; a defmethod uses its address string and saved multimethod."
+  "Save a session-only definition, adding DOC when the live form has none; a defmethod uses its address string and saved multimethod. Returns a status map with :name, :scope and :action."
   {:arglists '([name] [name doc])}
   [env-ref]
   (fn [name & [doc]] (save-definition! @env-ref name doc)))
 
 (defn- move-verb
-  "Move a saved definition between the cwd and global scopes."
+  "Move a saved definition between the cwd and global scopes. Returns a status map with :name, :scope and :action."
   {:arglists '([name scope])}
   [env-ref]
   (fn [name scope]
-    (let [line (move-record-line! @env-ref name scope)]
-      (swap! (:change-lines @env-ref) conj line)
-      nil)))
+    (let [env @env-ref
+          raw (->name name)
+          qualified (when raw (qualify-name (env-ns env) raw))
+          target (normalize-scope scope)
+          line (move-record-line! env name scope)]
+      (swap! (:change-lines env) conj line)
+      {:name qualified :scope target :action :move})))
 
 (defn- nrepl-eval-verb
   "Evaluate Clojure code in a running nREPL server (same arguments as the clojure_eval tool)."
@@ -1141,6 +1145,9 @@
        "session-created ones; (ns-publics 'ns) lists a namespace's vars, including session-only "
        "definitions; (help :surface) names the host's aliases, classes and "
        "exact surface."
+       "\nEdit results: write and edit return their success message; clj edit "
+       "verbs return a result map; save, move and forget return a status "
+       "map with :name, :scope and :action."
        "\nReporting: (emit value) adds output in call order; stdout and "
        "stderr are discarded; (help :results) has the result contract."))
 
@@ -1479,7 +1486,8 @@
 (defn- request-forget!
   "Record `(eval/forget 'NAME)` for the caller to apply after evaluation. An
    unqualified name resolves in the namespace the call ends in; the lookup
-   itself happens in `apply-changes!`, after the call has run."
+   itself happens in `apply-changes!`, after the call has run. Returns the
+   queued status map."
   [env name]
   (let [raw (->name name)
         scope @(:call-scope env)]
@@ -1487,7 +1495,7 @@
       (bad-request! (str "forget needs a definition name, got " (pr-str name))
                     {:name name}))
     (swap! (:forgotten env) conj {:name raw :scope scope})
-    raw))
+    {:name raw :scope scope :action :forget}))
 
 (defn- build-environment
   "Build a fresh environment: the SCI context, the library index, and every
