@@ -817,7 +817,7 @@ platform and Windows also accepts `\`. Patterns, `:glob` filters and excludes
 must be relative: rooted, drive-qualified, UNC and `~/...` forms belong in
 `:path`, not a pattern. Result paths use `/` on every platform.
 The same prelude refers the eval verbs (`library`, `sources`, `index`, `save`,
-`forget`, `patch`, `edit-form`, `move`, `result`), so the sandbox has one
+`forget`, `move`, `result`), so the sandbox has one
 unqualified call surface. `clj` verbs stay namespaced (`clj/edit-form`), and a
 mounted source whose values live
 under `ext.<id>` is called as `<id>/verb` (`mcp/search`) while its values keep
@@ -983,21 +983,14 @@ place so the siblings survive. Distinct addresses never share a file: a
 spelling that the readable sanitizer would collapse (`a?`/`a!`) gains a short
 address digest. A source-provided key may be redefined live but is never
 written. A definition without a docstring is live-only: it has no library
-file, so patch/edit-form/move refuse it, and drop/forget unbinds it as
+file, so move refuses it, and drop/forget unbinds it as
 unwritten. A
 call that ends in a normal error writes nothing; definitions it evaluated
-before the error stay live and are forgettable. `(patch 'name old new)`
-replaces the first structurally equal subform inside the named definition,
-re-evaluates the definition, and only then writes the file; the report line
-joins the call's result lines. An unknown old form, a changed definition name,
-a result without a docstring, or a failed re-evaluation leaves the file and
-the live definition untouched.
-A source-provided key or an unwritten live definition (whose file is not
-authoritative) is refused. `(edit-form 'name new-source)` replaces the
-whole definition through the same engine, re-evaluates it, and only then
-writes the file; a failed parse, changed name/namespace, result without a
-docstring, failed re-evaluation, or failed write leaves the file and the live
-definition untouched. A timed-out
+before the error stay live and are forgettable. To edit a saved definition,
+redefine it: a documented redefinition (or any redefinition of a defmethod)
+re-evaluates the form and writes its existing file, keeping the definition's
+layer. An undocumented redefinition stays live-only and leaves the saved
+file unchanged; `(save 'name "doc")` then writes the live form. A timed-out
 or aborted call is not tracked, because its interpreter
 may still be running. A failed write is
 reported and the live definition remains until the process ends, with the old

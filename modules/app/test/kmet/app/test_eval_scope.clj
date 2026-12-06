@@ -268,26 +268,6 @@
              (:content (support/eval! env
                                       "(eval/describe (symbol \"user/area :rect\") :scope)"))))))
 
-(t/deftest patch-and-edit-form-refuse-a-non-active-layer
-  (let [env (support/eval-ctx)]
-    (write-scoped! env :global "user/f" "(defn f \"F.\" [] :global)")
-    (write-scoped! env :cwd "user/f" "(defn f \"F.\" [] :cwd)")
-    (t/is (= ":cwd" (support/script-content
-                     (support/eval! env "(core/emit (f))"))))
-    (let [patch (support/eval! env "(eval/patch 'user/f :cwd :other)" :scope :global)]
-      (t/is (:is-error patch))
-      (t/is (str/includes? (:content patch) "active in the cwd scope"))
-      (t/is (str/includes? (slurp (support/library-file env :global "user" "f.clj"))
-                           ":global")))
-    (let [edit (support/eval! env
-                              "(eval/edit-form 'user/f '(defn f \"F.\" [] :edited))"
-                              :scope :global)]
-      (t/is (:is-error edit))
-      (t/is (str/includes? (:content edit) "active in the cwd scope")))
-    (t/is (not (:is-error (support/eval! env "(eval/patch 'user/f :cwd :patched)"))))
-    (t/is (str/includes? (slurp (support/library-file env :cwd "user" "f.clj"))
-                         ":patched"))))
-
 (t/deftest move-flips-the-layer-without-re-evaluating
   (let [env (support/eval-ctx)]
     (support/eval! env "(defn f \"F.\" [] :one)")
@@ -409,19 +389,6 @@
     (t/is (= [{:name "user/f" :ns "user" :kind :defn :doc "Cwd."
                :arglists '([]) :file global :scope :global :active true}]
              (support/eval-library env)))))
-
-(t/deftest patch-writes-the-active-global-layer
-  (let [env (support/eval-ctx)
-        global (support/library-file env :global "user" "f.clj")]
-    (support/eval! env "(defn f \"F.\" [] :global)" :scope :global)
-    (t/is (not (:is-error (support/eval! env "(eval/patch 'user/f :global :patched)"))))
-    (t/is (str/includes? (slurp global) ":patched"))
-    (t/is (not (fs/exists? (support/library-file env :cwd "user" "f.clj"))))
-    (let [refused (support/eval! env "(eval/patch 'user/f :patched :again)"
-                                 :scope :cwd)]
-      (t/is (:is-error refused))
-      (t/is (str/includes? (:content refused) "active in the global scope")))
-    (t/is (str/includes? (slurp global) ":patched"))))
 
 (t/deftest move-refuses-a-file-that-defines-several-addresses
   (let [env (support/eval-ctx)

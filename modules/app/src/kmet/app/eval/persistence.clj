@@ -159,6 +159,18 @@
                       (ex-message t) "]")
            :error (ex-message t)})))))
 
+(defn- saved-edit-direction
+  "The edit direction for an already-saved NAME: redefinition, a method
+   redefinition, or the file editor for a form without a docstring slot."
+  [env name]
+  (let [active (active-record env name)
+        kind (:kind active)]
+    (cond
+      (nil? active) (str "no session-only definition named " name)
+      (= :defmethod kind) (str name " is already saved; redefine the method to update its file")
+      (defs/docstring-kind? kind) (str name " is already saved; redefine it with a docstring to update the file")
+      :else (str name " is already saved; edit its file with clj/edit-form"))))
+
 (defn- save-record
   "NAME's unwritten record when it can be saved, with `:method?`; throws the
    directed refusal for a missing or already-saved record, a method whose
@@ -171,9 +183,7 @@
                                                  (defmethod-multimethod name))))]
     (cond
       (nil? record)
-      (bad-request! (if (active-record env name)
-                      (str name " is already saved; use patch or edit-form")
-                      (str "no session-only definition named " name))
+      (bad-request! (saved-edit-direction env name)
                     {:name name})
 
       (and method? (not parent-saved?))
@@ -221,8 +231,10 @@
    the live form has none. The source is edited structurally; nothing is
    re-evaluated, because the live definition already runs. A defmethod is
    saved with its multimethod when that multimethod is already saved.
-   Refuses a name that is already saved, source-provided, an extension, a
-   method whose multimethod is not saved, or a kind with no docstring slot."
+   Refuses a name that is already saved (a documented redefinition, or a
+   method redefinition, is the edit path), source-provided, an extension,
+   a method whose multimethod is not saved, or a kind with no docstring
+   slot."
   [env raw-name doc]
   (let [name (when-let [raw (->name raw-name)]
                (qualify-name (env-ns env) raw))]

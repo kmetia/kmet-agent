@@ -74,22 +74,22 @@ and eval sources; no new registry, no new source metadata, no budget renderer.
 
 ## 0. Remove `patch` and `edit-form` (do first)
 
-- [ ] Remove `eval/patch` and `eval/edit-form` from `eval-verb-vars`, the
+- [x] Remove `eval/patch` and `eval/edit-form` from `eval-verb-vars`, the
   prelude refer and reserved aliases. Delete `kmet.app.eval.patch`,
   `patch-definition!`, `edit-form-definition!`, `definition-target!`,
   `patched-record!` and `commit-definition!`; keep `eval-definition!`.
-- [ ] Change `save`'s "already saved; use patch or edit-form" refusal to the
+- [x] Change `save`'s "already saved; use patch or edit-form" refusal to the
   redefinition direction, and update the `clj-edit` comments that name
   `eval/edit-form`; `edit-definition-source` still serves redefinition.
-- [ ] Drop the patch/edit-form sentence from `surface-help`, and any help or
+- [x] Drop the patch/edit-form sentence from `surface-help`, and any help or
   persistence prose that names them.
-- [ ] Remove `test-eval-patch` and `test-eval-edit-form`; drop the
+- [x] Remove `test-eval-patch` and `test-eval-edit-form`; drop the
   patch/edit-form cases from `test-eval-scope`; update the save-refusal test
   and cover redefinition → optional `(save ...)` as the edit path.
-- [ ] Update `docs/architecture.md` (prelude list and edit paragraph) and
+- [x] Update `docs/architecture.md` (prelude list and edit paragraph) and
   `docs/configuration.md` (`verb/edit-form` examples); describe redefinition
   (+ `save`) as the edit path.
-- [ ] Run `bb test-changed`, `bb lint-changed` and `bb format-check-changed`
+- [x] Run `bb test-changed`, `bb lint-changed` and `bb format-check-changed`
   before starting §1.
 
 ## 1. Discovery

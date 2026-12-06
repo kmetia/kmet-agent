@@ -2,8 +2,7 @@
 ;;
 ;; File I/O, parsing, delimiter repair, cljfmt formatting, zipper form
 ;; replacement, duplicate-definition checks and the write pipeline used by the
-;; clojure extension tools, the eval core verbs and the eval library's
-;; `eval/edit-form`.
+;; clojure extension tools, the eval core verbs and eval-library redefinition.
 
 (ns kmet.app.libs.clj-edit
   (:require [babashka.fs :as fs]
@@ -812,18 +811,19 @@
   "Replace RECORD's top-level form in SOURCE with NEW-SOURCE, which must be
    exactly one complete form. Formats the changed form, refuses a duplicate
    definition, and returns `{:content formatted :diff str}` or an error
-   result. This is the pure step behind eval/edit-form."
+   result. This is the pure step behind a redefinition that must preserve
+   sibling definitions."
   [source file-path record new-source]
   (let [parsed (try (p/parse-string-all new-source)
                     (catch Throwable t
                       (throw (ex-info (str "cannot parse replacement: "
                                            (ex-message t))
-                                      {:type :eval/edit-form}))))
+                                      {:type :eval/redefinition}))))
         forms (vec (remove n/whitespace-or-comment? (n/children parsed)))]
     (when-not (= 1 (count forms))
-      (throw (ex-info (str "edit-form needs exactly one top-level form, got "
+      (throw (ex-info (str "a redefinition needs exactly one top-level form, got "
                            (count forms))
-                      {:type :eval/edit-form})))
+                      {:type :eval/redefinition})))
     (let [new-node (first forms)
           find-edit (fn [zloc]
                       (when-let [target (definition-loc zloc record)]

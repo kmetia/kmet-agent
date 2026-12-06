@@ -376,7 +376,7 @@ re-sends the current array; that is a fallback, not a regression.
 
 `/config` also lists the callable names of the eval sandbox. A built-in verb is
 shown under `Built-in verbs` with the name the eval tool uses (`verb/read`,
-`verb/edit-form`, `verb/help`; a `clj` verb keeps its namespace,
+`verb/save`, `verb/help`; a `clj` verb keeps its namespace,
 `verb/clj/edit-form`); a source verb is shown under the extension that
 registered the source, labelled with the eval call surface
 (`verb/mcp/search` under `ext/mcp-adapter` for the `:mcp` eval source). A

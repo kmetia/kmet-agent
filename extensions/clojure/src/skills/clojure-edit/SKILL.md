@@ -20,7 +20,7 @@ better when the edit belongs in a script.
 | Fix unbalanced delimiters after a broken edit | `clojure_paren_repair` |
 | Small text changes, comments, several disjoint hunks | `edit` |
 | Edit as part of a script or batch | `eval` with `clj/edit-form`, `clj/replace-sexp` or `clj/paren-repair` (direct), or `tools/clojure_edit*` when the tool bridge is wanted |
-| Edit a definition already in the eval library | `eval` with `eval/edit-form` or `eval/patch` |
+| Edit a definition already in the eval library | redefine it with a docstring in `eval`; `(save 'name "doc")` writes an undocumented redefinition |
 | Verify a change in a running nREPL | `clojure_eval`, or `eval` with `clj/nrepl-eval` (direct) |
 
 `clojure_edit_replace_sexp`, `clojure_paren_repair` and `clojure_eval` are
@@ -77,9 +77,10 @@ bridge when the edit belongs in a script — do not apply the same edit twice.
   `(tools/clojure_edit_replace_sexp args)` and
   `(tools/clojure_paren_repair args)`. Those go through the active tool surface
   and its chain. Load a deferred tool with `tool_search` before calling it.
-- `(eval/edit-form 'name new-source)` replaces a definition already in the eval
-  library and re-evaluates it; `(eval/patch 'name old new)` replaces the first
-  structurally equal subform. Both write only after a successful re-evaluation.
+- To edit a definition already in the eval library, redefine it with a
+  docstring in an `eval` call; the redefinition re-evaluates the form and
+  writes its file. An undocumented redefinition stays live-only; `(save 'name
+  "doc")` then writes it.
 - The tools and the eval verbs share `kmet.app.libs.clj-edit` and
   `kmet.app.libs.clj-eval`; do not hand-edit around either.
 

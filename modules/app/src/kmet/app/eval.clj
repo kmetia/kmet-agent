@@ -45,7 +45,6 @@
             [kmet.app.eval.format :as eval-format]
             [kmet.app.eval.library :refer [failed-entry? library-counts library-entries
                                            session-only-entries]]
-            [kmet.app.eval.patch :as patch]
             [kmet.app.eval.persistence :refer [apply-definition! file-siblings
                                                save-definition! sibling-names]]
             [kmet.app.eval.results :as results]
@@ -60,7 +59,6 @@
             [kmet.app.tools.registry :as registry]
             [kmet.app.tools.script :as script]
             [kmet.app.tools.util :as tool-util]
-            [kmet.app.libs.clj-edit :as clj-edit]
             [kmet.app.libs.clj-eval :as clj-eval]
             [kmet.host.concurrent :as concurrent]
             [kmet.app.libs.text :as text]
@@ -496,8 +494,7 @@
          " (" (scope-label scope) shadow failed ") — "
          (or doc-line "(no docstring)"))))
 
-(declare index-text environment-help describe request-forget!
-         patch-definition! edit-form-definition! move-record-line!)
+(declare index-text environment-help describe request-forget! move-record-line!)
 
 (defn- library-verb
   "List every loaded library definition with its scope; (help :library) also lists session-only definitions."
@@ -543,20 +540,6 @@
   [env-ref]
   (fn [name & [doc]] (save-definition! @env-ref name doc)))
 
-(defn- patch-verb
-  "Replace one subform of a saved definition and keep it."
-  {:arglists '([name old new])}
-  [env-ref]
-  (fn [name old new]
-    (patch-definition! @env-ref name old new @(:call-scope @env-ref))))
-
-(defn- edit-form-verb
-  "Replace a saved definition with a whole new top-level form."
-  {:arglists '([name new-source])}
-  [env-ref]
-  (fn [name new-source]
-    (edit-form-definition! @env-ref name new-source @(:call-scope @env-ref))))
-
 (defn- move-verb
   "Move a saved definition between the cwd and global scopes."
   {:arglists '([name scope])}
@@ -584,8 +567,6 @@
    "eval/describe" #'describe-verb
    "eval/save" #'save-verb
    "eval/result" #'results/result-verb
-   "eval/patch" #'patch-verb
-   "eval/edit-form" #'edit-form-verb
    "eval/move" #'move-verb
    "clj/nrepl-eval" #'nrepl-eval-verb})
 
@@ -954,14 +935,14 @@
 
 (def ^:private eval-refer-prelude
   "The eval verbs referred unqualified into the working namespace."
-  "(require '[eval :refer [library sources index save forget patch edit-form move result]])")
+  "(require '[eval :refer [library sources index save forget move result]])")
 
 (def ^:private reserved-source-aliases
   "Names the standard sandbox aliases, namespace roots and eval verbs."
   #{"fs" "str" "set" "edn" "walk" "json" "p" "tools"
     "clojure" "babashka" "kmet.host" "kmet.net" "core" "clj" "eval" "user"
     "help" "describe" "library" "sources" "index" "save" "forget"
-    "patch" "edit-form" "move" "result"})
+    "move" "result"})
 
 (defn- reserved-source-alias?
   "Does ALIAS name a standard sandbox alias, namespace or bundled library?"
@@ -1159,7 +1140,7 @@
        "\nDiscovery: (all-ns) lists the live namespaces — the copied set plus "
        "session-created ones; (ns-publics 'ns) lists a namespace's vars, including session-only "
        "definitions; (help :surface) names the host's aliases, classes and "
-       "exact surface. A patch or edit-form result must keep a docstring."
+       "exact surface."
        "\nReporting: (emit value) adds output in call order; stdout and "
        "stderr are discarded; (help :results) has the result contract."))
 
@@ -1411,63 +1392,6 @@
   (doseq [file (eval-files/scan root)]
     (load-library-file! env scope deadline file)))
 
-(defn- active-scope! [env name requested label]
-  (let [record (active-record env name)
-        scope (some-> record record-scope)]
-    (when-not record
-      (bad-request! (str "no loaded eval library definition named " name)
-                    {:name name}))
-    (when (and requested (not= requested scope))
-      (bad-request! (str name " is active in the " (scope-label scope)
-                         " scope; cannot " label " the " (scope-label requested)
-                         " scope")
-                    {:name name :scope requested :active-scope scope}))
-    record))
-
-(defn- definition-target!
-  "Resolve RAW-NAME to the active loaded definition, its file, and its record
-   for LABEL (\"patch\" or \"edit\"), or throw the user-facing refusal. A
-   source key has no file; an unwritten live definition has no authoritative
-   file. A non-active SCOPE is refused."
-  [env raw-name label scope]
-  (let [raw-name (->name raw-name)
-        name (when raw-name (qualify-name (env-ns env) raw-name))]
-    (when-not name
-      (bad-request! (str label " needs a definition name, got " (pr-str raw-name))
-                    {:name raw-name}))
-    (when (contains? @(:source-keys env) name)
-      (bad-request! (str "cannot " label " source-provided " name
-                         "; it has no library file")
-                    {:name name :source true}))
-    (when (contains? @(:unwritten env) name)
-      (bad-request! (str "cannot " label " " name
-                         ": its live definition is not written; re-evaluate it first")
-                    {:name name :unwritten true}))
-    (let [record (active-scope! env name scope label)
-          root (root-for env (record-scope record))
-          path (or (:file record) (eval-files/definition-path root record))]
-      (when-not (fs/exists? path)
-        (bad-request! (str "the library file for " name " is missing: " path)
-                      {:name name :file path}))
-      {:name name :record record :path path})))
-
-(defn- patched-record!
-  [name record parsed label]
-  (let [patched (some #(when (= name (:name %)) %) (:defs parsed))]
-    (when-not patched
-      (bad-request! (str label " changed the definition name of " name)
-                    {:name name}))
-    (when-not (= (:ns record) (:ns patched))
-      (bad-request! (str label " changed the namespace of " name)
-                    {:name name}))
-    (when-not (or (not (str/blank? (:doc patched)))
-                  (= :defmethod (:kind patched)))
-      (bad-request! (str label " left " name " without a docstring; add one to keep the library documented")
-                    {:name name}))
-    (assoc patched
-           :scope (record-scope record)
-           :root (:root record))))
-
 (defn- eval-definition!
   [env record]
   (rearm-build! env)
@@ -1475,90 +1399,6 @@
    (:sci-ctx env) (str (eval-prelude env) "\n" (:source record))
    (atom (or (sci/find-ns (:sci-ctx env) (symbol (:ns record)))
              (sci/create-ns (symbol (:ns record)))))))
-
-(defn- commit-definition!
-  "Re-evaluate PATCHED-RECORD, write PATCHED to PATH, and update the library.
-   A failed evaluation or write restores RECORD in the live environment and
-   leaves the old file authoritative; LABEL names the operation in errors.
-   VERB is the report line's past-tense verb."
-  [env {:keys [name record path patched patched-record label verb]}]
-  (let [{:keys [error]} (eval-definition! env patched-record)]
-    (if error
-      (do
-        ;; best effort: put the old source back in the live environment; the
-        ;; file was never touched
-        (eval-definition! env record)
-        (bad-request! (str label " evaluation failed: " error)
-                      {:name name :error error}))
-      (do
-        (try
-          (eval-files/write-content! (:root patched-record) path patched)
-          (catch Throwable t
-            ;; the old file is still authoritative; keep the live definition
-            ;; on it rather than on a file that did not land
-            (eval-definition! env record)
-            (bad-request! (str label " write failed: " (ex-message t))
-                          {:name name :error (ex-message t)})))
-        (add-record! env (assoc patched-record :file path))
-        (swap! (:change-lines env) conj
-               (str "[eval: " verb " " name " (" (scope-label (record-scope patched-record))
-                    ")]"))
-        nil))))
-
-(defn- patch-definition!
-  "Replace the first subform structurally equal to OLD with NEW inside NAME's
-   own definition form, re-evaluate the definition, then write the whole file.
-   The definition name and namespace must stay. A source-provided key or an
-   unwritten live definition has no authoritative file and is refused; a
-   failed re-evaluation restores the old live definition and writes nothing."
-  [env raw-name old new scope]
-  (let [{:keys [name record path]} (definition-target! env raw-name "patch" scope)
-        content (slurp path)
-        patched (try (patch/patched-content content record old new)
-                     (catch Throwable t
-                       (bad-request! (ex-message t) {:name name})))
-        parsed (try (defs/parse patched "user")
-                    (catch Throwable t
-                      (bad-request! (str "patched " name " does not parse: "
-                                         (ex-message t))
-                                    {:name name :file path})))
-        patched-record (patched-record! name record parsed "patch")]
-    (commit-definition! env {:name name
-                             :record record
-                             :path path
-                             :patched patched
-                             :patched-record patched-record
-                             :label "patch"
-                             :verb "patched"})))
-
-(defn- edit-form-definition!
-  "Replace NAME's whole library definition with NEW-SOURCE, re-evaluate it,
-   then write the file. The definition name and namespace must stay; nothing
-   is written when the replacement does not parse, changes the name, or fails
-   to evaluate."
-  [env raw-name new-source scope]
-  (let [new-source (if (string? new-source) new-source (pr-str new-source))
-        {:keys [name record path]} (definition-target! env raw-name "edit-form" scope)
-        content (slurp path)
-        patched-result (try (clj-edit/edit-definition-source content path record new-source)
-                            (catch Throwable t
-                              (bad-request! (ex-message t) {:name name})))
-        _ (when (:is-error patched-result)
-            (bad-request! (:content patched-result) {:name name :file path}))
-        patched (:content patched-result)
-        parsed (try (defs/parse patched "user")
-                    (catch Throwable t
-                      (bad-request! (str "edited " name " does not parse: "
-                                         (ex-message t))
-                                    {:name name :file path})))
-        patched-record (patched-record! name record parsed "edit-form")]
-    (commit-definition! env {:name name
-                             :record record
-                             :path path
-                             :patched patched
-                             :patched-record patched-record
-                             :label "edit-form"
-                             :verb "edited"})))
 
 (defn- check-move!
   "The shared refusals for moving NAME from CURRENT to TARGET: sibling
@@ -1702,8 +1542,6 @@
         describe-fn (describe-verb env-ref)
         save-fn (save-verb env-ref)
         result-fn (results/result-verb env-ref)
-        patch-fn (patch-verb env-ref)
-        edit-form-fn (edit-form-verb env-ref)
         move-fn (move-verb env-ref)
         nrepl-fn (nrepl-eval-verb cwd)
         base (script/base-namespaces)
@@ -1721,8 +1559,6 @@
                                                           'forget forget-fn
                                                           'save save-fn
                                                           'result result-fn
-                                                          'patch patch-fn
-                                                          'edit-form edit-form-fn
                                                           'move move-fn
                                                           'describe describe-fn
                                                           'sources sources-fn

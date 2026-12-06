@@ -536,10 +536,15 @@
                (support/script-content
                 (support/eval-in! restarted (:session env) (:cwd env) "(kept)")))
             "a restart loads the saved documented version"))
-    (let [saved (support/eval! env "(defn kept \"New.\" [] :newer)")]
-      (t/is (not (str/includes? (:content saved) "live only")))
-      (t/is (str/includes? (slurp path) ":newer"))
-      (t/is (str/includes? (slurp path) "New.")))))
+    (let [saved (support/eval! env "(save 'kept \"New.\")")]
+      (t/is (not (:is-error saved)) (:content saved))
+      (t/is (str/includes? (:content saved) "[eval: defined user/kept"))
+      (t/is (str/includes? (slurp path) ":new"))
+      (t/is (str/includes? (slurp path) "New.")))
+    (let [redefined (support/eval! env "(defn kept \"Newer.\" [] :newest)")]
+      (t/is (not (str/includes? (:content redefined) "live only")))
+      (t/is (str/includes? (slurp path) ":newest"))
+      (t/is (str/includes? (slurp path) "Newer.")))))
 
 (t/deftest test-a-defmethod-is-saved-with-its-documented-multimethod
   (let [env (support/eval-ctx)]
