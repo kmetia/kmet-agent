@@ -189,7 +189,7 @@ and eval sources; no new registry, no new source metadata, no budget renderer.
   source of names.
 - [x] Update the MCP adapter eval-source docstring from `(sources)` to
   `(help)`.
-- [ ] State the ABI break in the commit body: removed model verbs (`index`,
+- [x] State the ABI break in the commit body: removed model verbs (`index`,
   `describe`, `library`, `sources`, `patch`, `edit-form`) and topics, changed
   help string semantics (exact canonical/display name, ranked query), the
   `(help 'name key)` arity, and manifest shape.
