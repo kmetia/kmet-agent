@@ -3,7 +3,8 @@
    the session's live-only definitions.
 
    Verbs: `list [pattern]`, `index <text>`, `describe <name>`, `drop <name>…`,
-   `move <name> global|cwd`, `reload`, `sources` and `help [name|query]`.
+   `move <name> global|cwd`, `reload`, `sources` and
+   `help [name|query|:source]`.
    `list`, `describe`, `sources`, `drop` and `move` work from the disk and
    source layer even when the session has no live environment; their
    output then starts with an `Eval inactive` notice. `help` and `index` need

@@ -402,7 +402,7 @@
       (t/is (str/includes? help "/eval describe <name>"))
       (t/is (str/includes? help "/eval <name>"))
       (t/is (str/includes? help "/eval sources"))
-      (t/is (str/includes? help "/eval help [name|query]"))
+      (t/is (str/includes? help "/eval help [name|query|:source]"))
       (t/is (not (str/includes? help "/eval search"))))
     (let [[[level content]] (run env "help :core")]
       (t/is (= :warning level))

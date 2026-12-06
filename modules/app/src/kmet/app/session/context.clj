@@ -176,13 +176,9 @@
   (sort-by (fn [entry] (if (= :failed (:load-status entry)) 0 1)) entries))
 
 (defn- source-entry-line
-  "One manifest line for SOURCE (an id or `{:id …}`): its help entry point."
-  [source]
-  (let [id (if (map? source) (:id source) source)
-        s (str id)
-        s (if (str/starts-with? s ":") (subs s 1) s)
-        topic (keyword (str/replace s "/" "."))]
-    (str "- " topic " — (help " topic ")")))
+  "One manifest line for SOURCE, a canonical help keyword."
+  [topic]
+  (str "- " topic " — (help " topic ")"))
 
 (defn- eval-listing-text
   "INTRO plus LINES, dropping whole lines from the end until the text fits

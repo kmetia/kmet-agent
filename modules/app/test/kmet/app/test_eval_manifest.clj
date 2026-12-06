@@ -116,25 +116,27 @@
     (t/is (str/includes? text "more; (help \"query\")"))
     (t/is (not (str/includes? text "user/definition-399"))))
   (let [text (session/eval-library-listing
-              {:loaded? true
-               :entries []
-               :sources [{:id :mcp
-                          :description "MCP tools: search and call."}]})]
+              {:loaded? true :entries [] :sources [:mcp]})]
     (t/is (str/includes? text "Library: empty."))
     (t/is (str/includes? text "Sources: 1 mounted"))
     (t/is (str/includes? text "- :mcp — (help :mcp)")))
-  (let [text (session/eval-library-listing
-              {:loaded? true :entries [] :sources [{:id "mcp"}]})]
-    (t/is (str/includes? text "- :mcp — (help :mcp)")
-          "a string source id gets a keyword help entry point"))
-  (let [sources (mapv (fn [i]
-                        {:id (keyword (str "source-" i))
-                         :description (apply str (repeat 200 "z"))})
-                      (range 20))
+  (let [sources (mapv #(keyword (str "source-" %)) (range 20))
         text (session/eval-library-listing
               {:loaded? true :entries [] :sources sources})]
     (t/is (<= (count text) 4096))
     (t/is (str/includes? text "Sources: 20 mounted"))))
+
+(t/deftest a-string-source-id-becomes-a-help-keyword
+  (let [env (support/eval-ctx)]
+    (try
+      (tools/register-eval-source! (:tools env) "mcp" (fn [_] {})
+                                   {:owner [:test]})
+      (let [manifest ((:manifest (:service env))
+                      {:session (:session env) :cwd (:cwd env)})
+            text (session/eval-library-listing manifest)]
+        (t/is (str/includes? text "- :mcp — (help :mcp)")))
+      (finally
+        (tools/unregister-eval-source! (:tools env) "mcp")))))
 
 (t/deftest failed-definitions-render-first-and-survive-truncation
   (let [failed {:name "user/failed" :scope :cwd :active true
