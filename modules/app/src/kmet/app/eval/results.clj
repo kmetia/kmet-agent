@@ -110,7 +110,11 @@
       (result-read env id opts))))
 
 (defn result-verb
-  "List recent eval results, or read one result or slice (ID may be :last; :offset N :limit M or a map); a call using it is not stored."
+  "List recent eval results, or read one result or slice. The ring holds each
+   call's output or error body, not the final [eval: ...] change report; a call
+   using result is not stored. A truncated result keeps its tail and names its
+   result id. ID may be :last; ID reads the first 6,000 characters, and
+   :offset N :limit M (or a map) reads a slice."
   {:arglists '([] [id] [id {:keys [offset limit]}]
                   [id & {:keys [offset limit]}])}
   [env-ref]

@@ -1,6 +1,6 @@
 (ns kmet.extensions.mcp-adapter.eval-source
   "The adapter's eval source: an `ext.mcp` gateway plus one verb per
-   direct tool. Only direct tools appear in `(sources)`; the rest of
+   direct tool. Only direct tools appear in `(help :mcp)`; the rest of
    the catalog stays reachable through `search`/`describe` and `call`.
    Every call carries the eval call's cancel signal."
   (:require [kmet.extension :as ext]

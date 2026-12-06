@@ -1091,7 +1091,8 @@
 
 (defn- read-verb
   "Read PATH as text; OPTS may carry :offset/:limit or :start/:end (inclusive, 1-indexed), :tail (last N lines), :footer and :as. A bounded read omits the continuation footer by default; :footer true restores it. :as :lines returns numbered {:path :start :end :total-lines :lines [{:n :text}] :truncated? (true when more lines follow)} (default 400 lines; :limit or :end overrides)."
-  {:arglists '([path] [path {:keys [offset start limit end tail footer as]}])}
+  {:arglists '([path] [path {:keys [offset start limit end tail footer as]}])
+   :summary "Read a file, a line range, or its last lines."}
   ([path] (read-verb path nil))
   ([path opts]
    (read-text path
@@ -1107,6 +1108,7 @@
 
 (defn- edit-verb
   "Replace one or more exact occurrences of OLD-TEXT in PATH; a vector of [old new] pairs matches all against the original text and writes once. Each OLD must occur exactly once; zero or several occurrences is an error. Returns the replaced-block message."
+  {:summary "Replace exact text in a file."}
   ([path old-text new-text]
    (edit-text path old-text new-text (:cancelled *call-state*)))
   ([path edits]
@@ -1114,7 +1116,8 @@
 
 (defn- bash-verb
   "Run COMMAND through the bash tool and return its output with a status footer; a nonzero exit is a normal result. OPTS may carry :timeout (seconds), :cwd, :max-lines N, :max-bytes N (positive integers) and :as :map (a map for every outcome, including failures). stdout and stderr are combined."
-  {:arglists '([command] [command {:keys [timeout cwd max-lines max-bytes as]}])}
+  {:arglists '([command] [command {:keys [timeout cwd max-lines max-bytes as]}])
+   :summary "Run a shell command and return its output."}
   ([command] (bash-verb command nil))
   ([command opts] (bash-text command opts (:cancelled *call-state*))))
 
@@ -1214,19 +1217,22 @@
 
 (defn- fetch-verb
   "Fetch URL and return {:status :headers :body}. OPTS: :method (default :get), :headers, :body (a map is JSON-encoded), :as (:string default, or :json), :throw? (default false; true throws on HTTP >= 400), :timeout (seconds; default 120 s), :follow-redirects. :as :json parses a 2xx or JSON body; an empty body is nil. Cancellation aborts the curl transport; the native transport is bounded only by :timeout."
-  {:arglists '([url] [url {:keys [method headers body as throw? timeout follow-redirects]}])}
+  {:arglists '([url] [url {:keys [method headers body as throw? timeout follow-redirects]}])
+   :summary "Fetch a URL and return status, headers and body."}
   ([url] (fetch-verb url nil))
   ([url opts] (fetch-response url opts (:cancelled *call-state*))))
 
 (defn- glob-verb
   "List files matching PATTERN; OPTS: :path, :max, :exclude, :gitignore?, :stat. With :stat the result adds :entries [{:path :size :modified}] in :paths order, modified in epoch milliseconds. PATTERN is relative to :path (default: the call's cwd). Returns {:paths :total :truncated?} with paths relative to the call's cwd."
-  {:arglists '([pattern] [pattern {:keys [path max exclude gitignore? stat]}])}
+  {:arglists '([pattern] [pattern {:keys [path max exclude gitignore? stat]}])
+   :summary "List files matching a pattern."}
   ([pattern] (glob-verb pattern nil))
   ([pattern opts] (file-search/glob (call-cwd) pattern opts)))
 
 (defn- grep-verb
   "Search file contents for PATTERN (regex); OPTS: :path, :glob, :ignore-case?, :max, :max-file-bytes, :exclude, :gitignore?, :context (default 0; lines before and after each match). With :context > 0 the result adds :lines, formatted path:line: text for matches and path-line- text for context. Returns {:matches [{:path :line :text}] :skipped :skipped-count :truncated? :files}; paths are relative to the call's cwd. Binary and oversized files are skipped."
-  {:arglists '([pattern] [pattern {:keys [path glob ignore-case? max max-file-bytes exclude gitignore? context]}])}
+  {:arglists '([pattern] [pattern {:keys [path glob ignore-case? max max-file-bytes exclude gitignore? context]}])
+   :summary "Search file contents with a regex."}
   ([pattern] (grep-verb pattern nil))
   ([pattern opts] (file-search/grep (call-cwd) pattern opts)))
 
@@ -1262,13 +1268,17 @@
   "Recall this session's history: no args, a params map, a query string, or a query plus keyword options. Returns the recall text."
   {:arglists '([] [{:keys [query range expand page scope mode]}]
                   [query]
-                  [query & {:keys [range expand page scope mode]}])}
+                  [query & {:keys [range expand page scope mode]}])
+   :summary "Recall this session's history."}
   ([] (recall! []))
   ([params] (recall! [params]))
   ([query & opts] (recall! (into [query] opts))))
 
 (defn- emit-verb
-  "Add each VALUE to the call's output."
+  "Add each VALUE to the call's output in call order. stdout and stderr are
+   discarded; a call interleaves emitted text and form values, earlier values
+   one line each and the last in full. Results are bounded at 16 KiB / 2,000
+   lines by default (:max-output-bytes raises the cap to 50 KiB)."
   [& values]
   (doseq [value values]
     (emit-with-state value)))
@@ -1446,11 +1456,16 @@
   (namespace-fns "clj" clj-verb-vars disabled))
 
 (defn- verb-help-entry
-  "One built-in help entry from V, keyed as NS-NAME/SYM."
+  "One built-in help entry from V, keyed as NS-NAME/SYM. An explicit
+   :summary overrides the docstring's first sentence in the flat help index."
   [ns-name sym v]
-  (let [{:keys [doc arglists]} (meta v)
+  (let [{:keys [doc arglists summary]} (meta v)
         name (str ns-name "/" sym)]
-    [name {:name name :kind :verb :doc doc :arglists arglists}]))
+    [name (cond-> {:name name
+                   :kind :verb
+                   :doc doc
+                   :arglists arglists}
+            summary (assoc :summary summary))]))
 
 (def builtin-verb-help
   "The model-facing doc/arglists of the sandbox's built-in core and clj verbs, keyed by qualified name. Generated from the verb vars' metadata, so the help surface follows the call surface."

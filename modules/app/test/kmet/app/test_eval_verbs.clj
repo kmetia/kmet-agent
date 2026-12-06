@@ -33,15 +33,16 @@
     (let [help (:content (support/eval! env "(help)"))]
       (is (not (str/includes? help "read ([path]")))
       (is (str/includes? help "write ([")))
-    (let [result (support/eval! env "(describe 'read)")]
+    (let [result (support/eval! env "(help 'read)")]
       (is (:is-error result))
-      (is (str/includes? (:content result) "is disabled")))))
+      (is (str/includes? (:content result)
+                         "verb core/read is disabled; enable it in /config")))))
 
 (deftest disabled-eval-verbs-are-stubs
-  (let [disabled (atom #{"eval/help" "eval/library"})
+  (let [disabled (atom #{"eval/help" "eval/save"})
         env (support/eval-ctx {:resources (selection disabled)})]
     (doseq [[code name] [["(help)" "eval/help"]
-                         ["(library)" "eval/library"]]]
+                         ["(save 'x \"Doc.\")" "eval/save"]]]
       (let [result (support/eval! env code)]
         (is (:is-error result))
         (is (str/includes? (:content result)
@@ -77,9 +78,18 @@
       (is (:is-error result))
       (is (str/includes? (:content result)
                          "verb ext.demo/drop is disabled")))
-    (let [sources (:content (support/eval! env "(eval/sources)"))]
-      (is (str/includes? sources "keep"))
-      (is (not (str/includes? sources "drop"))))
+    (let [result (support/eval! env "(help 'demo/drop)")]
+      (is (:is-error result))
+      (is (str/includes? (:content result)
+                         "verb ext.demo/drop is disabled; enable it in /config")))
+    (let [source (first (support/sources env))]
+      (is (some #(= "ext.demo/keep" (:name %)) (:verbs source)))
+      (is (not (some #(= "ext.demo/drop" (:name %)) (:verbs source)))))
+    (let [help (:content (support/eval! env "(help)"))]
+      (is (str/includes? help "- :demo (2 verbs) — (help :demo)"))
+      (is (str/includes? help "Sources:"))
+      (is (not (str/includes? help "drop"))
+          "a disabled source verb is not counted or listed"))
     (let [catalog ((:verbs (:service env)) {:cwd (:cwd env)})]
       (is (= "demo/drop" (get-in catalog ["ext.demo/drop" :display-name])))
       (is (= {:kind :extension :id :ext/demo}

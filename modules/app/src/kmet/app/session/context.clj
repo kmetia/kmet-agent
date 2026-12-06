@@ -170,19 +170,23 @@
          (truncate line max-eval-doc-chars)
          "(no docstring)")))
 
-(defn- help-topic-lines
-  "The prompt's one-line-per-topic help index, or nil when TOPICS is empty."
-  [topics]
-  (when (seq topics)
-    (str "Help topics:\n"
-         (str/join "\n" (map (fn [{:keys [key summary]}]
-                               (str "- " key " — " summary))
-                             topics)))))
+(defn- listing-order
+  "ENTRIES with failed definitions first, preserving the relative order."
+  [entries]
+  (sort-by (fn [entry] (if (= :failed (:load-status entry)) 0 1)) entries))
+
+(defn- source-entry-line
+  "One manifest line for SOURCE: its id and the sandbox help entry point."
+  [{:keys [id]}]
+  (let [display (eval-format/source-id id :keyword)
+        help-arg (if (keyword? id) (str id) (pr-str (str id)))]
+    (str "- " display " — (help " help-arg ")")))
 
 (defn- eval-listing-text
   "INTRO plus LINES, dropping whole lines from the end until the text fits
-   `max-listing-chars`; a dropped count names `(library)` so the omitted
-   lines can be read. Deterministic: the same entries render the same bytes."
+   `max-listing-chars`; a dropped count points to `(help \"query\")` so the
+   omitted lines can be found. Deterministic: the same entries render the
+   same bytes."
   [intro lines]
   (let [total (count lines)]
     (loop [kept total]
@@ -192,35 +196,29 @@
                         (when (seq shown)
                           (str shown (when (pos? omitted) "\n"))))
                       (when (pos? omitted)
-                        (str "… " omitted " more; (library)")))]
+                        (str "… " omitted " more; (help \"query\")")))]
         (if (or (<= (count text) max-listing-chars) (zero? kept))
           (str/trimr text)
           (recur (dec kept)))))))
 
 (defn eval-library-listing
   "The `:eval-library` manifest text for MANIFEST (`{:loaded? :entries
-   :session-only :sources :help-topics}`): one line per saved definition with its arglists
-   and scope, or an empty-library correction; a session-only count says what
-   (help :library) can show but the saved list cannot. The built-in help
-   topics are one summary line each, so the model can pick a topic without
-   calling help first. Mounted eval sources are listed as one
-   registration-description line each, so the model knows `ext.mcp` and its
-   peers exist without calling help first.
-   LOADED? distinguishes this session's built environment from the files a
-   first eval will load; the text says which. Bounded and deterministic, so
+   :session-only :sources}`): failed saved definitions first, then loaded
+   saved definitions and session-only definitions, one line each with name,
+   arglists, scope and doc line; mounted sources get one short help-entry
+   line each. LOADED? distinguishes this session's built environment from the
+   files a first eval will load. Bounded and deterministic, so
    `sync-eval-library-listing!` can compare it with the branch's previous
    manifest byte for byte."
-  [{:keys [loaded? entries session-only sources help-topics]}]
+  [{:keys [loaded? entries session-only sources]}]
   (let [entries (vec entries)
         session-only (vec session-only)
         sources (vec sources)
-        topics-text (help-topic-lines help-topics)
         n (count entries)
         failed (count (filter #(= :failed (:load-status %)) entries))
         loaded (- n failed)
         live (count session-only)
         live-text (when (pos? live) (str ", " live " session-only"))
-        live-hint (when (pos? live) "; (help :library)")
         sources-text (when (seq sources)
                        (str "Sources: " (count sources)
                             " mounted; (help) lists their verbs.\n"))
@@ -229,21 +227,21 @@
                      "Library: empty.\n"
                      (zero? n)
                      (str "Library: 0 saved (0 loaded), " live
-                          " session-only; (help :library).\n")
+                          " session-only.\n")
                      loaded?
                      (str "Library: " n " saved (" loaded " loaded"
                           (when (pos? failed) (str ", " failed " failed")) ")"
-                          live-text live-hint ".\n")
+                          live-text ".\n")
                      :else
                      (str "Library: " n " saved definition"
                           (when (not= 1 n) "s") live-text
-                          "; the first eval loads them" live-hint ".\n"))
-                   (when topics-text (str topics-text "\n"))
+                          "; the first eval loads them.\n"))
                    sources-text)]
     (eval-listing-text
      intro
-     (concat (map #(source-line % max-eval-doc-chars) sources)
-             (map eval-listing-line entries)))))
+     (concat (map source-entry-line sources)
+             (map eval-listing-line (listing-order entries))
+             (map eval-listing-line session-only)))))
 
 (defn derive-context-settings
   "Derive {:thinking-level :model :provider} from the branch root→leaf (pi:

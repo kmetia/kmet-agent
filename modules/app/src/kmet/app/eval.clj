@@ -60,6 +60,7 @@
             [kmet.app.tools.script :as script]
             [kmet.app.tools.util :as tool-util]
             [kmet.app.libs.clj-eval :as clj-eval]
+            [kmet.app.libs.ranking :as ranking]
             [kmet.host.concurrent :as concurrent]
             [kmet.app.libs.text :as text]
             [kmet.srce.core :as srce]
@@ -438,7 +439,7 @@
          (str/join ", " (map report-entry-label
                              (take build-report-name-limit entries)))
          (when (pos? more)
-           (str "; … " more " more; (library) for all"))
+           (str "; … " more " more; (help \"query\") for all"))
          "]")))
 
 (defn- failure-line
@@ -480,62 +481,38 @@
        :loaded-count (count entries)
        :lines (vec (build-report-lines entries failures))})))
 
-(defn- definition-line
-  "One loaded definition's interface line: scope, kind and arglists, and the
-   first docstring line (or `(no docstring)`)."
-  [{:keys [kind doc arglists] :as entry}]
-  (let [doc-line (eval-format/doc-line doc)
-        scope (or (:scope entry) :global)
-        shadow (when (false? (:active entry)) ", shadowed")
-        failed (when (failed-entry? entry) ", failed")]
-    (str "  - " (eval-format/display-name (:name entry)) " "
-         (when kind (name kind))
-         (eval-format/arglists-text arglists)
-         " (" (scope-label scope) shadow failed ") — "
-         (or doc-line "(no docstring)"))))
-
-(declare index-text environment-help describe request-forget! move-record-line!)
-
-(defn- library-verb
-  "List every loaded library definition with its scope; (help :library) also lists session-only definitions."
-  {:arglists '([])}
-  [env-ref]
-  (fn [] (library-entries @env-ref)))
-
-(defn- index-verb
-  "Search loaded and live definitions and mounted source verbs by text in their names, docstrings or source."
-  {:arglists '([text])}
-  [env-ref]
-  (fn [text] (index-text @env-ref text)))
+(declare index-text environment-help request-forget! move-record-line!)
 
 (defn- forget-verb
-  "Forget a saved definition or restore a source value. Returns a status map with :name, :scope and :action."
+  "Forget a saved definition or restore a source value. A saved definition
+   (including a failed one) is dropped with its file when no sibling addresses
+   remain; a file shared with other definitions must be dropped with all of
+   them. A source value is restored. Unqualified names resolve in the namespace
+   the call ends in. Returns a status map with :name, :scope and :action."
   {:arglists '([name])}
   [env-ref]
   (fn [name] (request-forget! @env-ref name)))
 
-(defn- sources-verb
-  "List the mounted eval sources and their contributed verbs."
-  {:arglists '([])}
-  [env-ref]
-  (fn [] @(:source-info @env-ref)))
-
 (defn- help-verb
-  "The eval manual (also bare help): index, topic, or one definition."
-  {:arglists '([] [what])}
-  [env-ref]
-  (fn [& [what]] (environment-help @env-ref what)))
-
-(defn- describe-verb
-  "Describe one definition or source verb (also bare describe); KEY selects one field."
-  {:arglists '([name] [name key])}
+  "The eval manual (also bare help): the index, one contract, a named field, a
+   source catalog, or a ranked search. `eval/help` stays reachable when a user
+   definition shadows the bare name."
+  {:arglists '([] [what] [what key])}
   [env-ref]
   (fn
-    ([name] (describe @env-ref name))
-    ([name key] (describe @env-ref name key))))
+    ([] (environment-help @env-ref))
+    ([what] (environment-help @env-ref what))
+    ([what key] (environment-help @env-ref what key))))
 
 (defn- save-verb
-  "Save a session-only definition, adding DOC when the live form has none; a defmethod uses its address string and saved multimethod. Returns a status map with :name, :scope and :action."
+  "Save a session-only definition to the cwd layer, adding DOC when the live
+   form has none. A documented top-level definition is written automatically;
+   an undocumented one stays live-only until (save 'name \"doc\"). Redefining
+   a saved definition with a docstring writes its existing file and keeps that
+   file's scope; a failed file is repaired in place. An undocumented
+   redefinition is a live-only shadow, and a later (save ...) writes it. A
+   defmethod is saved with its loaded multimethod. Returns a status map with
+   :name, :scope and :action."
   {:arglists '([name] [name doc])}
   [env-ref]
   (fn [name & [doc]] (save-definition! @env-ref name doc)))
@@ -563,12 +540,8 @@
      (:cancelled script/*call-state*))))
 
 (def ^:private eval-verb-vars
-  {"eval/library" #'library-verb
-   "eval/index" #'index-verb
-   "eval/forget" #'forget-verb
-   "eval/sources" #'sources-verb
+  {"eval/forget" #'forget-verb
    "eval/help" #'help-verb
-   "eval/describe" #'describe-verb
    "eval/save" #'save-verb
    "eval/result" #'results/result-verb
    "eval/move" #'move-verb
@@ -577,8 +550,12 @@
 (def ^:private eval-verb-help
   (into {}
         (map (fn [[name v]]
-               (let [{:keys [doc arglists]} (meta v)]
-                 [name {:name name :kind :verb :doc doc :arglists arglists}]))
+               (let [{:keys [doc arglists summary]} (meta v)]
+                 [name (cond-> {:name name
+                                :kind :verb
+                                :doc doc
+                                :arglists arglists}
+                         summary (assoc :summary summary))]))
              eval-verb-vars)))
 
 (def ^:private builtin-verb-help
@@ -747,30 +724,6 @@
         :else
         (describe-builtin-entry env name bare-builtin)))))
 
-(defn- describe-view
-  "The default `(eval/describe 'name)` view: nil-valued fields are omitted,
-   and `:doc` is omitted from an entry with a `:source`. The full entry stays
-   reachable through an explicit key."
-  [entry]
-  (let [entry (if (str/blank? (str (:source entry)))
-                entry
-                (dissoc entry :doc))]
-    (reduce-kv (fn [view k v]
-                 (if (nil? v) view (assoc view k v)))
-               {} entry)))
-
-(defn- describe
-  ([env name] (describe-view (describe-entry env name)))
-  ([env name key]
-   (let [entry (describe-entry env name)]
-     (if (nil? key) (describe-view entry) (get entry key)))))
-
-(defn- builtin-help-line
-  []
-  "Built-in verbs: core and eval verbs are unqualified, clj verbs keep their
-   namespace. (help) lists each with its summary; (help 'name) shows its
-   contract.")
-
 (defn- verb-family
   [name]
   (case (namespace (symbol (str name)))
@@ -786,60 +739,99 @@
       sentence
       s)))
 
-(def ^:private help-topics
-  "The built-in help topics, in the order the index names them."
-  [{:key :core
-    :summary "sandbox verbs, shell, ownership, discovery"}
-   {:key :surface
-    :summary "host, aliases, namespaces, classes, limits"}
-   {:key :library
-    :summary "saved and session-only definitions, scope roots"}
-   {:key :persistence
-    :summary "save/drop, redefinition, failure behavior"}
-   {:key :results
-    :summary "emit, result ring, output limits"}])
+(defn- help-summary
+  "ENTRY's one-line summary: an explicit :summary, else the docstring's first
+   sentence."
+  [{:keys [summary doc]}]
+  (let [line (or (not-empty summary) (first-sentence (or doc "")))]
+    (if (str/blank? line) "(no docstring)" line)))
 
-(def ^:private help-topic-keys
-  (mapv :key help-topics))
-
-(defn- builtin-verb-lines
+(defn- help-builtin-entries
+  "The enabled built-in verbs as help entries, ordered by group (core, clj,
+   eval) then canonical name."
   [env]
   (->> builtin-verb-help
-       (remove (fn [[name _]] (env-verb-disabled? env name)))
-       (sort-by (fn [[name _]] [(verb-family name) name]))
-       (map (fn [[name {:keys [doc arglists]}]]
-              (str "  " (eval-format/display-name name)
-                   (or (eval-format/arglists-text arglists) "")
-                   " - " (first-sentence (or doc "")))))))
+       vals
+       (remove #(env-verb-disabled? env (:name %)))
+       (map #(assoc % :group (verb-family (:name %))))
+       (sort-by (juxt :group :name))
+       vec))
 
 (defn- indent-text "TEXT with every line indented four spaces." [text] (str/join "\n" (map (fn [line] (str "    " line)) (str/split-lines (str text)))))
 
 (defn- source-topic
-  "SOURCE's id as a help-topic keyword, or nil."
+  "SOURCE's id as a help keyword, or nil."
   [{:keys [id]}]
   (let [topic (eval-sources/source-id-name id)]
     (when-not (str/blank? topic) (keyword topic))))
 
 (defn- source-summary-line
-  "One index line for SOURCE: its first sentence, verb count and the topic
-   that expands the full description and verb catalog."
-  [{:keys [error doc verbs] :as source}]
-  (let [id (eval-format/source-id source :keyword)
-        topic (source-topic source)
-        n (count verbs)]
-    (if error
-      (str "- " id ": " error)
-      (str "- " id ": " (first-sentence (or doc "(no description)"))
-           " — " n " verb" (when (not= 1 n) "s")
-           "; (help " topic ")"))))
+  "One index line for SOURCE: its id, enabled verb count and the help keyword
+   that expands its catalog, or its error."
+  [{:keys [error verbs] :as source}]
+  (if error
+    (str "- " (eval-format/source-id source :keyword) ": " error)
+    (let [n (count verbs)]
+      (str "- " (eval-format/source-id source :keyword)
+           " (" n " verb" (when (not= 1 n) "s") ")"
+           " — (help " (source-topic source) ")"))))
+
+(defn- help-source-entry
+  "VALUE's source-supplied interface metadata plus its owner and call kind."
+  [source-id {:keys [name kind]} value]
+  (merge (select-keys value [:doc :arglists :source])
+         {:name name
+          :kind (or kind (if (:macro? value) :macro :verb))
+          :group source-id
+          :source-id source-id}))
+
+(defn- help-source-entries
+  "The enabled source verbs as help entries, in source-id then canonical-name
+   order. SOURCE-INFO supplies the owner and enabled names; :source-values
+   supplies the doc, arglists and source form."
+  [env]
+  (let [values @(:source-values env)]
+    (->> @(:source-info env)
+         (remove :error)
+         (sort-by (comp eval-sources/source-id-name :id))
+         (mapcat (fn [{:keys [id verbs]}]
+                   (->> verbs
+                        (sort-by :name)
+                        (keep (fn [{:keys [name] :as verb}]
+                                (when-let [value (get values name)]
+                                  (help-source-entry id verb value))))))))))
+
+(defn- help-definition-entries
+  "The active saved and session-only definitions as help entries."
+  [env]
+  (->> (concat (filter :active (library-entries env))
+               (session-only-entries env))
+       (sort-by (comp eval-format/display-name :name))
+       vec))
+
+(defn- help-candidates
+  "Every callable help/search candidate: definitions first (the displayed
+   surface wins over a shadowed built-in), then built-ins and source verbs."
+  [env]
+  (vec (concat (help-definition-entries env)
+               (help-builtin-entries env)
+               (help-source-entries env))))
+
+(defn- builtin-verb-lines
+  [env]
+  (->> (help-builtin-entries env)
+       (map (fn [{:keys [name arglists] :as entry}]
+              (str "  " (eval-format/display-name name)
+                   (or (eval-format/arglists-text arglists) "")
+                   " — " (help-summary entry))))))
 
 (defn- source-help
   [env]
-  (let [sources (clojure.core/deref (:source-info env))]
-    (str "Eval sources:\n"
-         (if (seq sources)
-           (str/join "\n" (map source-summary-line sources))
-           "  (none)"))))
+  (let [sources (->> @(:source-info env)
+                     (sort-by (comp eval-sources/source-id-name :id)))]
+    (if (seq sources)
+      (str "Sources:\n" (str/join "\n" (map source-summary-line sources)))
+      "Sources: (none)")))
 
 (def ^:private index-result-limit
   "How many index matches one call prints before naming the omitted count."
@@ -915,13 +907,12 @@
             verbs))))
 
 (defn- index-text
-  "The model-facing `(index \"text\")` result: loaded and live definitions
-   first, then mounted sources. Bounded; source text is searched but never
-   dumped whole."
+  "The `/eval index <text>` result: loaded and live definitions first, then
+   mounted sources. Bounded; source text is searched but never dumped whole."
   [env text]
   (let [pattern (some-> text str str/trim str/lower-case)]
     (if (str/blank? pattern)
-      "(index \"text\") searches loaded and live definitions and mounted source verbs by name, docstring or source."
+      "/eval index <text> searches loaded and live definitions and mounted source verbs by name, docstring or source."
       (let [entries (concat (filter :active (library-entries env))
                             (session-only-entries env))
             lines (vec (concat
@@ -939,14 +930,13 @@
 
 (def ^:private eval-refer-prelude
   "The eval verbs referred unqualified into the working namespace."
-  "(require '[eval :refer [library sources index save forget move result]])")
+  "(require '[eval :refer [save forget move result]])")
 
 (def ^:private reserved-source-aliases
   "Names the standard sandbox aliases, namespace roots and eval verbs."
   #{"fs" "str" "set" "edn" "walk" "json" "p" "tools"
     "clojure" "babashka" "kmet.host" "kmet.net" "core" "clj" "eval" "user"
-    "help" "describe" "library" "sources" "index" "save" "forget"
-    "move" "result"})
+    "help" "save" "forget" "move" "result"})
 
 (defn- reserved-source-alias?
   "Does ALIAS name a standard sandbox alias, namespace or bundled library?"
@@ -990,61 +980,6 @@
        "\n" eval-refer-prelude
        "\n" (source-alias-prelude env)))
 
-(defn- scope-help [env] (str "Scope: cwd " (get-in env [:roots :cwd]) " (shadows the global layer)" "\n       global " (get-in env [:roots :global]) "\nNew definitions write to cwd; (move 'name :global) moves a saved " "definition to the global layer. A redefinition keeps the active layer; a failed file is repaired in place."))
-
-(defn- library-help
-  [env]
-  (let [entries (library-entries env)
-        session-only (session-only-entries env)
-        {:keys [loaded failed]} (library-counts entries)]
-    (str "Library definitions: " (count entries)
-         " (" loaded " loaded"
-         (when (pos? failed) (str ", " failed " failed")) ")"
-         (when (seq entries)
-           (str "\n" (str/join "\n" (map definition-line entries))))
-         "\nSession-only definitions (live, not saved): " (count session-only)
-         (when (seq session-only)
-           (str "\n" (str/join "\n" (map definition-line session-only))))
-         "\n" (scope-help env))))
-
-(defn- persistence-help
-  []
-  (str "Persistence: eval creates verbs. A top-level definition with a non-blank "
-       "docstring is written to the library and loads in later sessions; a new "
-       "definition without one stays live for this session only and is not saved. "
-       "Add a docstring and re-evaluate, or use (save 'name \"doc\"), to keep it; "
-       "a defmethod is saved with its loaded multimethod. A redefinition of a saved "
-       "definition with a docstring is written automatically to the file that "
-       "defines it, keeping that file's scope; a failed file is still the file for "
-       "its names, so redefining repairs it. A saved definition redefined without a "
-       "docstring is not written; the saved file is unchanged. A call that ends in a "
-       "normal error writes nothing; its definitions stay live and can be forgotten. "
-       "System namespaces (core, clj, eval) are read-only; ext.* definitions stay "
-       "live-only. (forget 'name) drops a saved definition (including a failed "
-       "one) and (move 'name :global|:cwd) moves one, replacing a failed target; "
-       "both resolve unqualified names in the namespace the call ends in, and a "
-       "file that also defines other addresses must be dropped with all of them. The "
-       "prompt previews saved definitions with loaded and failed counts; the first "
-       "eval reports any loaded definitions and files that failed. A result line "
-       "names the definition and scope; (describe 'name :file) names its file."))
-
-(defn- results-help
-  []
-  (str "Results: (emit value) adds curated output; every call interleaves "
-       "emitted text and form values. stdout and stderr are discarded. "
-       "The result is bounded at 16 KiB / 2,000 lines by default; "
-       ":max-output-bytes raises it to 50 KiB. A truncated result keeps its "
-       "tail and names its result id. A multi-form call interleaves emitted "
-       "text and values: earlier values one line each and the last in full. The "
-       "session's "
-       "recent-result ring keeps each eval call's output/error body: (result) lists "
-       "them, (result :last) reads the newest, (result ID) reads the "
-       "first 6,000 characters, and (result ID {:offset N :limit M}) "
-       "reads a slice. A call using result is not stored back. The ring holds "
-       "the script body, not the final [eval: ...] change report or error status. Errors begin "
-       "with ERROR and, in a multi-form call, name the failing form and what "
-       "ran. (emit-image path) attaches an image."))
-
 (defn- internal-namespace?
   "Is NAMESPACE an implementation subnamespace help collapses under its parent?"
   [namespace]
@@ -1081,10 +1016,10 @@
               "class name resolves.")})
 
 (defn- surface-help
-  "The `(help :surface)` text: the host, aliases, the grouped namespaces the
-   base context copied, the class surface and the limits. Built from the map
-   `script/surface` recorded when this session's environment was built, so it
-   names what the sandbox actually has rather than what the host claims."
+  "The `(help :surface)` text: host, aliases, the grouped namespaces the base
+   context copied, the class surface, limits and the moved core prose (reads,
+   shell batching, ownership and discovery). Built from the map
+   `script/surface` recorded when this session's environment was built."
   [surface]
   (let [{:keys [host classes aliases namespaces]} surface
         {:keys [clojure babashka bundled]} (or namespaces {})]
@@ -1097,59 +1032,40 @@
          (namespace-line "clojure.*" clojure) "\n"
          (namespace-line "babashka.*" babashka) "\n"
          (bundled-line bundled) "\n"
-         "  clojure.core: SCI's own core (not the host's), with (help) and "
-         "(describe) added.\n"
+         "  clojure.core: SCI's own core (not the host's), with (help) added.\n"
          "Not require-able: kmet.* namespaces; tools; babashka.nrepl; "
          "libraries outside those roots (e.g. cheshire.core, jsonista.core).\n"
          "Sandbox namespaces: core (file/shell verbs), clj (structured "
-         "edits, nREPL), eval (library/discovery); user is each call's "
-         "namespace; ext.<id> is live-only.\n"
-         "Classes: " (get class-surface-texts classes) "\n"
+         "edits, nREPL), eval (help, save, forget, move, result); user is each "
+         "call's namespace; ext.<id> is live-only.\n"
+         "Core: Clojure/SCI — " script/core-summary
+         "\nUnqualified read is the file reader; clojure.core/read remains "
+         "available. Read a long file in ranges with "
+         "(read path {:offset 1 :limit N :footer false}) (1-based line numbers) or the last lines with "
+         "(read path {:tail N}); :footer false keeps an exact range free of the "
+         "continuation hint."
+         "\nShell: (bash \"cmd\") returns output; a nonzero exit is a normal "
+         "result. OPTS may carry :timeout (seconds), :cwd, :max-lines, "
+         ":max-bytes and :as :map. Batch shell work in one command: "
+         "(bash \"cat r.txt && bb run st\"). Batch reads with several forms in "
+         "one call; stdout and stderr are combined."
+         "\nOwnership: define in user; core, clj and eval are read-only; "
+         "ext.* is live-only. Local let/fn bindings are scratch; every call "
+         "starts in user."
+         "\nEdit results: write and edit return their success message; clj edit "
+         "verbs return a result map; save, move and forget return a status "
+         "map with :name, :scope and :action."
+         "\nClasses: " (get class-surface-texts classes) "\n"
          "Limits: 16 KiB / 2,000 lines per result by default (50 KiB with "
          ":max-output-bytes); timeout capped at 24 h (omit or 0 = no deadline); "
          "bash has no default timeout; stdout/stderr are discarded unless "
-         "emitted; up to 8 images per call, 4 MiB base64 each; (help :results) "
+         "emitted; up to 8 images per call, 4 MiB base64 each; (help 'result) "
          "has the result ring.\n"
-         "Discovery: (all-ns), (ns-publics 'ns), (resolve 'name), "
-         "(describe 'name), (index \"text\").")))
-
-(defn- eval-verb-call-names
-  "The enabled eval verbs as call names, sorted, for the :core help topic."
-  [env]
-  (->> (keys eval-verb-vars)
-       (remove #(env-verb-disabled? env %))
-       (map eval-format/display-name)
-       sort))
-
-(defn- core-help
-  [env]
-  (str "Core: Clojure/SCI — " script/core-summary
-       "\n" (builtin-help-line)
-       "\nUnqualified read is the file reader; clojure.core/read remains "
-       "available. Read a long file in ranges with "
-       "(read path {:offset 1 :limit N :footer false}) (1-based line numbers) or the last lines with "
-       "(read path {:tail N}); :footer false keeps an exact range free of the "
-       "continuation hint."
-       "\nShell: (bash \"cmd\") returns output; a nonzero exit is a normal "
-       "result. OPTS may carry :timeout (seconds), :cwd, :max-lines, "
-       ":max-bytes and :as :map. Batch shell work in one command: "
-       "(bash \"cat r.txt && bb run st\"). Batch reads with several forms in "
-       "one call; stdout and stderr are combined."
-       "\nLocal let/fn bindings are scratch; every call starts in user."
-       "\nOwnership: define in user; core, clj and eval are read-only; "
-       "ext.* is live-only."
-       "\nEval verbs: "
-       (str/join ", " (map #(str "(" % ")") (eval-verb-call-names env)))
-       "."
-       "\nDiscovery: (all-ns) lists the live namespaces — the copied set plus "
-       "session-created ones; (ns-publics 'ns) lists a namespace's vars, including session-only "
-       "definitions; (help :surface) names the host's aliases, classes and "
-       "exact surface."
-       "\nEdit results: write and edit return their success message; clj edit "
-       "verbs return a result map; save, move and forget return a status "
-       "map with :name, :scope and :action."
-       "\nReporting: (emit value) adds output in call order; stdout and "
-       "stderr are discarded; (help :results) has the result contract."))
+         "Discovery: (all-ns) lists the live namespaces; (ns-interns 'ns) lists "
+         "a namespace's vars, including session-only definitions; "
+         "(resolve 'name) resolves one var; (help) is the index, "
+         "(help 'name) one contract, (help \"query\") a ranked search, and "
+         "(help :surface) this text.")))
 
 (defn- doc-field
   "The help detail's doc field: one line when DOC is one line, otherwise the
@@ -1161,12 +1077,23 @@
       (str/includes? doc "\n") (str "  doc:\n" (indent-text doc))
       :else (str "  doc: " doc))))
 
-(defn- inspect-hint
-  "Where to read ENTRY-NAME's defining form or file, when it has either."
-  [entry-name source file]
-  (when (or (seq (str source)) file)
-    (str "\n  inspect: (describe '" entry-name " :source) or "
-         "(describe '" entry-name " :file).")))
+(defn- help-inspect-name
+  "The name `(help 'name ...)` should use to inspect ENTRY-NAME from the
+   current call's namespace."
+  [env entry-name]
+  (if (and (str/starts-with? entry-name "user/")
+           (not= "user" (env-ns env)))
+    entry-name
+    (eval-format/display-name entry-name)))
+
+(defn- help-inspect-hint
+  "The inspect line for ENTRY when it has a source form or file."
+  [entry-name {:keys [source file]}]
+  (let [hints (cond-> []
+                (seq (str source)) (conj (str "(help '" entry-name " :source)"))
+                file (conj (str "(help '" entry-name " :file)")))]
+    (when (seq hints)
+      (str "\n  inspect: " (str/join " or " hints) "."))))
 
 (defn- help-entry-text
   [env entry]
@@ -1174,165 +1101,217 @@
          entry-name :name} entry
         arg (eval-format/arglists-text arglists)
         display-name (eval-format/display-name entry-name)
-        inspect-name (if (and (str/starts-with? entry-name "user/")
-                              (not= "user" (env-ns env)))
-                       entry-name
-                       display-name)
+        inspect-name (help-inspect-name env entry-name)
         prose (when (seq (str source)) (defs/definition-prose source))
         scope-label (cond
                       scope (str "(" (name scope) ")")
-                      (str/blank? (str source)) "(built-in)"
+                      (not (contains? entry :file)) "(built-in)"
                       :else "(source)")]
     (str display-name " " (when kind (name kind)) (or arg "") " " scope-label
          "\n" (doc-field doc)
+         (when file (str "\n  file: " file))
          (when (seq prose) (str "\n  prose:\n" (indent-text prose)))
          (when (= :failed load-status)
            (str "\n  status: failed"
                 (when load-error (str ": " (truncate-report-error load-error)))))
-         (inspect-hint inspect-name source file))))
+         (help-inspect-hint inspect-name entry))))
 
-(defn- source-topics
-  "The mounted sources' ids as help-topic keywords, sorted."
+(def ^:private help-search-limit
+  "How many ranked help hits one query prints."
+  5)
+
+(defn- source-keywords
+  "The mounted sources' ids as help keywords, sorted."
   [env]
   (->> @(:source-info env) (keep source-topic) sort))
 
-(defn- source-for-topic
-  "The mounted source whose id names TOPIC, or nil."
-  [env topic]
-  (some #(when (= topic (source-topic %)) %) @(:source-info env)))
+(defn- source-for-keyword
+  "The mounted source whose id names KEYWORD, or nil. A namespaced id is
+   accepted in either `:foo/bar` or `:foo.bar` spelling."
+  [env keyword]
+  (let [w (-> (str keyword) (subs 1) eval-sources/source-id-name str/lower-case)]
+    (some (fn [source]
+            (when-let [topic (source-topic source)]
+              (when (= w (str/lower-case (name topic)))
+                source)))
+          @(:source-info env))))
 
-(defn- topic-for
-  "The topic STRING names, case-insensitively, or nil. A string is a topic,
-   never a definition name."
-  [env string]
-  (let [w (-> string str/trim str/lower-case)]
-    (some (fn [topic]
-            (when (= w (str/lower-case (name topic)))
-              topic))
-          (concat help-topic-keys (source-topics env)))))
-
-(defn- help-topic-names
-  "Every topic a help request can name: the fixed topics then mounted source
-   ids, without their leading colon."
+(defn- help-keyword-names
+  "Every keyword help accepts: :surface then the mounted source ids."
   [env]
-  (mapv name (concat help-topic-keys (source-topics env))))
+  (mapv name (cons :surface (source-keywords env))))
 
 (defn- help-name-candidates
-  "The names a definition help request can resolve, for a did-you-mean
-   suggestion: built-in verbs, library definitions and source verbs."
+  "The canonical and displayed names help can resolve, for a did-you-mean
+   suggestion."
   [env]
-  (concat (->> bare-builtin-help
-               (remove (fn [[_ entry]] (env-verb-disabled? env (:name entry))))
-               keys
-               sort)
-          (map (comp eval-format/display-name :name) (library-entries env))
-          (map (comp eval-format/display-name :name) (session-only-entries env))
-          (->> @(:source-values env)
-               keys
-               (remove #(env-verb-disabled? env %))
-               sort
-               (map eval-format/display-name))))
+  (->> (help-candidates env)
+       (mapcat (fn [{:keys [name]}]
+                 [name (eval-format/display-name name)]))
+       distinct
+       sort))
 
 (defn- help-suggestion
-  "The `Did you mean ...?` suffix for a missed help topic or name, or an
-   empty string. A keyword names only a topic; a string or symbol also tries
-   definitions. Topics compare case-insensitively because `topic-for` does;
-   definition names stay exact."
+  "The `Did you mean ...?` suffix for a missed help target, or nil."
   [env what]
-  (let [topic? (keyword? what)
-        word (if topic? (name what) (str what))
-        topics (help-topic-names env)
-        topic-names (set topics)
-        topic-near (text/nearest-words (str/lower-case word) topics)
-        name-near (when (and (not topic?) (empty? topic-near))
-                    (text/nearest-words word (help-name-candidates env)))]
-    (when-let [near (seq (or (seq topic-near) name-near))]
-      (str " Did you mean "
-           (str/join " or "
-                     (map (fn [candidate]
-                            (if (contains? topic-names candidate)
-                              (str ":" candidate)
-                              candidate))
-                          near))
-           "?"))))
+  (if (keyword? what)
+    (let [near (text/nearest-words (-> (str what) (subs 1) str/lower-case)
+                                   (help-keyword-names env))]
+      (when (seq near)
+        (str " Did you mean " (str/join " or " (map #(str ":" %) near)) "?")))
+    (let [near (text/nearest-words (str what) (help-name-candidates env))]
+      (when (seq near)
+        (str " Did you mean " (str/join " or " near) "?")))))
 
-(defn- help-topic-text
-  [env topic]
-  (case topic
-    :library (library-help env)
-    :surface (surface-help (:surface env))
-    :persistence (persistence-help)
-    :results (results-help)
-    :core (core-help env)
-    (if-let [source (source-for-topic env topic)]
-      (str "Eval source " (name topic) ":\n"
+(defn- help-usage
+  "The one usage line a miss appends."
+  []
+  (str "Use (help) for the index, (help 'name) for one contract, "
+       "(help \"query\") to search, or (help :surface) / (help :source-id) "
+       "for a source."))
+
+(defn- help-miss
+  "The short miss for WHAT: a nearest-name suggestion and one usage line."
+  [env what]
+  (str "No help for " (pr-str what) "." (or (help-suggestion env what) "")
+       " " (help-usage)))
+
+(defn- help-exact-entry
+  "The exact entry RAW names, or nil when it is not a callable name. A
+   disabled exact name throws its directed error instead of becoming a miss."
+  [env raw]
+  (try
+    (describe-entry env raw)
+    (catch clojure.lang.ExceptionInfo e
+      (let [data (ex-data e)]
+        (if (= :eval/bad-request (:type data))
+          (if (:disabled data) (throw e) nil)
+          (throw e))))))
+
+(defn- help-search-document
+  "One ranking document for ENTRY. The displayed name is searched; the
+   summary, doc line and arglists fold into :description. Source text is
+   never searched or shown."
+  [entry]
+  (let [description (->> [(help-summary entry)
+                          (eval-format/doc-line (:doc entry))
+                          (eval-format/arglists-text (:arglists entry))]
+                         (remove str/blank?)
+                         (str/join " "))]
+    {:name (eval-format/display-name (:name entry))
+     :description description
+     :help-entry entry}))
+
+(defn- distinct-help-documents
+  "DOCUMENTS deduped by displayed name, preserving the first (best-ranked)
+   document."
+  [documents]
+  (reduce (fn [acc document]
+            (if (some #(= (:name %) (:name document)) acc)
+              acc
+              (conj acc document)))
+          []
+          documents))
+
+(defn- help-search-hits
+  "The top HELP-SEARCH-LIMIT ranked help documents for QUERY. Ranking runs
+   before dedupe, so a shadowed built-in still wins when only it matches."
+  [env query]
+  (let [documents (->> (help-candidates env) (map help-search-document))]
+    (->> (ranking/rank documents query)
+         distinct-help-documents
+         (take help-search-limit))))
+
+(defn- help-search-text
+  "QUERY's ranked help hits, or nil when none match."
+  [env query]
+  (let [hits (help-search-hits env query)]
+    (when (seq hits)
+      (str "Help matches for " (pr-str (str query)) ":\n"
+           (str/join "\n"
+                     (map (fn [{:keys [help-entry]}]
+                            (str "- " (eval-format/display-name (:name help-entry))
+                                 (or (eval-format/arglists-text (:arglists help-entry)) "")
+                                 " — " (help-summary help-entry)))
+                          hits))))))
+
+(defn- help-field-absent
+  "One line naming why ENTRY's FIELD has no value."
+  [{:keys [name scope] :as entry} field]
+  (let [display (eval-format/display-name name)
+        builtin? (not (contains? entry :file))
+        source? (nil? scope)]
+    (case field
+      :file (str display " has no file: "
+                 (cond builtin? "it is a built-in verb."
+                       source? "it is a source verb."
+                       :else "its live definition is not written."))
+      :source (str display " has no source form: "
+                   (cond builtin? "it is a built-in verb."
+                         source? "the source supplied none."
+                         :else "its live definition is not written.")))))
+
+(defn- help-field-text
+  "The named field of WHAT: :file or :source, or a one-line usage error."
+  [env what key]
+  (cond
+    (not (contains? #{:file :source} key))
+    "Use (help 'name :file) or (help 'name :source)."
+
+    (keyword? what)
+    "Use (help 'name :file) or (help 'name :source) to inspect a definition."
+
+    :else
+    (if-let [entry (help-exact-entry env what)]
+      (if-let [value (get entry key)]
+        (str value)
+        (help-field-absent entry key))
+      (help-miss env what))))
+
+(defn- help-keyword-text
+  "KEYWORD's help: :surface or one mounted source's catalog."
+  [env keyword]
+  (if (= :surface keyword)
+    (surface-help (:surface env))
+    (if-let [source (source-for-keyword env keyword)]
+      (str "Eval source " (name (source-topic source)) ":\n"
            (eval-format/source-line source))
-      (bad-request! (str "unknown eval help topic " (pr-str topic)
-                         "; use " (str/join ", " (map str help-topic-keys))
-                         ", or a mounted source id")
-                    {:topic topic}))))
+      (help-miss env keyword))))
 
 (defn- help-index
   [env]
   (let [entries (library-entries env)
         session-only (session-only-entries env)
         host (or (get-in env [:surface :host]) (script/host-label))]
-    (str "Eval help: (help) index, (help :topic) or (help \"topic\") a topic, "
-         "or (help 'name) one verb or definition."
+    (str "Eval help: (help) index, (help \"query\") search, "
+         "(help :source) one source catalog, or (help 'name) one verb or definition."
          "\nHost: " host " — (help :surface) for this host's exact surface."
-         "\nTopics:"
-         "\n" (str/join "\n" (map (fn [{:keys [key summary]}]
-                                    (str "  " key " — " summary))
-                                  help-topics))
-         "\n" (source-help env)
          "\nBuilt-in verbs:\n" (str/join "\n" (builtin-verb-lines env))
+         "\n" (source-help env)
          "\nLibrary: " (:text (library-counts entries))
-         ", " (count session-only) " session-only"
-         "; (help :library) lists both and the scope roots."
-         "\n(help 'name) describes one definition or verb.")))
-
-(defn- help-or-index
-  "Run F; a bad help request returns MISSING, SUGGESTION and the index
-   instead of an error, so a typo costs one call rather than two."
-  [env missing suggestion f]
-  (try
-    (f)
-    (catch clojure.lang.ExceptionInfo e
-      (if (= :eval/bad-request (:type (ex-data e)))
-        (let [index (help-index env)]
-          (if (seq suggestion)
-            (str missing "." suggestion " The index:\n" index)
-            (str missing "; the index:\n" index)))
-        (throw e)))))
+         ", " (count session-only) " session-only")))
 
 (defn- environment-help
-  "The `(eval/help)` text: an index, a topic, or one definition's interface.
-   A keyword or string names a topic first; an unmatched string falls back to
-   a definition or verb name, and a symbol names a definition. `help` and
-   `describe` are the bare aliases. A miss names the nearest spelling before
-   the index."
+  "The `(eval/help)` text. With no argument it is the index; a keyword expands
+   :surface or one mounted source; a symbol is one exact contract; a string is
+   an exact contract first, then a ranked query; KEY selects one raw field."
   ([env] (help-index env))
-  ([env what]
+  ([env what] (environment-help env what nil))
+  ([env what key]
    (cond
+     (some? key) (help-field-text env what key)
      (nil? what) (help-index env)
-     (keyword? what)
-     (help-or-index env
-                    (str "No help for topic " (pr-str what))
-                    (help-suggestion env what)
-                    #(help-topic-text env what))
-     (string? what)
-     (if-let [topic (topic-for env what)]
-       (help-topic-text env topic)
-       (help-or-index env
-                      (str "No help for topic or name " (pr-str what))
-                      (help-suggestion env what)
-                      #(help-entry-text env (describe-entry env (symbol what)))))
+     (keyword? what) (help-keyword-text env what)
      (symbol? what)
-     (help-or-index env
-                    (str "No help for " (pr-str what))
-                    (help-suggestion env what)
-                    #(help-entry-text env (describe-entry env what)))
-     :else (bad-request! (str "eval help needs a topic or name, got "
+     (if-let [entry (help-exact-entry env what)]
+       (help-entry-text env entry)
+       (help-miss env what))
+     (string? what)
+     (if-let [entry (help-exact-entry env what)]
+       (help-entry-text env entry)
+       (or (help-search-text env what)
+           (help-miss env what)))
+     :else (bad-request! (str "eval help needs a name, keyword, or query, got "
                               (pr-str what))
                          {:help what}))))
 
@@ -1542,12 +1521,8 @@
              :lock (Object.)}
         interrupt (script/interrupt-holder)
         env-ref (atom nil)
-        library-fn (library-verb env-ref)
-        index-fn (index-verb env-ref)
         forget-fn (forget-verb env-ref)
-        sources-fn (sources-verb env-ref)
         help-fn (help-verb env-ref)
-        describe-fn (describe-verb env-ref)
         save-fn (save-verb env-ref)
         result-fn (results/result-verb env-ref)
         move-fn (move-verb env-ref)
@@ -1557,19 +1532,12 @@
                   (assoc (update base 'clojure.core merge
                                  {'help (if (contains? disabled "eval/help")
                                           (script/disabled-verb-stub "eval/help")
-                                          help-fn)
-                                  'describe (if (contains? disabled "eval/describe")
-                                              (script/disabled-verb-stub "eval/describe")
-                                              describe-fn)})
+                                          help-fn)})
                          'clj (script/stub-verbs "clj" {'nrepl-eval nrepl-fn} disabled)
-                         'eval (script/stub-verbs "eval" {'library library-fn
-                                                          'index index-fn
-                                                          'forget forget-fn
+                         'eval (script/stub-verbs "eval" {'forget forget-fn
                                                           'save save-fn
                                                           'result result-fn
                                                           'move move-fn
-                                                          'describe describe-fn
-                                                          'sources sources-fn
                                                           'help help-fn}
                                                   disabled))
                   (script/interrupt-fn interrupt "eval")
@@ -2247,8 +2215,9 @@
                       {:type :eval/inactive}))))
 
 (defn- service-help
-  "The live sandbox help for SESSION: an index, a topic, or one definition.
-   Never builds an environment; throws :eval/inactive when none exists."
+  "The live sandbox help for SESSION: an index, one contract, a named field,
+   a source catalog, or a ranked query. Never builds an environment; throws
+   :eval/inactive when none exists."
   [service {:keys [session what]}]
   (environment-help (live-environment! service session) what))
 
@@ -2372,14 +2341,12 @@
   (let [session (or session (extensions/get-session))
         env (when session (get @(:envs service) (:id session)))
         sources (mapv #(select-keys % [:id :description])
-                      (source-registrations service))
-        topics (mapv #(select-keys % [:key :summary]) help-topics)]
+                      (source-registrations service))]
     (if env
       {:loaded? true
        :entries (library-entries env)
        :session-only (session-only-entries env)
-       :sources sources
-       :help-topics topics}
+       :sources sources}
       (let [cwd (or cwd (tool-util/cwd))
             roots (roots-for service cwd)
             fingerprint (eval-files/fingerprint roots)
@@ -2391,7 +2358,7 @@
                          (swap! (:manifest-cache service) assoc cwd
                                 {:fingerprint fingerprint :manifest manifest})
                          manifest))]
-        (assoc manifest :sources sources :help-topics topics)))))
+        (assoc manifest :sources sources)))))
 
 (defn- move-indexed-record!
   "Move NAME in the disk index when SESSION has no built environment. No

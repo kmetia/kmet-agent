@@ -1,16 +1,14 @@
 (ns kmet.app.test-eval-interface
   "The eval interface: `:doc`/`:arglists` extraction from a defining form,
-   `(eval/describe)` for library definitions and source verbs, and the
-   in-memory record of an unwritten live definition."
+   the service's describe reader for library and source entries, and the
+   model-facing help contract."
   (:require [babashka.fs :as fs]
-            [clojure.edn :as edn]
             [clojure.string :as str]
             [clojure.test :as t]
             [kmet.app.eval.definitions :as defs]
             [kmet.app.eval.files :as eval-files]
             [kmet.app.test-eval-support :as support]
-            [kmet.app.tools.registry :as tools]
-            [kmet.app.tools.script :as script]))
+            [kmet.app.tools.registry :as tools]))
 
 (defn- records [code]
   (:defs (defs/parse code "user")))
@@ -20,6 +18,13 @@
 
 (defn- interface-of [code name]
   (select-keys (record-for code name) [:doc :arglists]))
+
+(defn- eval-text [env code]
+  (:content (support/eval! env code)))
+
+(defn- register! [env id sources-fn]
+  (tools/register-eval-source! (:tools env) id sources-fn
+                               {:owner [:test :eval-interface id]}))
 
 (t/deftest test-definition-prose
   (t/is (= "why\nhow"
@@ -34,9 +39,6 @@
         "a blank line ends the prose")
   (t/is (nil? (defs/definition-prose "(defn f [x] x)")))
   (t/is (nil? (defs/definition-prose "(def f \"Doc.\" 1)"))))
-
-(defn- describe-map [env form]
-  (edn/read-string (:content (support/eval! env (str "(core/emit " form ")")))))
 
 (t/deftest test-docstring-attr-map-and-symbol-metadata
   (t/is (= {:doc nil :arglists '([x])}
@@ -87,343 +89,144 @@
     (t/is (= "First." (:doc (first (filter #(= "user/a" (:name %)) declared)))))
     (t/is (nil? (:doc (first (filter #(= "user/b" (:name %)) declared)))))))
 
-(t/deftest test-describe-returns-the-interface-and-source
+(t/deftest test-service-describe-returns-the-interface-and-source
   (let [env (support/eval-ctx)
         path (support/library-file env :cwd "user" "report.clj")
         source "(defn report \"Render a report.\" [x] (str x))"
         _ (support/eval! env source)
-        described (describe-map env "(eval/describe 'user/report)")]
+        described (support/describe-entry env "user/report")]
     (t/is (= {:name "user/report"
               :kind :defn
+              :doc "Render a report."
               :arglists '([x])
               :file path
               :scope :cwd
               :source source}
              described))
-    (t/is (not (contains? described :doc))
-          "the default view omits the docstring when the entry has a source")
-    (t/is (= described (describe-map env "(eval/describe 'user/report nil)"))
-          "a nil key returns the default view")
-    (t/is (= described (describe-map env "(eval/describe 'report)"))
+    (t/is (= described (support/describe-entry env "report"))
           "an unqualified name resolves in the call's final namespace")
-    (t/is (str/includes? (:content (support/eval! env "(eval/describe 'report :doc)"))
-                         "Render a report."))
-    (t/is (= "([x])"
-             (:content (support/eval! env "(core/emit (eval/describe 'report :arglists))"))))
-    (t/is (= ":defn"
-             (:content (support/eval! env "(core/emit (eval/describe 'report :kind))"))))
-    (t/is (str/includes? (:content (support/eval! env "(eval/describe 'report :source)"))
-                         source))
-    (let [unknown (support/eval! env "(eval/describe 'user/nope)")]
-      (t/is (:is-error unknown))
-      (t/is (str/includes? (:content unknown) "no eval definition named")))))
+    (t/is (str/includes? (eval-text env "(help 'report)") "Render a report."))))
 
-(t/deftest test-help-on-an-unknown-name-is-the-index
-  (let [env (support/eval-ctx)
-        result (support/eval! env "(eval/help 'user/nope)")]
-    (t/is (not (:is-error result)) (:content result))
-    (t/is (str/includes? (:content result) "No help for user/nope"))
-    (t/is (str/includes? (:content result) "Built-in verbs:"))
-    (let [topic (support/eval! env "(eval/help :nope)")]
-      (t/is (not (:is-error topic)) (:content topic))
-      (t/is (str/includes? (:content topic) "No help for topic :nope"))
-      (t/is (str/includes? (:content topic) "Built-in verbs:")))
-    (t/is (= (:content (support/eval! env "(help :core)"))
-             (:content (support/eval! env "(help \"CORE\")")))
-          "a string names the same topic as its keyword")
-    (let [miss (support/eval! env "(eval/help \"nope\")")]
-      (t/is (not (:is-error miss)) (:content miss))
-      (t/is (str/includes? (:content miss) "No help for topic or name \"nope\""))
-      (t/is (str/includes? (:content miss) "Built-in verbs:")))
+(t/deftest test-help-on-an-unknown-name-is-short
+  (let [env (support/eval-ctx)]
+    (doseq [code ["(eval/help 'user/nope)" "(eval/help :nope)" "(eval/help \"nope\")"]]
+      (let [result (support/eval! env code)]
+        (t/is (not (:is-error result)) (:content result))
+        (t/is (str/includes? (:content result) "No help for"))
+        (t/is (str/includes? (:content result) "Use (help)"))
+        (t/is (not (str/includes? (:content result) "Built-in verbs:"))
+              "a miss never appends the full index")))
     (let [named (support/eval! env "(help \"read\")")]
       (t/is (not (:is-error named)) (:content named))
       (t/is (str/includes? (:content named) "read verb"))
       (t/is (str/includes? (:content named) "Read PATH as text")))))
 
-(t/deftest test-help-suggests-the-nearest-topic-or-name
+(t/deftest test-help-suggests-the-nearest-name-or-source
   (let [env (support/eval-ctx)
-        topic (support/eval! env "(eval/help :cor)")
-        named (support/eval! env "(eval/help \"reed\")")
-        far (support/eval! env "(eval/help :nope)")]
-    (t/is (not (:is-error topic)) (:content topic))
-    (t/is (str/includes? (:content topic)
-                         "No help for topic :cor. Did you mean :core? The index:"))
-    (t/is (str/includes? (:content topic) "Built-in verbs:"))
-    (t/is (str/includes? (:content named)
-                         "No help for topic or name \"reed\". Did you mean read? The index:"))
-    (t/is (not (str/includes? (:content far) "Did you mean")))))
-
-(t/deftest test-help-suggests-a-source-topic
+        named (support/eval! env "(eval/help \"reed\")")]
+    (t/is (not (:is-error named)) (:content named))
+    (t/is (str/includes? (:content named) "No help for \"reed\". Did you mean read?")))
   (let [env (support/eval-ctx)]
-    (tools/register-eval-source! (:tools env) :license
-                                 (fn [_] {:doc "License helpers"}))
+    (register! env :license (fn [_] {:doc "License helpers"}))
     (support/eval! env "(core/emit :built)")
-    (let [help (:content (support/eval! env "(eval/help :licens)"))]
-      (t/is (str/includes? help
-                           "No help for topic :licens. Did you mean :license?")))))
+    (t/is (str/includes? (eval-text env "(eval/help :licens)")
+                         "No help for :licens. Did you mean :license?"))))
 
-(t/deftest test-an-existing-library-file-gains-its-interface
+(t/deftest test-help-exact-canonical-and-display-names
+  (let [env (support/eval-ctx)]
+    (t/is (= (eval-text env "(help \"core/read\")")
+             (eval-text env "(help \"read\")")))
+    (t/is (= (eval-text env "(help \"eval/help\")")
+             (eval-text env "(help \"help\")")))
+    (support/eval! env "(defn help [] :user-help)")
+    (t/is (str/includes? (eval-text env "(eval/help \"help\")") "help defn"))
+    (t/is (str/includes? (eval-text env "(eval/help 'eval/help)")
+                         "help verb ([] [what] [what key]) (built-in)")
+          "eval/help survives a user definition shadowing bare help")))
+
+(t/deftest test-help-search-finds-summaries-docstrings-and-arglists
+  (let [env (support/eval-ctx)]
+    (t/is (str/includes? (eval-text env "(help \"offset\")") "read"))
+    (t/is (str/includes? (eval-text env "(help \"replace\")") "edit"))
+    (let [text (eval-text env "(help \"offset\")")]
+      (t/is (<= (count (filter #(str/starts-with? % "- ")
+                               (str/split-lines text)))
+                5)
+            "the query prints at most five hits"))
+    (register! env :needle
+               (fn [_]
+                 {:doc "Needle helpers"
+                  :ns {'ext.needle
+                       {'probe (with-meta (fn [] :probe)
+                                 {:doc "Probe."
+                                  :arglists '([x])
+                                  :source "(str \"needle-source\")"})}}}))
+    (t/is (not (str/includes? (eval-text env "(help \"needle-source\")") "probe"))
+          "help never searches raw source text")
+    (support/eval! env "(defn read [] :shadow)")
+    (t/is (str/includes? (eval-text env "(help \"offset\")") "read")
+          "a shadowed built-in still matches a query only it answers")))
+
+(t/deftest test-help-named-fields
   (let [env (support/eval-ctx)
-        path (str (fs/path (:agent-dir env) "eval" "user" "legacy.clj"))]
-    (fs/create-dirs (fs/parent path))
-    (spit path "(ns user)\n(defn legacy \"Legacy doc.\" [x] x)\n")
-    (support/eval! env "(core/emit :loaded)")
-    (t/is (= "Legacy doc."
-             (:content (support/eval! env "(eval/describe 'legacy :doc)"))))
-    (t/is (= "([x])"
-             (:content (support/eval! env
-                                      "(core/emit (eval/describe 'legacy :arglists))"))))))
+        path (support/library-file env :cwd "user" "foo.clj")
+        _ (support/eval! env "(defn foo \"Foo.\" [x] x)")]
+    (t/is (= path (eval-text env "(help 'foo :file)")))
+    (t/is (str/includes? (eval-text env "(help 'foo :source)") "(defn foo"))
+    (t/is (= "read has no file: it is a built-in verb."
+             (eval-text env "(help 'read :file)")))
+    (t/is (= "Use (help 'name :file) or (help 'name :source)."
+             (eval-text env "(help 'foo :doc)")))
+    (register! env :license
+               (fn [_] {:ns {'ext.license {'add! (fn [_] :added)}}}))
+    (t/is (= "license/add! has no file: it is a source verb."
+             (eval-text env "(help 'license/add! :file)")))
+    (with-redefs [eval-files/write-definition!
+                  (fn [& _] (throw (ex-info "disk full" {:type :test})))]
+      (support/eval! env "(defn lost \"Lost.\" [] 1)"))
+    (t/is (= "lost has no file: its live definition is not written."
+             (eval-text env "(help 'lost :file)")))))
 
-(t/deftest test-describe-never-reads-a-changed-file
+(t/deftest test-help-surface-absorbs-the-core-prose
   (let [env (support/eval-ctx)
-        path (support/library-file env :cwd "user" "f.clj")
-        _ (support/eval! env "(defn f \"Original.\" [] 1)")]
-    (spit path "(ns user)\n(defn f \"Changed on disk.\" [] 2)\n")
-    (t/is (= "Original."
-             (:content (support/eval! env "(eval/describe 'f :doc)"))))
-    (t/is (not (str/includes?
-                (:content (support/eval! env "(eval/describe 'f :source)"))
-                "Changed on disk.")))))
+        text (eval-text env "(help :surface)")]
+    (t/is (str/includes? text "Ownership: define in user"))
+    (t/is (str/includes? text "Shell: (bash"))
+    (t/is (str/includes? text "Read a long file in ranges"))
+    (t/is (str/includes? text "(ns-interns 'ns)"))
+    (t/is (not (str/includes? text "ns-publics")))
+    (t/is (not (str/includes? text "(describe 'name)")))
+    (t/is (not (str/includes? text "(index \"text\")")))
+    (t/is (= "false" (eval-text env "(some? (resolve 'surface))")))))
 
-(t/deftest test-describe-follows-a-redefinition
+(t/deftest test-help-carries-the-persistence-and-result-contracts
   (let [env (support/eval-ctx)]
-    (support/eval! env "(defn r \"First.\" [] 1)")
-    (support/eval! env "(defn r \"Second.\" [] 2)")
-    (t/is (= "Second."
-             (:content (support/eval! env "(eval/describe 'r :doc)"))))
-    (t/is (str/includes? (:content (support/eval! env "(eval/describe 'r :source)"))
-                         "Second."))))
-
-(t/deftest test-describe-defmethod-and-declare
-  (let [env (support/eval-ctx)]
-    (support/eval! env "(defmulti area :shape) (defmethod area :rect [m] :rect)")
-    (t/is (= "([m])"
-             (:content (support/eval! env
-                                      "(core/emit (eval/describe (symbol \"user/area :rect\") :arglists))"))))
-    (t/is (= "(defmethod area :rect [m] :rect)"
-             (:content (support/eval! env
-                                      "(eval/describe (symbol \"user/area :rect\") :source)"))))
-    (support/eval! env "(declare early late)")
-    (t/is (= ":declare"
-             (:content (support/eval! env "(core/emit (eval/describe 'early :kind))"))))
-    (t/is (= "(declare early late)"
-             (:content (support/eval! env "(eval/describe 'late :source)"))))))
-
-(t/deftest test-describe-reports-load-interface-and-help
-  (let [env (support/eval-ctx)]
-    (support/eval! env "(defn documented \"Doc line.\\nMore.\" [x] x)")
-    (support/eval! env "(defn undocumented [x] x)")
-    (let [library (:content (support/eval! env "(eval/library)"))
-          help (:content (support/eval! env "(eval/help :library)"))]
-      (t/is (str/includes? library ":doc \"Doc line.\\nMore.\""))
-      (t/is (str/includes? library ":arglists ([x])"))
-      (t/is (str/includes? help "documented defn ([x]) (cwd) — Doc line."))
-      (t/is (str/includes? help "undocumented defn ([x]) (cwd) — (no docstring)"))
-      (t/is (= "true"
-               (:content (support/eval! env
-                                        "(core/emit (nil? (eval/describe 'undocumented :doc)))")))))
-    (let [help (:content (support/eval! env "(eval/help 'documented)"))]
-      (t/is (str/includes? help "doc:\n    Doc line.\n    More.")
-            "help shows the whole docstring"))))
+    (doseq [[name fragments]
+            [['save ["redefinition" "live-only" "status map"]]
+             ['forget ["failed" "sibling" "status map"]]
+             ['result ["ring" "not stored" "truncated"]]
+             ['emit ["stdout" "bounded"]]]]
+      (let [text (eval-text env (str "(help '" name ")"))]
+        (doseq [fragment fragments]
+          (t/is (str/includes? text fragment)
+                (str name " help names " fragment)))))))
 
 (t/deftest test-help-shows-definition-prose
   (let [env (support/eval-ctx)]
     (support/eval! env "(defn documented \"Doc.\"\n  ;; Why it exists.\n  ;; How to use it.\n  [x] x)")
-    (let [help (:content (support/eval! env "(eval/help 'documented)"))]
+    (let [help (eval-text env "(eval/help 'documented)")]
       (t/is (str/includes? help
                            "prose:\n    Why it exists.\n    How to use it."))
       (t/is (not (str/includes? help "(defn documented"))
             "help still points at the source instead of dumping it"))))
 
-(t/deftest test-index-searches-definitions-and-sources
-  (let [env (support/eval-ctx)]
-    (support/eval! env "(defn report \"Render report.\" [x] (str x \"needle\"))")
-    (tools/register-eval-source!
-     (:tools env) :license
-     (fn [_]
-       {:doc "License helpers"
-        :ns {'ext.license
-             {'add! (with-meta (fn [_] :added)
-                      {:doc "Add a header."
-                       :arglists '([path])
-                       :source "(fn [path] (str path \"header\"))"})}}}))
-    (let [by-name (:content (support/eval! env "(index \"report\")"))
-          by-source (:content (support/eval! env "(index \"needle\")"))
-          by-source-name (:content (support/eval! env "(index \"add!\")"))
-          by-source-doc (:content (support/eval! env "(index \"License helpers\")"))
-          missing (:content (support/eval! env "(index \"absent\")"))]
-      (t/is (str/includes? by-name "report defn ([x]) (cwd) — Render report."))
-      (t/is (str/includes? by-source "needle"))
-      (t/is (str/includes? by-source-name "license/add! (source) — Add a header."))
-      (t/is (str/includes? by-source-doc
-                           "- :license: License helpers — 1 verb; (help :license)"))
-      (t/is (= "No eval definitions or sources match \"absent\"." missing)))))
-
 (t/deftest test-help-omits-the-definition-file
   (let [env (support/eval-ctx)]
     (support/eval! env "(def plain 1)")
-    (let [help (:content (support/eval! env "(eval/help :library)"))]
-      (t/is (str/includes? help "plain def (cwd) — (no docstring)"))
+    (let [help (eval-text env "(help 'plain)")]
+      (t/is (str/includes? help "plain def (cwd)"))
+      (t/is (str/includes? help "doc: (no docstring)"))
       (t/is (not (str/includes? help "plain.clj"))))))
-
-(t/deftest test-help-index-topics-and-one-definition
-  (let [env (support/eval-ctx)]
-    (support/eval! env "(defn documented \"Doc.\" [x] x)")
-    (let [index (:content (support/eval! env "(eval/help)"))
-          library (:content (support/eval! env "(eval/help :library)"))
-          core (:content (support/eval! env "(eval/help :core)"))
-          persistence (:content (support/eval! env "(eval/help :persistence)"))
-          one (:content (support/eval! env "(eval/help 'user/documented)"))]
-      (t/is (str/includes? index "Eval help:"))
-      (t/is (str/includes? index "Library: 1 saved (1 loaded), 0 session-only"))
-      (t/is (str/includes? library "documented defn ([x]) (cwd) — Doc."))
-      (t/is (str/includes? library "Scope: cwd"))
-      (t/is (not (str/includes? index "Scope: cwd")) "the index leaves roots to :library")
-      (t/is (str/includes? core "Core:"))
-      (t/is (str/includes? core "Ownership: define in user"))
-      (t/is (str/includes? core "ext.* is live-only"))
-      (t/is (str/includes? persistence "Persistence:"))
-      (t/is (str/includes? persistence
-                           "A redefinition of a saved definition with a docstring is written automatically"))
-      (t/is (str/includes? (:content (support/eval! env "(eval/help :core)"))
-                           "forget"))
-      (t/is (str/includes? one "documented defn ([x]) (cwd)"))
-      (t/is (str/includes? one "doc: Doc."))
-      (t/is (str/includes? one "inspect: (describe 'documented :source)"))
-      (t/is (str/includes? one "(describe 'documented :file)"))
-      (t/is (not (str/includes? one "(defn documented"))
-            "help points at :source instead of dumping it")
-      (t/is (str/includes? (:content (support/eval! env "(eval/help 'core/read)"))
-                           "read verb ([path] [path {:keys [offset start limit end tail footer as]}]) (built-in)"))
-      (t/is (str/includes? (:content (support/eval! env "(eval/describe 'core/read :doc)"))
-                           "Read PATH as text"))
-      (t/is (str/includes? (:content (support/eval! env "(eval/describe 'core/read :doc)"))
-                           ":tail"))
-      (t/is (str/includes? (:content (support/eval! env "(eval/help 'core/edit)"))
-                           "[path edits]"))
-      (t/is (str/includes? (:content (support/eval! env "(eval/describe 'core/bash :doc)"))
-                           ":max-lines"))
-      (t/is (str/includes? (:content (support/eval! env "(eval/help 'read)"))
-                           "read verb ([path] [path {:keys [offset start limit end tail footer as]}]) (built-in)"))
-      (t/is (str/includes? (:content (support/eval! env "(eval/describe 'emit :doc)"))
-                           "Add each VALUE to the call's output"))
-      (t/is (str/includes? core "also referred unqualified"))
-      (t/is (str/includes? core "fetch"))
-      (t/is (str/includes? index "  read ([path] [path {:keys [offset start limit end tail footer as]}]) - "))
-      (t/is (<= (count index) 4600) "the index stays one bounded discovery call")
-      (t/is (str/includes? index "Topics:\n  :core — sandbox verbs"))
-      (t/is (str/includes? index "  :surface — host, aliases"))
-      (t/is (not (str/includes? index "core/sh")))
-      (t/is (str/includes? index "bash ([command] [command {:keys [timeout cwd max-lines max-bytes as]}]) - "))
-      (t/is (not (str/includes? index "tools/")))
-      (t/is (not (str/includes? index "Active tools")))
-      (t/is (str/includes? index "  library ([]) - "))
-      (t/is (str/includes? index "  index ([text]) - Search"))
-      (t/is (str/includes? (:content (support/eval! env "(eval/help 'library)"))
-                           "library verb ([]) (built-in)"))
-      (t/is (str/includes? (:content (support/eval! env "(eval/help 'clj/edit-form)"))
-                           "clj/edit-form verb ([{:keys [file_path form_identifier form_type operation content]}]) (built-in)"))
-      (t/is (str/includes? (:content (support/eval! env "(eval/describe 'clj/edit-form :doc)"))
-                           "structured whole-form edit"))
-      (t/is (str/includes? (:content (support/eval! env "(eval/help 'clj/nrepl-eval)"))
-                           "clj/nrepl-eval verb ([{:keys [code port host ns timeout]}]) (built-in)"))
-      (t/is (str/includes? (:content (support/eval! env "(eval/describe 'clj/nrepl-eval :doc)"))
-                           "running nREPL server")))))
-
-(t/deftest test-surface-help-names-the-copied-babashka-namespaces
-  (let [env (support/eval-ctx)
-        text (:content (support/eval! env "(help :surface)"))
-        base (script/base-namespaces)
-        babashka-names (->> (keys base)
-                            (map str)
-                            (filter #(str/starts-with? % "babashka."))
-                            (remove (fn [n]
-                                      (some #{"impl" "internal" "nrepl"}
-                                            (str/split n #"\."))))
-                            sort)]
-    (t/is (str/includes? text (str "Surface (host: " (script/host-label) ")")))
-    (t/is (str/includes? text "Aliases: fs -> babashka.fs"))
-    (t/is (str/includes? text "json -> clojure.data.json"))
-    (t/is (str/includes? text "p -> babashka.process"))
-    (t/is (not (str/includes? text "kmet.host")))
-    (t/is (not (str/includes? text "kmet.net")))
-    (t/is (str/includes? text "clojure.core: SCI's own core"))
-    (doseq [n babashka-names]
-      (t/is (str/includes? text n) n))
-    (t/is (str/includes? text (case (script/class-surface)
-                                :subset "Classes: an explicit subset"
-                                :full "Classes: the host's full class table")))))
-
-(t/deftest test-bare-help-and-describe-aliases
-  (let [env (support/eval-ctx)]
-    (t/is (= (:content (support/eval! env "(help)"))
-             (:content (support/eval! env "(eval/help)"))))
-    (t/is (= (:content (support/eval! env "(help :results)"))
-             (:content (support/eval! env "(eval/help :results)"))))
-    (support/eval! env "(defn aliased \"Aliased doc.\" [x] x)")
-    (t/is (= "Aliased doc." (:content (support/eval! env "(describe 'aliased :doc)"))))
-    (support/eval! env "(ns demo)")
-    (t/is (str/includes? (:content (support/eval! env "(help)")) "Built-in verbs:"))
-    (t/is (= ":defn" (:content (support/eval! env "(describe 'user/aliased :kind)"))))))
-
-(t/deftest test-an-unwritten-definition-is-described
-  (let [env (support/eval-ctx)
-        path (support/library-file env :cwd "user" "lost.clj")
-        failed (with-redefs [eval-files/write-definition!
-                             (fn [& _] (throw (ex-info "disk full" {:type :test})))]
-                 (support/eval! env "(defn lost \"Lost doc.\" [x] x)"))]
-    (t/is (:is-error failed))
-    (t/is (= "true"
-             (:content (support/eval! env
-                                      "(core/emit (nil? (eval/describe 'user/lost :file)))"))))
-    (t/is (= "Lost doc."
-             (:content (support/eval! env "(eval/describe 'user/lost :doc)"))))
-    (t/is (str/includes?
-           (:content (support/eval! env "(eval/describe 'user/lost :source)"))
-           "Lost doc."))
-    (support/eval! env "(defn lost \"Kept.\" [x] x)")
-    (let [[entry] (support/eval-library env)]
-      (t/is (= "Kept." (:doc entry)))
-      (t/is (= path (:file entry))
-            "a successful write clears the unwritten record"))
-    (support/eval! env nil :drop ["user/lost"])
-    (t/is (:is-error (support/eval! env "(eval/describe 'user/lost)"))
-          "a drop clears the unwritten record")))
-
-(t/deftest test-a-failed-redefinition-describes-the-live-record
-  (let [env (support/eval-ctx)
-        path (support/library-file env :cwd "user" "stable.clj")
-        _ (support/eval! env "(defn stable \"Old.\" [] 1)")]
-    (with-redefs [eval-files/write-definition!
-                  (fn [& _] (throw (ex-info "disk full" {:type :test})))]
-      (support/eval! env "(defn stable \"New.\" [] 2)"))
-    (t/is (= "New."
-             (:content (support/eval! env "(eval/describe 'stable :doc)"))))
-    (t/is (= "true"
-             (:content (support/eval! env
-                                      "(core/emit (nil? (eval/describe 'stable :file)))"))))
-    (support/eval! env "(defn stable \"Kept.\" [] 3)")
-    (t/is (= path
-             (:content (support/eval! env "(eval/describe 'stable :file)"))))
-    (t/is (= "Kept."
-             (:content (support/eval! env "(eval/describe 'stable :doc)"))))))
-
-(t/deftest test-an-errored-call-s-record-is-described-until-dropped
-  (let [env (support/eval-ctx)
-        result (support/eval! env
-                              "(defn boom \"Boom doc.\" [] 1) (throw (ex-info \"boom\" {}))")]
-    (t/is (:is-error result))
-    (t/is (= "true"
-             (:content (support/eval! env
-                                      "(core/emit (nil? (eval/describe 'user/boom :file)))"))))
-    (t/is (= "Boom doc."
-             (:content (support/eval! env "(eval/describe 'user/boom :doc)"))))
-    (support/eval! env nil :drop ["user/boom"])
-    (t/is (:is-error (support/eval! env "(eval/describe 'user/boom)")))))
-
-(defn- register! [env id sources-fn]
-  (tools/register-eval-source! (:tools env) id sources-fn
-                               {:owner [:test :eval-interface id]}))
 
 (t/deftest test-source-verbs-carry-their-interface
   (let [env (support/eval-ctx)]
@@ -443,50 +246,44 @@
                                                   (fn [_ _ form] (list 'do form form))
                                                   {:doc "Twice."
                                                    :arglists '([form])})}}}))
-    (let [described (describe-map env "(eval/describe 'ext.license/add!)")]
+    (let [described (support/describe-entry env "ext.license/add!")]
       (t/is (= "ext.license/add!" (:name described)))
       (t/is (= :verb (:kind described)))
       (t/is (= '([path]) (:arglists described)))
       (t/is (= "(fn [path] ...)" (:source described)))
-      (t/is (not (contains? described :doc)))
-      (t/is (not (contains? described :file)) "a nil file is omitted")
-      (t/is (not (contains? described :scope)) "a nil scope is omitted")
-      (t/is (= "Add a header."
-               (:content (support/eval! env
-                                        "(eval/describe 'ext.license/add! :doc)")))))
-    (let [described (describe-map env "(eval/describe 'ext.license/doc-only)")]
-      (t/is (= "Doc only." (:doc described))
-            "doc is kept when there is no source to carry it")
-      (t/is (not (contains? described :source))))
+      (t/is (= "Add a header." (:doc described)))
+      (t/is (nil? (:file described)) "a source verb has no file")
+      (t/is (nil? (:scope described)) "a source verb has no scope"))
     (t/is (= "[\"Add a header.\" ([path])]"
-             (:content (support/eval! env
-                                      "(core/emit [(-> (meta #'ext.license/add!) :doc) (-> (meta #'ext.license/add!) :arglists)])"))))
-    (t/is (= ":macro"
-             (:content (support/eval! env "(core/emit (eval/describe 'ext.license/twice :kind))"))))
-    (t/is (= "true"
-             (:content (support/eval! env
-                                      "(core/emit (nil? (eval/describe 'ext.license/bare :source)))"))))
-    (let [help (:content (support/eval! env "(eval/help)"))]
-      (t/is (str/includes? help
-                           "- :license: License helpers — 4 verbs; (help :license)"))
+             (eval-text env "(core/emit [(-> (meta #'ext.license/add!) :doc) (-> (meta #'ext.license/add!) :arglists)])")))
+    (t/is (= :macro (support/describe-entry env "ext.license/twice" :kind)))
+    (let [help (eval-text env "(eval/help)")]
+      (t/is (str/includes? help "- :license (4 verbs) — (help :license)"))
       (t/is (not (str/includes? help "license/add!"))
-            "the index leaves source verbs to the source topic"))
-    (let [help (:content (support/eval! env "(eval/help :license)"))]
+            "the index leaves source verbs to the source catalog"))
+    (let [help (eval-text env "(eval/help :license)")]
       (t/is (str/includes? help "Eval source license:"))
       (t/is (str/includes? help "License helpers"))
-      (t/is (str/includes? help "license/add! ([path]) — Add a header."))
-      (t/is (= help (:content (support/eval! env "(eval/help \"license\")")))
-            "a string names a source topic"))
-    (let [help (:content (support/eval! env "(eval/help 'license/add!)"))]
+      (t/is (str/includes? help "license/add! ([path]) — Add a header.")))
+    (let [help (eval-text env "(eval/help 'license/add!)")]
       (t/is (str/includes? help "license/add! verb ([path]) (source)"))
       (t/is (str/includes? help "doc: Add a header."))
-      (t/is (str/includes? help "inspect: (describe 'license/add! :source)"))
+      (t/is (str/includes? help "inspect: (help 'license/add! :source)"))
       (t/is (not (str/includes? help "(fn [path] ...)"))
             "help points at :source instead of dumping it"))
-    (let [sources (:content (support/eval! env "(eval/sources)"))]
-      (t/is (str/includes? sources ":license"))
-      (t/is (str/includes? sources "license/add!"))
-      (t/is (str/includes? sources "(no docstring)")))))
+    (let [sources (support/sources env)]
+      (t/is (= :license (:id (first sources))))
+      (t/is (some #(= "ext.license/add!" (:name %)) (:verbs (first sources)))))))
+
+(t/deftest test-a-namespaced-source-keyword-expands
+  (let [env (support/eval-ctx)]
+    (register! env :foo/bar
+               (fn [_] {:doc "Foo helpers"
+                        :ns {'ext.foo.bar {'ping (fn [] :pong)}}}))
+    (t/is (str/includes? (eval-text env "(help :foo.bar)")
+                         "Eval source foo.bar:"))
+    (t/is (= (eval-text env "(help :foo.bar)")
+             (eval-text env "(help :foo/bar)")))))
 
 (t/deftest test-an-undocumented-definition-stays-live-only
   (let [env (support/eval-ctx)
@@ -499,12 +296,11 @@
     (t/is (not (fs/exists? path)))
     (t/is (= "1" (:content (support/eval! env "(undocumented)")))
           "the definition stays live in the session")
-    (let [help (:content (support/eval! env "(eval/help :library)"))]
-      (t/is (str/includes? help "Session-only definitions (live, not saved): 1"))
-      (t/is (str/includes? help "undocumented defn ([]) (cwd) — (no docstring)")))
-    (t/is (= "true"
-             (:content (support/eval! env
-                                      "(core/emit (nil? (eval/describe 'undocumented :file)))"))))
+    (let [help (eval-text env "(help 'undocumented)")]
+      (t/is (str/includes? help "undocumented defn ([]) (cwd)"))
+      (t/is (str/includes? help "doc: (no docstring)")))
+    (t/is (= "undocumented has no file: its live definition is not written."
+             (eval-text env "(help 'undocumented :file)")))
     (let [documented (support/eval! env "(defn documented \"Doc.\" [] 1)")]
       (t/is (not (str/includes? (:content documented) "live only")))
       (t/is (fs/exists? (support/library-file env :cwd "user" "documented.clj"))))))
@@ -523,10 +319,8 @@
     (t/is (str/includes? (slurp path) ":old"))
     (t/is (str/includes? (slurp path) "Old."))
     (t/is (not (str/includes? (slurp path) ":new")))
-    (t/is (= "true"
-             (:content (support/eval! env
-                                      "(core/emit (nil? (eval/describe 'kept :doc)))")))
-          "describe shows the live undocumented record")
+    (t/is (nil? (support/describe-entry env "user/kept" :doc))
+          "the live undocumented record has no docstring")
     (t/is (= "Old."
              (:doc (first (filter #(= "user/kept" (:name %))
                                   (support/eval-library env)))))
@@ -573,13 +367,100 @@
     (t/is (str/includes? (:content result) "live-only"))
     (t/is (not (fs/exists? path)))))
 
+(t/deftest test-describe-reports-load-interface-and-help
+  (let [env (support/eval-ctx)]
+    (support/eval! env "(defn documented \"Doc line.\nMore.\" [x] x)")
+    (support/eval! env "(defn undocumented [x] x)")
+    (let [described (support/describe-entry env "user/documented")
+          help (eval-text env "(help 'documented)")]
+      (t/is (= "Doc line.\nMore." (:doc described)))
+      (t/is (= '([x]) (:arglists described)))
+      (t/is (str/includes? help "doc:\n    Doc line.\n    More.")
+            "help shows the whole docstring"))
+    (t/is (nil? (support/describe-entry env "user/undocumented" :doc)))))
+
+(t/deftest test-describe-never-reads-a-changed-file
+  (let [env (support/eval-ctx)
+        path (support/library-file env :cwd "user" "f.clj")
+        _ (support/eval! env "(defn f \"Original.\" [] 1)")]
+    (spit path "(ns user)\n(defn f \"Changed on disk.\" [] 2)\n")
+    (t/is (= "Original." (support/describe-entry env "user/f" :doc)))
+    (t/is (not (str/includes? (support/describe-entry env "user/f" :source)
+                              "Changed on disk.")))))
+
+(t/deftest test-describe-follows-a-redefinition
+  (let [env (support/eval-ctx)]
+    (support/eval! env "(defn r \"First.\" [] 1)")
+    (support/eval! env "(defn r \"Second.\" [] 2)")
+    (t/is (= "Second." (support/describe-entry env "user/r" :doc)))
+    (t/is (str/includes? (support/describe-entry env "user/r" :source)
+                         "Second."))))
+
+(t/deftest test-describe-defmethod-and-declare
+  (let [env (support/eval-ctx)]
+    (support/eval! env "(defmulti area :shape) (defmethod area :rect [m] :rect)")
+    (t/is (= '([m]) (support/describe-entry env "user/area :rect" :arglists)))
+    (t/is (= "(defmethod area :rect [m] :rect)"
+             (support/describe-entry env "user/area :rect" :source)))
+    (support/eval! env "(declare early late)")
+    (t/is (= :declare (support/describe-entry env "user/early" :kind)))
+    (t/is (= "(declare early late)"
+             (support/describe-entry env "user/late" :source)))))
+
+(t/deftest test-a-failed-redefinition-describes-the-live-record
+  (let [env (support/eval-ctx)
+        path (support/library-file env :cwd "user" "stable.clj")
+        _ (support/eval! env "(defn stable \"Old.\" [] 1)")]
+    (with-redefs [eval-files/write-definition!
+                  (fn [& _] (throw (ex-info "disk full" {:type :test})))]
+      (support/eval! env "(defn stable \"New.\" [] 2)"))
+    (t/is (= "New." (support/describe-entry env "user/stable" :doc)))
+    (t/is (nil? (support/describe-entry env "user/stable" :file)))
+    (support/eval! env "(defn stable \"Kept.\" [] 3)")
+    (t/is (= path (support/describe-entry env "user/stable" :file)))
+    (t/is (= "Kept." (support/describe-entry env "user/stable" :doc)))))
+
+(t/deftest test-an-errored-call-s-record-is-described-until-dropped
+  (let [env (support/eval-ctx)
+        result (support/eval! env
+                              "(defn boom \"Boom doc.\" [] 1) (throw (ex-info \"boom\" {}))")]
+    (t/is (:is-error result))
+    (t/is (nil? (support/describe-entry env "user/boom" :file)))
+    (t/is (= "Boom doc." (support/describe-entry env "user/boom" :doc)))
+    (support/eval! env nil :drop ["user/boom"])
+    (t/is (str/includes? (eval-text env "(help 'user/boom)")
+                         "No help for user/boom."))))
+
+(t/deftest test-removed-model-verbs-break-saved-definitions
+  (let [env (support/eval-ctx)
+        path (support/library-file env :cwd "user" "legacy.clj")]
+    (fs/create-dirs (fs/parent path))
+    (spit path "(ns user)\n(defn legacy \"Legacy.\" [] (library))\n")
+    (let [result (support/eval! env "(+ 1 2)")]
+      (t/is (str/includes? (:content result) "[eval: load failed"))
+      (t/is (str/includes? (:content result)
+                           "Unable to resolve symbol: library"))
+      (t/is (str/includes? (pr-str (get-in result [:details :failures]))
+                           "legacy.clj")))))
+
 (t/deftest test-builtin-help-is-generated-from-factory-metadata
   (let [env (support/eval-ctx)]
-    (t/is (str/includes? (:content (support/eval! env "(eval/help 'eval/library)"))
-                         "library verb ([]) (built-in)"))
-    (t/is (str/includes? (:content (support/eval! env "(eval/help 'eval/library)"))
-                         "List every loaded library definition"))
-    (t/is (str/includes? (:content (support/eval! env "(eval/help 'eval/result)"))
+    (t/is (str/includes? (eval-text env "(eval/help 'eval/help)")
+                         "help verb ([] [what] [what key]) (built-in)"))
+    (t/is (str/includes? (eval-text env "(eval/help 'eval/result)")
                          "result verb ([] [id] [id {:keys [offset limit]}]"))
-    (t/is (str/includes? (:content (support/eval! env "(eval/help 'clj/nrepl-eval)"))
-                         "nrepl-eval verb ([{:keys [code port host ns timeout]}])"))))
+    (t/is (str/includes? (eval-text env "(eval/help 'clj/nrepl-eval)")
+                         "nrepl-eval verb ([{:keys [code port host ns timeout]}]) (built-in)"))
+    (t/is (not (str/includes? (eval-text env "(help)") "  library ([])")))))
+
+(t/deftest test-bare-help-alias-and-shadowing
+  (let [env (support/eval-ctx)]
+    (t/is (= (eval-text env "(help)") (eval-text env "(eval/help)")))
+    (t/is (= (eval-text env "(help :surface)")
+             (eval-text env "(eval/help :surface)")))
+    (t/is (= "false" (eval-text env "(some? (resolve 'describe))")))
+    (support/eval! env "(defn aliased \"Aliased doc.\" [x] x)")
+    (t/is (str/includes? (eval-text env "(help 'aliased)") "Aliased doc."))
+    (support/eval! env "(ns demo)")
+    (t/is (str/includes? (eval-text env "(help)") "Built-in verbs:"))
+    (t/is (str/includes? (eval-text env "(eval/help 'user/aliased)") "defn ([x])"))))

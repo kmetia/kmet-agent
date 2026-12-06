@@ -446,5 +446,6 @@ One selector per call: query (keywords/regex, 5/page), range [from, to] (20/page
 
 Babashka/Clojure SCI sandbox in cwd (`(cwd)`; bash :cwd overrides); forms run in order.
 File/shell: (read "p" {:offset N :limit N}); (write "p" text); (edit "p" old new|pairs); (bash "cmd" {:timeout N :as :map}); (glob "p"); (grep "p"); (fetch "url" {:as :json}). (help) lists the rest.
+Saved: a documented definition writes automatically; (save 'name "doc") keeps a live-only one; a documented redefinition updates its file.
 Return values; (emit v) adds output.
 

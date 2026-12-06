@@ -519,23 +519,19 @@ Be precise and concise in your responses."}}]
                        :cwd (or (session/session-cwd sess) (tool-util/cwd))}))
           entries (:entries manifest)
           live (:session-only manifest)
-          sources (:sources manifest)
-          topics (:help-topics manifest)]
-      ;; Help topics are always worth the one manifest. A library with no
-      ;; topics is announced only when something was listed before, so a
-      ;; bare session stays silent.
+          sources (:sources manifest)]
+      ;; A library with no entries is announced only when something was listed
+      ;; before, so a bare session stays silent.
       (when-let [text (when manifest (session/eval-library-listing manifest))]
         (when (and (not= text previous)
-                   (or (seq entries) (seq live) (seq sources)
-                       (seq topics) previous))
+                   (or (seq entries) (seq live) (seq sources) previous))
           (append-listing! agent session/eval-library-custom-type text
                            {:loaded? (:loaded? manifest)
                             :count (count entries)
                             :failed (count (filter #(= :failed (:load-status %))
                                                    entries))
                             :session-only (count live)
-                            :sources (count sources)
-                            :topics (count topics)}))))))
+                            :sources (count sources)}))))))
 
 (defn sync-prompt-listings!
   "Append both prompt manifests — the deferred tool sources and the eval

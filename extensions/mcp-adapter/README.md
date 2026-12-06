@@ -258,7 +258,7 @@ same direct set is projected into the eval source as
   print a copyable `(mcp/call "assigned_name" {...})` example per tool.
   Only tools enabled as
   direct tools also appear as `mcp/<assigned-name>` verbs in
-  `(sources)`; the rest stay discoverable through `search` and
+  `(help :mcp)`; the rest stay discoverable through `search` and
   `describe` and callable through `call`. Direct-tool names are the
   assigned, sanitized names (`server_toolname`, `-` → `_`). Every call
   carries the eval call's cancel signal, and the model-facing `mcp` and

@@ -67,7 +67,7 @@
   (tool/make-tool
    :name "eval"
    :label "Eval"
-   :description "Babashka/Clojure SCI sandbox in cwd (`(cwd)`; bash :cwd overrides); forms run in order.\nFile/shell: (read \"p\" {:offset N :limit N}); (write \"p\" text); (edit \"p\" old new|pairs); (bash \"cmd\" {:timeout N :as :map}); (glob \"p\"); (grep \"p\"); (fetch \"url\" {:as :json}). (help) lists the rest.\nReturn values; (emit v) adds output."
+   :description "Babashka/Clojure SCI sandbox in cwd (`(cwd)`; bash :cwd overrides); forms run in order.\nFile/shell: (read \"p\" {:offset N :limit N}); (write \"p\" text); (edit \"p\" old new|pairs); (bash \"cmd\" {:timeout N :as :map}); (glob \"p\"); (grep \"p\"); (fetch \"url\" {:as :json}). (help) lists the rest.\nSaved: a documented definition writes automatically; (save 'name \"doc\") keeps a live-only one; a documented redefinition updates its file.\nReturn values; (emit v) adds output."
    :prompt-snippet "Runs in cwd; one phase per call."
    :prompt-guidelines
    ["One eval call = one phase: batch independent reads and the dependent edit→test→verify as forms in a single code block and return a map of results. Do not make one call per file, command, or test suite."

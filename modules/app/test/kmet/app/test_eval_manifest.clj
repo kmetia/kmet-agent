@@ -100,9 +100,10 @@
     (t/is (str/includes? empty-text "Library: empty.")))
   (let [live-text (session/eval-library-listing
                    {:loaded? true :entries []
-                    :session-only [{:name "user/live" :scope :cwd :active true}]})]
+                    :session-only [{:name "user/live" :scope :cwd :active true
+                                    :arglists '([])}]})]
     (t/is (str/includes? live-text "0 saved (0 loaded), 1 session-only"))
-    (t/is (str/includes? live-text "(help :library)")))
+    (t/is (str/includes? live-text "- live ([]) (cwd) — (no docstring)")))
   (let [entries (mapv (fn [i]
                         {:name (str "user/definition-" i)
                          :scope :cwd
@@ -112,7 +113,7 @@
                       (range 400))
         text (session/eval-library-listing {:loaded? true :entries entries})]
     (t/is (<= (count text) 4096))
-    (t/is (str/includes? text "more; (library)"))
+    (t/is (str/includes? text "more; (help \"query\")"))
     (t/is (not (str/includes? text "user/definition-399"))))
   (let [text (session/eval-library-listing
               {:loaded? true
@@ -121,7 +122,7 @@
                           :description "MCP tools: search and call."}]})]
     (t/is (str/includes? text "Library: empty."))
     (t/is (str/includes? text "Sources: 1 mounted"))
-    (t/is (str/includes? text "- mcp: MCP tools: search and call.")))
+    (t/is (str/includes? text "- :mcp — (help :mcp)")))
   (let [sources (mapv (fn [i]
                         {:id (keyword (str "source-" i))
                          :description (apply str (repeat 200 "z"))})
@@ -131,26 +132,37 @@
     (t/is (<= (count text) 4096))
     (t/is (str/includes? text "Sources: 20 mounted"))))
 
-(t/deftest the-listing-carries-help-topics
+(t/deftest failed-definitions-render-first-and-survive-truncation
+  (let [failed {:name "user/failed" :scope :cwd :active true
+                :load-status :failed :load-error "boom"
+                :arglists '([]) :doc "Failed."}
+        loaded (mapv (fn [i]
+                       {:name (str "user/loaded-" i)
+                        :scope :cwd :active true :arglists '([x])
+                        :doc (apply str (repeat 250 "z"))})
+                     (range 400))
+        text (session/eval-library-listing
+              {:loaded? true :entries (into [failed] loaded)})]
+    (t/is (< (str/index-of text "- failed ([]) (cwd, failed)")
+             (str/index-of text "- loaded-0 ([x])"))
+          "the failed definition renders first")
+    (t/is (str/includes? text "- failed ([]) (cwd, failed)"))
+    (t/is (str/includes? text "more; (help \"query\")"))
+    (t/is (<= (count text) 4096))))
+
+(t/deftest the-listing-has-no-help-topics
   (let [text (session/eval-library-listing
               {:loaded? true
                :entries []
                :help-topics [{:key :core :summary "sandbox verbs"}]})]
     (t/is (str/includes? text "Library: empty."))
-    (t/is (str/includes? text "Help topics:\n- :core — sandbox verbs"))))
+    (t/is (not (str/includes? text "Help topics:")))))
 
-(t/deftest an-empty-library-still-announces-help-topics
+(t/deftest an-empty-library-is-silent
   (let [env (support/eval-ctx)
         agent (agent-for env)
         message (state/sync-eval-library-listing! agent)]
-    (t/is (some? message))
-    (t/is (str/includes? (text-of (:content message)) "Help topics:"))
-    (t/is (str/includes? (text-of (:content message))
-                         "- :library — saved and session-only definitions"))
-    (t/is (= 5 (get-in message [:details :topics])))
-    (t/is (str/includes? (text-of (:content message))
-                         "- :surface — host, aliases"))
-    (t/is (nil? (state/sync-eval-library-listing! agent)))))
+    (t/is (nil? message))))
 
 (t/deftest a-live-only-definition-is-counted
   (let [env (support/eval-ctx)
@@ -262,7 +274,7 @@
       (t/is (= 12 (count (get-in result [:details :loaded]))))
       (t/is (= 13 (get-in result [:details :loaded-count])))
       (t/is (str/includes? (:content result)
-                           "1 more; (library) for all")))))
+                           "1 more; (help \"query\") for all")))))
 
 (t/deftest the-saved-manifest-cache-tracks-the-files
   (let [env (support/eval-ctx)
@@ -285,9 +297,8 @@
     (fs/create-dirs (support/cwd-root env))
     (with-redefs [fs/glob (fn [& _]
                             (throw (ex-info "unreadable" {:type :test})))]
-      (let [message (state/sync-eval-library-listing! (agent-for env))]
-        (t/is (some? message) "help topics are announced without a library")
-        (t/is (str/includes? (text-of (:content message)) "Help topics:"))))))
+      (t/is (nil? (state/sync-eval-library-listing! (agent-for env)))
+            "an unreadable library is silent, not fatal"))))
 
 (t/deftest an-errored-first-eval-still-reports-the-loaded-set
   (let [env (support/eval-ctx)]
@@ -302,12 +313,12 @@
   (let [env (support/eval-ctx)
         built (agent-for env)]
     (support/eval! env "(+ 1 2)")
-    (t/is (some? (state/sync-eval-library-listing! built))
-          "the help topics are announced once")
+    (t/is (nil? (state/sync-eval-library-listing! built))
+          "an empty library is silent")
     (write-definition! env :cwd "user/later" "(defn later [] 1)")
     (t/is (nil? (state/sync-eval-library-listing! built))
           "the loaded environment does not pick up another session's file")
-    (t/is (= 1 (count (listings (:session env)))))
+    (t/is (empty? (listings (:session env))))
     (let [other (session/create-session (test-tmp/temp-dir! "eval-manifest-")
                                         {:cwd (:cwd env)})
           other-agent (loop-support/make-agent-state
@@ -333,7 +344,7 @@
 (t/deftest the-manifest-never-builds-an-environment-or-invokes-a-source
   (let [env (support/eval-ctx)
         calls (atom 0)
-        _ (tools/register-eval-source! (:tools env) ::counted
+        _ (tools/register-eval-source! (:tools env) :counted
                                        (fn [_]
                                          (swap! calls inc)
                                          {})
@@ -345,7 +356,7 @@
       (let [agent (agent-for env)
             message (without-building #(state/sync-eval-library-listing! agent))]
         (t/is (some? message) "the mounted source is announced")
-        (t/is (str/includes? (:content message) "- counted: Counted source."))
+        (t/is (str/includes? (:content message) "- :counted — (help :counted)"))
         (t/is (zero? @calls) "the registration description needs no source call"))
       (let [other (session/create-session (test-tmp/temp-dir! "eval-manifest-")
                                           {:cwd (:cwd env)})
@@ -357,22 +368,23 @@
         (let [message (without-building #(state/sync-eval-library-listing! other-agent))]
           (t/is (some? message) "the saved view reads the disk index")
           (t/is (str/includes? (text-of (:content message)) "- saved ([])"))
-          (t/is (str/includes? (:content message) "- counted: Counted source.")))
+          (t/is (str/includes? (:content message) "- :counted — (help :counted)")))
         (t/is (zero? @calls)
               "the saved view never invokes a source"))
       (finally
-        (tools/unregister-eval-source! (:tools env) ::counted)))))
+        (tools/unregister-eval-source! (:tools env) :counted)))))
 
 (t/deftest a-source-removal-is-announced
   (let [env (support/eval-ctx)
         agent (agent-for env)]
-    (tools/register-eval-source! (:tools env) ::counted
+    (tools/register-eval-source! (:tools env) :counted
                                  (fn [_] {})
                                  {:description "Counted source."})
     (let [listed (state/sync-eval-library-listing! agent)]
-      (t/is (str/includes? (:content listed) "Sources: 1 mounted")))
-    (tools/unregister-eval-source! (:tools env) ::counted)
+      (t/is (str/includes? (:content listed) "Sources: 1 mounted"))
+      (t/is (str/includes? (:content listed) "- :counted — (help :counted)")))
+    (tools/unregister-eval-source! (:tools env) :counted)
     (let [corrected (state/sync-eval-library-listing! agent)]
       (t/is (some? corrected))
       (t/is (str/includes? (:content corrected) "Library: empty."))
-      (t/is (not (str/includes? (:content corrected) "Counted source"))))))
+      (t/is (not (str/includes? (:content corrected) ":counted"))))))

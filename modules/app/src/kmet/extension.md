@@ -423,11 +423,10 @@ source with that call's signal.
 ```
 
 The optional third argument is registration metadata:
-`{:description "License helpers: license/add!."}` — one line the eval
-manifest lists without invoking the source. Without it the manifest names the
-source id alone. Keep it a summary, not a catalog; `(sources)` lists the
-verbs, `(help)` keeps one summary line, and `(help :license)` lists
-them. Eval calls run in `user`; the source is called as `<id>/verb`
+`{:description "License helpers: license/add!."}`. The eval manifest never
+invokes the source; it names each mounted source id with its `(help :id)`
+entry point. Keep `:description` a summary, not a catalog; `(help :license)`
+lists the source's verbs and `(help)` keeps one line per source. Eval calls run in `user`; the source is called as `<id>/verb`
 (`license/add!`) while the values keep the internal `ext.<id>` home. The
 alias points at `ext.<id>`, so put verbs meant as `<id>/verb` there; a verb in
 a subnamespace keeps its dotted path (`license.internal/verb`). The source id
@@ -439,8 +438,8 @@ source, labelled with the eval call surface (`verb/license/add!` under the
 extension's `ext/<name>` group); the persisted `:resources :verbs` entry uses
 the canonical source key `ext.license/add!`. A disabled verb stays bound
 as an error stub (so aliases still require and stored definitions still
-compile), is omitted from `(help)`, `(index)` and `(sources)`, is reported as
-disabled by `(describe)`, and fails with
+compile), is omitted from `(help)` and its source catalog, is reported as
+disabled by `(help 'name)`, and fails with
 `verb <name> is disabled; enable it in /config`. Only verbs are
 selectable: `/eval` commands from `:commands` are not, and a source's values
 do not become `/config` rows for the user library.
@@ -457,15 +456,12 @@ do not become `/config` rows for the user library.
   are host macro fns (they receive SCI's form and environment before their
   arguments). A value may carry `:doc`, `:arglists` and `:source` metadata (the
   keys a var uses, plus the implementation text, since a source verb has no
-  library file). `normalize-source` keeps them; `(sources)` lists each
-  verb with its doc and arglists, `(help)` keeps one summary line per
-  source, and `(help :license)` lists them all;
-  `(describe 'license/add!)` returns its `:kind`, `:arglists`, `:source`
-  and, when it has no source, `:doc` (a source-bearing entry omits the
-  docstring; nil `:file` and `:scope` are omitted).
-  `(describe 'license/add! :doc)` and
-  `(describe 'license/add! :source)` return one field each. A value
-  without metadata is still valid and lists as `(no docstring)`. `:commands`
+  library file). `normalize-source` keeps them; `(help :license)` lists each
+  verb with its doc and arglists, and `(help 'license/add!)` returns the
+  full contract, including the docstring and an inspect hint for `:source`.
+  `(help 'license/add! :source)` returns the raw source form; `:file` is
+  absent for a source verb. A value without metadata is still valid and
+  lists as `(no docstring)`. `:commands`
   entries add verbs to `/eval`; a command's `:run` receives
   `{:args :session :cwd :service}` and returns nil or a string, which `/eval`
   prints when non-blank.
@@ -488,18 +484,16 @@ do not become `/config` rows for the user library.
   when the extension unloads.
 - There is no system-prompt section for eval sources (it would vary inside the
   cached prefix). The eval manifest is appended whenever its text changes
-  while the eval tool is selected: it lists the built-in help topics one
-  summary line each and each source's registration `:description`, so the
-  model learns the topics and source id without a source call; the manifest
-  never invokes the source. For a fuller manual unprompted, register a skill.
-  Discovery is `(sources)` for the source and verb listing,
-  `(index "text")` for loaded and live definitions and source verbs by
-  name, docstring and source text,
-  `(describe 'name)` for one verb's interface and implementation, `(help)`
-  for the index (one summary line per source, and a mounted source id is also
-  a topic, e.g. `(help :license)` or `(help "license")`), and
-  `(help :library)` for the library. A missed topic or name names the nearest
-  spelling before the index, so a typo still costs one call.
+  while the eval tool is selected: each mounted source gets one short
+  `:source-id — (help :source-id)` line, so the model learns the source id
+  without a source call; the manifest never invokes the source. For a fuller
+  manual unprompted, register a skill. Discovery is `(help)` for the index,
+  `(help "query")` for a ranked search over names, summaries, doc lines and
+  arglists, `(help 'name)` for one full contract, `(help 'name :file|:source)`
+  for one raw field, `(help :source-id)` for one source catalog, and
+  `(help :surface)` for the host surface. A miss names the nearest spelling
+  and one usage line; it never appends the index. Raw source text is never
+  searched or dumped by default.
 
 ### Tool execute contract
 

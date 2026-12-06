@@ -3,7 +3,7 @@
    the session's live-only definitions.
 
    Verbs: `list [pattern]`, `index <text>`, `describe <name>`, `drop <name>…`,
-   `move <name> global|cwd`, `reload`, `sources` and `help [topic|name]`.
+   `move <name> global|cwd`, `reload`, `sources` and `help [name|query]`.
    `list`, `describe`, `sources`, `drop` and `move` work from the disk and
    source layer even when the session has no live environment; their
    output then starts with an `Eval inactive` notice. `help` and `index` need
@@ -263,11 +263,12 @@
     false))
 
 (defn- help-arg
-  "Normalize a help target: `:core`, `\"core\"` and `core` all name the topic."
+  "Normalize a help target: a leading colon makes a keyword (`:mcp`, `:surface`),
+   quotes make a string query, and anything else is a name or query string."
   [arg]
   (let [arg (str/trim arg)]
     (cond
-      (str/starts-with? arg ":") (subs arg 1)
+      (str/starts-with? arg ":") (keyword (subs arg 1))
       (and (str/starts-with? arg "\"") (str/ends-with? arg "\""))
       (subs arg 1 (dec (count arg)))
       :else arg)))

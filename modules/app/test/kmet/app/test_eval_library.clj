@@ -25,7 +25,7 @@
     (t/is (not (:is-error result)) (:content result))
     (t/is (str/includes? (:content result) "[eval: defined user/report (cwd)]"))
     (t/is (fs/exists? path))
-    (t/is (= path (:content (support/eval! env "(eval/describe 'report :file)"))))
+    (t/is (= path (support/describe-entry env "user/report" :file)))
     (t/is (str/includes? (slurp path) ";; kmet eval: written by the eval tool"))
     (t/is (str/includes? (slurp path) "(ns user)"))
     (t/is (str/includes? (slurp path) "(defn report \"Render R.\" [x] (str \"R\" x))"))
@@ -37,8 +37,7 @@
                :doc "Render R." :arglists '([x]) :file path
                :scope :cwd :active true}]
              (get-in result [:details :defined])))
-    (t/is (str/includes? (:content (support/eval! env "(eval/library)"))
-                         "user/report"))))
+    (t/is (some #(= "user/report" (:name %)) (support/eval-library env)))))
 
 (t/deftest test-a-library-definition-can-use-the-built-in-user-verbs (let [env (support/eval-ctx) path (library-file env "user" "uses-read.clj")] (fs/create-dirs (fs/parent path)) (spit path "(ns user)\n(defn uses-read \"Read with the built-in.\" [path] (core/read path))\n") (spit (str (fs/path (:cwd env) "marker.txt")) "MARKER") (let [result (support/eval! env "(uses-read \"marker.txt\")")] (t/is (not (:is-error result)) (:content result)) (t/is (str/includes? (:content result) "MARKER")) (t/is (some (fn [entry] (= "user/uses-read" (:name entry))) (support/eval-library env)) "the library definition loaded"))))
 

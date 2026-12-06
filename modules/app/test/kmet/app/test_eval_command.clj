@@ -402,7 +402,7 @@
       (t/is (str/includes? help "/eval describe <name>"))
       (t/is (str/includes? help "/eval <name>"))
       (t/is (str/includes? help "/eval sources"))
-      (t/is (str/includes? help "/eval help [topic|name]"))
+      (t/is (str/includes? help "/eval help [name|query]"))
       (t/is (not (str/includes? help "/eval search"))))
     (let [[[level content]] (run env "help :core")]
       (t/is (= :warning level))
@@ -414,24 +414,30 @@
       (t/is (= :warning level))
       (t/is (str/includes? content "Unknown verb: nonsense")))))
 
-(t/deftest help-topics-use-the-live-environment
+(t/deftest help-uses-the-live-environment
   (let [env (support/eval-ctx)
         _ (support/eval! env "(defn saved \"Saved.\" [] :ok)")
         env (assoc env :engine (engine-for env))]
     (let [[[level _ content]] (run env "help")]
       (t/is (= :info level))
       (t/is (str/includes? content "### Sandbox help"))
-      (t/is (str/includes? content ":core"))
+      (t/is (str/includes? content "Built-in verbs:"))
+      (t/is (not (str/includes? content "Topics:")))
       (t/is (str/includes? content "save"))
       (t/is (not (str/includes? content "Eval inactive"))))
-    (let [[[_ _ content]] (run env "help :core")]
-      (t/is (str/includes? content "Core: Clojure/SCI")))
-    (let [[[_ _ content]] (run env "help \"surface\"")]
-      (t/is (str/includes? content "Surface (host:")))
-    (let [[[_ _ content]] (run env "help save")]
-      (t/is (str/includes? content "save")))
-    (let [[[_ _ content]] (run env "help library")]
-      (t/is (str/includes? content "Library definitions")))))
+    (let [[[level _ content]] (run env "help :surface")]
+      (t/is (= :info level))
+      (t/is (str/includes? content "Surface (host:"))
+      (t/is (str/includes? content "Ownership: define in user")))
+    (let [[[level _ content]] (run env "help save")]
+      (t/is (= :info level))
+      (t/is (str/includes? content "save verb")))
+    (let [[[level _ content]] (run env "help saved")]
+      (t/is (= :info level))
+      (t/is (str/includes? content "saved defn")))
+    (let [[[level _ content]] (run env "help :core")]
+      (t/is (= :info level))
+      (t/is (str/includes? content "No help for :core.")))))
 
 (t/deftest sources-list-contributed-verbs
   (let [env (eval-env {:service-sources

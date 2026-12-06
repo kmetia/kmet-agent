@@ -19,8 +19,8 @@
 (def reserved-source-keys
   "Built-in keys refused even when a namespace check would allow them. A
    source that contributes one is refused as a whole."
-  #{"eval/library" "eval/forget" "eval/sources" "eval/help" "eval/describe"
-    "eval/move" "core/read" "core/write" "core/edit" "core/bash"
+  #{"eval/forget" "eval/help" "eval/move" "eval/result" "eval/save"
+    "core/read" "core/write" "core/edit" "core/bash"
     "core/fetch" "core/emit" "core/emit-image" "core/cwd" "core/env"
     "core/now" "core/sleep" "core/spawn" "core/session-recall"
     "clj/edit-form" "clj/replace-sexp" "clj/paren-repair"

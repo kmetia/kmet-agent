@@ -84,11 +84,9 @@
                (:file (:cwd by-scope))))
       (t/is (= (support/library-file env :global "user" "f.clj")
                (:file (:global by-scope)))))
-    (t/is (= ":cwd"
-             (:content (support/eval! env "(eval/describe 'f :scope)"))))
-    (let [help (:content (support/eval! env "(eval/help :library)"))]
-      (t/is (str/includes? help "f defn ([]) (cwd)"))
-      (t/is (str/includes? help "f defn ([]) (global, shadowed)")))
+    (t/is (= :cwd (support/describe-entry env "user/f" :scope)))
+    (t/is (str/includes? (:content (support/eval! env "(help 'f)"))
+                         "f defn ([]) (cwd)"))
     (let [restarted (support/restart-service env)]
       (t/is (= ":cwd-two"
                (support/script-content
@@ -238,8 +236,7 @@
       (t/is (= ":global" (support/script-content result)))
       (t/is (= :cwd (get-in result [:details :failures 0 :scope])))
       (t/is (= 1 (count (entries-for env "user/f")))))
-    (t/is (= ":global"
-             (:content (support/eval! env "(eval/describe 'f :scope)"))))))
+    (t/is (= :global (support/describe-entry env "user/f" :scope)))))
 
 (t/deftest a-broken-global-file-leaves-the-cwd-record-active
   (let [env (support/eval-ctx)
@@ -266,9 +263,7 @@
     (let [result (support/eval! env nil :drop ["user/area :rect"])]
       (t/is (not (:is-error result)) (:content result)))
     (t/is (= ":global" (:content (support/eval! env "(area {:shape :rect})"))))
-    (t/is (= ":global"
-             (:content (support/eval! env
-                                      "(eval/describe (symbol \"user/area :rect\") :scope)"))))))
+    (t/is (= :global (support/describe-entry env "user/area :rect" :scope)))))
 
 (t/deftest move-flips-the-layer-without-re-evaluating
   (let [env (support/eval-ctx)]
@@ -279,8 +274,7 @@
     (t/is (not (fs/exists? (support/library-file env :cwd "user" "f.clj"))))
     (t/is (fs/exists? (support/library-file env :global "user" "f.clj")))
     (t/is (= ":one" (support/script-content (support/eval! env "(f)"))))
-    (t/is (= ":global"
-             (:content (support/eval! env "(eval/describe 'f :scope)"))))
+    (t/is (= :global (support/describe-entry env "user/f" :scope)))
     (let [restarted (support/restart-service env)]
       (t/is (= ":one"
                (support/script-content
@@ -309,8 +303,7 @@
     (t/is (fs/exists? (support/library-file env :global "user" "f.clj")))
     (t/is (not (fs/exists? (support/library-file env :cwd "user" "f.clj"))))
     (t/is (= ":one" (:content (support/eval! env "(f)"))))
-    (t/is (= ":global"
-             (:content (support/eval! env "(eval/describe 'f :scope)"))))))
+    (t/is (= :global (support/describe-entry env "user/f" :scope)))))
 
 (t/deftest move-refuses-collisions-sources-and-unwritten-definitions
   (let [env (support/eval-ctx)]

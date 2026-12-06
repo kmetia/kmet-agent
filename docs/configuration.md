@@ -390,13 +390,17 @@ selectable. Saved definitions — the eval library's global, cwd and session-onl
 entries — are not: they belong to the user's library and are managed with
 `save`, `forget` and `move`. `/eval` command words (`list`, `help`,
 `sources`, …) and the `tools` namespace are a different vocabulary and are not
-part of this selection.
+part of this selection. A persisted `:resources :verbs` entry naming a removed
+verb becomes unavailable and is reported by the existing unavailable-entry
+path. The model-facing surface is `(help)` for the index, `(help 'name)` for
+one contract, `(help "query")` for a ranked search, `(help :source-id)` for a
+source catalog, and `(help :surface)` for the host surface.
 
 A source resolves per cwd and may fail or contribute nothing; its verbs then
 fall under `Stored, unavailable` until the source returns. A disabled built-in
 or source verb stays bound in the SCI namespace as an error stub, so existing
-preludes and stored definitions still compile; `(help)`, `(index)` and
-`(sources)` omit it, `(describe)` reports that it is disabled, and a call fails
+preludes and stored definitions still compile; `(help)` and its source
+catalog omit it, `(help 'name)` reports that it is disabled, and a call fails
 with a directed error. Disabling `core/read`, for example, does not remove the
 unqualified `read` refer from the call surface — both spellings hit the same
 stub.

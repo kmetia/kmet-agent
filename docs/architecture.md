@@ -729,9 +729,9 @@ immediately to one of two durable layers: the global
 `<agent-dir>/eval-scopes/<shared-cwd-key>/<ns>/<name>.clj` (one verbatim
 source slice per generated definition; a hand-written file can hold several;
 `kmet.app.eval.files`). A new definition without a docstring stays live in
-the session and is not written; `(help :library)` lists it as
-session-only. A written definition's result line names its name and scope
-only; `(describe 'name :file)` names its file. A `defmethod` is written
+the session and is not written; the prompt manifest lists it as
+session-only and `(help 'name)` describes it. A written definition's result
+line names its name and scope only; `(help 'name :file)` names its file. A `defmethod` is written
 with its loaded multimethod, since a method has no docstring slot. Existing
 `<agent-dir>/eval` files are the global layer; nothing is moved
 automatically. The key is the
@@ -831,22 +831,23 @@ eval tool's description and `(help)` name the shared script surface
 (aliases, require-able namespaces and bundled libs) without depending on
 `codemode`, since either row can be selected alone. The host-specific half is
 `(help :surface)`: the environment records the base namespace map and the
-host's class-table shape when it builds, and the topic renders the aliases,
+host's class-table shape when it builds, and that text renders the aliases,
 every copied `clojure.*`/`babashka.*` namespace, the bundled roots, the
-class surface and the limits from that record — so the
+class surface, the limits and the moved core prose (read ranges, shell
+batching, ownership) from that record — so the
 manual names what the sandbox actually copied, not what the host claims, and
-`(all-ns)` stays the live authority. The require boundary error names the same
+`(all-ns)`/`(ns-interns 'ns)` stay the live authority. The require boundary error names the same
 categories (kmet-owned, not loaded at build, outside the roots), so a failed
 `require` is a discovery step. Host-specific sandbox differences stay in the
 manual, not in the model-facing text. A mounted eval
-source's id is also a help topic — `(help :license)` lists that source's
-description and verbs, while `(help)` gives it one summary/count line and
-derives the topic list from the mounted sources. `list` reads the disk index
+source's id is a help keyword — `(help :license)` lists that source's
+description and verbs, while `(help)` gives it one summary/count line.
+`/eval list` reads the disk index
 across both roots (the built environment's pinned roots when the session has
 one, else the command cwd), so it shows the library rather than one session's
-cache and marks each entry `(cwd)` or `(global)` and shadowed. `index` instead
+cache and marks each entry `(cwd)` or `(global)` and shadowed. `/eval index`
 searches the live environment and reports `Eval inactive` when the session has
-none. `list` then appends the session's live-only definitions after the saved
+none; the model-facing search is `(help "query")`. `list` then appends the session's live-only definitions after the saved
 entries, in the order global, cwd, live, when that session already has a built
 environment. `drop` deletes the files directly
 and unbinds the live name only when that session already has an environment,
@@ -879,45 +880,45 @@ multi-form call interleaves emitted text and values: earlier non-definition
 values one line each and the last value in full; an error is reported at its
 event. The result ring is eval-specific, since it is read
 back with the sandbox's `result` verb.
-`(help :results)` states the emission, cap, truncation and error
-contract. `(help)` is the one-call discovery path: one summary line per
-built-in help topic, one summary/count line per mounted source, every
-built-in verb with its arglists and one-line contract, then the library
-counts and failures. A source's full description and verb catalog stay in
-`(help :source-id)`, and the scope roots stay in `(help :library)`, so the
-first `(help)` stays bounded. A string names a topic case-insensitively
-(`(help "library")`); a symbol names a definition (`(help 'name)`), whose
-whole docstring and any `;;` prose immediately after it are its help text.
-`(describe 'name :source)` reads the defining form and `:file` names its
-file. `(index "text")` searches loaded and live definitions and mounted
-source verbs by name, docstring and source text; it is the model-facing
-counterpart of `/eval index`.
+`(help 'result)` states the emission, cap, truncation and error
+contract. `(help)` is the one-call discovery path: every enabled built-in
+verb with its arglists and one-line summary, one summary/count line per
+mounted source, the library counts and failures, and the `(help :surface)`
+pointer. A source's full description and verb catalog stay in
+`(help :source-id)`, so the first `(help)` stays bounded. A symbol names an
+exact contract (`(help 'name)`), whose whole docstring and any `;;` prose
+immediately after it are its help text; a string resolves an exact canonical
+or displayed name first, then ranks names, summaries, doc lines and arglists
+and returns the top five. `(help 'name :source)` reads the defining form and
+`:file` names its file. Raw source text is neither searched nor dumped by the
+default help view. Unknown help returns the nearest spelling and one usage
+line, never the index.
 
 Every library record carries its model-visible interface, parsed from the
 defining form without evaluation: `:doc` (the docstring, else an attr-map or
 symbol `:doc`) and `:arglists` (for `defn`/`defn-`/`defmacro`, and the
-parameter vector of a `defmethod`). `(library)`, `(help :library)`
-and `/eval list` show them, so an existing file gains its interface when its
-source has one. `(describe 'name)` resolves a library definition, a
-source-provided key, or a live definition that was never written (a failed
-write or an errored call) and returns `{:name :kind :arglists :file :scope
-:source}` by default: `:doc` is omitted from an entry with a `:source`, and
-nil-valued fields are omitted; `(describe 'name key)` returns one field,
-including `:doc`. `:source` is
+parameter vector of a `defmethod`). `/eval list` and the prompt manifest show
+them, so an existing file gains its interface when its source has one. The
+service `:describe` reader resolves a library definition, a source-provided
+key, or a live definition that was never written (a failed write or an
+errored call) and returns `{:name :kind :doc :arglists :file :scope :source}`;
+`/eval describe` renders it. `(help 'name)` exposes the same resolution to the
+model, including the full docstring and a source inspect hint. `:source` is
 the stored defining form for a written definition (no generated `(ns …)`
 header) or the retained in-memory form for an unwritten one, and a source
 verb's `:source` metadata when the source supplies it. `:file` is nil for
 source-provided and unwritten entries; a written definition reports `:scope
-:global` or `:cwd`, and a shadowed global record is visible in
-`(library)` and the disk listings with `:active false`. Load, write and
-unbind failures carry `:scope` too. Source verbs carry the same keys as
+:global` or `:cwd`, and a shadowed global record is visible in the disk
+listings with `:active false`. Load, write and unbind failures carry `:scope`
+too. Source verbs carry the same keys as
 metadata on their values (`with-meta`), which `normalize-source` validates and
-`source-var` puts on the SCI var, so `(meta #'license/add!)` works; the plural
-`(sources)` stays the registered-source listing and includes each verb's
-doc and arglists. A non-blank docstring is the save contract: an undocumented new
+`source-var` puts on the SCI var, so `(meta #'license/add!)` works; the service
+`:sources` reader backs `/eval sources` and includes each verb's doc and
+arglists, while the model sees one line per source in `(help)` and the full
+catalog in `(help :source-id)`. A non-blank docstring is the save contract: an undocumented new
 definition stays live for the session and is not written; its result line
-says `live only, not saved`, `(help :library)` lists it under
-session-only definitions, and `(describe 'name :doc)` is nil. A
+says `live only, not saved`, the prompt manifest lists it as session-only,
+and `(help 'name)` shows no docstring. A
 redefinition of a saved name without a docstring is not written; the saved
 file keeps its documented version. A redefinition of a saved definition with
 a docstring is written automatically to the file that defines it, keeping
@@ -937,29 +938,27 @@ Prompt discovery. Prompt start appends one hidden `:eval-library` custom
 message (`kmet.app.session.context/eval-library-listing`,
 `kmet.app.loop.state/sync-eval-library-listing!`) only when its text changed
 since the branch's last one and only while the `eval` tool is selected. The
-message is a bounded, deterministic preview: the built-in help topics as one
-summary line each, mounted source descriptions, then `name [arglists]
-(scope[, shadowed]) — first doc line` (or `(no docstring)` for a legacy
-entry), with whole definitions dropped behind `… N more; (library)`. The
-help topics are always worth the one message, so an eval-selected session
-learns the topics even when its library is empty. Never a source dump and
+message is a bounded, deterministic preview: failed saved definitions
+first, then loaded saved definitions and session-only definitions, each as
+`name [arglists] (scope[, shadowed|failed]) — first doc line` (or
+`(no docstring)` for a legacy entry), plus one short
+`:source-id — (help :source-id)` line per mounted source. Whole definition
+lines drop from the end behind `… N more; (help "query")`; failed lines stay
+first and are never dropped in favor of loaded lines, though the 4,096-char
+hard budget wins when failures alone overflow. Never a source dump and
 never a system-prompt rebuild, so listing a definition costs no prefix miss.
 Loaded is not saved: a session with a built environment lists its loaded
 records with scope and active state, while one without lists the disk index
-as saved and says it loads on the first eval; when the session has live-only
-definitions, the same line adds `N session-only; (help :library)`, so the
-saved list does not hide them and names the way to list both. Mounted eval
-sources add one line each, from their registration-time `:description` — the
-sync never builds an environment and never invokes a source, so announcing
-one costs no source call. Source verbs stay out of the manifest;
-`(help :license)` and `(sources)` remain the detailed discovery paths. The
+as saved and says it loads on the first eval. Mounted eval
+sources add one line each — the sync never builds an environment and never
+invokes a source, so announcing one costs no source call. Source verbs stay
+out of the manifest; `(help :source-id)` and `(help "query")` remain the
+detailed discovery paths. The
 first call that builds an environment reports a non-empty loaded set and
 every load failure in its result: `:details :loaded` is a bounded preview with
 the full `:loaded-count`, `:failures` carries every failure, and the result
 lines bound long lists, correcting any drift. A library that has always been
-empty and has no mounted source is silent only when the manifest carries no
-help topics; the eval service always supplies them, so an eval-selected
-session learns the topics on its first prompt. When a previously listed set
+empty and has no mounted source appends nothing. When a previously listed set
 empties, the next prompt gets one correction.
 
 Limits: a definition file is the defining form only — its `(ns …)` requires are
@@ -1006,8 +1005,8 @@ environment.
 A cwd scope is one layer per normalized cwd, shared by sessions with that
 cwd; worktrees and subdirectories are separate scopes by design, and
 symlinks are separate because the key uses the normalized path, not
-`realpath`. `(library)`
-lists every record the current environment loaded, active and shadowed.
+`realpath`. `/eval list`
+shows every record the current environment loaded, active and shadowed.
 Build failures are reported once, on the next result, and then cleared;
 `/eval list` still shows them from the disk index.
 Interpreted build code is bounded by a per-file deadline and one overall

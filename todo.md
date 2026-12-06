@@ -94,141 +94,141 @@ and eval sources; no new registry, no new source metadata, no budget renderer.
 
 ## 1. Discovery
 
-- [ ] `(help)` is the only local discovery verb. Built-ins are flat with full
+- [x] `(help)` is the only local discovery verb. Built-ins are flat with full
   arglists and one-line summaries. Each source is one line, for example
   `:mcp (12 verbs) — (help :mcp)`. Keep the library counts line and one
   `(help :surface)` pointer.
-- [ ] One private helper derives the help/search entries from
+- [x] One private helper derives the help/search entries from
   `builtin-verb-help`/`eval-verb-help` and the environment's
   `:source-values`/`:source-info`; do not add a catalog namespace or data
   model. Read source entries from `:source-values` for the `:doc`/`:arglists`
   they supplied (plus the optional `:source` form); `:source-info` supplies
   the id, description and verb count. Do not invent arities or docstrings.
-- [ ] Summaries: expose a built-in var's `:summary` through
+- [x] Summaries: expose a built-in var's `:summary` through
   `verb-help-entry`/`eval-verb-help` when present, else use the first document
   sentence/line. Add `:summary` only where the first sentence is too long
   (for example `read`, `bash`, `edit`, `fetch`, `grep`, `glob`,
   `session-recall`); do not rewrite every verb.
-- [ ] Deterministic order by group (`core`, `clj`, `eval`, source id) then
+- [x] Deterministic order by group (`core`, `clj`, `eval`, source id) then
   canonical name.
-- [ ] `(help 'verb)` returns the full contract: docstring, arglists, file when
+- [x] `(help 'verb)` returns the full contract: docstring, arglists, file when
   saved, source when present, and the resolved fields; resolve with
   `describe-entry` and render its fields directly, including the docstring
   (the `/eval describe` view's doc omission is not used here). Omit absent
   fields. Inspect hints name `(help 'name :source|:file)`. The verb's
   arglists become `([] [what] [what key])` in both the `eval` namespace and
   the `clojure.core` seed.
-- [ ] `(help 'name :file)` and `(help 'name :source)` inspect a saved
+- [x] `(help 'name :file)` and `(help 'name :source)` inspect a saved
   definition. The only accepted keys are `:file` and `:source`; return the
   raw `describe-entry` field, or one line naming why it is absent (built-in,
   source verb, unwritten definition) — never dump source text. Another key is
   a one-line usage error.
-- [ ] `(help "query")`: exact canonical key or displayed call surface first;
+- [x] `(help "query")`: exact canonical key or displayed call surface first;
   otherwise reuse `kmet.app.libs.ranking` over built-in verbs, active
   saved/live definitions and source verbs. Feed each candidate the displayed
   `:name` and fold summary, doc line and arglists into `:description`; do not
   change ranking's field weights or `mcp search`. Search names, summaries,
   docstrings and arglists — never full source text. Return the top 5 callable
   hits, deduped and ranked; show name, arglists and a one-line summary.
-- [ ] `(help :owner)` expands one source catalog; keyword help is only source
+- [x] `(help :owner)` expands one source catalog; keyword help is only source
   expansion plus `:surface`.
-- [ ] `(help :surface)` keeps the existing surface text. Move the remaining
+- [x] `(help :surface)` keeps the existing surface text. Move the remaining
   core prose there: shell batching, ownership and read ranges. Document
   `(all-ns)` + `(ns-interns 'ns)`; remove the `ns-publics` claims. Do not add
   a `(surface)` verb, prelude refer, reserved name or `/config` row.
-- [ ] Unknown help returns only a nearest-name suggestion and one usage line;
+- [x] Unknown help returns only a nearest-name suggestion and one usage line;
   never append the full index.
-- [ ] Remove the topics block and the `:core`, `:library`, `:persistence` and
+- [x] Remove the topics block and the `:core`, `:library`, `:persistence` and
   `:results` topics.
-- [ ] Remove `index`, `describe`, `library` and `sources` as model-facing
+- [x] Remove `index`, `describe`, `library` and `sources` as model-facing
   verbs. Keep the service readers (`:index`, `:describe`, `:sources`,
   `:library`) for `/eval` and the manifest.
-- [ ] Persistence: expand `(help 'save)` with the canonical save/write/repair
+- [x] Persistence: expand `(help 'save)` with the canonical save/write/repair
   contract and `(help 'forget)` with drop/restore rules; state that a
   documented redefinition is the edit path, and an undocumented redefinition
   becomes a live-only shadow that `(save ...)` writes. Add one line to the
   eval tool description. No separate topic.
-- [ ] Results: expand `(help 'result)` with the ring/truncation contract and
+- [x] Results: expand `(help 'result)` with the ring/truncation contract and
   `(help 'emit)` with emission/output rules. No separate topic.
-- [ ] Keep `help` reachable as `eval/help` even when a user definition shadows
+- [x] Keep `help` reachable as `eval/help` even when a user definition shadows
   the bare name.
 
 ## 2. Manifest
 
-- [ ] Remove `:help-topics` from the manifest contract and the prompt block.
-- [ ] List saved and session-only entries by name/arglists; keep the doc line
+- [x] Remove `:help-topics` from the manifest contract and the prompt block.
+- [x] List saved and session-only entries by name/arglists; keep the doc line
   while it fits. Source lines name only the source entry point(s), one short
   line per source id.
-- [ ] Failed definitions render first (a stable sort at render time in
+- [x] Failed definitions render first (a stable sort at render time in
   `eval-library-listing`) and are never dropped in favor of loaded entries.
   Loaded entries keep full lines; on overflow drop whole loaded lines from the
   end behind `… N more; (help "query")`. No docs → names → count ladder.
-- [ ] Keep the listing deterministic and cached by the existing file
+- [x] Keep the listing deterministic and cached by the existing file
   fingerprint; failed-first sorting happens in `eval-library-listing`, so the
   disk manifest cache keeps its current order. Update `kmet.app.loop/state`
   and `kmet.app.session.context` consumers.
-- [ ] An eval-selected session with no library and no sources appends
+- [x] An eval-selected session with no library and no sources appends
   nothing; remove the topics-based "always emit a manifest" rule. Keep the
   clearing message when a previous listing becomes empty (the existing
   `previous` comparison), so the model is not left with a stale listing.
 
 ## 3. Extension contract and compatibility
 
-- [ ] Keep the `register-eval-source!` shape exactly; no optional value
+- [x] Keep the `register-eval-source!` shape exactly; no optional value
   metadata fields this slice. Update `kmet/extension.md` to state that
   `:doc`, `:arglists` and `:source` remain the only value metadata.
-- [ ] Update the eval prelude, reserved aliases/keys and source alias rules:
+- [x] Update the eval prelude, reserved aliases/keys and source alias rules:
   remove `library`, `sources`, `index` and `describe`; do not add `surface`.
   Remove the bare `describe` from the `clojure.core` seeding and the `eval`
   namespace; keep the private describe functions for the service readers.
   (`patch` and `edit-form` are already removed in §0.)
-- [ ] Update `/config`'s verb candidates to the derived verb list. A persisted
+- [x] Update `/config`'s verb candidates to the derived verb list. A persisted
   `:resources :verbs` entry naming a removed verb becomes unavailable and is
   reported by the existing unavailable-entry path. `service-verbs` already
   derives from `builtin-verb-help` and source info; do not add a second
   source of names.
-- [ ] Update the MCP adapter eval-source docstring from `(sources)` to
+- [x] Update the MCP adapter eval-source docstring from `(sources)` to
   `(help)`.
 - [ ] State the ABI break in the commit body: removed model verbs (`index`,
   `describe`, `library`, `sources`, `patch`, `edit-form`) and topics, changed
   help string semantics (exact canonical/display name, ranked query), the
   `(help 'name key)` arity, and manifest shape.
-- [ ] No compatibility aliases or hidden forwarding defs.
+- [x] No compatibility aliases or hidden forwarding defs.
 
 ## 4. Tests
 
-- [ ] Help: built-in arglists present, source lines, deterministic order, no
+- [x] Help: built-in arglists present, source lines, deterministic order, no
   source-text dump.
-- [ ] Search: `(help "offset")` includes `read`; `(help "replace")` includes
+- [x] Search: `(help "offset")` includes `read`; `(help "replace")` includes
   `edit`; top 5; no source-text search; exact canonical/display precedence.
-- [ ] Unknown help is short; keyword misses stay short.
-- [ ] `(help 'save)`, `(help 'forget)`, `(help 'result)` and `(help 'emit)`
+- [x] Unknown help is short; keyword misses stay short.
+- [x] `(help 'save)`, `(help 'forget)`, `(help 'result)` and `(help 'emit)`
   carry the moved contracts.
-- [ ] `(help 'name :file|:source)` works and downgrades cleanly for built-ins;
+- [x] `(help 'name :file|:source)` works and downgrades cleanly for built-ins;
   another key is a one-line usage error.
-- [ ] `(help :surface)` still works; `(surface)` is not defined.
-- [ ] Manifest: no topics, failed entries render first and survive
+- [x] `(help :surface)` still works; `(surface)` is not defined.
+- [x] Manifest: no topics, failed entries render first and survive
   truncation, 4,096 cap, overflow points to `(help "query")`, a fresh empty
   library with no sources is silent, and a previous listing still clears.
-- [ ] Compatibility: a saved definition calling a removed verb is reported as
+- [x] Compatibility: a saved definition calling a removed verb is reported as
   a load failure, not silently dropped.
-- [ ] Disabled-verb help reports the `/config` direction, not an unknown
+- [x] Disabled-verb help reports the `/config` direction, not an unknown
   name.
-- [ ] Extension ABI contract test still passes; update `test-eval-interface`,
+- [x] Extension ABI contract test still passes; update `test-eval-interface`,
   `test-eval-manifest`, `test-eval-verbs`, `test-eval`, `test-eval-command`,
   `test-eval-library`, `test-eval-scope`, `test-eval-sources`, `test-script`,
   `test-commands`, `test-session-selector`.
 
 ## 5. Docs
 
-- [ ] `docs/architecture.md` § eval: commands, help semantics, discovery,
+- [x] `docs/architecture.md` § eval: commands, help semantics, discovery,
   manifest, source contract.
-- [ ] `docs/configuration.md`: `/config` verb selection, unavailable removed
+- [x] `docs/configuration.md`: `/config` verb selection, unavailable removed
   names, `(help)`/`(help :surface)` examples.
-- [ ] `modules/app/src/kmet/extension.md` § Eval sources: pull model, existing
+- [x] `modules/app/src/kmet/extension.md` § Eval sources: pull model, existing
   metadata only, new discovery surface, the disabled-verb direction, and no
   `(sources)`/`(index)`/`(describe)`.
-- [ ] `docs/extensions.md` § Eval sources, `docs/usage.md` `/eval` table,
+- [x] `docs/extensions.md` § Eval sources, `docs/usage.md` `/eval` table,
   and the MCP adapter's `README.md` + `src/skills/mcp/SKILL.md`, which both
   currently tell the model `(sources)`.
 
@@ -268,25 +268,25 @@ are side-effect-only and out of scope.
 
 ## Done when
 
-- [ ] Help is derived live from built-ins and sources; no new service, catalog
+- [x] Help is derived live from built-ins and sources; no new service, catalog
   object, atom or cache; a source catalog change is visible on the next eval
   call.
-- [ ] Built-ins are flat with full arglists and one-line summaries; sources are
+- [x] Built-ins are flat with full arglists and one-line summaries; sources are
   listed one line each; no extra budget renderer.
-- [ ] Help search: `offset` finds `read`, `replace` finds `edit`; exact
+- [x] Help search: `offset` finds `read`, `replace` finds `edit`; exact
   canonical and display spellings resolve before ranked search (`core/read`
   and `read` agree); unknown help is short.
-- [ ] No conceptual topics remain; `:surface` is the sole built-in help
+- [x] No conceptual topics remain; `:surface` is the sole built-in help
   keyword; `(help 'name :file|:source)` works.
-- [ ] `eval/help` is reachable even when bare `help` is shadowed; `(surface)`
+- [x] `eval/help` is reachable even when bare `help` is shadowed; `(surface)`
   is not added.
-- [ ] Manifest has no topics, keeps failed definitions, drops whole loaded
+- [x] Manifest has no topics, keeps failed definitions, drops whole loaded
   lines, and points overflow to `(help "query")`.
-- [ ] `index`, `describe`, `library` and `sources` remain available only
+- [x] `index`, `describe`, `library` and `sources` remain available only
   through `/eval`/internal service readers; `patch` and `edit-form` are gone,
   and redefinition plus `(save ...)` is the only edit path. `clj/edit-form`
   stays.
-- [ ] Saved definitions using removed verbs fail visibly; no shims.
-- [ ] Every edit task returns a non-nil status; `save`, `forget` and `move`
+- [x] Saved definitions using removed verbs fail visibly; no shims.
+- [x] Every edit task returns a non-nil status; `save`, `forget` and `move`
   are covered, and no edit verb returns nil.
-- [ ] `bb test-changed`, `bb lint-changed` and `bb format-check-changed` pass.
+- [x] `bb test-changed`, `bb lint-changed` and `bb format-check-changed` pass.

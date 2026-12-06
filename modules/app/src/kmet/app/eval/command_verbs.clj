@@ -32,8 +32,8 @@
     :args ""
     :summary "List eval sources and saved definitions"}
    {:name "help"
-    :args "[topic|name]"
-    :summary "Index, sandbox topic, or one definition"
+    :args "[name|query]"
+    :summary "Index, one source, a contract, or a ranked search"
     :aliases ["--help" "-h"]}])
 
 (def fallback

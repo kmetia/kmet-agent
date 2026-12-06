@@ -115,7 +115,7 @@ adapter registers an eval source with a small gateway:
 ```
 
 Only tools enabled as direct tools also appear as
-`mcp/<assigned-name>` verbs in `(sources)`; the rest stay
+`mcp/<assigned-name>` verbs in `(help :mcp)`; the rest stay
 reachable through `search`/`describe` and `call`. In the eval source both
 print a copyable `(mcp/call "assigned_name" {...})` example, so the
 name a hit displays is exactly the name `call` accepts. The functions are

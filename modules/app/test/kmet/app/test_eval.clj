@@ -38,13 +38,10 @@
     (t/is (str/includes?
            (slurp (support/library-file env :cwd "user" "loose.clj"))
            "Loose doc."))
-    (t/is (str/includes? (:content (support/eval! env "(describe 'loose :doc)"))
+    (t/is (str/includes? (:content (support/eval! env "(help 'loose)"))
                          "Loose doc."))
     (t/is (= ":ok" (:content (support/eval! env "(loose)"))))
-    (t/is (= "true"
-             (:content
-              (support/eval! env
-                             "(some #(= \"user/loose\" (:name %)) (library))"))))))
+    (t/is (some #(= "user/loose" (:name %)) (support/eval-library env)))))
 
 (t/deftest test-edit-verbs-return-a-status
   (let [env (support/eval-ctx)
@@ -80,11 +77,12 @@
     (support/eval! env "(defn loose [] :ok)")
     (t/is (str/includes? (:content (support/eval! env "(save 'loose \"Doc.\")"))
                          "[eval: defined user/loose"))
-    (t/is (str/includes? (:content (support/eval! env "(library)")) "loose"))
     (t/is (str/includes? (:content (support/eval! env "(help)")) "save"))
     (t/is (= "true" (:content (support/eval! env "(some? (resolve 'save))"))))
-    (t/is (= "true" (:content (support/eval! env "(some? (resolve 'library))"))))
-    (t/is (= "true" (:content (support/eval! env "(some? (resolve 'sources))"))))
+    (t/is (= "true" (:content (support/eval! env "(some? (resolve 'help))"))))
+    (doseq [name ["library" "sources" "index" "describe"]]
+      (t/is (= "false" (:content (support/eval! env (str "(some? (resolve '" name "))"))))
+            (str name " is no longer a model-facing verb")))
     (t/is (= "false" (:content (support/eval! env "(some? (resolve 'replace-sexp))")))
           "clj verbs stay namespaced")))
 
@@ -100,8 +98,8 @@
                            "[eval: defined user/pick :x")))
     (t/is (= ":x" (:content (support/eval! env "(pick :x)"))))
     (t/is (str/includes?
-           (:content (support/eval! env "(describe \"user/pick :x\")"))
-           ":defmethod"))))
+           (:content (support/eval! env "(help \"user/pick :x\")"))
+           "defmethod ([_])"))))
 
 (t/deftest test-save-refusals-name-the-problem
   (let [env (support/eval-ctx)]
@@ -149,10 +147,26 @@
     (t/is (str/includes? (:content (support/eval! env "(eval/result :last)"))
                          "content"))))
 
+(t/deftest test-help-index-is-flat-and-live
+  (let [env (support/eval-ctx)
+        text (:content (support/eval! env "(help)"))]
+    (t/is (str/includes? text "read ([path] [path {:keys [offset"))
+    (t/is (str/includes? text
+                         " — Read a file, a line range, or its last lines."))
+    (t/is (not (str/includes? text "Read PATH as text; OPTS"))
+          "an explicit :summary replaces the long docstring's first sentence")
+    (t/is (str/includes? text "write ([path content])"))
+    (t/is (str/includes? text "edit ([path old-text"))
+    (t/is (not (str/includes? text "Topics:")))
+    (t/is (str/includes? text "(help :surface)"))
+    (t/is (str/includes? text "Library: 0 saved (0 loaded), 0 session-only"))
+    (t/is (= text (:content (support/eval! env "(help)")))
+          "the index is deterministic")))
+
 (t/deftest test-help-explains-results
   (let [env (support/eval-ctx)
-        text (:content (support/eval! env "(eval/help :results)"))]
-    (t/is (str/includes? text "(result)"))
+        text (:content (support/eval! env "(help 'result)"))]
+    (t/is (str/includes? text "result verb"))
     (t/is (str/includes? text ":last"))
     (t/is (str/includes? text "not stored"))))
 

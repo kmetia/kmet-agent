@@ -120,7 +120,7 @@
       (t/is (str/includes? (pr-str (:details result))
                            "may contribute only to ext.bad-http"))
       (t/is (= "false" (:content (support/eval! env "(some? (resolve 'user/nope))"))))
-      (t/is (nil? (get (support/eval! env "(eval/sources)") :id))))))
+      (t/is (= "false" (:content (support/eval! env "(some? (resolve 'sources))")))))))
 
 (t/deftest a-model-redefinition-shadows-a-source-value
   (let [env (support/eval-ctx)]
@@ -254,28 +254,28 @@
     (register! env :license
                (fn [_] {:doc "License helpers"
                         :ns {'ext.license {'add! (fn [] :added)}}}))
-    (let [sources (:content (support/eval! env "(eval/sources)"))
-          help (:content (support/eval! env "(eval/help)"))
-          core (:content (support/eval! env "(eval/help :core)"))]
-      (t/is (str/includes? sources ":license"))
-      (t/is (str/includes? sources "License helpers"))
-      (t/is (not (str/includes? sources ":core")))
-      (t/is (str/includes? help "Eval sources"))
+    (let [sources (support/sources env)
+          help (:content (support/eval! env "(eval/help)"))]
+      (t/is (= :license (:id (first sources))))
+      (t/is (= "License helpers" (:doc (first sources))))
+      (t/is (not (some #(= :core (:id %)) sources)))
+      (t/is (str/includes? help "Sources:"))
       (t/is (str/includes? help
-                           "- :license: License helpers — 1 verb; (help :license)"))
+                           "- :license (1 verb) — (help :license)"))
       (t/is (str/includes? help "Library:"))
       (t/is (str/includes? help "Built-in verbs:"))
-      (t/is (str/includes? core "Core:"))
-      (t/is (str/includes? core "(emit value)"))
-      (t/is (str/includes? core "(emit value)")))))
+      (t/is (str/includes? help "emit ([& values])")))))
 
-(t/deftest help-first-sentence-keeps-dotted-pairs
+(t/deftest source-help-expands-without-the-index
   (let [env (support/eval-ctx)]
     (register! env :dotted
                (fn [_] {:doc "Use a.b (a . b) here. More detail."}))
-    (let [help (:content (support/eval! env "(eval/help)"))]
-      (t/is (str/includes? help "Use a.b (a . b) here. — "))
-      (t/is (not (str/includes? help "Use a.b (a . b) here. More detail."))))))
+    (let [help (:content (support/eval! env "(eval/help)"))
+          expanded (:content (support/eval! env "(eval/help :dotted)"))]
+      (t/is (str/includes? help "- :dotted (0 verbs) — (help :dotted)"))
+      (t/is (not (str/includes? help "Use a.b (a . b) here."))
+            "the index leaves the source description to its expansion")
+      (t/is (str/includes? expanded "Use a.b (a . b) here. More detail.")))))
 
 (t/deftest a-source-can-contribute-an-explicit-macro
   (let [env (support/eval-ctx)]

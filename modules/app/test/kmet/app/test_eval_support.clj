@@ -100,6 +100,24 @@
   [env]
   (library-for (:service env) (:session env)))
 
+(defn describe-entry
+  "The service's `:describe` reader for NAME, or one field when KEY is given."
+  ([env name]
+   ((:describe (:service env))
+    {:session (:session env) :cwd (:cwd env) :name name}))
+  ([env name key]
+   (get (describe-entry env name) key)))
+
+(defn sources
+  "The service's `:sources` reader for the test cwd."
+  [env]
+  ((:sources (:service env)) {:cwd (:cwd env)}))
+
+(defn live-entries
+  "The session's live-only definitions from the service's `:live` reader."
+  [env]
+  ((:live (:service env)) {:session (:session env)}))
+
 (defn script-content
   "RESULT's content without the first-eval library report lines — the script's
    own output, for a test comparing exact output after an environment build."
