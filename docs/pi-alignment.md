@@ -1,6 +1,7 @@
 # kmet ↔ pi alignment: feature gap analysis
 
-Reference: `~/src/cvstree/pi/` at **v1.3.0** — `packages/coding-agent` (the app),
+Reference: `~/src/cvstree/pi/` at **v1.8.0 + Unreleased** (`902cd683f`,
+2026-12-08) — `packages/coding-agent` (the app),
 `packages/ai`, `packages/tui`, `packages/agent` (pi-agent-core), plus the newer
 frontier packages `packages/chord`, `packages/durable`, `packages/env`,
 `packages/codemode`, `packages/mcp`, `packages/telemetry`, `packages/evals`.
@@ -21,12 +22,13 @@ Goal: enumerate what pi exposes that kmet does not, so a "full alignment" pass h
 concrete work list. "Aligned" means the behavior exists in kmet with equivalent
 semantics (EDN/Clojure adaptation); gaps are pi features with no kmet counterpart.
 
-Revision note: this pass refreshes the analysis against pi v1.3.0 (the previous
-snapshot was ~0.87). It records **no new scope decisions**: the frontier packages
-that appeared since the last audit are analysed in
-[pi since 0.87](#pi-since-087-the-new-package-frontier-analysis-only) with
-`decision: open`, and the historical decisions below still stand except where
-marked *reopened*.
+Revision note: this pass refreshes the analysis against pi **v1.8.0 +
+Unreleased** (`902cd683f`, 2026-12-08); the previous snapshot was v1.3.0
+(2026-10-15), and ~0.87 before that. The v1.3.0 audit and the historical
+decisions below still stand. The new v1.4–v1.8 surface is recorded in
+[pi 1.4–1.8 audit](#pi-1418-audit-2026-12-08), with explicit **take / defer /
+evaluate** decisions; the frontier packages keep `decision: open` unless that
+section says otherwise.
 
 ## Summary
 
@@ -43,9 +45,12 @@ module, and the Tk GUI.
 The remaining stable-line gaps cluster in the CLI surface (§1), rendering
 (mermaid/latex/search/images and the terminal-override settings — §2), the
 settings surface (§4), and custom-provider streaming (pi's
-`registerNativeProvider` and virtual models — §5). Separately, pi 1.3.0 ships
+`registerNativeProvider` and virtual models — §5). Separately, pi 1.8.0 ships
 a frontier of packages kmet has no counterpart for — chord, durable, env,
-codemode, mcp, telemetry, evals — analysed without decisions below.
+codemode, mcp, telemetry, evals — analysed below. The v1.4–v1.8 audit adds no
+new architectural direction: it deepens provider efficiency, tool discovery,
+durable recovery, and extension/session UX; the concrete borrowings are in
+[pi 1.4–1.8 audit](#pi-1418-audit-2026-12-08).
 
 ## Historical decisions (recorded before the pi 1.3.0 audit)
 
@@ -61,11 +66,13 @@ These were deliberate scope decisions. They still stand unless marked
 
 ## pi since 0.87: the new package frontier (analysis only)
 
-pi 1.3.0 ships packages that have no 0.87-era counterpart in this document.
-They are recorded here for a future decision; **nothing below is a kmet scope
-decision**.
+pi 1.8.0 ships packages that have no 0.87-era counterpart in this document.
+They are recorded here for a future decision; the v1.4–v1.8 deltas and kmet's
+decisions are in [pi 1.4–1.8 audit](#pi-1418-audit-2026-12-08). The package
+descriptions below are the v1.3.0 snapshot; **nothing below is a kmet scope
+decision** unless the audit section says otherwise.
 
-| Package | What it is (pi 1.3.0) | kmet counterpart / status | Decision |
+| Package | What it is (pi 1.3.0 snapshot) | kmet counterpart / status | Decision |
 |---|---|---|---|
 | `packages/chord` | Typed host runtime for hot-reloadable plugins: objects with addresses and principals, TypeBox contracts, replicated JSON state (snapshot + deltas), hot reload, and RPC over JSON links (memory / IPC / WebSocket), plus child host processes, a transactional delta tracker, and bounded output streams | None. `kmet.reakt` is an in-process reactive store and `kmet.hikap` a component runtime; the extension runtime + event bus cover the single-process part | open |
 | `packages/durable` (experimental) | Commit-before-visible harness: conversations, entries, tasks, submissions, and documents are committed atomically before anything is observable; interrupted attempts and tool calls recover on reopen; per-conversation agents, code mode, subagents / child tasks, a task graph, and an `ExecutionEnv` boundary; storage adapters (memory, SQLite) | `kmet.app.session.runtime` + `session.core`: one in-memory authoritative engine, EDNL entries appended as they are created, no open-attempt status or recovery, a single run per engine, no tasks/subagents | open |
@@ -92,6 +99,112 @@ stages, tool subset and hooks), a child session setup, and the tool-subset
 rule (the child state's `:resources`/active set — the tool registry reads
 the app root, so a child does not isolate it). This is the record the retired
 cells plan carried as P7.
+
+## pi 1.4–1.8 audit (2026-12-08)
+
+pi **v1.4.0** (2026-10-21), **v1.5.0/1/2** (2026-11-02/09/10),
+**v1.6.0/1** (2026-11-20/25), **v1.7.0** (2026-11-27), and **v1.8.0**
+(2026-12-03), plus Unreleased through `902cd683f` (2026-12-08). The range
+contains 4,581 commits; 891 carry a `feat` subject, but most are the p2/p3/p4
+apps and chord. Core-package `feat` subjects: coding-agent 35, ai 28,
+durable 47, tui 2, codemode 6, env 7, mcp 6, schema 5.
+
+The stable coding-agent line did not change architecture. It deepened four
+seams: provider efficiency (Anthropic message threads, cache warming, compat
+flags), tool discovery (`$ref`, namespaces/`api()`, MCP 2026-07-28), durable
+recovery (signals, sleeping tasks, read-only viewers), and extension/session
+UX (`appendUsage`, `blockedKind`, `exec` maxBuffer, program resume). The
+v1.2/v1.3 delta is already in the v1.3.0 audit above; this section records
+only the new surface and kmet's decision.
+
+| # | Change | pi | kmet decision |
+|---|---|---|---|
+| 1 | Summary requests use the model's output limit; the `0.8 × reserve` compaction cap and flat 4096 branch cap are gone | 1.4, #9512, `6fcb48670` | **Take** — todo. `compaction/stage.clj` still has both caps; see §8 |
+| 2 | Tool search and codemode declarations follow local `$ref`s (`$defs`, URI decoding, malformed escapes → unknown) | 1.8, #11803, `6d3e342b2` | **Take** — todo. `tools/search.clj` `schema-text` currently ignores `$ref` |
+| 3 | Bash `full_output_error` reports why truncated output could not be saved | 1.6.1, #10585 | **Take** — todo. `kmet.app.tools.bash-executor/truncate-and-persist!` can throw without a reason |
+| 4 | `exec()` accepts `maxBuffer`; the result has `truncated` | 1.5, #11360 | Defer — not scheduled; small extension API polish |
+| 5 | `pi.appendUsage()` records usage not carried by session messages | 1.8, #12654 | **Take** — todo. No extension usage API today |
+| 6 | Markdown transformers opt into `custom`/`summary`/`changelog` surfaces | 1.5.1 | Defer — kmet passes `:message-type`, but applies only user/assistant; not scheduled |
+| 7 | Anthropic message threads (server-side continuation, full-request fallback) | 1.5.1, #11545 | Defer — cross-repo (`../ai` + session cleanup); measure token savings first |
+| 8 | Prompt cache warming (idle/streaming policy, shared helpers) | 1.5.1, #9668 | Defer — cross-repo; measure cache-write cost first |
+| 9 | Codemode `api()`/namespace discovery, loose names, compact declarations | 1.8 + Unreleased | **Evaluate** — examined below; not scheduled, no namespace metadata today |
+| 10 | OpenAI/Anthropic reasoning-drop diagnostics and transcript notice | 1.6 (diagnostics; #12367 for the Codex prefix fix) | **Investigate, then take** — todo; detailed plan below |
+| 11 | MCP 2026-07-28 stateless revision, config schema, tool helpers | 1.8, #12652; 1.5.1 | Partial — `../mcp` already speaks 2026-07-28; config schema/declarability helpers not scheduled |
+| 12 | Small QoL: `--agent-dir`, fork when source folder is gone, extension changelogs, `blocked`/`blockedKind`, OSC 7577, TUI fixes | 1.5–1.8 | **Take** — todo, broad batch; TUI pieces belong in `../tui` |
+
+Already landed outside this audit: `../mcp` speaks MCP 2026-07-28
+(`5e23665..ee0fb2f`), the `Mcp-Param-*` headers included. The alignment
+doc's older “MCP 2026-07-28 missing” row is stale.
+
+### Reasoning-drop diagnostics (item 10) — investigate
+
+pi stores provider `input_transformations` on the assistant message as a
+redacted diagnostic:
+
+- OpenAI Responses, Azure Responses, and Codex: `response.input_transformations`;
+  keep `type: "reasoning"`, `action: "removed"`, and drop
+  `reason: "turn_boundary"` (models before GPT-5.6 report every earlier turn
+  that way, which would grow the session quadratically). The diagnostic is
+  `{type: "openai_input_transformations", timestamp, details: {transformations: [...]}}`.
+- Anthropic: `message.input_transformations`; store `{type, path, reason}` as
+  `anthropic_input_transformations`.
+
+pi's UI reads the latest assistant message's diagnostic, counts the dropped
+blocks, and compares with the previous assistant entry on the branch. It
+shows a warning only when the count rose:
+`OpenAI dropped 2 reasoning items: prefix_mismatch (details in session)`.
+pi 1.6.1 gates it through `notices.reasoningDrops` (separate from
+`cacheMisses`).
+
+kmet has no diagnostics channel. `kmet.ai.message/Message` is open, but
+neither provider parses `input_transformations`;
+`kmet.app.loop.completion/call-llm` returns no `:diagnostics`;
+`kmet.app.loop.state/add-assistant-message!` and `record-abandoned-attempt!`
+destructure known keys; session entries are open
+(`kmet.app.session.schema/AssistantEntry`, `:closed false`), so a
+`:diagnostics` vector would persist and replay.
+`kmet.ui.tui.interactive.layout/maybe-show-cache-miss-notice!` is the notice
+precedent.
+
+Work: add `:diagnostics` to the LLM result and assistant message; parse the
+two provider payloads in `../ai`; carry it through the two state functions;
+detect/compare in `kmet.app.session` or `layout`; add tests. Keep the field
+off the wire (the provider converters read known fields; verify both). pi shows the
+notice on `message_end`, before persistence. kmet's `:message-end` is the
+closer analogue: it runs after the entry is appended and for every completed
+assistant message, so compare the **last two** assistant entries on the
+branch, not the current message with itself. Gate out `:aborted`/`:error`
+messages as pi does; `:agent-end` would show one notice per run instead of
+per message. Show when the current count is higher or the previous response
+carries no diagnostic of the same provider kind. Decide whether to
+reuse `:show-cache-miss-notices` or add a per-notice row; decide whether
+“details in session” is honest (the entry carries the diagnostic, but the
+tree/session UI does not expand it). Effort: medium.
+
+### Codemode `api()` and namespaces (item 9) — examined, for evaluation
+
+pi's `api()` is a TypeScript-signature view over a discovery catalog:
+namespaces, tools by loose name (`notes.list`, `mcp__notes__list`, `list`),
+a search form, a token-budgeted `codemodeSection`, and
+`describeToolOutput`. It exists because pi's code mode exposes many
+deferred/MCP tools whose full TS declarations would flood the prompt.
+
+kmet's codemode is Clojure/SCI: tool names are flat; MCP arrives through the
+`mcp` proxy tool or, when a server is configured with `:direct-tools`, as
+prefixed `mcp__<server>__<tool>` names. `tools/list` and `tools/describe`
+already read the active surface, and the codemode description does not list
+every tool. There is no explicit namespace metadata to render (the MCP prefix
+is a naming convention, not a catalog), and a TypeScript signature renderer is
+the wrong shape for SCI forms. The useful parts are covered: `tool_search` loads
+deferred tools, and item 2 keeps search/declaration text accurate. Porting
+`api()` would add a second discovery surface and a large renderer for little
+prompt-budget gain.
+
+This is parked for evaluation, not discarded: the full port is not
+scheduled. Revisit if kmet exposes MCP tools individually or gives codemode a
+namespace/macro model. A smaller follow-up, if prompt budget becomes a
+problem, is a `(tools/signatures)` helper that renders compact Clojure
+arglists from the existing declarations; do not port the TypeScript view.
 
 ## Session storage and alignment
 
@@ -257,6 +370,7 @@ arg parsing. Still missing:
 | pi command | ref |
 |---|---|
 | `pi auth check` / `pi auth print-api-key` / `pi auth print-bearer-token` | `cli/auth-check.ts`, `cli/auth-command.ts`, `cli/credential-print.ts` |
+| `pi auth login` / `pi auth logout` | `cli/auth-command.ts` — shell login/logout without a session (1.5.1); kmet has `/login` in the TUI only |
 | `pi update --self/--models/--all/--force/--extension` | `package-manager-cli.ts` — self-update, model refresh and temporary installs are not ported; the git-package half is `kmet update` (bare = all, one source, `--extensions`; no-op `-a`/`-na`) |
 | `pi mcp list` / `add` / `remove` / `login` (server management) | `docs/mcp.md` |
 | `pi --export <session-file> [path]` | `main.ts` (`--export`) |
@@ -288,6 +402,7 @@ Missing, by pi's cli.md groups:
 | `--tui-mode` | `regular` vs `fullscreen` TUI (pi 1.3 defaults to fullscreen) — **postponed indefinitely** (the inline-scrollback model is deliberate; `tui.md` §15.1) |
 | `--verbose` | verbose startup information (kmet has `-d/--debug` logging) |
 | `-a/--approve`, `-na/--no-approve` | project trust (historical decision); kmet parses these as no-ops on the package commands |
+| `--agent-dir <dir>` | command-line form of `KMET_CODING_AGENT_DIR` (pi 1.7); kmet reads the environment variable only |
 | `--offline` (`PI_OFFLINE`) | skip automatic network activity at startup |
 
 ### 2. Interactive features & rendering
@@ -300,8 +415,10 @@ Missing, by pi's cli.md groups:
 | **Images in chat** | `terminal.showImages`, `terminal.imageWidthCells`, `images.autoResize`, `images.blockImages` settings; `show-images-selector.ts` | **Partial** — the TUI half done (`tui.md` §10): `:terminal {:show-images :image-width-cells}` settings, terminal-support-gated `/settings` rows, and inline images (or the `imageFallback` text indicator when off/unsupported) in tool results and user/custom messages. `images.blockImages` done: `:images {:block-images}` setting + ungated `/settings` row, stripped per request in `kmet.app.loop.completion/call-llm` (pi: convertToLlmWithBlockImages — placeholder text, consecutive dedupe, stored context untouched). **Missing**: `images.autoResize` and the per-model `inputLimits.images.resize` catalog metadata (pi #9631: resize profiles in `models.json`, applied to attachments, `read`, and tool-result images). Both need a resizer backend decision — pi runs a Photon WASM resize pipeline and babashka has no ImageIO/AWT (see `kmet.app.tools.read`); the generated catalogs carry no `:input-limits` keys yet
 | **Terminal protocol overrides** | `terminal.hyperlinks`, `terminal.images`, `terminal.trueColor` settings | Missing — kmet's `kmet.tui.terminal-image` auto-detects hyperlinks, inline-image protocol, and true color; no per-setting override |
 | **Cache-miss notices** | `showCacheMissNotices` setting | Done — `:show-cache-miss-notices` setting, `session/detect-cache-miss` (pi detectMiss), notice at agent-end (≥ 20k tokens) |
+| **Reasoning-drop notices** | provider `input_transformations` diagnostics + `notices.reasoningDrops` (pi 1.6) | **Missing / investigate** — no diagnostics channel in `kmet.ai`; see [pi 1.4–1.8 audit](#pi-1418-audit-2026-12-08) item 10 |
 | **Skill invocation presentation** | `components/skill-invocation-message.ts` | **Done** — `kmet.app.skill-block/parse` + `kmet.ui.tui.skill-message`: a `/skill:name` block renders as `[skill] name (ctrl+o to expand)` (collapsed) or the name + body as Markdown (expanded), with the trailing args as a normal user message below. Live and replay share the parse; the session still stores the expanded text |
 | **Custom entry rendering** | `registerEntryRenderer` + `components/custom-entry.ts` | Done — `extensions/register-entry-renderer!` + live entry sink; rendered at replay and on append, and a live append is spliced before the streaming component (pi `addCustomEntryToChat`), so a posted entry never lands below the in-flight response |
+| **TUI 1.4–1.8 fixes** | terminal restore on exit, unclosed display math, CJK emphasis, HTML comments, wheel under a focused overlay, Konsole Kitty IDs, GNU screen truecolor, `Input.setValue`, Shift+Backspace, `@-` autocomplete | Pending in `kmet.tui.*`; tracked as audit item 12 |
 
 ### 3. Slash commands
 
@@ -350,7 +467,7 @@ selection never turns them on and only a plain/`+name` entry does),
 `.kmet/SYSTEM.md` + `APPEND_SYSTEM.md` discovery, `KMET_PROVIDER`/
 `KMET_MODEL` env vars.
 
-Missing (pi v1.3.0 `docs/settings.md`):
+Missing (pi v1.8.0 `docs/settings.md`; the table keeps the v1.3.0 entries):
 
 | setting | purpose |
 |---|---|
@@ -372,6 +489,11 @@ Missing (pi v1.3.0 `docs/settings.md`):
 | `tuiMode`, `fullscreenExitOutput`, `fullscreenScrollbar`, `fullscreenCopyOnSelect`, `fullscreenWheelScrollLines` | fullscreen TUI mode (pi 1.3 defaults to `fullscreen`) — **postponed indefinitely** with the mode |
 | `sessionShareDestination` | default destination for `/share` |
 | `npmCommand`, `defaultProjectTrust` | npm package lookup (n/a — local packages only) and project trust (historical decision) |
+
+The v1.4–1.8 audit adds one setting family: `notices.*` per-notice toggles
+(cache misses, reasoning drops, cache warming, compaction costs — pi 1.6.1).
+kmet still has the single `:show-cache-miss-notices` toggle; item 10 decides
+whether to split it when reasoning-drop notices land.
 
 Done (previously missing): `terminal.clearOnShrink` (`:terminal :clear-on-shrink` setting +
 row, live `tui-set-clear-on-shrink!`, env default preserved),
@@ -416,7 +538,7 @@ append-entry/message/labels, entry + message renderers, markdown
 transformers, shortcuts, CLI flags, and all agent/session/provider/
 resources-discover events (see Appendix).
 
-Full extension API surface (pi `core/extensions/types.ts`) — one remaining gap:
+Full extension API surface (pi `core/extensions/types.ts`) — gaps and partials:
 
 | API | purpose |
 |---|---|
@@ -430,7 +552,8 @@ Full extension API surface (pi `core/extensions/types.ts`) — one remaining gap
 | `sendUserMessage` (deliverAs steer/followUp) | **Done** — `extensions/send-user-message` dispatches through the runtime capabilities: idle starts a run (`prompt!`), streaming steers or queues a follow-up; works headless |
 | `sendCustomMessage` (deliverAs steer/followUp/nextTurn) | **Done** — `extensions/send-message!` → the runtime capability's pi branch logic: `:next-turn` queues for the next prompt, a streaming send queues into the run (steer/follow-up) or defers to the end of the turn (`:pending-custom`), an idle send appends and optionally starts a turn. Without a runtime binding (bare library/test use) it appends immediately via the sinks |
 | `setModel`, `getThinkingLevel`, `setThinkingLevel` | **Done** — runtime capabilities (auth-gated setModel with the position-preserving thinking switch, validated levels) |
-| `exec` | **Done** — `extensions/exec` (babashka.process, string capture) |
+| `exec` | **Partial** — `extensions/exec` (babashka.process, string capture) works, but pi 1.5 adds `maxBuffer` and a `truncated` result field; not ported (audit item 4) |
+| `appendUsage` | **Missing** — no extension API to record usage not carried by session messages; scheduled in the [pi 1.4–1.8 audit](#pi-1418-audit-2026-12-08) item 5 |
 | `getActiveTools`/`getAllTools`/`setActiveTools` | **Done** — runtime-bound (`get-active-tools`/`set-active-tools`): the session `:active-tools` override (pi: setActiveTools) and the persisted `:resources` selection filter the agent state, applied to the codemode sandbox surface; the resulting declared set is recorded as `:tool-change` session entries and sent as a wire marker at its recorded position on Anthropic/Responses/Kimi (markers dropped, top-level array elsewhere). `get-active-tools` returns the effective active names, `get-all-tools` the array |
 | `registerProvider` (`streamSimple`/`refreshModels` at 0.87; `registerNativeProvider` + virtual models at 1.3) | Partial — provider *config* registration is done (`extensions/register-provider!` / `models/register-provider-config!`); wire-layer custom provider streaming (`registerNativeProvider`), dynamic model refresh, and `registerVirtualModel`/`unregisterVirtualModel` are missing |
 | `registerToolRenderer` | Missing — kmet tools carry their own renderer; there is no resolver chain like pi's `ToolRendererResolver` (load-order resolvers choosing how tool calls draw) |
@@ -502,6 +625,17 @@ Full extension API surface (pi `core/extensions/types.ts`) — one remaining gap
   cannot observe a write's truncated half), and the wait polls the run's
   cancel signal (so a cancelled run does not park a worker on another call's
   write). `write`/`edit` stay parallel-classified (different files overlap).
+- **Tool-discovery schema refs** — pi 1.8 follows local `$ref`s into
+  `$defs` in tool search and codemode declarations; kmet's
+  `kmet.app.tools.search/schema-text` reads `properties`/`items`/`anyOf`
+  only. See [pi 1.4–1.8 audit](#pi-1418-audit-2026-12-08) item 2.
+- **Bash spill failures** — pi 1.6.1 carries `full_output_error` when
+  truncated output could not be saved; kmet's
+  `kmet.app.tools.bash-executor/truncate-and-persist!` can throw without a
+  reason. See audit item 3.
+- **Reasoning-drop notices** — pi 1.6 records provider
+  `input_transformations` diagnostics and shows a gated notice when the
+  dropped count rises; kmet has no diagnostics channel. See audit item 10.
 - **Changelog / update surface** — pi has per-package CHANGELOGs, `/changelog`,
   and `collapseChangelog`; kmet has none.
 - **`packages/agent` (`@earendil-works/pi-agent-core`)** — general-purpose agent library
@@ -550,9 +684,10 @@ remain in §2.
 
 ### 8. Summarization calls (compaction / branch summary)
 
-Full pi parity in `loop/summarize!` and `loop/generate-branch-summary` (pi
-`generateSummaryWithUsage` / `generateBranchSummary`, both through
-`completeSummarization`):
+Full pi ≤1.3 parity in `loop/summarize!` and `loop/generate-branch-summary`
+(pi `generateSummaryWithUsage` / `generateBranchSummary`, both through
+`completeSummarization`); the pi 1.4 output-cap change is the one named gap
+(audit item 1):
 
 | pi | kmet |
 |---|---|
@@ -561,7 +696,7 @@ Full pi parity in `loop/summarize!` and `loop/generate-branch-summary` (pi
 | `getSummarizationFailure` — `<label> failed: <errorMessage or Unknown error>`, `<label> failed: generation hit the token cap and the summary is incomplete` | ✅ `compaction/summarization-failure` (labels `Summarization` / `Branch summarization`), plus pi's tool-call guard (`… attempted to call a tool`) |
 | call-site failure text: `Compaction failed: …` (manual), `Auto-compaction failed: …` (threshold), `Context overflow recovery failed: …` (overflow) | ✅ `compaction/compaction-failure-message` — the cause rides `:compaction-end`, `:session-compact-failed`, and `/compact`'s error path (kmet previously emitted a fixed string with no cause) |
 | `createSummarizationOptions` — `reasoning = thinkingLevel` unless `off` (compaction); branch summaries pass no reasoning | ✅ `summarize!` passes the session thinking level, the branch summary none |
-| output cap `min(floor(0.8 * reserveTokens), model.maxTokens)` (compaction); a flat `4096` (branch) | ✅ same, and the compaction cap adds the session level's thinking budget when the model reasons (`loop/summarization-max-tokens` via `shared/thinking-budget-for` + `clamp-reasoning` — pi `adjustMaxTokensForThinking`). pi adds it inside the anthropic/Bedrock builders; kmet adds it in the compaction cap, so openai-completions — where reasoning and the summary share one ceiling — keeps the summary's allowance too (deviation: pi sends only the text cap there, which a deep-thinking model can exhaust, stopping the summary `length`) |
+| output cap (pi ≤1.3): `min(floor(0.8 * reserveTokens), model.maxTokens)` (compaction); a flat `4096` (branch) | **Gap (pi 1.4)** — pi #9512 removed both caps: summary requests use the model's output limit, with the reasoning option as the only thinking control. kmet still sends `0.8 × reserve` for compaction (plus thinking headroom) and `min(4096, model.maxTokens)` for branch summaries; scheduled in the [pi 1.4–1.8 audit](#pi-1418-audit-2026-12-08) item 1 |
 | branch entries budgeted to `contextWindow - branchSummary.reserveTokens`, newest whole entries first, a summary entry still joining under 90% (`prepareBranchEntries`); nothing fits → `"No content to summarize"` with no call | ✅ `compaction/prepare-branch-entries` (kmet collects no file lists) |
 | `serializeConversation` — `[User]`, `[Assistant]`, `[Assistant tool calls]`, `[Tool result]` truncated to 2000 chars; thinking omitted, system messages excluded before serialization | ✅ `compaction/serialize-conversation` — same text and truncation, thinking omitted for the same reason (replayed thinking is often not in the live context, so it can make the request larger than the context it summarizes); `prepare` excludes system messages and carries the previous summary separately |
 | an empty response is appended (compaction) / yields the preamble alone (branch) | ✅ same, with a debug log |
@@ -570,10 +705,12 @@ Full pi parity in `loop/summarize!` and `loop/generate-branch-summary` (pi
 | `compact()` / `_runAutoCompaction` catch any error and still emit `compaction_end` + `session_compact_failed` (no error message when the abort signal fired), rethrowing only to the caller | ✅ an escaping exception is caught the same way (`:failed`, or `:aborted` when a cancel signal had fired), logged via `debug/log-error`, and reported through the same events |
 | a summarization call that *throws* (auth resolution, the context hook, request setup) propagates out of `retryAssistantCall` unretried into that catch | deviation: `summarization-call` normalizes the throw to an `:error` result, so the retry classifier applies — the call re-resolves auth per attempt, so a transient throw (a token refresh over a dead proxy) is worth retrying |
 
-Two deviations are kept in this area: the synchronous-throw normalization
+Two deviations are still in the tree: the synchronous-throw normalization
 above, and the thinking headroom added to the compaction output cap for
-every API (pi adds it only in its anthropic/Bedrock builders). Otherwise
-the summarization auth decision is delegated to the LLM layer (`No API key
+every API (pi added it only in its anthropic/Bedrock builders). The second is
+obsolete at pi 1.4: once the cap goes (audit item 1), the summary request
+sends no `maxTokens` and needs no headroom arithmetic. Otherwise the
+summarization auth decision is delegated to the LLM layer (`No API key
 for …` surfaces as the cause) rather than a pre-call guard, matching pi's
 thrown auth error while also covering an oauth-bearer credential.
 
