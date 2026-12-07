@@ -783,18 +783,17 @@ a live environment; `list`, `describe`, `sources`, `drop` and `move` also work
 from disk and prefix `Eval inactive` to their output. An unknown leading
 name that resolves to a definition or source verb is a `describe` shorthand;
 an unresolvable one keeps the unknown-verb hint. The system already provides
-`read`, `write`, `edit`, `bash`, `glob`, `grep` and `session-recall` (also `core/...`);
-the row does not mount a separate eval source for them, and there is no
-`tools` namespace. The built-in help index is generated from the verb vars'
-docstrings and arglists, so `(help)` follows the call surface instead of a
-separate table. `session-recall` calls the same `run-recall`
-implementation as the `session_recall` tool.
-`bash` is the plain-output shell verb: its result carries the command output
-and a status footer, and a nonzero exit is a normal result. Its options add
-`:cwd`, `:max-lines`, `:max-bytes` and `:as :map` (exit code, shown output,
-truncation and spill path; failures also return the map). The namespaced
-`babashka.process/sh` remains for callers that need the process map
-(`:out`, `:err`, `:exit`). `help` and `describe` are installed in
+`read`, `write`, `edit`, `glob`, `grep` and `session-recall` (also `core/...`);
+`core/bash` is disabled in eval regardless of `/config`, and process work goes
+through `babashka.process/sh` (`p/sh`). The row does not mount a separate eval
+source for the verbs, and there is no `tools` namespace. The built-in help
+index is generated from the verb vars' docstrings and arglists, so `(help)`
+follows the call surface instead of a separate table. `session-recall` calls
+the same `run-recall` implementation as the `session_recall` tool.
+`(p/sh "cmd" "arg" {:out :string :err :string})` returns the process map; bind
+`:out`, `:err` and `:exit` and emit only those, never the process map. Use
+`babashka.fs` for files and coerce paths with `(str ...)` before emitting.
+`help` and `describe` are installed in
 `clojure.core`, so they resolve unqualified and a model definition can shadow
 them. The alias prelude refers the core verbs unqualified, so `(read ...)` and
 `(core/read ...)` are one call. `read` accepts `:offset`/`:limit` or
