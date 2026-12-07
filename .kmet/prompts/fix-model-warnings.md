@@ -23,14 +23,14 @@ defaults.
    Warning: CommandCode canonical ref <commandcode-id> -> <provider> <canonical-id> did not resolve — falling back to conservative defaults.
    ```
 
-3. Open `modules/ai/src/kmet/ai/model_gen.clj` and find the matching entry in
+3. Open `../ai/src/kmet/ai/model_gen.clj` and find the matching entry in
    `commandcode-canonical-refs`.
 
 4. Find a catalog that still serves the same weights. Search committed catalogs
    for the unresolved canonical id or the CommandCode endpoint id:
 
    ```sh
-   grep -R "<canonical-id-or-endpoint-id>" modules/ai/src/kmet/ai/model_data/*.edn
+   grep -R "<canonical-id-or-endpoint-id>" ../ai/src/kmet/ai/model_data/*.edn
    ```
 
    Prefer a catalog whose entry:
@@ -45,7 +45,7 @@ defaults.
    `commandcode-no-compat-refs` so `:thinking-format` is not transferred.
 
 7. Update any tests that assert the old ref or old canonical id, especially
-   `modules/ai/test/kmet/ai/test_model_data.clj`.
+   `../ai/test/kmet/ai/test_model_data.clj`.
 
 8. Regenerate catalogs:
 
