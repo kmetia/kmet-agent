@@ -7,7 +7,6 @@
             [clojure.test :as t]
             [kmet.app.eval.definitions :as eval-defs]
             [kmet.app.loop.tool-exec :as tool-exec]
-            [kmet.app.tools.bash :as bash-tool]
             [kmet.app.session.core :as session]
             [kmet.app.test-eval-support :as support]
             [kmet.app.eval.tool :as eval-tool]
@@ -252,6 +251,7 @@
     (t/is (str/includes? guidelines "One eval call = one whole phase"))
     (t/is (str/includes? guidelines "Do not make one call per file"))
     (t/is (str/includes? guidelines "Return values"))
+    (t/is (str/includes? guidelines "never the process map"))
     (t/is (str/includes? guidelines "Bind intermediates"))
     (t/is (str/includes? guidelines "reads page 1-based"))
     (t/is (str/includes? guidelines "strings"))
@@ -378,7 +378,8 @@
     (t/is (str/includes? text "(edit \"p\" [[old1 new1] [old2 new2] ...])"))
     (t/is (str/includes? text "multi-edit"))
     (t/is (str/includes? text "multiple edit calls in the same tool execution"))
-    (t/is (str/includes? text "(bash \"cmd\" {:timeout N :as :map})"))
+    (t/is (str/includes? text "(p/sh \"cmd\""))
+    (t/is (str/includes? text "bash is disabled"))
     (t/is (str/includes? text "(glob \"p\")"))
     (t/is (str/includes? text "(grep \"p\")"))
     (t/is (str/includes? text "(fetch \"url\" {:as :json})"))
@@ -426,8 +427,8 @@
     (support/eval! env "(write \"out.txt\" \"alpha\")")
     (support/eval! env "(edit \"out.txt\" \"alpha\" \"beta\")")
     (t/is (= "beta" (slurp (str (fs/path cwd "out.txt")))))
-    (t/is (str/includes? (:content (support/eval! env "(bash \"printf bare-bash\")"))
-                         "bare-bash"))
+    (t/is (= "bare-bash"
+             (:content (support/eval! env "(:out (p/sh \"printf\" \"bare-bash\" {:out :string}))"))))
     (t/is (= "true" (:content (support/eval! env "(nil? (resolve 'sh))")))
           "sh is not part of the unqualified core surface")
     (t/is (= ":spawned"
@@ -446,32 +447,36 @@
                                      "(let [a (read \"a.txt\") b (read \"b.txt\")] (emit {:a a :b b}))"))]
       (t/is (str/includes? r ":a \"alpha\"") r)
       (t/is (str/includes? r ":b \"beta\"") r))
-    (let [r (:content (support/eval! env "(bash \"printf one && printf two\")"))]
+    (let [r (:content (support/eval! env "(:out (p/sh \"sh\" \"-c\" \"printf one && printf two\" {:out :string}))"))]
       (t/is (str/includes? r "one") r)
       (t/is (str/includes? r "two") r))))
 
-(t/deftest test-the-sandbox-shell-has-no-default-timeout
+(t/deftest test-a-nonzero-process-exit-is-a-result
   (let [env (support/eval-ctx)
-        captured (atom nil)]
-    (with-redefs [bash-tool/run-bash
-                  (fn [args _ _]
-                    (reset! captured args)
-                    {:content "ok"})]
-      (support/eval! env "(bash \"echo hi\")"))
-    (t/is (not (contains? @captured :timeout)))))
+        result (support/eval! env "(:exit (p/sh \"sh\" \"-c\" \"exit 3\" {:out :string :err :string :continue true}))")]
+    (t/is (= "3" (:content result)))))
 
-(t/deftest test-a-nonzero-shell-exit-is-a-result
-  (let [env (support/eval-ctx)
-        result (support/eval! env "(bash \"printf bad; exit 3\")")]
-    (t/is (not (:is-error result)) (:content result))
-    (t/is (str/includes? (:content result) "bad"))
-    (t/is (str/includes? (:content result) "Command exited with code 3"))))
+(t/deftest test-bash-is-disabled-in-eval
+  (let [env (support/eval-ctx)]
+    (let [result (support/eval! env "(bash \"printf hi\")")]
+      (t/is (:is-error result) (:content result))
+      (t/is (str/includes? (:content result) "disabled")))
+    (t/is (= "hi" (:content (support/eval! env "(:out (p/sh \"printf\" \"hi\" {:out :string}))"))))))
 
-(t/deftest test-a-timed-out-shell-command-is-an-error
+(t/deftest test-host-objects-render-as-data
   (let [env (support/eval-ctx)
-        result (support/eval! env "(bash \"sleep 5\" {:timeout 0.1})")]
-    (t/is (:is-error result) (:content result))
-    (t/is (str/includes? (:content result) "timed out"))))
+        cwd (:cwd env)]
+    (spit (str (fs/path cwd "three.txt")) "abc")
+    (let [r (:content (support/eval! env "(emit (fs/list-dir (cwd)))"))]
+      (t/is (not (str/includes? r "#object[")) r)
+      (t/is (str/includes? r "three.txt") r))
+    (let [r (:content (support/eval! env "(emit (p/sh \"printf\" \"hi\" {:out :string :err :string}))"))]
+      (t/is (not (str/includes? r "#object[")) r)
+      (t/is (str/includes? r ":exit 0") r)
+      (t/is (not (str/includes? r ":proc")) r)
+      (t/is (not (str/includes? r ":in")) r))
+    (let [r (:content (support/eval! env "(emit (fs/read-all-bytes (str (fs/path (cwd) \"three.txt\"))))"))]
+      (t/is (str/includes? r "<3 bytes>") r))))
 
 (t/deftest test-the-tool-schema-has-no-drop-or-scope
   (let [params (:parameters eval-tool/definition)]

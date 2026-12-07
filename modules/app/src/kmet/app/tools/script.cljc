@@ -119,7 +119,7 @@
   (str "aliases " (str/join ", " (map first standard-aliases))
        "; cwd-resolving slurp, "
        "spit and file-seq; core verbs, also referred unqualified: read, write, "
-       "edit, bash, glob, grep, fetch, cwd, env, now, sleep, emit, emit-image, "
+       "edit, glob, grep, fetch, cwd, env, now, sleep, emit, emit-image, "
        "spawn, session-recall and $ (named strings) "
        "(core/<verb> stays available); the core, clj and eval "
        "namespaces; the loaded clojure.* and babashka.* namespaces and the "
@@ -540,17 +540,44 @@
       (contains? fns 'shell) (assoc 'shell (with-dir (or shell* (get fns 'shell))))
       (contains? fns 'process) (update 'process #(tracked (with-dir %))))))
 
+(defn- printable-value
+  "Replace host objects that have no useful print form with readable data.
+   Paths and Files become strings; byte arrays report their size; process and
+   stream objects become tags; a p/sh map loses its :proc/:in handles while
+   keeping :exit/:out/:err/:cmd. Maps, vectors, sets and seqs are walked so
+   nested values do not leak #object[...] into the model-visible result."
+  [v]
+  (cond
+    (instance? java.nio.file.Path v) (str v)
+    (instance? java.io.File v) (str v)
+    (bytes? v) (str "<" (alength v) " bytes>")
+    (instance? java.lang.Process v) "<process>"
+    (instance? java.io.InputStream v) "<input-stream>"
+    (instance? java.io.OutputStream v) "<output-stream>"
+    (instance? java.io.Reader v) "<reader>"
+    (instance? java.io.Writer v) "<writer>"
+    (instance? Throwable v) (str (class v) ": " (ex-message v))
+    (map? v) (let [v (if (contains? v :proc) (dissoc v :proc :in) v)]
+               (reduce-kv (fn [m k value]
+                            (assoc m (printable-value k) (printable-value value)))
+                          {} v))
+    (vector? v) (mapv printable-value v)
+    (set? v) (into #{} (map printable-value) v)
+    (sequential? v) (map printable-value v)
+    :else v))
+
 (defn- format-value
-  "Render a script value for reported output: strings raw, everything else
-   pr-str — a Clojure sandbox reports Clojure data. The print limits bound it
-   here on the host: printing is host code, and an unbounded value would grow
-   in an abandoned thread past the interrupt."
+  "Render a script value for reported output: strings raw, host objects
+   through printable-value, everything else pr-str — a Clojure sandbox reports
+   Clojure data. The print limits bound it here on the host: printing is host
+   code, and an unbounded value would grow in an abandoned thread past the
+   interrupt."
   [v]
   (if (string? v)
     v
     (binding [*print-length* print-length-limit
               *print-level* print-level-limit]
-      (pr-str v))))
+      (pr-str (printable-value v)))))
 
 (defn- mark-event!
   "Mark the next output event for this call and return its sequence, or nil

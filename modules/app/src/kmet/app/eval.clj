@@ -369,7 +369,7 @@
                  results)
      :errors errors}))
 
-(declare verb-selected? disabled-verbs filter-source-info builtin-verb-help)
+(declare verb-selected? disabled-verbs eval-disabled-verbs filter-source-info builtin-verb-help)
 
 (defn- refresh-sources!
   "Resolve sources for this call and make the environment's live source layer
@@ -395,8 +395,7 @@
     (reset! (:source-info env) info)
     (reset! (:source-errors env) errors)
     (reset! (:disabled-verbs env)
-            (into (disabled-verbs service (keys builtin-verb-help))
-                  disabled))
+            (into (eval-disabled-verbs service) disabled))
     {:namespaces (source-namespaces values #(source-known? env %) disabled)
      :commands commands
      :info info
@@ -595,6 +594,12 @@
   [service names]
   (let [names (vec names)]
     (into #{} (remove (selected-verb-names service names)) names)))
+
+(defn- eval-disabled-verbs
+  "Built-in verbs eval disables regardless of /config: the shell wrapper is
+   replaced by pure Babashka fs/process use."
+  [service]
+  (into #{"core/bash"} (disabled-verbs service (keys builtin-verb-help))))
 
 (defn- filter-source-info
   "SOURCE-INFO with the verbs the current selection turns off removed, so the
@@ -1036,8 +1041,9 @@
          "  clojure.core: SCI's own core (not the host's), with (help) added.\n"
          "Not require-able: kmet.* namespaces; tools; babashka.nrepl; "
          "libraries outside those roots (e.g. cheshire.core, jsonista.core).\n"
-         "Sandbox namespaces: core (file/shell verbs), clj (structured "
-         "edits, nREPL), eval (help, save, forget, move, result); user is each "
+         "Sandbox namespaces: core (file verbs; bash is disabled in eval), "
+         "clj (structured edits, nREPL), eval (help, save, forget, move, result); "
+         "user is each "
          "call's namespace; ext.<id> is live-only.\n"
          "Core: Clojure/SCI — " script/core-summary
          "\nUnqualified read is the file reader; clojure.core/read remains "
@@ -1045,11 +1051,10 @@
          "(read path {:offset 1 :limit N :footer false}) (1-based line numbers) or the last lines with "
          "(read path {:tail N}); :footer false keeps an exact range free of the "
          "continuation hint."
-         "\nShell: (bash \"cmd\") returns output; a nonzero exit is a normal "
-         "result. OPTS may carry :timeout (seconds), :cwd, :max-lines, "
-         ":max-bytes and :as :map. Batch shell work in one command: "
-         "(bash \"cat r.txt && bb run st\"). Batch reads with several forms in "
-         "one call; stdout and stderr are combined."
+         "\nbash is disabled in eval. Use babashka.fs for files and "
+         "(p/sh \"cmd\" \"arg\" {:out :string :err :string}) or (p/shell ...) "
+         "for processes; :continue true returns a nonzero exit as a map. Batch "
+         "work in one call; stdout and stderr are in the returned map."
          "\nOwnership: define in user; core, clj and eval are read-only; "
          "ext.* is live-only. Local let/fn bindings are scratch; every call "
          "starts in user."
@@ -1489,7 +1494,7 @@
         ;; snapshot the generation before the selection reads: a /config write
         ;; that races this build leaves the env stale, never silently newer
         generation @(:verbs-generation service)
-        disabled (disabled-verbs service (keys builtin-verb-help))
+        disabled (eval-disabled-verbs service)
         env {:roots roots
              :cwd cwd
              :scope-key (session-store/encode-cwd cwd)

@@ -290,3 +290,22 @@ are side-effect-only and out of scope.
 - [x] Every edit task returns a non-nil status; `save`, `forget` and `move`
   are covered, and no edit verb returns nil.
 - [x] `bb test-changed`, `bb lint-changed` and `bb format-check-changed` pass.
+
+## Next experiment: narrower type-aware renderer
+
+Full renderer (Path/File/byte[], Process/streams, p/sh `:proc`/`:in` stripping)
+removed object leaks and improved the fast suite/v1, but tiginim v2 regressed:
+v2 10→13.5 turns and 109k→201k tokens vs the tight no-render prompt. Hypothesis:
+readable p/sh maps invite extra v2 process inspection. Test a narrower pass that
+renders Path/File/byte[] only and leaves p/sh maps untouched.
+
+- [ ] Restrict `printable-value` to Path/File/byte[] (and Throwable if useful);
+  remove Process/stream tags and p/sh `:proc`/`:in` stripping.
+- [ ] Keep the bash-disabled prompt; measure whether "never emit the process
+  map" is enough to keep object leaks near zero.
+- [ ] Fast suite (`bb bench-tools`) 3 repeats; tiginim 4+ rounds with outlier
+  filtering and Signal after each round.
+- [ ] Compare with tight no-render and full renderer; keep only if it preserves
+  the leak fix and recovers v2 turns/tokens.
+- [ ] If p/sh maps still leak, consider a process-map-only renderer or a
+  `p/sh` result helper instead of full eager sanitization.

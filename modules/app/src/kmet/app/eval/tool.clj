@@ -67,10 +67,11 @@
   (tool/make-tool
    :name "eval"
    :label "Eval"
-   :description "Babashka/Clojure SCI sandbox in cwd (`(cwd)`; bash :cwd overrides); forms run in order.\nFile/shell: (read \"p\" {:offset N :limit N}), (write \"p\" text), (edit \"p\" old new) or (edit \"p\" [[old new] ...]), (bash \"cmd\" {:timeout N :as :map}), (glob \"p\"), (grep \"p\"), (fetch \"url\" {:as :json}); (help) lists the rest.\nSaved: documented defs auto-write; (save 'name \"doc\") keeps live-only; documented redefs update their file. Returns values; (emit v) adds output."
+   :description "Babashka/Clojure SCI sandbox in cwd (`(cwd)`); forms run in order.\nFile: (read \"p\" {:offset N :limit N}), (write \"p\" text), (edit \"p\" old new) or (edit \"p\" [[old new] ...]), (glob \"p\"), (grep \"p\"), (fetch \"url\" {:as :json}). Process: (p/sh \"cmd\" \"arg\" {:out :string :err :string}); bash is disabled. (help) lists the rest.\nSaved: documented defs auto-write; (save 'name \"doc\") keeps live-only; documented redefs update their file. Returns values; (emit v) adds output."
    :prompt-snippet "Runs in cwd; one whole phase per call."
    :prompt-guidelines
    ["One eval call = one whole phase: batch independent reads and the dependent edit→test→verify as forms in a single code block and return a map of results. For several edits to one file, use one multi-edit call or multiple edit calls in the same tool execution: (edit \"p\" [[old1 new1] [old2 new2] ...]), or (edit \"p\" old1 new1) and (edit \"p\" old2 new2) in one block. Do not make one call per file, command, or test suite."
+    "bash is disabled. Use babashka.fs and (p/sh \"cmd\" \"arg\" {:out :string :err :string}); bind {:keys [out err exit]} and emit only those, never the process map. Coerce fs paths with (str ...); never emit Paths or byte arrays."
     "Return values; println/print/prn are discarded. Use (emit v) for long text."
     "Bind intermediates; reads page 1-based; grep/glob take :path. Dense text: strings {...}; ($ \"name\") reads."]
    :parameters {:type "object"
