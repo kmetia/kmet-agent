@@ -596,10 +596,9 @@
     (into #{} (remove (selected-verb-names service names)) names)))
 
 (defn- eval-disabled-verbs
-  "Built-in verbs eval disables regardless of /config: the shell wrapper is
-   replaced by pure Babashka fs/process use."
+  "The built-in verbs the current /config selection turns off."
   [service]
-  (into #{"core/bash"} (disabled-verbs service (keys builtin-verb-help))))
+  (disabled-verbs service (keys builtin-verb-help)))
 
 (defn- filter-source-info
   "SOURCE-INFO with the verbs the current selection turns off removed, so the
@@ -1041,7 +1040,7 @@
          "  clojure.core: SCI's own core (not the host's), with (help) added.\n"
          "Not require-able: kmet.* namespaces; tools; babashka.nrepl; "
          "libraries outside those roots (e.g. cheshire.core, jsonista.core).\n"
-         "Sandbox namespaces: core (file verbs; bash is disabled in eval), "
+         "Sandbox namespaces: core (file and shell verbs), "
          "clj (structured edits, nREPL), eval (help, save, forget, move, result); "
          "user is each "
          "call's namespace; ext.<id> is live-only.\n"
@@ -1051,10 +1050,11 @@
          "(read path {:offset 1 :limit N :footer false}) (1-based line numbers) or the last lines with "
          "(read path {:tail N}); :footer false keeps an exact range free of the "
          "continuation hint."
-         "\nbash is disabled in eval. Use babashka.fs for files and "
-         "(p/sh \"cmd\" \"arg\" {:out :string :err :string}) or (p/shell ...) "
-         "for processes; :continue true returns a nonzero exit as a map. Batch "
-         "work in one call; stdout and stderr are in the returned map."
+         "\nbash runs a command and returns its output with a status footer; "
+         "a nonzero exit is a normal result. Its options are :cwd, :timeout, "
+         ":max-lines, :max-bytes and :as :map. Use (p/sh ...) when you need "
+         "the process map (:out, :err, :exit); :continue true returns a "
+         "nonzero exit as a map. Batch work in one call."
          "\nOwnership: define in user; core, clj and eval are read-only; "
          "ext.* is live-only. Local let/fn bindings are scratch; every call "
          "starts in user."

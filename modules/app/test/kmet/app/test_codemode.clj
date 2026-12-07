@@ -186,11 +186,15 @@
     (t/is (str/includes? (:description tool) "(fetch"))
     (t/is (str/includes? (:description tool) "1-based line numbers"))
     (t/is (str/includes? (:prompt-snippet tool)
-                         "Batch independent reads/tests")))
+                         "Batch independent reads/tests"))
+    (t/is (str/includes? (:prompt-snippet tool)
+                         "(read \"p\" {:offset 1 :limit N})")))
   (let [guidelines (str/join "\n" (:prompt-guidelines (tools/get-tool reg "codemode")))]
     (t/is (str/includes? guidelines "Batch independent reads"))
     (t/is (str/includes? guidelines "not one call per file"))
     (t/is (str/includes? guidelines "compose shell commands"))
+    (t/is (str/includes? guidelines "(bash \"cmd1 && cmd2\" {:timeout N :max-lines N})"))
+    (t/is (str/includes? guidelines "(p/sh \"cmd\" \"arg\" {:out :string :err :string})"))
     (t/is (str/includes? guidelines "(fetch"))))
 
 (t/deftest test-codemode-emit-compact-result

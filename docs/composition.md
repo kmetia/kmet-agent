@@ -404,7 +404,7 @@ Dense text: pass strings {"name" "..."} beside the code and read ($ "name"); use
 Aliases: fs, str, set, edn, walk, json (clojure.data.json), p (babashka.process); no require needed. HTTP: (fetch "url" {:as :json}) -> {:status :headers :body}.
 Tools: @(tools/call "name" args) settles with {:content :is-error :details :truncation :images}; @(tools/read {…}) is the per-tool shorthand, while (tools/call! …) is one call derefed, throwing when it fails; (tools/ok? r), (tools/text r) and (tools/error r) read a result. (tools/list) lists the callable tools with their descriptions and parameters; (tools/describe "name") returns one declaration. Inner results never enter the conversation.
 Batch independent reads, commands, and tests into one call; emitted text and form values are interleaved in order (earlier values one line each, the last full).
-Example: (emit {:spec (read "SPEC-v2.txt") :tests (bash "bash test-v1.sh; bash test-v2.sh")}).
+Example: (emit {:spec (read "SPEC-v2.txt" {:offset 1 :limit 80}) :tests (bash "bb test" {:timeout 300 :max-lines 100})}).
 Form values and (emit v) are both reported; println is discarded. Prefer (slurp path), (spit path text), fs/*, and (p/sh ...) for whole-file and shell work. (emit-image path) attaches an image. Output is capped at 16 KiB/2000 lines; :max-output-bytes raises it to 50 KiB.
 
 ---
@@ -444,7 +444,14 @@ One selector per call: query (keywords/regex, 5/page), range [from, to] (20/page
 
 **Description:**
 
-Babashka/Clojure SCI sandbox in cwd (`(cwd)`); forms run in order.
-File: (read "p" {:offset N :limit N}), (write "p" text), (edit "p" old new) or (edit "p" [[old new] ...]), (glob "p"), (grep "p"), (fetch "url" {:as :json}). Process: (p/sh "cmd" "arg" {:out :string :err :string}); bash is disabled. (help) lists the rest.
-Saved: documented defs auto-write; (save 'name "doc") keeps live-only; documented redefs update their file. Returns values; (emit v) adds output.
+Persistent Babashka/Clojure SCI REPL in the agent session; definitions persist across calls and are saved to the eval library.
+Files: (read "p") or (read "p" {:offset 1 :limit N :footer false :tail N}) (1-based line numbers); (write "p" text); (edit "p" old new) or (edit "p" pairs); (glob "p"); (grep "p").
+Shell: (bash "cmd" {:timeout N}) -> output + status; a nonzero exit is normal. OPTS: :cwd, :max-lines, :as :map.
+Dense text: pass strings {"name" "..."} beside the code and read ($ "name"); use it for file content, edit old/new, or a shell script carrying backslashes, quotes, or newlines. Values take JSON escaping only.
+Aliases: fs, str, set, edn, walk, json (clojure.data.json), p (babashka.process); no require needed. HTTP: (fetch "url" {:as :json}) -> {:status :headers :body}.
+Tools: none; an eval call cannot invoke tools — use codemode for tool calls. Discovery: (help) lists the verbs and saved definitions; (help 'name) one contract; (help "query") a ranked search; (help :surface) the host surface; (help :source-id) a mounted source's catalog.
+Batch independent reads, commands, and tests into one call; emitted text and form values are interleaved in order (earlier values one line each, the last full).
+Example: (emit {:spec (read "SPEC-v2.txt" {:offset 1 :limit 80}) :tests (bash "bb test" {:timeout 300 :max-lines 100})}).
+Saved: documented defs auto-write; (save 'name "doc") keeps live-only; documented redefs update their file.
+Form values and (emit v) are both reported; println is discarded. Prefer (slurp path), (spit path text), fs/*, and (p/sh ...) for whole-file and shell work. (emit-image path) attaches an image. Output is capped at 16 KiB/2000 lines; :max-output-bytes raises it to 50 KiB.
 

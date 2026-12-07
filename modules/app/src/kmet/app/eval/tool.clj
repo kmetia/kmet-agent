@@ -67,24 +67,30 @@
   (tool/make-tool
    :name "eval"
    :label "Eval"
-   :description "Babashka/Clojure SCI sandbox in cwd (`(cwd)`); forms run in order.\nFile: (read \"p\" {:offset N :limit N}), (write \"p\" text), (edit \"p\" old new) or (edit \"p\" [[old new] ...]), (glob \"p\"), (grep \"p\"), (fetch \"url\" {:as :json}). Process: (p/sh \"cmd\" \"arg\" {:out :string :err :string}); bash is disabled. (help) lists the rest.\nSaved: documented defs auto-write; (save 'name \"doc\") keeps live-only; documented redefs update their file. Returns values; (emit v) adds output."
-   :prompt-snippet "Runs in cwd; one whole phase per call."
+   :description "Persistent Babashka/Clojure SCI REPL in the agent session; definitions persist across calls and are saved to the eval library.\nFiles: (read \"p\") or (read \"p\" {:offset 1 :limit N :footer false :tail N}) (1-based line numbers); (write \"p\" text); (edit \"p\" old new) or (edit \"p\" pairs); (glob \"p\"); (grep \"p\").\nShell: (bash \"cmd\" {:timeout N}) -> output + status; a nonzero exit is normal. OPTS: :cwd, :max-lines, :as :map.\nDense text: pass strings {\"name\" \"...\"} beside the code and read ($ \"name\"); use it for file content, edit old/new, or a shell script carrying backslashes, quotes, or newlines. Values take JSON escaping only.\nAliases: fs, str, set, edn, walk, json (clojure.data.json), p (babashka.process); no require needed. HTTP: (fetch \"url\" {:as :json}) -> {:status :headers :body}.\nTools: none; an eval call cannot invoke tools — use codemode for tool calls. Discovery: (help) lists the verbs and saved definitions; (help 'name) one contract; (help \"query\") a ranked search; (help :surface) the host surface; (help :source-id) a mounted source's catalog.\nBatch independent reads, commands, and tests into one call; emitted text and form values are interleaved in order (earlier values one line each, the last full).\nExample: (emit {:spec (read \"SPEC-v2.txt\" {:offset 1 :limit 80}) :tests (bash \"bb test\" {:timeout 300 :max-lines 100})}).\nSaved: documented defs auto-write; (save 'name \"doc\") keeps live-only; documented redefs update their file.\nForm values and (emit v) are both reported; println is discarded. Prefer (slurp path), (spit path text), fs/*, and (p/sh ...) for whole-file and shell work. (emit-image path) attaches an image. Output is capped at 16 KiB/2000 lines; :max-output-bytes raises it to 50 KiB."
+   :prompt-snippet "Persistent Babashka/Clojure SCI REPL; one script per phase. Files: (read \"p\" {:offset 1 :limit N}), (write \"p\" text), (edit \"p\" old new) or (edit \"p\" pairs); shell: (bash \"cmd\" {:timeout N}); tools: none; (help). Batch independent reads/tests in one call; (emit v) adds full output; definitions persist."
    :prompt-guidelines
-   ["One eval call = one whole phase: batch independent reads and the dependent edit→test→verify as forms in a single code block and return a map of results. For several edits to one file, use one multi-edit call or multiple edit calls in the same tool execution: (edit \"p\" [[old1 new1] [old2 new2] ...]), or (edit \"p\" old1 new1) and (edit \"p\" old2 new2) in one block. Do not make one call per file, command, or test suite."
-    "bash is disabled. Use babashka.fs and (p/sh \"cmd\" \"arg\" {:out :string :err :string}); bind {:keys [out err exit]} and emit only those, never the process map. Coerce fs paths with (str ...); never emit Paths or byte arrays."
-    "Return values; println/print/prn are discarded. Use (emit v) for long text."
-    "Bind intermediates; reads page 1-based; grep/glob take :path. Dense text: strings {...}; ($ \"name\") reads."]
+   ["Use eval for Clojure — including one-liners — instead of writing bb -e/bb -f scripts through bash, unless the code needs the project classpath or its tests."
+    "Use eval when a persistent context matters: definitions persist between calls and are saved to the eval library."
+    "Discover verbs with (help): bare (help) is the index, (help 'name) one contract, (help \"query\") a ranked search, (help :surface) the host surface, and (help :source-id) a mounted source's catalog."
+    "Batch independent reads, commands, and tests into one eval call: compose shell commands with &&/; in one (bash \"cmd1 && cmd2\" {:timeout N :max-lines N}), put several read/bash forms in one call, or emit a map of the values; not one call per file, command, or test suite."
+    "Use eval when a command's output would flood the context: compute inside the script and (emit) only the digest — counts, matches, the lines that matter — instead of chaining bash cat/head/rg; e.g. (bash \"rg pattern path\" {:max-lines 20 :as :map}) then (emit {:count N :matches [...]}); println is discarded (emit the digest, or end on the value you want reported)."
+    "Inside a script prefer (slurp path), fs/* and (p/sh \"cmd\" \"arg\" {:out :string :err :string}) for local work over the bash and read tools — they return values, not rendered text. Eval cannot call tools; use codemode when a tool call is needed. The bare read, write, edit and bash wrappers (also core/*) are available when you need the matching implementation's behavior."
+    "Put dense text in the call's strings map and read it with ($ \"name\"); never tunnel backslashes, quotes or newlines through a Clojure string or a shell heredoc inside the code."
+    "Use (fetch \"url\" {:as :json}) for HTTP; it returns {:status :headers :body}."
+    "A multi-form call interleaves emitted text and values: earlier values one line each and the last in full. println is discarded."
+    "When the answer is an image (a screenshot, a chart, a rendered page), attach it with (emit-image path) rather than describing it."]
    :parameters {:type "object"
                 :properties
                 {"code" {:type "string"
-                         :description "Clojure forms, evaluated in order."}
+                         :description "One Clojure script (one or more top-level forms), evaluated in order; definitions persist in the session and are saved to the eval library."}
                  "strings" {:type "object"
                             :additionalProperties {:type "string"}
-                            :description "Named literals; ($ \"name\") reads one."}
+                            :description "Named literal strings for this call, read inside the code as ($ \"name\"). Use for file content, edit old/new, or shell scripts carrying backslashes, quotes, or newlines; values take JSON escaping only."}
                  "timeout" {:type "number"
-                            :description "Seconds; 0 = none."}
+                            :description "Seconds; omit or 0 = no deadline."}
                  "max-output-bytes" {:type "number"
-                                     :description "Result byte cap (default 16 KiB, max 50 KiB)."}}
+                                     :description "Max result bytes (default 16 KiB, max 50 KiB)."}}
                 :required ["code"]}
    :execute execute
    :streams? true

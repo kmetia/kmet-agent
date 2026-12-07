@@ -191,8 +191,8 @@
   (let [env (support/eval-ctx)
         text (eval-text env "(help :surface)")]
     (t/is (str/includes? text "Ownership: define in user"))
-    (t/is (str/includes? text "bash is disabled in eval"))
-    (t/is (str/includes? text "p/sh"))
+    (t/is (str/includes? text "bash runs a command"))
+    (t/is (str/includes? text "(p/sh"))
     (t/is (str/includes? text "Read a long file in ranges"))
     (t/is (str/includes? text "(ns-interns 'ns)"))
     (t/is (not (str/includes? text "ns-publics")))
