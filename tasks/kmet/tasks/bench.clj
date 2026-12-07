@@ -182,6 +182,12 @@
   (let [path (or (:kmet opts) (str (fs/file (repo-root) "kmet.sh")))]
     (if (str/ends-with? path ".sh") ["bash" path] [path])))
 
+(defn- tool-modifier?
+  "True when ENTRY is a `+name`/`-name` selection modifier rather than a
+   plain allowlist entry."
+  [entry]
+  (contains? #{\+ \-} (first entry)))
+
 (defn- parse-mode [spec]
   (if (= "default" spec)
     {:label "default" :tools nil}
@@ -190,8 +196,11 @@
                           [spec spec])]
       (when (or (str/blank? label) (str/blank? tools))
         (bad-args (str "bad mode " (pr-str spec)
-                       " — use label=tool1+tool2, label=tool or default")))
-      {:label label :tools (str/replace tools "+" ",")})))
+                       " — use label=tool1+tool2, label=+tool, label=tool or default")))
+      {:label label
+       :tools (if (tool-modifier? tools)
+                tools
+                (str/replace tools "+" ","))})))
 
 (defn- load-task [dir]
   (let [task-file (fs/file dir "task.edn")
@@ -561,7 +570,8 @@
    "  --suite DIR           task suite (default scripts/bench/agent-suite)"
    "  --tasks IDS           comma-separated task ids (default: all)"
    "  --modes SPECS         label=tool1+tool2 entries, comma separated;"
-   "                        `default` runs the composition's own tools"
+   "                        `label=+tool` adds to the composition's own tools,"
+   "                        `default` runs that surface unchanged"
    "                        (default modes: bash, eval, default)"
    "  --repeats N           paired repetitions per task and mode (default 1; use 3+)"
    "  --model PATTERN       kmet --model value, provider included (default: settings)"

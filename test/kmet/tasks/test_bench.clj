@@ -183,6 +183,21 @@
                                  {:label "bash" :tools "bash"} "sess")]
     (is (some #(= ["--tools" "bash"] %) (partition 2 1 cmd)))))
 
+(deftest test-additive-mode-keeps-the-modifier
+  (is (= {:label "default+codemode" :tools "+codemode"}
+         (#'bench/parse-mode "default+codemode=+codemode")))
+  (let [cmd (#'bench/run-command {:thinking "off"} {:prompt "p"}
+                                 {:label "default+codemode" :tools "+codemode"} "sess")]
+    (is (some #(= ["--tools" "+codemode"] %) (partition 2 1 cmd))
+        "an additive selection reaches --tools verbatim")))
+
+(deftest test-diagnostics-ignore-additive-tool-selection
+  (let [base [(run "bash" 1000 0.01 2 1 10 true)]
+        cand [(assoc (run "default+codemode" 900 0.009 2 1 9 true) :tools "+codemode")]
+        diag (report/diagnostics base cand)]
+    (is (not-any? #(re-find #"Declared tools outside" %) diag)
+        "an additive selection names a delta, not the allowed set")))
+
 (deftest test-render
   (let [runs [(run "bash" 1000 0.01 2 1 10 true)
               (run "eval" 1500 0.02 3 2 20 true)

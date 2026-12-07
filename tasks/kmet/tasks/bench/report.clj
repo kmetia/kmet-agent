@@ -222,14 +222,21 @@
           {}
           runs))
 
+(defn- modifier-entry? [entry]
+  (contains? #{\+ \-} (first entry)))
+
 (defn- unexpected-tools [runs]
   (for [run runs
         ;; a mode without --tools measures the composition's own surface; it
         ;; has no selection a declared tool could fall outside
         :when (some? (:tools run))
-        :let [allowed (set (str/split (str (:tools run)) #","))
+        :let [entries (str/split (str (:tools run)) #",")
+              ;; an additive/removal selection names a delta over the
+              ;; composition's own surface, so its base set is not in the
+              ;; string and there is nothing to compare against here
+              allowed (when-not (some modifier-entry? entries) (set entries))
               declared (set (get-in run [:metrics :declared-tools]))
-              extra (sort (remove allowed declared))]
+              extra (when allowed (sort (remove allowed declared)))]
         :when (seq extra)]
     [(:mode run) extra]))
 
