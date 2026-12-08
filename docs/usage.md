@@ -49,6 +49,7 @@ bb start @tasks.md "summarize the tasks"
   -c, --continue        Continue this directory's last session (the TUI)
   -r, --resume          Pick a session to resume (the TUI)
   --session <id>        Open a session by id, prefix or path (TUI and print)
+  --agent-dir <dir>     Agent config directory (default ~/.kmet/agent)
   --session-dir <dir>   Session storage directory
   --dump-config         Print the composed plugin rows and exit
   --dump-default-config

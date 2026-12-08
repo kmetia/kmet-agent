@@ -2,7 +2,9 @@
 
 ## pi 1.4–1.8 borrowings
 
-- [ ] **Small QoL batch** (audit 12) — `--agent-dir` (env var exists); fork a session whose source folder is gone; extension update changelogs; `blocked`/`blockedKind` for extension dialogs; OSC 7577 program resume.
+- [x] **`--agent-dir`** — CLI form of `KMET_CODING_AGENT_DIR`; flag > env > default, works with package subcommands, and the TUI exit hint names a non-default directory.
+
+- [ ] **Small QoL batch** (audit 12) — fork a session whose source folder is gone; extension update changelogs; `blocked`/`blockedKind` for extension dialogs; OSC 7577 program resume.
   - TUI fixes in `../tui`: terminal restore on exit, unclosed display math, CJK emphasis, HTML comments, wheel under overlay, Konsole Kitty IDs, GNU screen truecolor, `Input.setValue`, Shift+Backspace, `@-` autocomplete.
 
 ## For evaluation

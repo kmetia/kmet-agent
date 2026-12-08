@@ -311,23 +311,65 @@
    <APP>_CODING_AGENT_DIR)."
   "KMET_CODING_AGENT_DIR")
 
+(def ^:private default-agent-dir
+  "The agent directory when neither the --agent-dir flag nor
+   KMET_CODING_AGENT_DIR names one."
+  (str (fs/path (fs/home) ".kmet" "agent")))
+
+(def ^:private agent-dir-override
+  "The --agent-dir value the process entry installed, or nil."
+  (atom nil))
+
+(defn- path-key
+  "A comparison key for an agent-directory path: absolute, normalized, and
+   case-folded on Windows (pi: getPathComparisonKey)."
+  [path]
+  (let [key (str (fs/normalize (fs/absolutize (fs/expand-home (str path)))))]
+    (if (fs/windows?) (str/lower-case key) key)))
+
+(defn set-agent-dir-override!
+  "Install DIR as this process's agent directory; nil clears it. The entry
+   point calls this once before dispatch, so every reader of get-agent-dir —
+   settings, auth, models, packages and extension state — sees --agent-dir."
+  [dir]
+  (reset! agent-dir-override dir)
+  nil)
+
+(defn resolve-agent-dir
+  "The effective agent directory from OVERRIDE (the --agent-dir value),
+   ENV-VALUE (KMET_CODING_AGENT_DIR) and the default, in that order. A blank
+   env value is unset; a ~ prefix expands against home; a relative value
+   passes through (callers resolve it against the cwd)."
+  [override env-value]
+  (or override
+      (let [s (some-> env-value str/trim)]
+        (if (seq s)
+          (expand-path s)
+          default-agent-dir))))
+
 (defn get-agent-dir
   "The global agent directory — the state root the app owns and hands to the
    layers below it: `kmet.ai` takes it as an argument (it resolves no default
    of its own), the extension api carries it as `:agent-dir`, and the packages,
    keybindings, themes and project context sit under it. Defaults to
-   ~/.kmet/agent; the KMET_CODING_AGENT_DIR override wins when set and
-   non-blank (pi: getAgentDir + ENV_AGENT_DIR). A `~`-leading override expands
-   against home; a relative one passes through (callers resolve it against the
-   cwd).
+   ~/.kmet/agent. The --agent-dir value the process entry installed wins, then
+   KMET_CODING_AGENT_DIR, then the default (pi: --agent-dir > ENV_AGENT_DIR >
+   getHomeAgentDir). The flag is installed once by `kmet.app.core/main`; see
+   `resolve-agent-dir` for the path rules.
 
-   Pure: env + home, no config atom, so the world's load can call it before
-   `init!`."
+   Reads the override atom on every call: the entry installs it before the
+   composition boots, so extension rows and patch/package resolution see it
+   too. Do not cache the result at load (pi: never cache the agent dir)."
   []
-  (let [s (some-> (getenv agent-dir-env-var) str/trim)]
-    (if (seq s)
-      (expand-path s)
-      (str (fs/path (fs/home) ".kmet" "agent")))))
+  (resolve-agent-dir @agent-dir-override (getenv agent-dir-env-var)))
+
+(defn uses-default-agent-dir?
+  "True when the effective agent directory is the default, false when the
+   --agent-dir flag or KMET_CODING_AGENT_DIR moved it (pi:
+   usesDefaultAgentDir). The resume command names only a non-default
+   directory."
+  []
+  (= (path-key (get-agent-dir)) (path-key default-agent-dir)))
 
 ;; ─── Settings persistence (pi: SettingsManager setters) ───────────────────
 ;; The config module reads settings.edn at load; these fns persist individual

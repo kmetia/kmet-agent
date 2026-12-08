@@ -130,7 +130,7 @@ only the new surface and kmet's decision.
 | 9 | Codemode `api()`/namespace discovery, loose names, compact declarations | 1.8 + Unreleased | **Evaluate** — examined below; not scheduled, no namespace metadata today |
 | 10 | OpenAI/Anthropic reasoning-drop diagnostics and transcript notice | 1.6 (diagnostics; #12367 for the Codex prefix fix) | **Done** — `kmet.ai` parses `input_transformations` (OpenAI filters `turn_boundary`), `:diagnostics` rides the assistant message/session entry, and the TUI shows a gated notice when the count rises over the previous response (`:show-reasoning-drop-notices`, default false) |
 | 11 | MCP 2026-07-28 stateless revision, config schema, tool helpers | 1.8, #12652; 1.5.1 | Partial — `../mcp` already speaks 2026-07-28; config schema/declarability helpers not scheduled |
-| 12 | Small QoL: `--agent-dir`, fork when source folder is gone, extension changelogs, `blocked`/`blockedKind`, OSC 7577, TUI fixes | 1.5–1.8 | **Take** — todo, broad batch; TUI pieces belong in `../tui` |
+| 12 | Small QoL: fork when source folder is gone, extension changelogs, `blocked`/`blockedKind`, OSC 7577, TUI fixes (`--agent-dir` landed) | 1.5–1.8 | **Take** — todo, broad batch; TUI pieces belong in `../tui` |
 
 Already landed outside this audit: `../mcp` speaks MCP 2026-07-28
 (`5e23665..ee0fb2f`), the `Mcp-Param-*` headers included. The alignment
@@ -365,7 +365,7 @@ arg parsing. Still missing:
 | `pi --export <session-file> [path]` | `main.ts` (`--export`) |
 
 **Flags** — kmet covers `--mode text|edn|rpc`, `-p/--print`, `-c/--continue`,
-`-r/--resume`, `--session <id|path>`, `--session-dir`, `--model`, `--provider`,
+`-r/--resume`, `--session <id|path>`, `--session-dir`, `--agent-dir`, `--model`, `--provider`,
 `--models`, `--tools`, `-nc/--no-context-files`, `--list-models`, `--system-prompt`,
 `--append-system-prompt`, `-t/--thinking` (pi 1.3 moved `-t` to `--tools`, so
 kmet spells the tool flag `--tools` only — see below), `-d/--debug`,
@@ -391,7 +391,6 @@ Missing, by pi's cli.md groups:
 | `--tui-mode` | `regular` vs `fullscreen` TUI (pi 1.3 defaults to fullscreen) — **postponed indefinitely** (the inline-scrollback model is deliberate; `tui.md` §15.1) |
 | `--verbose` | verbose startup information (kmet has `-d/--debug` logging) |
 | `-a/--approve`, `-na/--no-approve` | project trust (historical decision); kmet parses these as no-ops on the package commands |
-| `--agent-dir <dir>` | command-line form of `KMET_CODING_AGENT_DIR` (pi 1.7); kmet reads the environment variable only |
 | `--offline` (`PI_OFFLINE`) | skip automatic network activity at startup |
 
 ### 2. Interactive features & rendering

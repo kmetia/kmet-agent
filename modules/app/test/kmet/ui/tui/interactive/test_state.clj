@@ -65,12 +65,14 @@
                         ;; the config's session dir and the default base both
                         ;; answer DIR, so the layout counts as default
                         cfg/get-session-dir (constantly dir)
-                        cfg/expand-path (constantly dir)]
+                        cfg/expand-path (constantly dir)
+                        cfg/uses-default-agent-dir? (constantly true)]
             (is (= "kmet --session test-session"
                    (state/format-resume-command sess {:session-dir dir}))))))
       (testing "a custom session dir is named on the command line"
         (let [sess (persisted-session custom cwd)]
-          (with-redefs [host/stdout-tty? (constantly true)]
+          (with-redefs [host/stdout-tty? (constantly true)
+                        cfg/uses-default-agent-dir? (constantly true)]
             (is (= (str "kmet --session-dir " custom " --session test-session")
                    (state/format-resume-command sess {:session-dir custom}))))))
       (testing "no persisted file (lazy persistence — nothing to resume)"
@@ -83,5 +85,23 @@
         (let [sess (persisted-session dir cwd)]
           (with-redefs [host/stdout-tty? (constantly false)]
             (is (nil? (state/format-resume-command sess {:session-dir dir}))))))
+      (finally
+        (fs/delete-tree root)))))
+
+(deftest format-resume-command-names-a-non-default-agent-dir
+  (let [root (str (fs/create-temp-dir {:dir "target" :prefix "resume-hint-"}))
+        dir (str (fs/path root "sessions"))
+        agent (str (fs/absolutize (fs/path root "agent dir")))
+        cwd "/some/project"]
+    (try
+      (let [sess (persisted-session dir cwd)]
+        (with-redefs [host/stdout-tty? (constantly true)
+                      cfg/get-session-dir (constantly dir)
+                      cfg/expand-path (constantly dir)
+                      cfg/uses-default-agent-dir? (constantly false)
+                      cfg/get-agent-dir (constantly agent)]
+          (is (= (str "kmet --agent-dir '" agent "' --session test-session")
+                 (state/format-resume-command sess {:session-dir dir}))
+              "the flag is named and quoted when the path needs it")))
       (finally
         (fs/delete-tree root)))))

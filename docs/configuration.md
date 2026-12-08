@@ -17,7 +17,7 @@ With the default paths, global settings live in
 `~/.kmet/agent/auth.edn`, and session transcripts live in `~/.kmet/sessions/`
 unless `:session-dir` changes that location. Project settings and resources
 can live under `.kmet/`; the global agent directory can be relocated with
-`KMET_CODING_AGENT_DIR`.
+`--agent-dir <dir>` or `KMET_CODING_AGENT_DIR`, in that precedence order.
 
 Example `~/.kmet/agent/settings.edn`:
 

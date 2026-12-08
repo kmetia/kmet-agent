@@ -3,7 +3,8 @@
    --dump-config over the composition (the same composition a boot would
    mount), and --dump-state over the tree that boot produces, including the
    errors an unreadable or malformed layer raises."
-  (:require [clojure.edn :as edn]
+  (:require [babashka.fs :as fs]
+            [clojure.edn :as edn]
             [clojure.java.io :as io]
             [clojure.string :as str]
             [clojure.test :refer [deftest is use-fixtures]]
@@ -13,6 +14,7 @@
             [kmet.ai.models :as models]
             [kmet.app.core :as core]
             [kmet.app.maintenance :as maintenance]
+            [kmet.app.packages-cli :as packages-cli]
             [kmet.app.test-support :as support]
             [kmet.app.world :as world]
             [kmet.test-tmp :as test-tmp]
@@ -78,6 +80,40 @@
     (is (= [] (:patch opts)))
     (is (= [] (:args opts))))
   (is (= ["hello" "world"] (:args (core/parse-args ["hello" "world"])))))
+
+(deftest take-agent-dir-arg-strips-and-normalizes
+  (is (= {:args ["hi"] :agent-dir nil}
+         (core/take-agent-dir-arg ["hi"])))
+  (is (= {:args ["hi"] :agent-dir (str (fs/absolutize "target/agent"))}
+         (core/take-agent-dir-arg ["--agent-dir" "target/agent" "hi"]))
+      "the directory resolves against the process cwd")
+  (is (= {:args ["hi"] :agent-dir (str (fs/absolutize "target/two"))}
+         (core/take-agent-dir-arg ["--agent-dir=target/one"
+                                   "--agent-dir" "target/two" "hi"]))
+      "the last occurrence wins")
+  (is (= {:args [] :agent-dir (str (fs/expand-home "~/agent"))}
+         (core/take-agent-dir-arg ["--agent-dir" "~/agent"]))
+      "a ~ prefix expands")
+  (is (= :kmet.app/bad-args
+         (error-type #(core/take-agent-dir-arg ["--agent-dir"]))))
+  (is (= :kmet.app/bad-args
+         (error-type #(core/take-agent-dir-arg ["--agent-dir" "--model" "x"])))
+      "a value that looks like the next flag is missing"))
+
+(deftest main-applies-agent-dir-before-package-dispatch
+  (let [seen (atom nil)
+        dir (str (fs/absolutize "target/agent-dir"))]
+    (with-redefs [packages-cli/package-command? (constantly true)
+                  packages-cli/run-package-command
+                  (fn [args _opts]
+                    (reset! seen {:args args :agent-dir (cfg/get-agent-dir)})
+                    0)]
+      (is (= 0 (core/main ["--agent-dir" "target/agent-dir" "install" "x"])))
+      (is (= {:args ["install" "x"] :agent-dir dir} @seen)
+          "the package command sees the stripped argv and the flag's directory"))
+    (is (= (cfg/resolve-agent-dir nil (System/getenv "KMET_CODING_AGENT_DIR"))
+           (cfg/get-agent-dir))
+        "the process override is cleared when main returns")))
 
 (deftest parse-args-flags
   (is (= :rpc (:profile (core/parse-args ["--profile" "rpc"]))))

@@ -48,7 +48,8 @@
    Output and exit codes are separable on purpose: `main` returns the exit
    code and `-main` is the only form that calls `System/exit`, so tests read a
    command's output and status without forking a process."
-  (:require [clojure.string :as str]
+  (:require [babashka.fs :as fs]
+            [clojure.string :as str]
             [kmet.app.config :as cfg]
             [kmet.app.debug :as debug]
             [kmet.app.extensions.layers :as layers]
@@ -170,6 +171,25 @@
     (when (str/blank? value)
       (throw (bad-args (str flag " needs a value"))))
     [value in]))
+
+(defn take-agent-dir-arg
+  "Remove `--agent-dir <dir>` (or `--agent-dir=<dir>`) from ARGS and return
+   {:args [...] :agent-dir dir-or-nil}. The last occurrence wins. DIR expands
+   a leading ~ and resolves against the process cwd, so a resume command a
+   later shell runs is independent of that shell's directory. A missing,
+   blank, or flag-looking value is a usage error (`flag-value`'s rule). The
+   entry point applies the flag before package-subcommand dispatch and generic
+   parsing, as pi does, so a package command sees it too."
+  [args]
+  (loop [in (seq args), out [], dir nil]
+    (if-not in
+      {:args out :agent-dir dir}
+      (let [arg (first in)
+            [flag value] (split-flag arg)]
+        (if (= flag "--agent-dir")
+          (let [[v in] (flag-value flag value in)]
+            (recur in out (str (fs/absolutize (fs/expand-home v)))))
+          (recur (next in) (conj out arg) dir))))))
 
 (defn- resolve-mode
   "OPTS with the legacy CLI's `--mode` applied: `text` and `edn` are print mode's output
@@ -387,10 +407,11 @@
    (resolved and then applied by the mode — `kmet.app.invocation`). `--tools`
    is a plain allowlist or only `+name`/`-name` modifiers; mixing the two is a
    usage error, as in pi. `--session` suppresses `-c/--continue` and
-   `-r/--resume` before any mode sees them. An `@file` argument is
-   read into `:args` as the legacy CLI reads it. An unsupported `--flag` is
-   an extension flag (`:ext-flags`), the legacy CLI's three forms; a
-   single-dash unknown flag stays a usage error. The three dumps are different
+   `-r/--resume` before any mode sees them. `--agent-dir` is applied by
+   `main` before parsing, so it never appears in the returned map. An `@file`
+   argument is read into `:args` as the legacy CLI reads it. An unsupported
+   `--flag` is an extension flag (`:ext-flags`), the legacy CLI's three
+   forms; a single-dash unknown flag stays a usage error. The three dumps are different
    views of one composition, so asking for more than one is a usage error rather than a silent pick."
   [args]
   (loop [in (seq args), opts {:patch [] :args []}]
@@ -562,6 +583,7 @@
   (println "  -c, --continue     Continue this directory's last session (TUI and print)")
   (println "  -r, --resume       Pick a session to resume (TUI only)")
   (println "  --session <id>     Open a session by id, prefix or path (TUI and print)")
+  (println "  --agent-dir <dir>   Agent config directory (default ~/.kmet/agent)")
   (println "  --session-dir <dir> Session storage directory")
   (println "  --dump-config      Print the composed plugin rows and exit")
   (println "  --dump-default-config")
@@ -818,31 +840,44 @@
     (debug/enable!)
     (debug/log "kmet started with --debug")))
 
+(defn- dispatch
+  "Run ARGS after the entry applied `--agent-dir`: a package subcommand runs
+   before the app's flags do, as the legacy CLI dispatches it."
+  [args]
+  (if (packages-cli/package-command? args)
+    (package-command args)
+    (let [{:keys [version? help? dump-config? dump-default-config? dump-state?]
+           leftover :args :as opts} (parse-args args)]
+      (cond
+        version? (do (println (str "kmet " (version/kmet-version))) (flush) 0)
+        help? (do (print-usage) (flush) 0)
+        ;; the model-cache pipeline needs no registry, config or world — and
+        ;; the run afterwards reads the caches it just wrote
+        (:generate-models opts) (maintenance/generate-models!)
+        :else
+        (do
+          (enable-debug! opts)
+          (let [opts (apply-user-layers opts)]
+            (cond
+              (or dump-config? dump-default-config?)
+              (do (print (dump-config opts)) (flush) 0)
+
+              dump-state? (do (print (dump-state opts)) (flush) 0)
+              :else (run-composed opts leftover))))))))
+
 (defn main
-  "Run the app with ARGS and return the process exit code. A package subcommand
-   runs before the app's flags do, as the legacy CLI dispatches it."
+  "Run the app with ARGS and return the process exit code. `--agent-dir` is
+   applied before package-subcommand dispatch and generic parsing (pi:
+   applyAgentDirArg), so every config read in the run sees it. The override is
+   process-scoped and cleared when main returns."
   [args]
   (try
-    (if (packages-cli/package-command? args)
-      (package-command args)
-      (let [{:keys [version? help? dump-config? dump-default-config? dump-state?]
-             leftover :args :as opts} (parse-args args)]
-        (cond
-          version? (do (println (str "kmet " (version/kmet-version))) (flush) 0)
-          help? (do (print-usage) (flush) 0)
-          ;; the model-cache pipeline needs no registry, config or world — and
-          ;; the run afterwards reads the caches it just wrote
-          (:generate-models opts) (maintenance/generate-models!)
-          :else
-          (do
-            (enable-debug! opts)
-            (let [opts (apply-user-layers opts)]
-              (cond
-                (or dump-config? dump-default-config?)
-                (do (print (dump-config opts)) (flush) 0)
-
-                dump-state? (do (print (dump-state opts)) (flush) 0)
-                :else (run-composed opts leftover)))))))
+    (let [{:keys [args agent-dir]} (take-agent-dir-arg args)]
+      (try
+        (cfg/set-agent-dir-override! agent-dir)
+        (dispatch args)
+        (finally
+          (cfg/set-agent-dir-override! nil))))
     (catch Exception e
       (cond
         (= :kmet.app/bad-args (:type (ex-data e)))

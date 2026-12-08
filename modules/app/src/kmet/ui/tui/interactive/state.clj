@@ -109,9 +109,10 @@
     (str "'" (str/replace value "'" "'\\''") "'")))
 
 (defn format-resume-command
-  "pi formatResumeCommand — build 'kmet --session <id>' (with --session-dir
-   when non-default) or nil when stdout is not a tty, the session is not
-   persisted (no file yet), or the file is missing."
+  "pi formatResumeCommand — build 'kmet --session <id>' (with --agent-dir
+   when the agent directory is non-default, and --session-dir when the session
+   layout is) or nil when stdout is not a tty, the session is not persisted
+   (no file yet), or the file is missing."
   [sess config]
   (when (and sess (:file sess) (fs/exists? (:file sess)))
     (when (host/stdout-tty?)
@@ -144,7 +145,12 @@
                               (if (not base-is-default?)
                                 base-dir
                                 actual-dir))
+            agent-dir-arg (when-not (cfg/uses-default-agent-dir?)
+                            ["--agent-dir"
+                             (quote-if-needed
+                              (str (fs/absolutize (cfg/get-agent-dir))))])
             args (cond-> ["kmet"]
+                   agent-dir-arg (into agent-dir-arg)
                    session-dir-arg (into ["--session-dir" (quote-if-needed session-dir-arg)])
                    true (into ["--session" (:id sess)]))]
         (str/join " " args)))))
