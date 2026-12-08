@@ -89,7 +89,7 @@
    re-snapshot the ceilings when a dependency pin changes."
   {"modules/app/src/kmet/app/eval.clj" {:loc 2740 :defns 179}
    "../ai/src/kmet/ai/model_gen.clj" {:loc 3079 :defns 117}
-   "../tui/src/kmet/tui/core.clj" {:loc 2502 :defns 113}
+   "../tui/src/kmet/tui/core.clj" {:loc 2550 :defns 116}
    "../tk/src/kmet/tk/dsl.clj" {:loc 1832 :defns 119}
    "modules/app/src/kmet/app/tools/script.cljc" {:loc 2335 :defns 127}
    "modules/app/src/kmet/app/extensions/core.cljc" {:loc 2035 :defns 148}
