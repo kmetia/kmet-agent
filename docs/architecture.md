@@ -942,22 +942,22 @@ Prompt discovery. Prompt start appends one hidden `:eval-library` custom
 message (`kmet.app.session.context/eval-library-listing`,
 `kmet.app.loop.state/sync-eval-library-listing!`) only when its text changed
 since the branch's last one and only while the `eval` tool is selected. The
-message is a bounded, deterministic preview. Its definition section lists
-failed saved definitions first, then loaded saved definitions and session-only
-definitions, each as
+message is a bounded, deterministic preview. Mounted source ids share one
+compact `Sources: N mounted (:id, …) — (help :source-id) expands one` line;
+the sync reads registrations only, never builds an environment or invokes a
+source, so announcing the ids costs no source call. The definition section
+lists failed saved definitions first, then loaded saved definitions and
+session-only definitions, each as
 `name [arglists] (scope[, shadowed|failed]) — first doc line` (or
-`(no docstring)` for a legacy entry), plus one short
-`:source-id — (help :source-id)` line per mounted source. Whole definition
-lines drop from the end behind `… N more; (help "query")`; failed lines stay
+`(no docstring)` for a legacy entry).
+Whole definition lines drop from the end behind `… N more; (help "query")`; failed lines stay
 first and are never dropped in favor of loaded lines, though the 4,096-char
 hard budget wins when failures alone overflow. Never a source dump and
 never a system-prompt rebuild, so listing a definition costs no prefix miss.
 Loaded is not saved: a session with a built environment lists its loaded
 records with scope and active state, while one without lists the disk index
-as saved and says it loads on the first eval. Mounted eval
-sources add one line each — the sync never builds an environment and never
-invokes a source, so announcing one costs no source call. Source verbs stay
-out of the manifest; `(help :source-id)` and `(help "query")` remain the
+as saved and says it loads on the first eval.
+Source verbs stay out of the manifest; `(help :source-id)` and `(help "query")` remain the
 detailed discovery paths. The
 first call that builds an environment reports a non-empty loaded set and
 every load failure in its result: `:details :loaded` is a bounded preview with

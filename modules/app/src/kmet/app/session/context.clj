@@ -175,11 +175,6 @@
   [entries]
   (sort-by (fn [entry] (if (= :failed (:load-status entry)) 0 1)) entries))
 
-(defn- source-entry-line
-  "One manifest line for SOURCE, a canonical help keyword."
-  [topic]
-  (str "- " topic " — (help " topic ")"))
-
 (defn- eval-listing-text
   "INTRO plus LINES, dropping whole lines from the end until the text fits
    `max-listing-chars`; a dropped count points to `(help \"query\")` so the
@@ -203,9 +198,9 @@
   "The `:eval-library` manifest text for MANIFEST (`{:loaded? :entries
    :session-only :sources}`): failed saved definitions first, then loaded
    saved definitions and session-only definitions, one line each with name,
-   arglists, scope and doc line; mounted sources get one short help-entry
-   line each. LOADED? distinguishes this session's built environment from the
-   files a first eval will load. Bounded and deterministic, so
+   arglists, scope and doc line; mounted source ids share one compact
+   help-entry line. LOADED? distinguishes this session's built environment
+   from the files a first eval will load. Bounded and deterministic, so
    `sync-eval-library-listing!` can compare it with the branch's previous
    manifest byte for byte."
   [{:keys [loaded? entries session-only sources]}]
@@ -218,8 +213,9 @@
         live (count session-only)
         live-text (when (pos? live) (str ", " live " session-only"))
         sources-text (when (seq sources)
-                       (str "Sources: " (count sources)
-                            " mounted; (help) lists their verbs.\n"))
+                       (str "Sources: " (count sources) " mounted ("
+                            (str/join ", " sources)
+                            ") — (help :source-id) expands one.\n"))
         intro (str (cond
                      (and (empty? entries) (zero? live))
                      "Library: empty.\n"
@@ -237,8 +233,7 @@
                    sources-text)]
     (eval-listing-text
      intro
-     (concat (map source-entry-line sources)
-             (map eval-listing-line (listing-order entries))
+     (concat (map eval-listing-line (listing-order entries))
              (map eval-listing-line session-only)))))
 
 (defn derive-context-settings

@@ -446,7 +446,7 @@ Persistent Babashka/Clojure SCI REPL; definitions persist and are saved to the e
 Files: (read "p" {:offset 1 :limit N :footer false :tail N}) (1-based); (write "p" text); (edit "p" old new) or (edit "p" pairs); (glob "p"); (grep "p").
 Shell: (bash "cmd" {:timeout N}) -> output + status; a nonzero exit is normal. OPTS: :cwd, :max-lines, :as :map.
 Dense text: strings {"name" "..."}; ($ "name") reads one. Aliases: fs, str, set, edn, walk, json (data.json), p (process). HTTP: (fetch "url" {:as :json}).
-Tools: none; use codemode. Discovery: (help) index; (help 'name) contract; (help "query") search; (help :surface) host; (help :source-id) source catalog.
+Tools: none; use codemode. Discovery: (help) index; (help 'name) contract; (help "query") search; (help :surface) host; (help :source-id) expands a mounted source catalog.
 Saved: documented defs auto-write; (save 'name "doc") keeps live-only; documented redefs update their file.
 Values are returned; (emit v) adds output.
 Example: (emit {:spec (read "SPEC-v2.txt" {:offset 1 :limit 80}) :tests (bash "bb test" {:timeout 300 :max-lines 100})}).

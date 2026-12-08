@@ -119,12 +119,15 @@
               {:loaded? true :entries [] :sources [:mcp]})]
     (t/is (str/includes? text "Library: empty."))
     (t/is (str/includes? text "Sources: 1 mounted"))
-    (t/is (str/includes? text "- :mcp — (help :mcp)")))
+    (t/is (str/includes? text "(help :source-id) expands one"))
+    (t/is (str/includes? text "Sources: 1 mounted (:mcp)")))
   (let [sources (mapv #(keyword (str "source-" %)) (range 20))
         text (session/eval-library-listing
               {:loaded? true :entries [] :sources sources})]
     (t/is (<= (count text) 4096))
-    (t/is (str/includes? text "Sources: 20 mounted"))))
+    (t/is (str/includes? text "Sources: 20 mounted"))
+    (t/is (str/includes? text "Sources: 20 mounted (:source-0, :source-1"))
+    (t/is (not (str/includes? text "\n- :source-")))))
 
 (t/deftest a-string-source-id-becomes-a-help-keyword
   (let [env (support/eval-ctx)]
@@ -134,7 +137,7 @@
       (let [manifest ((:manifest (:service env))
                       {:session (:session env) :cwd (:cwd env)})
             text (session/eval-library-listing manifest)]
-        (t/is (str/includes? text "- :mcp — (help :mcp)")))
+        (t/is (str/includes? text "Sources: 1 mounted (:mcp)")))
       (finally
         (tools/unregister-eval-source! (:tools env) "mcp")))))
 
@@ -362,7 +365,7 @@
       (let [agent (agent-for env)
             message (without-building #(state/sync-eval-library-listing! agent))]
         (t/is (some? message) "the mounted source is announced")
-        (t/is (str/includes? (:content message) "- :counted — (help :counted)"))
+        (t/is (str/includes? (:content message) "Sources: 1 mounted (:counted)"))
         (t/is (zero? @calls) "the registration description needs no source call"))
       (let [other (session/create-session (test-tmp/temp-dir! "eval-manifest-")
                                           {:cwd (:cwd env)})
@@ -374,7 +377,7 @@
         (let [message (without-building #(state/sync-eval-library-listing! other-agent))]
           (t/is (some? message) "the saved view reads the disk index")
           (t/is (str/includes? (text-of (:content message)) "- saved ([])"))
-          (t/is (str/includes? (:content message) "- :counted — (help :counted)")))
+          (t/is (str/includes? (:content message) "Sources: 1 mounted (:counted)")))
         (t/is (zero? @calls)
               "the saved view never invokes a source"))
       (finally
@@ -388,7 +391,7 @@
                                  {:description "Counted source."})
     (let [listed (state/sync-eval-library-listing! agent)]
       (t/is (str/includes? (:content listed) "Sources: 1 mounted"))
-      (t/is (str/includes? (:content listed) "- :counted — (help :counted)")))
+      (t/is (str/includes? (:content listed) "Sources: 1 mounted (:counted)")))
     (tools/unregister-eval-source! (:tools env) :counted)
     (let [corrected (state/sync-eval-library-listing! agent)]
       (t/is (some? corrected))
