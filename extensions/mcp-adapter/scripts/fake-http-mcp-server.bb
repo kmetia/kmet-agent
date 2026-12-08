@@ -279,111 +279,111 @@
    resultType \"complete\" on every result."
   [body session-id version-override modern? headers]
   (let [msg (json/parse-string body true)
-         id (:id msg)
-         method (:method msg)
-         respond (fn [response]
-                   (cond-> response
-                     (and modern? (:result response))
-                     (assoc :result (assoc (:result response) :resultType "complete"))))]
-     (cond
+        id (:id msg)
+        method (:method msg)
+        respond (fn [response]
+                  (cond-> response
+                    (and modern? (:result response))
+                    (assoc :result (assoc (:result response) :resultType "complete"))))]
+    (cond
        ;; modern-only: the legacy handshake is not a method here; naming the
        ;; supported versions is the diagnostic a legacy client can surface
-       (and modern? (= method "initialize"))
-       {:jsonrpc "2.0" :id id
-        :error {:code -32601
-                :message (str "Method not found: initialize (this server speaks only "
-                              (str/join ", " modern-supported-versions) ")")}}
+      (and modern? (= method "initialize"))
+      {:jsonrpc "2.0" :id id
+       :error {:code -32601
+               :message (str "Method not found: initialize (this server speaks only "
+                             (str/join ", " modern-supported-versions) ")")}}
 
-       :else
-       (respond
-        (case method
-          "initialize"
-          (do (reset! state (assoc @state :session-id (or session-id "sess-1")))
-              {:jsonrpc "2.0" :id id
-               :result {:protocolVersion (or version-override
-                                             (get-in msg [:params :protocolVersion]))
-                        :capabilities {:tools {}
-                                       :prompts {:listChanged false}
-                                       :resources {:listChanged false}}
-                        :serverInfo {:name "fake-http-mcp-server" :version "1.0.0"}}})
-          "notifications/initialized" nil
+      :else
+      (respond
+       (case method
+         "initialize"
+         (do (reset! state (assoc @state :session-id (or session-id "sess-1")))
+             {:jsonrpc "2.0" :id id
+              :result {:protocolVersion (or version-override
+                                            (get-in msg [:params :protocolVersion]))
+                       :capabilities {:tools {}
+                                      :prompts {:listChanged false}
+                                      :resources {:listChanged false}}
+                       :serverInfo {:name "fake-http-mcp-server" :version "1.0.0"}}})
+         "notifications/initialized" nil
        ;; modern discovery (spec, server/discover)
-          "server/discover"
-          (if modern?
-            {:jsonrpc "2.0" :id id
-             :result {:supportedVersions modern-supported-versions
-                      :capabilities {:tools {:listChanged true}
-                                     :prompts {:listChanged true}
-                                     :resources {}}
-                      :instructions "Fake modern HTTP MCP server (kmet validation)"
-                      :ttlMs 3600000
-                      :cacheScope "public"
-                      :_meta {:io.modelcontextprotocol/serverInfo
-                              {:name "fake-http-mcp-server" :version "1.0.0"}}}}
-            {:jsonrpc "2.0" :id id
-             :error {:code -32601 :message (str "Method not found: " method)}})
-          "tools/list"
-          {:jsonrpc "2.0" :id id
-           :result (if modern?
-                     (with-cache-fields true {:tools (modern-tools)})
-                     {:tools tools})}
-          "tools/call"
-          (let [name (get-in msg [:params :name])
-                args (get-in msg [:params :arguments])]
-            (case name
-              "http-echo" {:jsonrpc "2.0" :id id
-                           :result {:content [{:type "text"
-                                               :text (str "http-echo: " (:message args))}]}}
-              "http-add" {:jsonrpc "2.0" :id id
+         "server/discover"
+         (if modern?
+           {:jsonrpc "2.0" :id id
+            :result {:supportedVersions modern-supported-versions
+                     :capabilities {:tools {:listChanged true}
+                                    :prompts {:listChanged true}
+                                    :resources {}}
+                     :instructions "Fake modern HTTP MCP server (kmet validation)"
+                     :ttlMs 3600000
+                     :cacheScope "public"
+                     :_meta {:io.modelcontextprotocol/serverInfo
+                             {:name "fake-http-mcp-server" :version "1.0.0"}}}}
+           {:jsonrpc "2.0" :id id
+            :error {:code -32601 :message (str "Method not found: " method)}})
+         "tools/list"
+         {:jsonrpc "2.0" :id id
+          :result (if modern?
+                    (with-cache-fields true {:tools (modern-tools)})
+                    {:tools tools})}
+         "tools/call"
+         (let [name (get-in msg [:params :name])
+               args (get-in msg [:params :arguments])]
+           (case name
+             "http-echo" {:jsonrpc "2.0" :id id
                           :result {:content [{:type "text"
-                                              :text (str (+ (:a args) (:b args)))}]}}
-              "http-slow" (do (Thread/sleep 2000)
-                              {:jsonrpc "2.0" :id id
-                               :result {:content [{:type "text" :text "finally"}]}})
-              "http-headers"
-              {:jsonrpc "2.0" :id id
-               :result {:content [{:type "text"
-                                   :text (str (get headers "mcp-protocol-version"))}]}}
-              "http-add-tool"
-              (do (reset! modern-extra-tool? true)
-                  (notify-listeners! "notifications/tools/list_changed")
-                  {:jsonrpc "2.0" :id id
-                   :result {:content [{:type "text" :text "added http-echo2"}]}})
-              "http-region"
-              {:jsonrpc "2.0" :id id
-               :result {:content [{:type "text"
-                                   :text (str "region=" (received-param headers "Region")
-                                              " priority=" (received-param headers "Priority")
-                                              " dryRun=" (received-param headers "DryRun"))}]}}
-              {:jsonrpc "2.0" :id id
-               :result {:content [{:type "text" :text "unknown"}]
-                        :isError true}}))
-          "prompts/list"
-          {:jsonrpc "2.0" :id id
-           :result {:prompts [{:name "http-brief"
-                               :description "Summarize a topic briefly"
-                               :arguments [{:name "topic" :required true}]}]}}
-          "prompts/get"
-          {:jsonrpc "2.0" :id id
-           :result {:messages [{:role "user"
-                                :content {:type "text"
-                                          :text (str "http brief: "
-                                                     (get-in msg [:params :arguments :topic]))}}]}}
-          "resources/list"
-          {:jsonrpc "2.0" :id id
-           :result {:resources [{:name "HTTP doc" :uri "http://fake/doc"
-                                 :description "A fake http resource"}]}}
-          "resources/templates/list"
-          {:jsonrpc "2.0" :id id
-           :result {:resourceTemplates [{:name "http pages"
-                                         :uriTemplate "http://fake/page/{id}"
-                                         :description "A fake http resource template"}]}}
-          "resources/read"
-          {:jsonrpc "2.0" :id id
-           :result {:contents [{:type "text" :uri (get-in msg [:params :uri])
-                                :text "http resource content"}]}}
-          {:jsonrpc "2.0" :id id
-           :error {:code -32601 :message (str "Method not found: " method)}})))))
+                                              :text (str "http-echo: " (:message args))}]}}
+             "http-add" {:jsonrpc "2.0" :id id
+                         :result {:content [{:type "text"
+                                             :text (str (+ (:a args) (:b args)))}]}}
+             "http-slow" (do (Thread/sleep 2000)
+                             {:jsonrpc "2.0" :id id
+                              :result {:content [{:type "text" :text "finally"}]}})
+             "http-headers"
+             {:jsonrpc "2.0" :id id
+              :result {:content [{:type "text"
+                                  :text (str (get headers "mcp-protocol-version"))}]}}
+             "http-add-tool"
+             (do (reset! modern-extra-tool? true)
+                 (notify-listeners! "notifications/tools/list_changed")
+                 {:jsonrpc "2.0" :id id
+                  :result {:content [{:type "text" :text "added http-echo2"}]}})
+             "http-region"
+             {:jsonrpc "2.0" :id id
+              :result {:content [{:type "text"
+                                  :text (str "region=" (received-param headers "Region")
+                                             " priority=" (received-param headers "Priority")
+                                             " dryRun=" (received-param headers "DryRun"))}]}}
+             {:jsonrpc "2.0" :id id
+              :result {:content [{:type "text" :text "unknown"}]
+                       :isError true}}))
+         "prompts/list"
+         {:jsonrpc "2.0" :id id
+          :result {:prompts [{:name "http-brief"
+                              :description "Summarize a topic briefly"
+                              :arguments [{:name "topic" :required true}]}]}}
+         "prompts/get"
+         {:jsonrpc "2.0" :id id
+          :result {:messages [{:role "user"
+                               :content {:type "text"
+                                         :text (str "http brief: "
+                                                    (get-in msg [:params :arguments :topic]))}}]}}
+         "resources/list"
+         {:jsonrpc "2.0" :id id
+          :result {:resources [{:name "HTTP doc" :uri "http://fake/doc"
+                                :description "A fake http resource"}]}}
+         "resources/templates/list"
+         {:jsonrpc "2.0" :id id
+          :result {:resourceTemplates [{:name "http pages"
+                                        :uriTemplate "http://fake/page/{id}"
+                                        :description "A fake http resource template"}]}}
+         "resources/read"
+         {:jsonrpc "2.0" :id id
+          :result {:contents [{:type "text" :uri (get-in msg [:params :uri])
+                               :text "http resource content"}]}}
+         {:jsonrpc "2.0" :id id
+          :error {:code -32601 :message (str "Method not found: " method)}})))))
 
 (defn- write-sse! [out msg]
   (.write out (.getBytes (str "event: message\ndata: "
