@@ -1663,3 +1663,74 @@
         (is (true? (inter/request! nil {:kind :confirm :title "Proceed?"})))
         (is (= {:kind :confirm :title "Proceed?"} @seen))
         (finally (reset! @(var inter/live-mode) nil))))))
+
+(deftest reasoning-drop-notice-follows-setting-and-rise
+  (let [sess-dir (test-tmp/temp-dir! "reasoning-drop-")
+        sess (session/create-session sess-dir)
+        ch (chat-history/make-chat-history :tool-fn (tu/tool-fn))
+        cs (hs/core-state (hs/new-handle)
+                          {:chat-history ch
+                           :config (assoc cfg/default-config
+                                          :show-reasoning-drop-notices true)
+                           :session sess})
+        diagnostics (fn [type n]
+                      [{:type type
+                        :details {:transformations
+                                  (vec (repeat n
+                                               (if (= type :openai-input-transformations)
+                                                 {:type "reasoning"
+                                                  :id (str "rs_" n)
+                                                  :action "removed"
+                                                  :reason "prefix_mismatch"}
+                                                 {:type "thinking_dropped"
+                                                  :path "messages.0.content.0"
+                                                  :reason "prefix_binding_mismatch"})))}}])
+        add! (fn [type n]
+               (session/append-entry sess {:role :assistant
+                                           :content [{:type :text :text "x"}]
+                                           :diagnostics (diagnostics type n)}))
+        notices (fn [] (filterv #(= :info (:role %))
+                                @(:messages-atom ch)))]
+    (try
+      (with-redefs [cfg/get-show-reasoning-drop-notices (constantly true)]
+        (add! :openai-input-transformations 1)
+        (add! :openai-input-transformations 2)
+        (layout/maybe-show-reasoning-drop-notice! cs)
+        (is (= ["OpenAI dropped 2 reasoning items: prefix_mismatch"]
+               (mapv :content (notices))))
+        (add! :openai-input-transformations 2)
+        (layout/maybe-show-reasoning-drop-notice! cs)
+        (is (= 1 (count (notices))) "an unchanged count is silent")
+        (add! :openai-input-transformations 1)
+        (layout/maybe-show-reasoning-drop-notice! cs)
+        (is (= 1 (count (notices))) "a lower count is silent")
+        (add! :anthropic-input-transformations 2)
+        (layout/maybe-show-reasoning-drop-notice! cs)
+        (is (= 2 (count (notices))) "a provider switch shows its own drops")
+        (is (str/includes? (:content (last (notices)))
+                           "Anthropic dropped 2 thinking blocks"))
+        (session/append-entry sess {:role :assistant
+                                    :content []
+                                    :stop-reason :aborted
+                                    :diagnostics (diagnostics :openai-input-transformations 6)})
+        (layout/maybe-show-reasoning-drop-notice! cs)
+        (is (= 2 (count (notices))) "an aborted current entry is gated"))
+      (with-redefs [cfg/get-show-reasoning-drop-notices (constantly false)]
+        (add! :openai-input-transformations 4)
+        (layout/maybe-show-reasoning-drop-notice! cs)
+        (is (= 2 (count (notices))) "gated off"))
+      (with-redefs [cfg/get-show-reasoning-drop-notices (constantly true)]
+        (let [handler ((var layout/make-agent-event-handler)
+                       {:chat-history ch
+                        :tui {:render-requested? (atom false)}
+                        :cs-ref (atom cs)
+                        :pending-tool-comps (atom {})})
+              current {:role :assistant
+                       :content [{:type :text :text "x"}]
+                       :diagnostics (diagnostics :openai-input-transformations 5)}]
+          (session/append-entry sess current)
+          (handler {:type :message-end :message current})
+          (is (= 3 (count (notices)))
+              "message-end calls the notice when the completed message has diagnostics")))
+      (finally
+        (fs/delete-tree sess-dir)))))

@@ -428,7 +428,9 @@
                         success, or recorded in the session history only when the LLM call
                         failed or was aborted (:stop-reason :error with :error-message, or
                         :aborted; pi: message_end for a stopReason-error/aborted partial that
-                        _prepareRetry then drops from state). Payload: :message."}
+                        _prepareRetry then drops from state). Payload: :message,
+                        which may carry :diagnostics (provider input transformations)
+                        for the reasoning-drop notice."}
     :loop-guard {:mode :emit :domain :loop
                  :doc "Repeat-loop circuit breaker tripped: the model kept issuing identical
                         tool calls (or repeating its reasoning), so the run was stopped early

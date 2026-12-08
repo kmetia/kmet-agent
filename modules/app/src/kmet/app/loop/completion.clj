@@ -114,6 +114,7 @@
         ;; message's thinking content block
         sig-buf (atom nil)
         usage-buf (atom nil)
+        diag-buf (atom nil)
         [tc-add tc-flush] (make-tc-accumulator)
         ;; The thinking-loop guard's per-call stream cut. Tripping the
         ;; run-level cancel signal would abort the HTTP stream, but it
@@ -241,6 +242,12 @@
                   ;; message for session persistence (pi: message.usage).
                                    (when-not (realized? done-promise)
                                      (reset! usage-buf usage)))
+                       :on-diagnostics (fn [diagnostics]
+                  ;; Provider-reported withheld reasoning/thinking (pi:
+                  ;; input_transformations). Last call wins; only the
+                  ;; completed message carries it.
+                                         (when-not (realized? done-promise)
+                                           (reset! diag-buf diagnostics)))
                        :on-done (fn [reason]
                                   (let [tool-calls (tc-flush)]
                                     (deliver done-promise
@@ -249,6 +256,7 @@
                                               :tool-calls tool-calls
                                               :usage @usage-buf
                                               :thinking-signature @sig-buf
+                                              :diagnostics (not-empty @diag-buf)
                                               :stop-reason reason})))
                        :on-error (fn [e]
                   ;; Guard against double delivery: on the curl path the

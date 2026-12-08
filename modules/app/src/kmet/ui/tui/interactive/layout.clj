@@ -3,6 +3,7 @@
    handler and build-layout's widget tree, session wiring, and input
    listeners."
   (:require [babashka.fs :as fs]
+            [clojure.string :as str]
             [kmet.app.debug :as debug]
             [kmet.host.concurrent :as concurrent]
             [kmet.app.config :as cfg]
@@ -75,6 +76,70 @@
                      "Cache miss after model switch"
                      "Cache miss")
             :content (str (:missed-tokens miss) " tokens re-billed")}))))))
+
+(def ^:private reasoning-drop-kinds
+  "Provider diagnostic types and the dropped-block noun each reports (pi:
+   REASONING_DROP_DIAGNOSTICS). The transformation :type values are the
+   provider's wire strings; the top-level diagnostic :type is kmet's keyword."
+  {:openai-input-transformations
+   {:provider "OpenAI"
+    :dropped-type "reasoning"
+    :nouns ["reasoning item" "reasoning items"]}
+   :anthropic-input-transformations
+   {:provider "Anthropic"
+    :dropped-type "thinking_dropped"
+    :nouns ["thinking block" "thinking blocks"]}})
+
+(defn- dropped-reasoning
+  "The last provider-reported drop on MESSAGE: {:diagnostic :provider :nouns
+   :count :reasons}, or nil. Counts the transformations of the diagnostic
+   kind's dropped type; reasons keep their first-seen order."
+  [message]
+  (some (fn [{:keys [type details]}]
+          (when-let [{:keys [provider dropped-type nouns]} (get reasoning-drop-kinds type)]
+            (let [drops (filter #(= dropped-type (:type %))
+                                (:transformations details))]
+              (when (seq drops)
+                {:diagnostic type
+                 :provider provider
+                 :nouns nouns
+                 :count (count drops)
+                 :reasons (vec (distinct (keep :reason drops)))}))))
+        (:diagnostics message)))
+
+(defn- reasoning-drop-notice
+  "pi's maybeShowThinkingDropNotice comparison over BRANCH entries: the last
+   two assistant entries are the current response and the previous one; show
+   only when the current count is higher, or the previous response carries
+   no diagnostic of the same kind. A current entry stopped as :aborted or
+   :error is gated even if it somehow carries diagnostics."
+  [entries]
+  (let [assistants (filter #(= :assistant (:role %)) entries)
+        [previous current] (take-last 2 assistants)]
+    (when-not (#{:aborted :error} (:stop-reason current))
+      (when-let [drop (dropped-reasoning current)]
+        (let [prev (dropped-reasoning previous)]
+          (when (or (nil? prev)
+                    (not= (:diagnostic prev) (:diagnostic drop))
+                    (> (:count drop) (:count prev)))
+            drop))))))
+
+(defn maybe-show-reasoning-drop-notice!
+  "pi: maybeShowThinkingDropNotice — when :show-reasoning-drop-notices is on
+   and the completed assistant message reports more withheld reasoning blocks
+   than the previous response, add a transcript notice. Reads the session
+   branch because :message-end fires after the entry is appended."
+  [cs]
+  (when (cfg/get-show-reasoning-drop-notices (runtime/config (:engine cs)))
+    (when-let [sess (runtime/session (:engine cs))]
+      (when-let [{:keys [provider count nouns reasons]}
+                 (reasoning-drop-notice (session/get-branch sess))]
+        (let [noun (nouns (if (= 1 count) 0 1))
+              reasons (when (seq reasons) (str ": " (str/join ", " reasons)))]
+          (chat-history/chat-history-add-message!
+           (:chat-history cs)
+           {:role :info
+            :content (str provider " dropped " count " " noun reasons)}))))))
 
 ;; ─── Layout setup ──────────────────────────────────────────────────────────
 
@@ -233,7 +298,7 @@
     ;; it appends below it. A tool-call message is marked first — the
     ;; finalized map and component keep :tool-calls? (the quiet-mode run
     ;; grouping and the '(no response)' suppression read it).
-    (let [{:keys [role tool-calls error-message]} (:message evt)]
+    (let [{:keys [role tool-calls error-message diagnostics]} (:message evt)]
       (when (and error-message
                  (chat-history/chat-history-streaming-empty? chat-history))
         (chat-history/chat-history-remove-streaming-placeholder! chat-history)
@@ -242,7 +307,9 @@
         (when (seq tool-calls)
           (chat-history/chat-history-mark-streaming-tool-calls! chat-history))
         ;; finalize also closes the live thinking phase
-        (chat-history/chat-history-finalize-streaming! chat-history))
+        (chat-history/chat-history-finalize-streaming! chat-history)
+        (when (and (seq diagnostics) @cs-ref)
+          (maybe-show-reasoning-drop-notice! @cs-ref)))
       (when-let [cs @cs-ref]
         (status/show-working-phase! cs :working)))))
 

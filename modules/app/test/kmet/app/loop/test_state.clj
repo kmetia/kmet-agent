@@ -546,3 +546,33 @@
                     (:system-prompt-fn (support/make-agent-state)))
         "and the default is the app's own builder, which a process-bound caller
        replaces (the legacy CLI's Engine passes skills/build-system-prompt)"))
+
+(t/deftest test-loop-add-assistant-message-carries-diagnostics
+  (let [dir (test-tmp/temp-dir! "test-loop-diagnostics-")]
+    (try
+      (let [sess (session/create-session dir)
+            events (atom [])
+            agent (support/make-agent-state :session sess
+                                            :on-event #(swap! events conj %))
+            diagnostics [{:type :openai-input-transformations
+                          :timestamp 1
+                          :details {:transformations
+                                    [{:type "reasoning"
+                                      :id "rs_1"
+                                      :action "removed"
+                                      :reason "prefix_mismatch"}]}}]
+            entry (state/add-assistant-message! agent {:text "hi"
+                                                       :diagnostics diagnostics})]
+        (t/is (= diagnostics (:diagnostics (last @(:messages agent))))
+              "the live message carries the diagnostic")
+        (t/is (= diagnostics (:diagnostics entry))
+              "the persisted session entry carries the diagnostic")
+        (t/is (= diagnostics (:diagnostics (last (session/get-branch sess)))))
+        (t/is (= diagnostics
+                 (:diagnostics (last (session/get-branch
+                                      (session/load-session (:file sess))))))
+              "the diagnostic survives the EDN session round-trip")
+        (t/is (= :message-end (:type (last @events))))
+        (t/is (= diagnostics (:diagnostics (:message (last @events))))
+              "the message-end event carries it for the notice"))
+      (finally (fs/delete-tree dir)))))

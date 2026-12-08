@@ -911,3 +911,25 @@
              (run [{:id "call_1" :name "bash"
                     :arguments {:command "echo approved"}}]))
           "a complete map argument survives the accumulator")))
+
+(t/deftest test-loop-call-llm-delivers-diagnostics
+  (let [diagnostics [{:type :openai-input-transformations
+                      :timestamp 1
+                      :details {:transformations
+                                [{:type "reasoning"
+                                  :id "rs_1"
+                                  :action "removed"
+                                  :reason "prefix_mismatch"}]}}]
+        agent (support/make-agent-state)]
+    (with-redefs [cfg/get-api-key (fn [_] "test-key")
+                  llm/send-message
+                  (fn [opts]
+                    (future
+                      (when-let [on-diagnostics (:on-diagnostics opts)]
+                        (on-diagnostics diagnostics))
+                      (when-let [on-done (:on-done opts)]
+                        (on-done :stop)))
+                    :done)]
+      @(loop/run-agent-turn agent {:message "hi" :on-done (fn [_])}))
+    (t/is (= diagnostics (:diagnostics (last @(:messages agent))))
+          "completion carries the provider diagnostics onto the assistant message")))

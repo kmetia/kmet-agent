@@ -227,7 +227,10 @@
 
    ;; read live at emit time — no runtime state needed
    :cache-miss-notices
-   (bool-handler #(cfg/save-setting! [:show-cache-miss-notices] %))})
+   (bool-handler #(cfg/save-setting! [:show-cache-miss-notices] %))
+
+   :reasoning-drop-notices
+   (bool-handler #(cfg/save-setting! [:show-reasoning-drop-notices] %))})
 
 (defn- agent-row-handlers
   "Settings rows that change the agent runtime's live options."
@@ -430,6 +433,9 @@
                                   (bool-row :cache-miss-notices "Cache miss notices"
                                             (cfg/get-show-cache-miss-notices config)
                                             "Show transcript notices for cache costs and provider recovery diagnostics")
+                                  (bool-row :reasoning-drop-notices "Reasoning drop notices"
+                                            (cfg/get-show-reasoning-drop-notices config)
+                                            "Show a notice when a provider withholds replayed reasoning or thinking")
                                   {:id :tree-filter-mode
                                    :label "Tree filter mode"
                                    :description "Default filter when opening /tree"

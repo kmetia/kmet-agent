@@ -121,14 +121,14 @@ only the new surface and kmet's decision.
 |---|---|---|---|
 | 1 | Summary requests use the model's output limit; the `0.8 × reserve` compaction cap and flat 4096 branch cap are gone | 1.4, #9512, `6fcb48670` | **Done** — both calls send no output cap; the model's configured limit applies; see §8 |
 | 2 | Tool search and codemode declarations follow local `$ref`s (`$defs`, URI decoding, malformed escapes → unknown) | 1.8, #11803, `6d3e342b2` | **Done** — `kmet.app.tools.schema` resolves local refs for search text (`schema-text`) and codemode declarations (`expand-local-refs`); unreferenced `$defs` stay unseen and a malformed escape names nothing |
-| 3 | Bash `full_output_error` reports why truncated output could not be saved | 1.6.1, #10585 | **Take** — todo. `kmet.app.tools.bash-executor/truncate-and-persist!` can throw without a reason |
+| 3 | Bash `full_output_error` reports why truncated output could not be saved | 1.6.1, #10585 | **Discard** — not doing; removed from `todo.md` |
 | 4 | `exec()` accepts `maxBuffer`; the result has `truncated` | 1.5, #11360 | Defer — not scheduled; small extension API polish |
 | 5 | `pi.appendUsage()` records usage not carried by session messages | 1.8, #12654 | **Take** — todo. No extension usage API today |
 | 6 | Markdown transformers opt into `custom`/`summary`/`changelog` surfaces | 1.5.1 | Defer — kmet passes `:message-type`, but applies only user/assistant; not scheduled |
 | 7 | Anthropic message threads (server-side continuation, full-request fallback) | 1.5.1, #11545 | Defer — cross-repo (`../ai` + session cleanup); measure token savings first |
 | 8 | Prompt cache warming (idle/streaming policy, shared helpers) | 1.5.1, #9668 | Defer — cross-repo; measure cache-write cost first |
 | 9 | Codemode `api()`/namespace discovery, loose names, compact declarations | 1.8 + Unreleased | **Evaluate** — examined below; not scheduled, no namespace metadata today |
-| 10 | OpenAI/Anthropic reasoning-drop diagnostics and transcript notice | 1.6 (diagnostics; #12367 for the Codex prefix fix) | **Investigate, then take** — todo; detailed plan below |
+| 10 | OpenAI/Anthropic reasoning-drop diagnostics and transcript notice | 1.6 (diagnostics; #12367 for the Codex prefix fix) | **Done** — `kmet.ai` parses `input_transformations` (OpenAI filters `turn_boundary`), `:diagnostics` rides the assistant message/session entry, and the TUI shows a gated notice when the count rises over the previous response (`:show-reasoning-drop-notices`, default false) |
 | 11 | MCP 2026-07-28 stateless revision, config schema, tool helpers | 1.8, #12652; 1.5.1 | Partial — `../mcp` already speaks 2026-07-28; config schema/declarability helpers not scheduled |
 | 12 | Small QoL: `--agent-dir`, fork when source folder is gone, extension changelogs, `blocked`/`blockedKind`, OSC 7577, TUI fixes | 1.5–1.8 | **Take** — todo, broad batch; TUI pieces belong in `../tui` |
 
@@ -136,7 +136,7 @@ Already landed outside this audit: `../mcp` speaks MCP 2026-07-28
 (`5e23665..ee0fb2f`), the `Mcp-Param-*` headers included. The alignment
 doc's older “MCP 2026-07-28 missing” row is stale.
 
-### Reasoning-drop diagnostics (item 10) — investigate
+### Reasoning-drop diagnostics (item 10) — landed
 
 pi stores provider `input_transformations` on the assistant message as a
 redacted diagnostic:
@@ -156,30 +156,19 @@ shows a warning only when the count rose:
 pi 1.6.1 gates it through `notices.reasoningDrops` (separate from
 `cacheMisses`).
 
-kmet has no diagnostics channel. `kmet.ai.message/Message` is open, but
-neither provider parses `input_transformations`;
-`kmet.app.loop.completion/call-llm` returns no `:diagnostics`;
-`kmet.app.loop.state/add-assistant-message!` and `record-abandoned-attempt!`
-destructure known keys; session entries are open
-(`kmet.app.session.schema/AssistantEntry`, `:closed false`), so a
-`:diagnostics` vector would persist and replay.
-`kmet.ui.tui.interactive.layout/maybe-show-cache-miss-notice!` is the notice
-precedent.
-
-Work: add `:diagnostics` to the LLM result and assistant message; parse the
-two provider payloads in `../ai`; carry it through the two state functions;
-detect/compare in `kmet.app.session` or `layout`; add tests. Keep the field
-off the wire (the provider converters read known fields; verify both). pi shows the
-notice on `message_end`, before persistence. kmet's `:message-end` is the
-closer analogue: it runs after the entry is appended and for every completed
-assistant message, so compare the **last two** assistant entries on the
-branch, not the current message with itself. Gate out `:aborted`/`:error`
-messages as pi does; `:agent-end` would show one notice per run instead of
-per message. Show when the current count is higher or the previous response
-carries no diagnostic of the same provider kind. Decide whether to
-reuse `:show-cache-miss-notices` or add a per-notice row; decide whether
-“details in session” is honest (the entry carries the diagnostic, but the
-tree/session UI does not expand it). Effort: medium.
+Landed in the 1.6 alignment wave: `kmet.ai` parses the two payloads (the
+OpenAI helper filters `turn_boundary`), `kmet.app.loop.completion/call-llm`
+carries the diagnostic vector to `add-assistant-message!`, and the assistant
+session entry persists it. `layout/maybe-show-reasoning-drop-notice!` reads
+the last two assistant entries on the branch at `:message-end` and adds the
+notice when the count rises or the previous response has no diagnostic of
+the same kind. The notice is live-only; the entry's `:diagnostics` is its
+durable record. It is gated by `:show-reasoning-drop-notices` (default
+false, a separate `/settings` row; pi splits `reasoningDrops` from
+`cacheMisses`). kmet omits the `(details in session)` suffix because no
+viewer expands the diagnostic. Aborted/errored attempts carry no
+diagnostics (pi parity). The provider converters read known fields, so the
+diagnostic never reaches the wire; both converters have a regression test.
 
 ### Codemode `api()` and namespaces (item 9) — examined, for evaluation
 
@@ -415,7 +404,7 @@ Missing, by pi's cli.md groups:
 | **Images in chat** | `terminal.showImages`, `terminal.imageWidthCells`, `images.autoResize`, `images.blockImages` settings; `show-images-selector.ts` | **Partial** — the TUI half done (`tui.md` §10): `:terminal {:show-images :image-width-cells}` settings, terminal-support-gated `/settings` rows, and inline images (or the `imageFallback` text indicator when off/unsupported) in tool results and user/custom messages. `images.blockImages` done: `:images {:block-images}` setting + ungated `/settings` row, stripped per request in `kmet.app.loop.completion/call-llm` (pi: convertToLlmWithBlockImages — placeholder text, consecutive dedupe, stored context untouched). **Missing**: `images.autoResize` and the per-model `inputLimits.images.resize` catalog metadata (pi #9631: resize profiles in `models.json`, applied to attachments, `read`, and tool-result images). Both need a resizer backend decision — pi runs a Photon WASM resize pipeline and babashka has no ImageIO/AWT (see `kmet.app.tools.read`); the generated catalogs carry no `:input-limits` keys yet
 | **Terminal protocol overrides** | `terminal.hyperlinks`, `terminal.images`, `terminal.trueColor` settings | Missing — kmet's `kmet.tui.terminal-image` auto-detects hyperlinks, inline-image protocol, and true color; no per-setting override |
 | **Cache-miss notices** | `showCacheMissNotices` setting | Done — `:show-cache-miss-notices` setting, `session/detect-cache-miss` (pi detectMiss), notice at agent-end (≥ 20k tokens) |
-| **Reasoning-drop notices** | provider `input_transformations` diagnostics + `notices.reasoningDrops` (pi 1.6) | **Missing / investigate** — no diagnostics channel in `kmet.ai`; see [pi 1.4–1.8 audit](#pi-1418-audit-2026-12-08) item 10 |
+| **Reasoning-drop notices** | provider `input_transformations` diagnostics + `notices.reasoningDrops` (pi 1.6) | Done — `kmet.ai` parses OpenAI Responses/Codex and Anthropic diagnostics; `:diagnostics` persists on the assistant entry; `layout/maybe-show-reasoning-drop-notice!` compares the last two responses behind `:show-reasoning-drop-notices` |
 | **Skill invocation presentation** | `components/skill-invocation-message.ts` | **Done** — `kmet.app.skill-block/parse` + `kmet.ui.tui.skill-message`: a `/skill:name` block renders as `[skill] name (ctrl+o to expand)` (collapsed) or the name + body as Markdown (expanded), with the trailing args as a normal user message below. Live and replay share the parse; the session still stores the expanded text |
 | **Custom entry rendering** | `registerEntryRenderer` + `components/custom-entry.ts` | Done — `extensions/register-entry-renderer!` + live entry sink; rendered at replay and on append, and a live append is spliced before the streaming component (pi `addCustomEntryToChat`), so a posted entry never lands below the in-flight response |
 | **TUI 1.4–1.8 fixes** | terminal restore on exit, unclosed display math, CJK emphasis, HTML comments, wheel under a focused overlay, Konsole Kitty IDs, GNU screen truecolor, `Input.setValue`, Shift+Backspace, `@-` autocomplete | Pending in `kmet.tui.*`; tracked as audit item 12 |
@@ -448,7 +437,7 @@ http-idle-timeout-ms/system-prompt/append-system-prompt/retry
 (enabled/max-retries/base-delay-ms/max-agent-delay-ms)/enabled-models/thinking-mode
 (kmet's :visible/:stream-last/:hidden display modes replacing pi's boolean
 hide-thinking-block; `:stream-last` is a kmet extension)/
-auto-compact/show-cache-miss-notices/
+auto-compact/show-cache-miss-notices/show-reasoning-drop-notices/
 tree-filter-mode/output-pad/editor-padding-x/autocomplete-max-visible/
 show-hardware-cursor/enable-skill-commands/extensions/skills/prompts/themes dirs,
 compaction thresholds + per-model token overrides (`:compact-model-overrides`
@@ -492,8 +481,8 @@ Missing (pi v1.8.0 `docs/settings.md`; the table keeps the v1.3.0 entries):
 
 The v1.4–1.8 audit adds one setting family: `notices.*` per-notice toggles
 (cache misses, reasoning drops, cache warming, compaction costs — pi 1.6.1).
-kmet still has the single `:show-cache-miss-notices` toggle; item 10 decides
-whether to split it when reasoning-drop notices land.
+kmet now has `:show-cache-miss-notices` and `:show-reasoning-drop-notices`
+(item 10); cache-warming and compaction-cost toggles remain unported.
 
 Done (previously missing): `terminal.clearOnShrink` (`:terminal :clear-on-shrink` setting +
 row, live `tui-set-clear-on-shrink!`, env default preserved),
@@ -629,9 +618,6 @@ Full extension API surface (pi `core/extensions/types.ts`) — gaps and partials
   truncated output could not be saved; kmet's
   `kmet.app.tools.bash-executor/truncate-and-persist!` can throw without a
   reason. See audit item 3.
-- **Reasoning-drop notices** — pi 1.6 records provider
-  `input_transformations` diagnostics and shows a gated notice when the
-  dropped count rises; kmet has no diagnostics channel. See audit item 10.
 - **Changelog / update surface** — pi has per-package CHANGELOGs, `/changelog`,
   and `collapseChangelog`; kmet has none.
 - **`packages/agent` (`@earendil-works/pi-agent-core`)** — general-purpose agent library

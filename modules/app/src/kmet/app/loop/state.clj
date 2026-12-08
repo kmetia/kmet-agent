@@ -372,14 +372,16 @@ Be precise and concise in your responses."}}]
    provenance and the captured thinking signature (pi: AssistantMessage
    carries provider/model/api plus per-block signatures — converters replay
    signatures only for same-provider-same-model messages and degrade
-   everything else to plain text). Returns the persisted session entry —
-   its :id is the turn boundary's :message-entry-id — when the agent has a
-   session, else the message."
-  [agent {:keys [text thinking tool-calls usage thinking-signature]}]
+   everything else to plain text); provider diagnostics (:diagnostics) ride
+   on the message and its session entry for the reasoning-drop notice.
+   Returns the persisted session entry — its :id is the turn boundary's
+   :message-entry-id — when the agent has a session, else the message."
+  [agent {:keys [text thinking tool-calls usage thinking-signature diagnostics]}]
   (let [assistant-msg (cond-> (assoc (message/assistant-message text thinking tool-calls usage)
                                      :provider @(:provider agent)
                                      :model @(:model agent))
-                        (seq thinking-signature) (assoc :thinking-signature thinking-signature))]
+                        (seq thinking-signature) (assoc :thinking-signature thinking-signature)
+                        (seq diagnostics) (assoc :diagnostics diagnostics))]
     (append-message! agent assistant-msg)
     (let [entry (when (:session agent)
                   (session/append-entry (:session agent) assistant-msg))]

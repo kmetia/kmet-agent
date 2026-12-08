@@ -59,6 +59,7 @@
    :shell-path nil
    :shell-command-prefix nil
    :show-cache-miss-notices false
+   :show-reasoning-drop-notices false
    ;; Queue drain modes: steering takes all queued messages; follow-up takes
    ;; one at a time by default.
    :steering-mode :all
@@ -510,6 +511,14 @@
    to the CONFIG snapshot (project overrides) when the key is absent."
   [config]
   (boolean (get-setting-live config :show-cache-miss-notices)))
+
+(defn get-show-reasoning-drop-notices
+  "Whether to show transcript notices when a provider reports reasoning or
+   thinking blocks it withheld from the replayed input (pi:
+   notices.reasoningDrops — default false). Read live from the global
+   settings file; falls back to the CONFIG snapshot when the key is absent."
+  [config]
+  (boolean (get-setting-live config :show-reasoning-drop-notices)))
 
 (defn get-show-hardware-cursor
   "Whether the hardware terminal cursor is visible (pi: showHardwareCursor).
