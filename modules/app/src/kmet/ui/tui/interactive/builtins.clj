@@ -7,6 +7,7 @@
   (:require [clojure.string :as str]
             [babashka.fs :as fs]
             [babashka.process :as proc]
+            [kmet.app.child-env :as child-env]
             [kmet.app.debug :as debug]
             [kmet.app.config :as cfg]
             [kmet.tui.core :as tui]
@@ -217,7 +218,8 @@
   (try
     (let [p (proc/process ["gh" "auth" "status"]
                           {:out :string :err :string
-                           :in (fs/file (if process/windows-os? "NUL" "/dev/null"))})
+                           :in (fs/file (if process/windows-os? "NUL" "/dev/null"))
+                           :env (child-env/extra)})
           r (deref p 10000 :timed-out)]
       (cond
         (= r :timed-out)
@@ -250,7 +252,8 @@
                   (session-export/export-to-html! sess {:path (str tmp)})
                   (let [p (proc/process ["gh" "gist" "create" "--public=false" (str tmp)]
                                         {:out :string :err :string
-                                         :in (fs/file (if process/windows-os? "NUL" "/dev/null"))})
+                                         :in (fs/file (if process/windows-os? "NUL" "/dev/null"))
+                                         :env (child-env/extra)})
                         r (deref p 60000 :timed-out)]
                     (if (= r :timed-out)
                       (do (when-let [pid (try (-> p :proc .pid) (catch Exception _ nil))]

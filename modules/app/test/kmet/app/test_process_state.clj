@@ -67,6 +67,18 @@
     'shared-context-base
     "The minimal SCI base context every extension context forks from: built once and immutable afterwards."}
 
+   "modules/app/src/kmet/app/child_env.clj"
+   {'extra-env
+    "The environment fragment every child process merges — today the OSC 7577 token removal. It belongs to the process because the token is handed to the process once and every child must drop it."}
+
+   "modules/app/src/kmet/app/program_resume.clj"
+   {'active
+    "The one live OSC 7577 reporter the interactive mode installed: a process has one terminal and one resume command."}
+
+   "modules/app/src/kmet/app/session/lifecycle.clj"
+   {'session-change-listeners
+    "The front end's 'the live session changed' observers. Process-level because a terminal has one front end; the TUI reporter registers and removes its own."}
+
    "modules/app/src/kmet/app/session/store.clj"
    {'report-wrong-shape
     "The one `--debug` switch's per-load diagnostic, owned by `kmet.app.debug`; a session loads on whichever thread asked for it and the switch is process-wide."}
@@ -141,7 +153,7 @@
 (deftest the-guard-sees-the-trees-it-guards
   (is (every? fs/directory? source-root)
       "every scanned tree exists — the guard cannot silently narrow")
-  (is (= 25 (count (mapcat (fn [[file cells]] (map (fn [n] [file n]) (keys cells)))
+  (is (= 28 (count (mapcat (fn [[file cells]] (map (fn [n] [file n]) (keys cells)))
                            process-cells)))
       "the ledger's own size; a cell added or removed updates the map")
   (testing "the scan finds the cells the ledger lists"

@@ -7,6 +7,7 @@
             [kmet.app.debug :as debug]
             [kmet.host.concurrent :as concurrent]
             [kmet.app.config :as cfg]
+            [kmet.app.program-resume :as program-resume]
             [kmet.tui.core :as tui]
             [kmet.tui.hikap :as hiccup]
             [kmet.tui.theme :as th]
@@ -657,7 +658,10 @@
 
       (:agent-start :agent-end :turn-start :turn-end :agent-before-settle
                     :agent-settled :status :queue-update :loop-guard)
-      (on-run-lifecycle deps evt)
+      (do
+        (when (= :agent-settled (:type evt))
+          (program-resume/report-if-none!))
+        (on-run-lifecycle deps evt))
 
       (:auto-retry-start :auto-retry-end :summarization-retry-scheduled
                          :summarization-retry-attempt-start :summarization-retry-finished)

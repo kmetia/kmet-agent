@@ -4,6 +4,7 @@
    pi: modes/interactive/interactive-mode.ts."
   (:require [clojure.string :as str]
             [kmet.tui.core :as tui]
+            [kmet.tui.hooks :as tui-hooks]
             [kmet.hikap.component :as component]
             [kmet.tui.protocols :as protocols]
             [kmet.tui.terminal :as term]
@@ -14,6 +15,7 @@
             [kmet.app.debug :as debug]
             [kmet.app.extensions.core :as extensions]
             [kmet.app.permissions :as permissions]
+            [kmet.app.program-resume :as program-resume]
             [kmet.app.session.core :as session]
             [kmet.ui.client :as runtime]
             [kmet.app.tools.registry :as tool-registry]
@@ -341,6 +343,7 @@
                                :reason (cond (:resume opts) :resume
                                              (:continue opts) :continue
                                              :else :new)})
+               (program-resume/report!)
               ;; pi: resources_discover fires after session_start (reason
               ;; startup for non-reload session starts)
                (extensions/discover-resources! (runtime/agent-ctx (:engine cs)) :startup))
@@ -382,6 +385,19 @@
                  (state/update-terminal-title! cs)))
              (catch Exception e
                (debug/log "terminal title: " e))))
+         (when (and (program-resume/token) (not remote?))
+           (program-resume/start-reporter!
+            {:write! #(tui-hooks/write! (:tui cs) %)
+             :config config
+             :restriction-flags (:resume-flags opts)
+             :sess-fn #(runtime/session (:engine cs))})
+           (tui-hooks/tui-on-stop!
+            (:tui cs)
+            (fn []
+              (try
+                (program-resume/clear!)
+                (finally
+                  (program-resume/stop-reporter!))))))
          (tui/tui-start (:tui cs))
          (process/kill-tracked-children!)
          (when-let [resume (state/format-resume-command (runtime/session (:engine cs)) config)]
@@ -403,6 +419,7 @@
         ;; (teardown-mode! — findings 2 and 10), then the extension UI
         ;; binding, which closes over the whole mode. The CLI exits right
         ;; after this, but embedded hosts and tests keep going.
+         (program-resume/stop-reporter!)
          (when-let [cs @cs-ref]
            (teardown-mode! cs)
            (when (:debug opts)

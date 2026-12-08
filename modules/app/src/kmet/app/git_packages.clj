@@ -23,6 +23,7 @@
    the per-scope root (~/.kmet/agent/git or .kmet/git) — so this namespace
    stays filesystem-in/filesystem-out."
   (:require [babashka.fs :as fs]
+            [kmet.app.child-env :as child-env]
             [babashka.process :as p]
             [clojure.string :as str]
             [kmet.app.libs.text :as text]
@@ -356,7 +357,8 @@
   (let [proc (apply p/process
                     (cond-> {:out :string
                              :err :string
-                             :extra-env {"GIT_TERMINAL_PROMPT" "0"}}
+                             :extra-env (merge {"GIT_TERMINAL_PROMPT" "0"}
+                                               (child-env/extra))}
                       (:dir opts) (assoc :dir (str (:dir opts))))
                     "git" (mapv str args))]
     (await-git proc (:timeout-ms opts) args)))

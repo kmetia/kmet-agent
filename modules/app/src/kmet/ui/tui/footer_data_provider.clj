@@ -5,6 +5,7 @@
    configured provider count, and the model context window."
   (:require [clojure.string :as str]
             [babashka.process :as proc]
+            [kmet.app.child-env :as child-env]
             [kmet.app.session.core :as session]
             [kmet.ai.usage :as usage]
             [kmet.app.compaction.core :as core]))
@@ -21,7 +22,8 @@
    this.gitPaths, which setCwd recomputes from the new cwd)."
   [cwd]
   (try
-    (let [r (proc/shell (cond-> {:out :string :err :string}
+    (let [r (proc/shell (cond-> {:out :string :err :string
+                                 :env (child-env/extra)}
                           cwd (assoc :dir cwd))
                         "git" "branch" "--show-current")]
       (when (and r (str/blank? (:err r)))

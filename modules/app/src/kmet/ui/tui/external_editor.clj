@@ -7,6 +7,7 @@
   (:require [kmet.ui.tui.chat-history :as chat-history]
             [kmet.ui.tui.footer-data-provider :as fdp]
             [kmet.tui.core :as tui]
+            [kmet.app.child-env :as child-env]
             [kmet.app.debug :as debug]
             [clojure.string :as str]
             [babashka.fs :as fs]
@@ -41,6 +42,7 @@
             result (try
                      (let [p (proc/process (concat parts [tmp-file])
                                            {:out :inherit :err :inherit :in :inherit
+                                            :env (child-env/extra)
                                             ;; the editor opens where the session
                                             ;; works, not the launch directory
                                             ;; (pi: spawn cwd)

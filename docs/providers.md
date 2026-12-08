@@ -17,7 +17,7 @@ bb start --list-models
 
 Credentials entered with `/login` are stored in
 `~/.kmet/agent/auth.edn` (or the agent directory selected by
-`KMET_CODING_AGENT_DIR`). Environment variables are never written to the
+`--agent-dir` or `KMET_CODING_AGENT_DIR`). Environment variables are never written to the
 settings file. `/logout [provider]` removes a stored credential.
 
 ## API-key environment variables

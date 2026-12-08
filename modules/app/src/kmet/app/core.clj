@@ -50,6 +50,7 @@
    command's output and status without forking a process."
   (:require [babashka.fs :as fs]
             [clojure.string :as str]
+            [kmet.app.child-env :as child-env]
             [kmet.app.config :as cfg]
             [kmet.app.debug :as debug]
             [kmet.app.extensions.layers :as layers]
@@ -131,6 +132,15 @@
    into the prompt."
   #{"--app"})
 
+(def ^:private resume-flag-names
+  "Restriction and resource flags repeated in an OSC 7577 resume command
+   (pi: RESUME_FLAGS, kmet's subset): they change tools, context, instructions
+   or the model scope, so a resumed session must not come back with more
+   access. --agent-dir and --session-dir travel in the resume args instead;
+   secrets (--token) and session state (--model, --thinking) are excluded."
+  #{"--tools" "--models" "--system-prompt" "--append-system-prompt"
+    "--no-context-files" "-nc"})
+
 (def ^:private print-flags
   "the legacy CLI's one-shot spelling: `-p`/`--print` run the print profile, as `kmet -p
    \"hi\"` does."
@@ -186,9 +196,19 @@
       {:args out :agent-dir dir}
       (let [arg (first in)
             [flag value] (split-flag arg)]
-        (if (= flag "--agent-dir")
+        (cond
+          (= flag "--agent-dir")
           (let [[v in] (flag-value flag value in)]
             (recur in out (str (fs/absolutize (fs/expand-home v)))))
+
+          ;; a free-text flag's value is not an option, even when it spells
+          ;; --agent-dir: keep the pair together for parse-args
+          (and (contains? text-flags flag) (= ::missing value))
+          (if-let [v (second in)]
+            (recur (nnext in) (conj out arg v) dir)
+            (recur (next in) (conj out arg) dir))
+
+          :else
           (recur (next in) (conj out arg) dir))))))
 
 (defn- resolve-mode
@@ -270,6 +290,17 @@
                          (throw (bad-args (str flag " needs a number, got " (pr-str v))))))
        (assoc opts k v))
      in]))
+
+(defn- resume-flag-args
+  "The raw argv entries RESTRICTION flag ARG consumes, for the OSC 7577
+   resume command: the flag as typed and, for a separate value, its token.
+   Nil for everything else."
+  [arg flag value in]
+  (when (contains? resume-flag-names flag)
+    (if (and (= ::missing value)
+             (not (contains? bool-flags flag)))
+      [arg (second in)]
+      [arg])))
 
 (defn- read-print-flag
   "the legacy CLI's one-shot spelling selects print mode's text output; `-p=edn` is not
@@ -383,7 +414,9 @@
   [opts]
   (let [opts (-> (resolve-mode opts)
                  (update :profile #(or % profiles/default-profile))
-                 explicit-session-wins)]
+                 explicit-session-wins)
+        opts (cond-> opts
+               (empty? (:resume-flags opts)) (dissoc :resume-flags))]
     (when (> (count (filter opts [:dump-config? :dump-default-config?
                                   :dump-state?]))
              1)
@@ -398,7 +431,9 @@
    :continue? :resume?
    :session str :debug :generate-models :list-models str-or-true
    :token str :socket path :max-sessions long :queue-depth long
-   :idle-timeout long :ext-flags {name value-or-true}}`.
+   :idle-timeout long :resume-flags [raw-arg …] :ext-flags {name value-or-true}}`.
+   `:resume-flags` keeps the restriction/resource flags as typed for the
+   OSC 7577 resume command.
    `:profile` defaults to `profiles/default-profile`; `--mode` is the legacy
    CLI's spelling of it (`resolve-mode`), and the run flags are the legacy
    CLI's: `--model`/`--provider`
@@ -414,12 +449,15 @@
    forms; a single-dash unknown flag stays a usage error. The three dumps are different
    views of one composition, so asking for more than one is a usage error rather than a silent pick."
   [args]
-  (loop [in (seq args), opts {:patch [] :args []}]
+  (loop [in (seq args), opts {:patch [] :args [] :resume-flags []}]
     (if-not in
       (finish-opts opts)
       (let [arg (first in)
             [flag value] (split-flag arg)
-            [opts in] ((:read (arg-row arg flag)) opts in arg flag value)]
+            resume-args (resume-flag-args arg flag value in)
+            [opts in] ((:read (arg-row arg flag)) opts in arg flag value)
+            opts (cond-> opts
+                   resume-args (update :resume-flags into resume-args))]
         (recur in opts)))))
 
 ;; ── --dump-config, --dump-default-config and --dump-state ────────────────
@@ -655,7 +693,8 @@
    transport and limits (`:socket`, `:token`, `:max-sessions`, `:queue-depth`,
    `:idle-timeout`), the session the run opens (`:session`, `:resume`,
    `:continue`, in the legacy spelling because the TUI row hands them to
-   `interactive/run`), and the process world's loaded config (`:config`, which
+   `interactive/run`), the restriction flags the OSC 7577 reporter repeats
+   (`:resume-flags`), and the process world's loaded config (`:config`, which
    the TUI drives `interactive/run` with). A value the invocation did not give
    stays absent (`select-keys`), so a mode sees what was asked for rather than a
    map of every option it could have been told."
@@ -664,7 +703,7 @@
                                     :tools :no-context-files :system-prompt :append-system-prompt
                                     :session-dir :port :socket :token
                                     :max-sessions :queue-depth :idle-timeout
-                                    :session])
+                                    :session :resume-flags])
                  :on-result on-result
                  ;; the process world's loaded config: the TUI runs on it, and a
                  ;; mode that reads settings itself ignores the key
@@ -875,9 +914,14 @@
     (let [{:keys [args agent-dir]} (take-agent-dir-arg args)]
       (try
         (cfg/set-agent-dir-override! agent-dir)
+        (child-env/take-token!)
+        (if agent-dir
+          (child-env/set-entry! "KMET_CODING_AGENT_DIR" agent-dir)
+          (child-env/remove-entry! "KMET_CODING_AGENT_DIR"))
         (dispatch args)
         (finally
-          (cfg/set-agent-dir-override! nil))))
+          (cfg/set-agent-dir-override! nil)
+          (child-env/remove-entry! "KMET_CODING_AGENT_DIR"))))
     (catch Exception e
       (cond
         (= :kmet.app/bad-args (:type (ex-data e)))

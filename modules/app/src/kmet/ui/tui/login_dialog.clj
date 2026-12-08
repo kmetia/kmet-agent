@@ -15,6 +15,7 @@
    through its ref."
   (:require [babashka.process :as p]
             [clojure.string :as str]
+            [kmet.app.child-env :as child-env]
             [kmet.ui.tui.key-hint :as key-hint]
             [kmet.tui.components.input :as input]
             [kmet.tui.keybindings :as kb]
@@ -42,7 +43,9 @@
     (try
       ;; :continue — a missing launcher must not throw (pi swallows the
       ;; spawn error event)
-      (p/shell {:out :ignore :err :ignore :continue true} cmd)
+      (p/shell {:out :ignore :err :ignore :continue true
+                :env (child-env/extra)}
+               cmd)
       (catch Exception _ nil))))
 
 ;; ─── Content rows ──────────────────────────────────────────────────────────

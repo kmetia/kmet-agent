@@ -11,6 +11,7 @@
   (:require [babashka.fs :as fs]
             [babashka.process :as proc]
             [clojure.string :as str]
+            [kmet.app.child-env :as child-env]
             [kmet.app.tools.glob :as glob]
             [kmet.app.libs.path :as path]))
 
@@ -84,7 +85,8 @@
   [base]
   (try
     (zero? (:exit @(proc/process ["git" "-C" (str base) "check-ignore" "-q" "."]
-                                 {:out :discard :err :discard})))
+                                 {:out :discard :err :discard
+                                  :env (child-env/extra)})))
     (catch Exception _ false)))
 
 (defn- git-files
@@ -94,7 +96,8 @@
   (try
     (let [args (cond-> ["git" "-C" (str base) "ls-files" "-z" "--cached" "--others"]
                  gitignore? (conj "--exclude-standard"))
-          result @(proc/process args {:out :string :err :discard})]
+          result @(proc/process args {:out :string :err :discard
+                                      :env (child-env/extra)})]
       (when (zero? (:exit result))
         (->> (str/split (:out result) #"\u0000")
              (remove str/blank?)

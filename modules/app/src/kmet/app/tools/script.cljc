@@ -33,6 +33,7 @@
             [kmet.app.tools.schema :as schema]
             [kmet.app.tools.util :as tool-util]
             [kmet.app.tools.write :as write-tool]
+            [kmet.app.child-env :as child-env]
             [kmet.app.libs.clj-edit :as clj-edit]
             [kmet.host.concurrent :as concurrent]
             [kmet.app.libs.host :as host]
@@ -464,31 +465,31 @@
   (let [fns (shared-fns 'babashka.process)
         with-dir (fn [f]
                    (fn [& args]
-                     (let [cwd (call-cwd)
-                           [a & more] args]
+                     (let [cwd (call-cwd), [a & more] args]
                        (cond
                          ;; (f opts cmd & inputs) — normalize to the vector form
                          (and (map? a) (vector? (first more)))
                          (let [[cmd & inputs] more]
-                           (apply f cmd (merge {:dir cwd} a) inputs))
+                           (apply f cmd (child-env/merge-opts (merge {:dir cwd} a)) inputs))
 
                          ;; (f opts & tokens)
                          (map? a)
-                         (apply f (merge {:dir cwd} a) more)
+                         (apply f (child-env/merge-opts (merge {:dir cwd} a)) more)
 
                          ;; (f cmd & inputs) → (f cmd opts & inputs)
                          (vector? a)
                          (let [user-opts (if (map? (first more)) (first more) {})
                                inputs (if (map? (first more)) (rest more) more)]
-                           (apply f a (merge {:dir cwd} user-opts) inputs))
+                           (apply f a (child-env/merge-opts (merge {:dir cwd} user-opts)) inputs))
 
                          ;; (f token & tokens), with a trailing opts map hoisted
                          :else
                          (let [args (split-token-options args)
                                last-arg (last args)]
                            (if (map? last-arg)
-                             (apply f (merge {:dir cwd} last-arg) (butlast args))
-                             (apply f {:dir cwd} args)))))))
+                             (apply f (child-env/merge-opts (merge {:dir cwd} last-arg))
+                                    (butlast args))
+                             (apply f (child-env/merge-opts {:dir cwd}) args)))))))
         alive? (get fns 'alive?)
         track! (fn [p]
                  ;; the signal is captured here, not read in the future: a

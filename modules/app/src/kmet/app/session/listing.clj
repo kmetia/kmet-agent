@@ -8,6 +8,7 @@
             [clojure.edn :as edn]
             [clojure.java.io :as io]
             [clojure.string :as str]
+            [kmet.app.child-env :as child-env]
             [kmet.app.session.store :as store]
             [kmet.host.edn-store :as eds])
   (:import [java.io InputStreamReader]))
@@ -419,7 +420,8 @@
     (unlink-session-file path nil)
     (let [args (if (str/starts-with? path "-") ["--" path] [path])
           result (try @(proc/process (into ["trash"] args)
-                                     {:out :string :err :string})
+                                     {:out :string :err :string
+                                      :env (child-env/extra)})
                       (catch Exception _ nil))]
       (if (or (and result (zero? (:exit result)))
               (not (fs/exists? path)))

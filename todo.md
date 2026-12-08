@@ -4,7 +4,9 @@
 
 - [x] **`--agent-dir`** — CLI form of `KMET_CODING_AGENT_DIR`; flag > env > default, works with package subcommands, and the TUI exit hint names a non-default directory.
 
-- [ ] **Small QoL batch** (audit 12) — fork a session whose source folder is gone; extension update changelogs; `blocked`/`blockedKind` for extension dialogs; OSC 7577 program resume.
+- [x] **OSC 7577 program resume** — the TUI reports its resume command to supporting terminals, including `--agent-dir`, and clears it on quit.
+
+- [ ] **Small QoL batch** (audit 12) — fork a session whose source folder is gone; extension update changelogs; `blocked`/`blockedKind` for extension dialogs.
   - TUI fixes in `../tui`: terminal restore on exit, unclosed display math, CJK emphasis, HTML comments, wheel under overlay, Konsole Kitty IDs, GNU screen truecolor, `Input.setValue`, Shift+Backspace, `@-` autocomplete.
 
 ## For evaluation

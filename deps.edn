@@ -108,7 +108,7 @@
         kmet/srce {:git/url "https://github.com/kmetia/srce.git"
                    :git/sha "b3e78d4a70385d71237a517421345cc01ba09c27"}
         kmet/tui {:git/url "https://github.com/kmetia/tui.git"
-                  :git/sha "f83a30debb17be470d6f697baa387dbb491993f6"}
+                  :git/sha "902f0dc0ff15efe0f525cf357e860b3b41753562"}
 
         ;; The app module root. babashka uses bb.edn's flat :paths; a JVM
         ;; classpath resolves the external projects through those coordinates.

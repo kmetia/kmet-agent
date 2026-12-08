@@ -8,6 +8,7 @@
             [clojure.java.io :as io]
             [clojure.string :as str]
             [clojure.test :refer [deftest is use-fixtures]]
+            [kmet.app.child-env :as child-env]
             [kmet.app.config :as cfg]
             [kmet.app.debug :as debug]
             [kmet.app.version :as version]
@@ -98,7 +99,13 @@
          (error-type #(core/take-agent-dir-arg ["--agent-dir"]))))
   (is (= :kmet.app/bad-args
          (error-type #(core/take-agent-dir-arg ["--agent-dir" "--model" "x"])))
-      "a value that looks like the next flag is missing"))
+      "a value that looks like the next flag is missing")
+  (is (= {:args ["--system-prompt" "--agent-dir" "hi"] :agent-dir nil}
+         (core/take-agent-dir-arg ["--system-prompt" "--agent-dir" "hi"]))
+      "a free-text flag's value is not the agent-dir flag")
+  (is (= {:args ["--system-prompt=--agent-dir" "hi"] :agent-dir nil}
+         (core/take-agent-dir-arg ["--system-prompt=--agent-dir" "hi"]))
+      "in the = form too"))
 
 (deftest main-applies-agent-dir-before-package-dispatch
   (let [seen (atom nil)
@@ -106,11 +113,17 @@
     (with-redefs [packages-cli/package-command? (constantly true)
                   packages-cli/run-package-command
                   (fn [args _opts]
-                    (reset! seen {:args args :agent-dir (cfg/get-agent-dir)})
+                    (reset! seen {:args args
+                                  :agent-dir (cfg/get-agent-dir)
+                                  :child-env (child-env/extra)})
                     0)]
       (is (= 0 (core/main ["--agent-dir" "target/agent-dir" "install" "x"])))
-      (is (= {:args ["install" "x"] :agent-dir dir} @seen)
-          "the package command sees the stripped argv and the flag's directory"))
+      (is (= {:args ["install" "x"] :agent-dir dir} (dissoc @seen :child-env))
+          "the package command sees the stripped argv and the flag's directory")
+      (is (= dir (get-in @seen [:child-env "KMET_CODING_AGENT_DIR"]))
+          "the flag is passed on to child processes"))
+    (is (not (contains? (child-env/extra) "KMET_CODING_AGENT_DIR"))
+        "the child override is cleared when main returns")
     (is (= (cfg/resolve-agent-dir nil (System/getenv "KMET_CODING_AGENT_DIR"))
            (cfg/get-agent-dir))
         "the process override is cleared when main returns")))
@@ -129,6 +142,18 @@
   (is (true? (:no-context-files (core/parse-args ["--no-context-files"]))))
   (is (true? (:no-context-files (core/parse-args ["-nc"])))
       "pi's short spelling"))
+
+(deftest parse-args-keeps-the-osc-resume-flags
+  (is (= ["--tools" "a,b" "--system-prompt" "be nice" "-nc"]
+         (:resume-flags (core/parse-args ["--tools" "a,b"
+                                          "--system-prompt" "be nice"
+                                          "-nc" "hi"])))
+      "restriction/resource flags stay as typed, with separate values")
+  (is (= ["--models=x,y"]
+         (:resume-flags (core/parse-args ["--models=x,y"])))
+      "the --flag=value form stays one token")
+  (is (nil? (:resume-flags (core/parse-args ["--model" "m" "--token" "secret" "hi"])))
+      "session state and secrets do not ride the OSC command"))
 
 (deftest parse-args-takes-legacy-cli-one-shot-spellings
   (is (= :print (:profile (core/parse-args ["-p" "hi"])))
@@ -285,12 +310,15 @@
     (try
       (reset! probe-mode-input nil)
       (with-redefs [world/load! (fn [_ _] {:model "probe"})]
-        (let [{:keys [code]} (support/run-main ["--patch" path "hi"])]
+        (let [{:keys [code]} (support/run-main ["--patch" path
+                                                "--tools" "a,b" "hi"])]
           (is (zero? code) "the probe mode reports the run's exit")
           (is (= {:model "probe"} (:config @probe-mode-input))
               "the mode's config is the world the world row loaded")
           (is (= "hi" (:prompt @probe-mode-input))
-              "and the invocation's input rides the same map")))
+              "and the invocation's input rides the same map")
+          (is (= ["--tools" "a,b"] (:resume-flags @probe-mode-input))
+              "the mode keeps the restriction flags for the OSC reporter")))
       (finally (io/delete-file path true)))))
 
 (deftest a-mode-row-that-also-declares-defer-still-runs
@@ -408,7 +436,12 @@
     (is (= {:format :text :thinking :high :system-prompt "SYS"
             :append-system-prompt ["MORE"] :session-dir "target/sessions"
             :models ["a" "b"] :tools ["-bash" "+eval"]
-            :no-context-files true :prompt "hi"
+            :no-context-files true
+            :resume-flags ["--system-prompt" "SYS"
+                           "--append-system-prompt" "MORE"
+                           "--models" "a,b" "--tools" "-bash,+eval"
+                           "--no-context-files"]
+            :prompt "hi"
             :on-result :result :config {:model "x"}}
            (mode-input opts {:model "x"} "hi" :result))))
   (is (= {:format :text :on-result :result :config {}}

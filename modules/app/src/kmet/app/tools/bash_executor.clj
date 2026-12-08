@@ -7,6 +7,7 @@
             [kmet.host.concurrent :as concurrent]
             [kmet.host.process :as process]
             [kmet.app.libs.host :as host]
+            [kmet.app.child-env :as child-env]
             [kmet.app.debug :as debug]
             [kmet.app.tools.bash-output :as bash-out]))
 
@@ -60,7 +61,8 @@
           ;; it keeps the invariant). Note: babashka has no `:ignore` —
           ;; stderr must be `:discard` (unread pipe would block on output).
           result @(proc/process cmd {:out :string :err :discard
-                                     :in (fs/file (if process/windows-os? "NUL" "/dev/null"))})
+                                     :in (fs/file (if process/windows-os? "NUL" "/dev/null"))
+                                     :env (child-env/extra)})
           output (str/trim (:out result))
           ;; Pi: where can return non-existent paths on Windows — verify the file exists
           first-match (first (str/split-lines output))]
@@ -633,7 +635,7 @@
         ctx (new-run-state temp-file-prefix max-bytes max-lines on-chunk)]
     (try
       (let [base-env (strip-session-env (into {} (System/getenv)))
-            merged-env (if env (merge base-env env) base-env)
+            merged-env (merge base-env env (child-env/extra))
             {:keys [command cwd env]}
             (if spawn-hook
               (spawn-hook {:command resolved-command :cwd cwd :env merged-env})

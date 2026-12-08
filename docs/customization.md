@@ -40,7 +40,7 @@ color values, installation, and live reload; complete starting points are in
 - **Extensions**: Place `.clj` files (or directories with `extension.edn`) in
   `~/.kmet/agent/extensions/` or `.kmet/extensions/` — the fixed discovery
   roots; extra paths go in top-level `:extensions` settings entries
-  (`KMET_CODING_AGENT_DIR` moves the agent dir). Every extension — single file
+  (`--agent-dir` or `KMET_CODING_AGENT_DIR` moves the agent dir). Every extension — single file
   or manifest dir — is a plugin: its namespace defines a `plugin` var (a
   `kmet.srce.core/defplugin` map, or a plain map) whose `:apply` receives the
   extension's ctx and its api map; it may also define `(defn shutdown [api])`.

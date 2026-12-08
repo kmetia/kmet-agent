@@ -7,6 +7,7 @@
             [babashka.fs :as fs]
             [kmet.app.config :as cfg]
             [kmet.app.session.core :as session]
+            [kmet.app.session.resume :as session-resume]
             [kmet.ui.client :as runtime]
             [kmet.app.keybindings :as app-kb]
             [kmet.ui.tui.key-hint :as key-hint]
@@ -96,64 +97,12 @@
   [config]
   (runtime/find-recent-session (ensure-session-dir config) (str (fs/cwd))))
 
-(defn- quote-if-needed
-  "pi quoteIfNeeded — leave safe shell tokens bare, else single-quote with
-   escaped single quotes."
-  [value]
-  (if (and (seq value)
-           (every? (fn [c]
-                     (or (Character/isLetterOrDigit ^char c)
-                         (contains? #{\_ \- \. \/ \~ \: \@} c)))
-                   value))
-    value
-    (str "'" (str/replace value "'" "'\\''") "'")))
-
 (defn format-resume-command
-  "pi formatResumeCommand — build 'kmet --session <id>' (with --agent-dir
-   when the agent directory is non-default, and --session-dir when the session
-   layout is) or nil when stdout is not a tty, the session is not persisted
-   (no file yet), or the file is missing."
+  "The shell-text resume command for SESS (pi formatResumeCommand), or nil
+   when there is nothing to resume. The argv also feeds the OSC 7577 reporter
+   (`kmet.app.session.resume/resume-args`)."
   [sess config]
-  (when (and sess (:file sess) (fs/exists? (:file sess)))
-    (when (host/stdout-tty?)
-      (let [base-dir (cfg/get-session-dir config)
-            default-base (cfg/expand-path "~/.kmet/sessions")
-            base-is-default? (try
-                               (= (str (fs/canonicalize base-dir))
-                                  (str (fs/canonicalize default-base)))
-                               (catch Exception _
-                                 (= base-dir default-base)))
-            actual-dir (str (fs/parent (:file sess)))
-            ;; the recorded header cwd, not session/session-cwd (which checks
-            ;; existence): the hint needs the directory the session *belongs*
-            ;; to even when it is gone — expected-dir below is derived from it
-            sess-cwd (or (get-in sess [:header :cwd]) (str (fs/cwd)))
-            expected-dir (session/session-dir-for-cwd base-dir sess-cwd)
-            ;; Pi's usesDefaultSessionDir: true only when sessionDir equals
-            ;; the encoded default for its cwd. For kmet that is actual-dir
-            ;; == expected-dir *and* the base itself is the default base.
-            ;; A custom base is always non-default even when the per-cwd
-            ;; dir matches. An out-of-tree file (absolute --session path)
-            ;; is also non-default.
-            uses-default? (and base-is-default?
-                               (try
-                                 (= (str (fs/canonicalize actual-dir))
-                                    (str (fs/canonicalize expected-dir)))
-                                 (catch Exception _
-                                   (= actual-dir expected-dir))))
-            session-dir-arg (when-not uses-default?
-                              (if (not base-is-default?)
-                                base-dir
-                                actual-dir))
-            agent-dir-arg (when-not (cfg/uses-default-agent-dir?)
-                            ["--agent-dir"
-                             (quote-if-needed
-                              (str (fs/absolutize (cfg/get-agent-dir))))])
-            args (cond-> ["kmet"]
-                   agent-dir-arg (into agent-dir-arg)
-                   session-dir-arg (into ["--session-dir" (quote-if-needed session-dir-arg)])
-                   true (into ["--session" (:id sess)]))]
-        (str/join " " args)))))
+  (session-resume/format-resume-command sess config))
 
 ;; ─── Core state ────────────────────────────────────────────────────────────
 

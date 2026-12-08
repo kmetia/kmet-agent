@@ -113,7 +113,8 @@ is discovery: the fixed auto roots — `~/.kmet/agent/extensions` plus
 `.kmet/extensions` project-local (pi: `join(agentDir, type)` +
 `join(cwd, CONFIG_DIR_NAME, type)`), top-level `:extensions` entries in
 `settings.edn`, packages, and the bundled artifacts. The agent dir honors the
-`KMET_CODING_AGENT_DIR` env override (pi: `ENV_AGENT_DIR`). Top-level
+`--agent-dir` flag or `KMET_CODING_AGENT_DIR` env override (pi:
+`ENV_AGENT_DIR`). Top-level
 `:extensions` entries are files or directories resolved against the settings
 scope root; they widen the discovered set. Signed and glob entries are
 ignored there — the composition decides what loads. Discovery feeds

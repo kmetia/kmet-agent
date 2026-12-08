@@ -79,6 +79,26 @@
       (catch Exception e
         (debug/log "session-start: " e)))))
 
+(defonce ^:private session-change-listeners (atom []))
+
+(defn on-session-change!
+  "Register F to run with the new session after switch-session! moves the
+   engine. Returns a deregister fn. The hook is how a front end re-reports the
+   OSC 7577 resume command without duplicating every switch path."
+  [f]
+  (swap! session-change-listeners conj f)
+  (fn []
+    (swap! session-change-listeners
+           (fn [listeners] (vec (remove #(identical? % f) listeners))))
+    nil))
+
+(defn- notify-session-change! [sess]
+  (doseq [f @session-change-listeners]
+    (try
+      (f sess)
+      (catch Exception e
+        (debug/log "session-change listener: " e)))))
+
 (defn switch-session!
   "Swap the live session to SESS (the runtime owns the swap; front ends
    keep the UX around it): point the live session at it (the engine's session
@@ -122,6 +142,7 @@
        (loop-state/set-active-tools! new-ag nil false)
        (loop-state/apply-session-settings! new-ag))
      (apply-session-cwd! engine sess)
+     (notify-session-change! sess)
      sess)))
 
 (defn- extension-cancelled?

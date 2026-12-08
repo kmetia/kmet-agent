@@ -281,7 +281,7 @@ reporting that as `:restart-required` is still open ([`design.md`](design.md)
                         ; a service the whole app should see
 (:app-root api)         ; the app root ctx — a mount made directly here
                         ; outlives the extension (unload does not reach it)
-(ext/get-agent-dir api) ; the host agent dir (KMET_CODING_AGENT_DIR-aware;
+(ext/get-agent-dir api) ; the host agent dir (--agent-dir or env;
                         ; pi: getAgentDir) — keep extension state
                         ; (configs, caches) under it
 ```

@@ -34,7 +34,8 @@ overwriting it. Settings are deep-merged in this order:
 3. `.kmet/settings.edn`
 
 A relative `:session-dir` is resolved against the settings file's scope. The
-global agent directory can be changed with `KMET_CODING_AGENT_DIR`.
+global agent directory can be changed with `--agent-dir` or
+`KMET_CODING_AGENT_DIR`.
 
 ### Settings highlights
 

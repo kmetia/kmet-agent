@@ -76,6 +76,7 @@
             [kmet.app.session.core :as session]
             [kmet.app.tools.registry :as tools]
             [kmet.app.tools.bash :as bash-tool]
+            [kmet.app.child-env :as child-env]
             [kmet.app.config :as cfg]
             [kmet.app.debug :as debug]
             [kmet.hikap.alias :as alias]
@@ -934,7 +935,7 @@
         p (proc/process (concat [command] args)
                         (cond-> {:out :string :err :string}
                           dir (assoc :dir dir)
-                          env (assoc :env env)
+                          true (assoc :env (merge env (child-env/extra)))
                           timeout-ms (assoc :timeout timeout-ms)))]
     {:exit (:exit @p) :out (:out @p) :err (:err @p)}))
 

@@ -24,6 +24,7 @@
    `kmet-version`) live here as well: both apps print the same version string
    and the file sits in the `app` module, below both entries."
   (:require [babashka.process :as p]
+            [kmet.app.child-env :as child-env]
             [clojure.java.io :as io]
             [clojure.string :as str]))
 
@@ -32,7 +33,8 @@
    git is missing or the command fails."
   [dir & args]
   (try
-    (let [{:keys [out exit]} (apply p/shell (cond-> {:out :string :err :suppress}
+    (let [{:keys [out exit]} (apply p/shell (cond-> {:out :string :err :suppress
+                                                     :env (child-env/extra)}
                                               dir (assoc :dir (str dir)))
                                     "git" args)]
       (when (zero? exit) (not-empty (str/trim out))))
