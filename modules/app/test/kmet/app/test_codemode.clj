@@ -708,6 +708,24 @@
       (let [r (run "(core/emit (tools/describe \"no-such-tool\"))")]
         (t/is (str/includes? (:content r) ":is-error true"))))))
 
+(t/deftest test-codemode-discovery-follows-local-refs
+  ;; a declaration follows local `$ref`s, so a script reads the fields
+  ;; without chasing `$defs` itself; a fully expanded schema drops the
+  ;; now-unreferenced definitions (pi #11803).
+  (with-custom-tool {:name "codemode-test-ref"
+                     :label "Ref"
+                     :description "A referenced schema"
+                     :parameters {:type "object"
+                                  :properties {:options {:$ref "#/$defs/options"}}
+                                  :$defs {:options {:type "object"
+                                                    :properties {:mode {:type "string"}}}}}
+                     :execute (fn [_] {:content "ok"})}
+    (fn []
+      (t/is (= "[\"string\" false]"
+               (:content (run (str "(core/emit (let [d (tools/describe \"codemode-test-ref\")]"
+                                   "  [(get-in d [:parameters :properties :options :properties :mode :type])"
+                                   "   (contains? (:parameters d) :$defs)]))"))))))))
+
 (t/deftest test-codemode-contributed-tools
   ;; extension-contributed sources (the contributed-source seam): sandbox-only tools join
   ;; the surface and dispatch through the same execute-tool path

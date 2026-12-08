@@ -64,8 +64,7 @@
 
 (def state (atom {:session-id nil
                   :sse-chan nil
-                  :listens {}
-                  :last-headers nil}))
+                  :listens {}}))
 
 ;; modern mode: the catalog change trigger and the tool it adds
 (def modern-extra-tool? (atom false))
@@ -134,10 +133,9 @@
     v))
 
 (defn- received-param
-  "The decoded value of the last request's Mcp-Param-* header NAME (the
-   request headers are kept in :last-headers)."
-  [name]
-  (some-> (get-in @state [:last-headers (str "mcp-param-" (str/lower-case name))])
+  "The decoded value of HEADERS' Mcp-Param-* header NAME."
+  [headers name]
+  (some-> (get headers (str "mcp-param-" (str/lower-case name)))
           decode-header-value))
 
 (defn- schema-x-mcp-headers
@@ -279,10 +277,8 @@
    instead of the revision the client requested. MODERN? selects the
    2026-07-28 behavior: no initialize, server/discover available, and
    resultType \"complete\" on every result."
-  ([body session-id] (handle-json-rpc body session-id nil false))
-  ([body session-id version-override] (handle-json-rpc body session-id version-override false))
-  ([body session-id version-override modern?]
-   (let [msg (json/parse-string body true)
+  [body session-id version-override modern? headers]
+  (let [msg (json/parse-string body true)
          id (:id msg)
          method (:method msg)
          respond (fn [response]
@@ -347,9 +343,7 @@
               "http-headers"
               {:jsonrpc "2.0" :id id
                :result {:content [{:type "text"
-                                   :text (str (get-in @state
-                                                      [:last-headers
-                                                       "mcp-protocol-version"]))}]}}
+                                   :text (str (get headers "mcp-protocol-version"))}]}}
               "http-add-tool"
               (do (reset! modern-extra-tool? true)
                   (notify-listeners! "notifications/tools/list_changed")
@@ -358,9 +352,9 @@
               "http-region"
               {:jsonrpc "2.0" :id id
                :result {:content [{:type "text"
-                                   :text (str "region=" (received-param "Region")
-                                              " priority=" (received-param "Priority")
-                                              " dryRun=" (received-param "DryRun"))}]}}
+                                   :text (str "region=" (received-param headers "Region")
+                                              " priority=" (received-param headers "Priority")
+                                              " dryRun=" (received-param headers "DryRun"))}]}}
               {:jsonrpc "2.0" :id id
                :result {:content [{:type "text" :text "unknown"}]
                         :isError true}}))
@@ -389,7 +383,7 @@
            :result {:contents [{:type "text" :uri (get-in msg [:params :uri])
                                 :text "http resource content"}]}}
           {:jsonrpc "2.0" :id id
-           :error {:code -32601 :message (str "Method not found: " method)}}))))))
+           :error {:code -32601 :message (str "Method not found: " method)}})))))
 
 (defn- write-sse! [out msg]
   (.write out (.getBytes (str "event: message\ndata: "
@@ -434,14 +428,12 @@
         (swap! state update :listens dissoc id)))))
 
 (defn- handle-streamable
-  "POST /mcp — JSON or SSE response per the Accept header. The last
-   request's headers are kept so the http-headers tool can echo them.
-   `?era=modern` selects the 2026-07-28 behavior (header validation, no
-   sessions, server/discover, subscriptions/listen). OUT is the socket
-   stream: a listen request owns it for the life of its SSE stream and
-   returns nil (nothing is left to write)."
+  "POST /mcp — JSON or SSE response per the Accept header. `?era=modern`
+   selects the 2026-07-28 behavior (header validation, no sessions,
+   server/discover, subscriptions/listen). OUT is the socket stream: a
+   listen request owns it for the life of its SSE stream and returns nil
+   (nothing is left to write)."
   [out req]
-  (reset! state (assoc @state :last-headers (:headers req)))
   (let [query (or (:query req) "")
         modern? (str/includes? query "era=modern")
         session-id (get-in req [:headers "mcp-session-id"])
@@ -463,7 +455,7 @@
           (json-error-response (:status invalid) (:id body-msg) (:error invalid))
           (if (= "subscriptions/listen" (:method body-msg))
             (do (handle-listen out body-msg) nil)
-            (let [response (handle-json-rpc (:body req) nil nil true)]
+            (let [response (handle-json-rpc (:body req) nil nil true (:headers req))]
               (if (= -32601 (get-in response [:error :code]))
                 ;; an unimplemented method is a 404 with a JSON-RPC body
                 ;; (spec, Protocol Version Header)
@@ -483,7 +475,7 @@
             ;; like a real SDK server: progress only for requests carrying
             ;; _meta.progressToken
             progress-token (get-in body-msg [:params :_meta :progressToken])
-            response (handle-json-rpc (:body req) session-id version-override)]
+            response (handle-json-rpc (:body req) session-id version-override false (:headers req))]
         ;; notifications get an empty 200 (never close without a response —
         ;; java.net.http reports that as an error)
         (if (nil? response)
@@ -557,7 +549,7 @@
                   method (:method req)
                   response (cond
                              (and (= path "/sse") (= method "POST"))
-                             (let [result (handle-json-rpc (:body req) nil)]
+                             (let [result (handle-json-rpc (:body req) nil nil false (:headers req))]
                                (when-let [ch (:sse-chan @state)]
                                  (async/>!! ch result))
                                (http-response 202 "" {"Content-Type" "application/json"}))

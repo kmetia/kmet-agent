@@ -10,7 +10,7 @@
     (is (= 'kmet.app.core (changed/path->ns "modules/app/src/kmet/app/core.clj")))
     (is (= 'kmet.ui.tui.model-selector (changed/path->ns "modules/app/src/kmet/ui/tui/model_selector.clj")))
     (is (= 'kmet.app.model-resolver (changed/path->ns "modules/app/src/kmet/app/model_resolver.clj")))
-    (is (= 'kmet.app.libs.text (changed/path->ns "modules/app/src/kmet/app/libs/text.clj"))))
+    (is (= 'kmet.app.libs.text (changed/path->ns "modules/app/src/kmet/app/libs/text.cljc"))))
   (testing "test files map to test namespaces"
     (is (= 'kmet.app.loop.test-turn (changed/path->ns "modules/app/test/kmet/app/loop/test_turn.clj")))
     (is (= 'kmet.app.libs.test-text (changed/path->ns "modules/app/test/kmet/app/libs/test_text.clj"))))

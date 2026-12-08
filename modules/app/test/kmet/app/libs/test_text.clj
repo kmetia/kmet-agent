@@ -77,6 +77,23 @@
       "the helper is case-sensitive; the caller folds case when it wants to")
   (is (= [] (text/nearest-words nil ["core"]))))
 
+;; ─── Percent decoding ────────────────────────────────────────────────────
+
+(deftest percent-decode-test
+  (testing "escapes decode as UTF-8"
+    (is (= "a b" (text/percent-decode "a%20b")))
+    (is (= "é" (text/percent-decode "%C3%A9")))
+    (is (= "😀" (text/percent-decode "%F0%9F%98%80")))
+    (is (= "100%" (text/percent-decode "100%25")))
+    (is (= "a+b" (text/percent-decode "a+b")) "plus stays literal")
+    (is (= "plain" (text/percent-decode "plain"))))
+  (testing "a malformed escape is nil"
+    (is (nil? (text/percent-decode "%")))
+    (is (nil? (text/percent-decode "%2")))
+    (is (nil? (text/percent-decode "%ZZ")))
+    (is (nil? (text/percent-decode "%E0")) "invalid UTF-8")
+    (is (nil? (text/percent-decode nil)))))
+
 ;; ─── ANSI stripping ───────────────────────────────────────────────────────
 
 (deftest strip-ansi-codes-test

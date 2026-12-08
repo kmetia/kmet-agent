@@ -434,13 +434,16 @@
         prefixed))))
 
 (defn- normalize-direct-schema
-  "Ensure {:type \"object\" :properties {}} base; pass through
-   properties/required as-is (§10.5)."
+  "Ensure the {:type \"object\" :properties {}} base; pass through
+   properties and required, plus the root keys a property `$ref` needs or the
+   dialect declares (pi #9557): additionalProperties, $schema, $defs and
+   definitions. Other root keywords stay out (§10.5)."
   [input-schema]
   (let [schema (or input-schema {})]
-    {:type "object"
-     :properties (or (:properties schema) {})
-     :required (or (:required schema) [])}))
+    (merge {:type "object"
+            :properties (or (:properties schema) {})
+            :required (or (:required schema) [])}
+           (select-keys schema [:additionalProperties :$schema :$defs :definitions]))))
 
 (defn- direct-tool-server-names
   "Configured servers whose tools are direct (pi

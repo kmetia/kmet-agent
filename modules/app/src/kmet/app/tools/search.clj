@@ -16,6 +16,7 @@
    sandbox tool (`registry/promotable-tools`), which is also the set it ranks."
   (:require [clojure.string :as str]
             [kmet.app.tools.registry :as registry]
+            [kmet.app.tools.schema :as schema]
             [kmet.app.tools.tool :as tool]
             [kmet.app.libs.ranking :as ranking]
             [kmet.srce.core :as srce]))
@@ -55,25 +56,14 @@
   (when-let [f (:selection run)]
     (f)))
 
-(defn- schema-text
-  "The descriptions and property names of SCHEMA, recursively — the words a
-   model searches with (pi: schemaText)."
-  [schema]
-  (when (map? schema)
-    (concat (when (string? (:description schema)) [(:description schema)])
-            (mapcat (fn [[name property]]
-                      (cons (str name) (schema-text property)))
-                    (:properties schema))
-            (schema-text (:items schema))
-            (mapcat #(schema-text (get schema %)) [:anyOf :oneOf :allOf]))))
-
 (defn- document
   "The ranker document for NAME/TOOL: the name, and the description plus the
-   parameter names and descriptions joined into the searchable text (pi:
-   createToolSearchDocument)."
+   parameter names and descriptions joined into the searchable text, following
+   local `$ref`s inside the parameters (pi: createToolSearchDocument)."
   [{:keys [name description parameters]}]
   {:name name
-   :description (str/join " " (remove str/blank? (cons description (schema-text parameters))))})
+   :description (str/join " " (remove str/blank?
+                                      (cons description (schema/schema-text parameters))))})
 
 (defn- candidates
   "The PROMOTABLE tools a search may load (see `registry/promotable-tools` —

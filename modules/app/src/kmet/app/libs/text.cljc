@@ -106,6 +106,102 @@
            (if (= 1 (count begun)) begun []))))
      [])))
 
+;; ─── Percent decoding ────────────────────────────────────────────────────
+(defn- hex-digit
+  "The value of the hex digit C, or nil when C is not one."
+  [c]
+  (cond
+    (<= (int \0) (int c) (int \9)) (- (int c) (int \0))
+    (<= (int \a) (int c) (int \f)) (+ 10 (- (int c) (int \a)))
+    (<= (int \A) (int c) (int \F)) (+ 10 (- (int c) (int \A)))
+    :else nil))
+
+(defn- percent-tokens
+  "S as characters and decoded byte values: a %HH escape becomes its
+   byte; nil when an escape is malformed."
+  [s]
+  (let [n (count s)]
+    (loop [i 0, acc []]
+      (if (>= i n)
+        acc
+        (let [c (nth s i)]
+          (if (= c \%)
+            (let [hi (when (< (+ i 2) n) (hex-digit (nth s (inc i))))
+                  lo (when hi (hex-digit (nth s (+ i 2))))]
+              (if (and hi lo)
+                (recur (+ i 3) (conj acc (+ (* 16 hi) lo)))
+                nil))
+            (recur (inc i) (conj acc c))))))))
+
+(defn- code-point-chars
+  "CP as characters: one for the BMP, a surrogate pair on a UTF-16 host
+   and the code point itself on Jolt."
+  [cp]
+  #?(:jolt [(char cp)]
+     :default (if (< cp 0x10000)
+                [(char cp)]
+                [(char (bit-or 0xD800 (bit-shift-right (- cp 0x10000) 10)))
+                 (char (bit-or 0xDC00 (bit-and (- cp 0x10000) 0x3FF)))])))
+
+(defn- continuation-byte?
+  [tokens i]
+  (and (< i (count tokens))
+       (not (char? (nth tokens i)))
+       (<= 0x80 (nth tokens i) 0xBF)))
+
+(defn- utf8-length
+  "The byte length of the UTF-8 sequence led by B, or nil when B cannot lead
+   one."
+  [b]
+  (cond
+    (<= 0 b 0x7F) 1
+    (<= 0xC2 b 0xDF) 2
+    (<= 0xE0 b 0xEF) 3
+    (<= 0xF0 b 0xF4) 4))
+
+(defn- valid-code-point?
+  "True when an N-byte sequence's CP is neither overlong, a surrogate, nor
+   beyond Unicode."
+  [n cp]
+  (case n
+    1 true
+    2 true
+    3 (and (>= cp 0x800) (not (<= 0xD800 cp 0xDFFF)))
+    4 (<= 0x10000 cp 0x10FFFF)))
+
+(defn- decode-token
+  "The characters the UTF-8 sequence at I decodes to and the next index,
+   or nil for an invalid sequence."
+  [tokens i]
+  (let [b (nth tokens i)
+        n (utf8-length b)]
+    (when (and n (every? #(continuation-byte? tokens (+ i %)) (range 1 n)))
+      (let [cp (reduce (fn [cp j]
+                         (bit-or (bit-shift-left cp 6)
+                                 (bit-and (nth tokens (+ i j)) 0x3F)))
+                       (bit-and b (case n 1 0x7F, 2 0x1F, 3 0x0F, 4 0x07))
+                       (range 1 n))]
+        (when (valid-code-point? n cp)
+          [(code-point-chars cp) (+ i n)])))))
+
+(defn percent-decode
+  "Decode the %HH escapes in S as UTF-8. Returns nil when an escape is
+   malformed or the decoded bytes are not valid UTF-8, so a caller reading
+   an untrusted URI can treat the whole value as unknown instead of
+   failing (JSON Pointer segments use this)."
+  [s]
+  (when (string? s)
+    (if-not (str/includes? s "%")
+      s
+      (when-let [tokens (percent-tokens s)]
+        (loop [i 0, out []]
+          (if (>= i (count tokens))
+            (apply str out)
+            (if (char? (nth tokens i))
+              (recur (inc i) (conj out (nth tokens i)))
+              (when-let [[chars next-i] (decode-token tokens i)]
+                (recur next-i (into out chars))))))))))
+
 ;; ─── ANSI stripping ───────────────────────────────────────────────────────
 
 (def ANSI-CODE-RE

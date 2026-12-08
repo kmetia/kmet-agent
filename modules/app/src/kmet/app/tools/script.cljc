@@ -30,6 +30,7 @@
             [kmet.app.tools.file-search :as file-search]
             [kmet.app.tools.invoke :as invoke]
             [kmet.app.tools.read :as read-tool]
+            [kmet.app.tools.schema :as schema]
             [kmet.app.tools.util :as tool-util]
             [kmet.app.tools.write :as write-tool]
             [kmet.app.libs.clj-edit :as clj-edit]
@@ -720,6 +721,15 @@
 (defn- current-surface []
   (or (:surface *call-state*) {}))
 
+(defn- declaration
+  "T's model-facing declaration: name, description and parameters, with local
+   `$ref`s followed so a script need not chase `$defs` itself."
+  [t]
+  (let [declaration (select-keys t [:name :description :parameters])]
+    (cond-> declaration
+      (map? (:parameters declaration))
+      (update :parameters schema/expand-local-refs))))
+
 (defn- discovery-fns
   "tools/list and tools/describe over the current call's surface — discovery
    is a bridge-local read of the active set, never a dispatch. Each entry
@@ -728,12 +738,11 @@
    :execute and the UI-only :label never leave the registry."
   []
   {'list (fn []
-           (mapv #(select-keys % [:name :description :parameters])
-                 (vals (current-surface))))
+           (mapv declaration (vals (current-surface))))
    'describe (fn [name]
                (let [surface (current-surface)]
                  (if-let [t (get surface (tool-name name))]
-                   (select-keys t [:name :description :parameters])
+                   (declaration t)
                    {:is-error true
                     :content (str "Unknown tool: " name ". Active tools: "
                                   (str/join ", " (keys surface)))})))})

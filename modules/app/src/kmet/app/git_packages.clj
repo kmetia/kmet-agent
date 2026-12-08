@@ -25,6 +25,7 @@
   (:require [babashka.fs :as fs]
             [babashka.process :as p]
             [clojure.string :as str]
+            [kmet.app.libs.text :as text]
             [kmet.host.process :as process]))
 
 ;; ─── URL parsing (pi: utils/git.ts) ───────────────────────────────────────
@@ -33,33 +34,11 @@
   "The protocols pi's parseGitUrl accepts without the git: prefix."
   #"(?i)^(https?|ssh|git)://")
 
-(defn- percent-decode
-  "Decode %HH escapes; nil when a % escape is malformed (pi
-   decodeForValidation — a malformed escape reads as unsafe)."
-  [s]
-  (if-not (str/includes? s "%")
-    s
-    (let [sb (StringBuilder.)
-          n (count s)]
-      (loop [i 0]
-        (cond
-          (>= i n) (str sb)
-
-          (= \% (nth s i))
-          (if (and (< (+ i 2) n)
-                   (re-matches #"[0-9A-Fa-f]{2}" (subs s (inc i) (+ i 3))))
-            (do (.append sb (char (Integer/parseInt (subs s (inc i) (+ i 3)) 16)))
-                (recur (+ i 3)))
-            nil)
-
-          :else (do (.append sb (nth s i))
-                    (recur (inc i))))))))
-
 (defn- unsafe-part?
   "pi hasUnsafeGitInstallPart — a host/path carrying traversal or separator
    tricks is rejected. Checked percent-decoded too, so `%2e%2e` is a `..`."
   [value allow-slash?]
-  (let [decoded (percent-decode value)]
+  (let [decoded (text/percent-decode value)]
     (if (nil? decoded)
       true
       (boolean

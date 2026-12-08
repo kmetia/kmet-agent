@@ -548,8 +548,11 @@ recorded.
 **`tool_search`** (`kmet.app.tools.search`, the `:tool/tool_search` row) is the
 tool that closes the loop: it ranks the searchable tools that are not declared
 yet with `kmet.app.libs.ranking` — the same scorer `mcp search` reads the MCP cache
-with — and loads every match, so the next request declares them. Its
-description is a constant (registering a source never rewrites a cached schema)
+with — and loads every match, so the next request declares them. The ranker
+document is the tool's description plus its parameter names and descriptions,
+read through local `$ref`s into `$defs` (a definition nothing references is not
+searchable). Its description is a constant (registering a source never
+rewrites a cached schema)
 and it is `:model-only`, because a script that could call it would change what
 the model sees mid-script. A deferred source is announced to the model by one
 appended `:custom-message` entry — its id and one line, written when the set or
@@ -654,8 +657,8 @@ probe and no real use, and is gone;
   tool var, so a tool that is itself called `text` stays reachable through
   `call`. Discovery (`tools/list`, `tools/describe`) is
   a bridge-local read and never exposes `:execute`; listing carries each tool's
-  name, description and parameter schema, so a script chooses a call without
-  one `describe` per candidate.
+  name, description and parameter schema with local `$ref`s expanded, so a
+  script chooses a call without one `describe` per candidate.
 - **The callable set** is the loop's `select-tools` result: all tools ∩ the
   agent's enabled set, plus extension-contributed sandbox sources, minus the
   exclusions (`codemode` itself, so a bridge submission cannot nest) and minus

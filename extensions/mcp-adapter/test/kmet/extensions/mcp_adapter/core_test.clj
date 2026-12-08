@@ -196,6 +196,23 @@
     (fn [_api state]
       (is (nil? (get-in @state [:eval-sources :mcp]))))))
 
+(deftest direct-schema-keeps-ref-supporting-keys
+  ;; pi #9557: a property `$ref` into `$defs` needs the definitions on the
+  ;; wire, so the normalized direct-tool schema keeps them with the root keys
+  ;; the dialect declares.
+  (let [schema {:type "object"
+                :properties {:options {:$ref "#/$defs/options"}}
+                :required ["options"]
+                :additionalProperties false
+                :$schema "https://json-schema.org/draft/2020-12/schema"
+                :$defs {:options {:type "object"
+                                  :properties {:mode {:type "string"}}}}
+                :definitions {:legacy {:type "string"}}}]
+    (is (= schema (#'mcp/normalize-direct-schema schema))))
+  (testing "a schema without those keys gains none"
+    (is (= {:type "object" :properties {} :required []}
+           (#'mcp/normalize-direct-schema {})))))
+
 (deftest eval-source-can-be-disabled-on-reload
   (with-extension
     nil

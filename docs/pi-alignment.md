@@ -120,7 +120,7 @@ only the new surface and kmet's decision.
 | # | Change | pi | kmet decision |
 |---|---|---|---|
 | 1 | Summary requests use the model's output limit; the `0.8 × reserve` compaction cap and flat 4096 branch cap are gone | 1.4, #9512, `6fcb48670` | **Done** — both calls send no output cap; the model's configured limit applies; see §8 |
-| 2 | Tool search and codemode declarations follow local `$ref`s (`$defs`, URI decoding, malformed escapes → unknown) | 1.8, #11803, `6d3e342b2` | **Take** — todo. `tools/search.clj` `schema-text` currently ignores `$ref` |
+| 2 | Tool search and codemode declarations follow local `$ref`s (`$defs`, URI decoding, malformed escapes → unknown) | 1.8, #11803, `6d3e342b2` | **Done** — `kmet.app.tools.schema` resolves local refs for search text (`schema-text`) and codemode declarations (`expand-local-refs`); unreferenced `$defs` stay unseen and a malformed escape names nothing |
 | 3 | Bash `full_output_error` reports why truncated output could not be saved | 1.6.1, #10585 | **Take** — todo. `kmet.app.tools.bash-executor/truncate-and-persist!` can throw without a reason |
 | 4 | `exec()` accepts `maxBuffer`; the result has `truncated` | 1.5, #11360 | Defer — not scheduled; small extension API polish |
 | 5 | `pi.appendUsage()` records usage not carried by session messages | 1.8, #12654 | **Take** — todo. No extension usage API today |
@@ -625,10 +625,6 @@ Full extension API surface (pi `core/extensions/types.ts`) — gaps and partials
   cannot observe a write's truncated half), and the wait polls the run's
   cancel signal (so a cancelled run does not park a worker on another call's
   write). `write`/`edit` stay parallel-classified (different files overlap).
-- **Tool-discovery schema refs** — pi 1.8 follows local `$ref`s into
-  `$defs` in tool search and codemode declarations; kmet's
-  `kmet.app.tools.search/schema-text` reads `properties`/`items`/`anyOf`
-  only. See [pi 1.4–1.8 audit](#pi-1418-audit-2026-12-08) item 2.
 - **Bash spill failures** — pi 1.6.1 carries `full_output_error` when
   truncated output could not be saved; kmet's
   `kmet.app.tools.bash-executor/truncate-and-persist!` can throw without a

@@ -158,6 +158,31 @@
         (tools/unregister-tool-source! h ::catalog)
         (tools/unregister-tool-source! h ::sandbox)))))
 
+(t/deftest test-a-description-behind-a-local-ref-is-searchable
+  ;; pi #11803: the ranker reads through local `$ref`s into `$defs`, but a
+  ;; definition nothing references stays out of the search text.
+  (let [h (handle)
+        declared (atom #{})
+        catalog (fn []
+                  {"ledger_inspect"
+                   {:description "Inspect records"
+                    :parameters {:type "object"
+                                 :properties {:options {:$ref "#/$defs/options"}}
+                                 :$defs {:options {:type "object"
+                                                   :properties {:mode
+                                                                {:type "string"
+                                                                 :description "reconciliation"}}}
+                                         :unused {:description "forecast"}}}}})]
+    (tools/register-tool-source! h ::catalog catalog
+                                 {:exposure :deferred :description "Ledger tools"})
+    (try
+      (t/is (= [] (:loaded (:details (with-run declared #(run-search h {:query "forecast"})))))
+            "an unreferenced definition is not searchable")
+      (t/is (= ["ledger_inspect"]
+               (:loaded (:details (with-run declared #(run-search h {:query "reconciliation"})))))
+            "a description behind the reference is searchable")
+      (finally (tools/unregister-tool-source! h ::catalog)))))
+
 (t/deftest test-a-parameter-name-is-searchable
   ;; the schema text joins the searchable document (pi: schemaText), so a tool
   ;; found by its argument is discoverable
