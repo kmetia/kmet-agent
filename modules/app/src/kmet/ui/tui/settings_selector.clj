@@ -347,41 +347,12 @@
     (throw (IllegalArgumentException.
             (str "no settings handler for row " id)))))
 
-(defn show-settings
-  "Settings selector (pi: showSettingsSelector) — rows for every setting
-   with a kmet backend; each change applies live and persists to the global
-   settings.edn (pi: SettingsManager setters)."
-  [cs]
-  (let [;; late binding: the escape callback disposes the frame, built below
-        frame-atom (atom nil)
-        engine (:engine cs)
-        model (runtime/model-record engine)
-        levels (if model (models/get-supported-thinking-levels model) [:off])
-        current (or (some #{(keyword (runtime/thinking-level engine))} levels) (first levels))
-        config (runtime/config engine)
-        retry-atom (atom (cfg/get-retry-settings-live config))
-        ;; Repeat-loop guard (kmet-specific): settings.edn :loop-guard block
-        lg-atom (atom (cfg/get-loop-guard-settings-live config))
-        apply-lg! (fn []
-                    (let [lg @lg-atom]
-                      (runtime/set-run-options! engine
-                                                {:loop-guard-enabled (:enabled lg)
-                                                 :loop-guard-threshold (:threshold lg)})))
-        save-lg! (partial save-setting-and-apply! apply-lg!)
-
-        ;; or-guard: an explicit nil in settings.edn must not reach quot
-        idle-ms (or (cfg/get-setting-live config :http-idle-timeout-ms 120000) 120000)
-        ;; live value: nil (absent) = use idle; explicit = override
-        total-ms (cfg/get-setting-live config :http-total-timeout-ms 0)
-        apply-retry! (fn []
-                       (let [r @retry-atom]
-                         (runtime/set-run-options!
-                          engine
-                          {:max-retries (if (:enabled r) (:max-retries r) 0)
-                           :base-delay-ms (:base-delay-ms r)
-                           :max-agent-delay-ms (:max-agent-delay-ms r)})))
-        save-retry! (partial save-setting-and-apply! apply-retry!)
-        ;; image rows (pi: after autocompact, only with terminal support)
+(defn- settings-items
+  "Rows for the settings panel: the fixed settings, the live-TUI rows,
+   and the theme row when a theme controller is present. CS may omit
+   :tui or :theme-controller."
+  [{:keys [cs engine config retry-atom idle-ms total-ms current levels]}]
+  (let [;; image rows (pi: after autocompact, only with terminal support)
         img-rows (image-rows)
         ;; the clear-on-shrink row needs the live tui (tests build a cs
         ;; without one; pi: clearOnShrink after autocomplete-max-visible)
@@ -535,7 +506,47 @@
                                    (theme-ctrl/get-terminal-theme (:theme-controller cs))
                                    (sort (keys (th/get-all-themes)))
                                    done
-                                   :on-preview #(theme-ctrl/preview (:theme-controller cs) %)))}))
+                                   :on-preview #(theme-ctrl/preview (:theme-controller cs) %)))}))]
+    items))
+
+(defn show-settings
+  "Settings selector (pi: showSettingsSelector) — rows for every setting
+   with a kmet backend; each change applies live and persists to the global
+   settings.edn (pi: SettingsManager setters)."
+  [cs]
+  (let [;; late binding: the escape callback disposes the frame, built below
+        frame-atom (atom nil)
+        engine (:engine cs)
+        model (runtime/model-record engine)
+        levels (if model (models/get-supported-thinking-levels model) [:off])
+        current (or (some #{(keyword (runtime/thinking-level engine))} levels) (first levels))
+        config (runtime/config engine)
+        retry-atom (atom (cfg/get-retry-settings-live config))
+        ;; Repeat-loop guard (kmet-specific): settings.edn :loop-guard block
+        lg-atom (atom (cfg/get-loop-guard-settings-live config))
+        apply-lg! (fn []
+                    (let [lg @lg-atom]
+                      (runtime/set-run-options! engine
+                                                {:loop-guard-enabled (:enabled lg)
+                                                 :loop-guard-threshold (:threshold lg)})))
+        save-lg! (partial save-setting-and-apply! apply-lg!)
+
+        ;; or-guard: an explicit nil in settings.edn must not reach quot
+        idle-ms (or (cfg/get-setting-live config :http-idle-timeout-ms 120000) 120000)
+        ;; live value: nil (absent) = use idle; explicit = override
+        total-ms (cfg/get-setting-live config :http-total-timeout-ms 0)
+        apply-retry! (fn []
+                       (let [r @retry-atom]
+                         (runtime/set-run-options!
+                          engine
+                          {:max-retries (if (:enabled r) (:max-retries r) 0)
+                           :base-delay-ms (:base-delay-ms r)
+                           :max-agent-delay-ms (:max-agent-delay-ms r)})))
+        save-retry! (partial save-setting-and-apply! apply-retry!)
+        items (settings-items {:cs cs :engine engine :config config
+                               :retry-atom retry-atom :idle-ms idle-ms
+                               :total-ms total-ms :current current
+                               :levels levels})
         ;; pi: SettingsSelector's onChange — the row table (one handler per
         ;; row id, each applying live and persisting) lives at module level;
         ;; an unknown id is a programming error, not a silent no-op.
