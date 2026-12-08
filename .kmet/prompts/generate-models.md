@@ -1,6 +1,7 @@
-# Fix model generation warnings
+# Generate models
 
-Use this when `bb generate-models` prints `Warning: ... did not resolve`.
+Run `bb generate-models` first, check its output for warnings, and then fix any
+warnings it reports.
 
 ## Goal
 
@@ -17,7 +18,8 @@ defaults.
    bb generate-models
    ```
 
-2. Each warning has the form:
+2. Check the output for warnings. If there are none, generation is clean and you
+   are done. Each warning has the form:
 
    ```text
    Warning: CommandCode canonical ref <commandcode-id> -> <provider> <canonical-id> did not resolve — falling back to conservative defaults.
@@ -60,7 +62,15 @@ defaults.
    bb check-model-data
    ```
 
-10. Run the affected tests:
+10. Run the `../ai` test suite and fix any failures it reports:
+
+    ```sh
+    (cd ../ai && bb test)
+    ```
+
+    Regenerate and re-run the suite after a fix until it passes.
+
+11. Run the affected tests here:
 
     ```sh
     bb test-changed
