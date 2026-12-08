@@ -10,7 +10,7 @@
 
 - [x] **TUI fixes** (audit 12, in `../tui`) — HTML comments, GNU screen truecolor, `Input.setValue`, Shift+Backspace.
 
-- [ ] **TUI terminal restore on exit** (audit 12, in `../tui`) — restore terminal modes from a process exit hook when `tui-stop` never runs.
+- [x] **TUI terminal restore on exit** (audit 12, in `../tui`) — `tui-start` installs a process-exit hook that clears color-scheme notifications, progress and the Kitty keyboard protocol, shows the cursor, then restores raw mode and closes the terminal; idempotent with the render loop's normal restore.
 
 ## For evaluation
 
