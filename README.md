@@ -24,34 +24,9 @@ three hosts: [Babashka](https://babashka.org/) (the primary runtime), native
 [Jolt](https://github.com/jolt-lang/jolt) builds, and the JVM (JDK 22+ enables
 the native clipboard backend; older JDKs still run the app).
 
-## Highlights
-
-- **Compose the agent instead of patching it.** The loop, tools, sessions,
-  model access, and modes are replaceable rows. Profiles and `--patch` layers
-  decide which rows a run mounts, and extensions add rows beside the core.
-- **One app, several run modes.** Interactive TUI, one-shot print, EDN RPC,
-  and a socket server share the same session and tool stack.
-- **A practical tool set.** Built-in `read`, `write`, `edit`, and `bash`, plus
-  tool search and session recall. Opt-in `codemode` and `eval` add a sandboxed
-  Clojure environment with persistent libraries.
-- **Providers and models are data.** Provider catalogs, OAuth, custom models,
-  model overrides, and cost accounting are part of the composition rather than
-  a single hard-coded wire.
-- **Extensions, MCP, skills, prompts, themes, and packages.** The bundled
-  `mcp-adapter` connects stdio and HTTP MCP servers; local and git packages
-  supply extensions, skills, prompts, and themes, while extension rows load on
-  demand.
-- **Sessions that survive real work.** EDNL sessions support branching,
-  compaction, import/export, sharing, and resume.
-- **Three hosts, one codebase.** Babashka is the primary runtime, Jolt provides
-  native builds, and the JVM provides a portable runtime, with self-contained
-  executables for all three.
-
 ## Run it
 
-Prebuilt binaries for Babashka, Jolt, and the JVM are published on the
-[GitHub Releases page](https://github.com/kmetia/kmet-agent/releases). The rest
-of this section covers running from a checkout and using those archives.
+Run kmet from a checkout, or download a prebuilt archive for your host.
 
 ### From a checkout
 
@@ -93,8 +68,10 @@ bb start --profile tui-remote --port 7777 --token secret
 
 The default provider is `opencode-go`, which reads `OPENCODE_API_KEY`. Start
 kmet and use `/login` (or `/login <provider>`) to store another credential in
-`~/.kmet/agent/auth.edn`. See [Providers and authentication](docs/providers.md)
-for environment variables, OAuth, and custom models.
+`~/.kmet/agent/auth.edn`. The agent config directory can be moved with
+`--agent-dir <dir>` or `KMET_CODING_AGENT_DIR`. See
+[Providers and authentication](docs/providers.md) for environment variables,
+OAuth, and custom models.
 
 On Termux, `bb kmet` also works from a checkout.
 
@@ -110,37 +87,12 @@ the native clipboard backend; older JDKs still run the app. The JVM host has
 the same test and packaging tasks: `bb test-jvm`, `bb test-ext-jvm`, and
 `bb dist-jvm`.
 
-### Packaged executables
+### Downloads
 
-Download the latest release from
-[GitHub Releases](https://github.com/kmetia/kmet-agent/releases). Each archive
-holds one top-level folder named after the zip, with the executable (and
-launchers for the JVM archive) and `LICENSE`:
-
-| Artifact | Run as | Needs |
-|---|---|---|
-| `kmet-<version>-<platform>.zip` | `kmet` (`kmet.exe` on Windows) | nothing |
-| `kmetj-<version>-<platform>-<link>.zip` | `kmetj` | native libraries for `-dynamic` builds |
-| `kmetc-<version>-jvm.zip` | `kmetc` | a Java runtime |
-
-`<platform>` is one of `linux-amd64`, `linux-aarch64`, `macos-amd64`,
-`macos-aarch64`, and `windows-amd64`. Jolt `<link>` is `static` or `dynamic`;
-a dynamic build needs the native libraries Jolt reports (on Linux,
-`libcrypto` and `libssl`), while a static build is self-contained. The JVM
-archive is platform-independent and ships `kmetc.jar` with `kmetc`, `kmetc.sh`,
-`kmetc.bat`, `kmetc.cmd`, and `kmetc.ps1` launchers.
-
-```sh
-unzip kmet-<version>-linux-amd64.zip
-./kmet-<version>-linux-amd64/kmet
-
-./kmet-<version>-linux-amd64/kmet --print "summarize the project"
-```
-
-The packaged commands take the same options as `bb start`; replace `bb start`
-with `kmet`, `kmetj`, or `kmetc`. To build artifacts from source, `bb dist`
-packages the current Babashka target, `jolt dist` the Jolt target, and
-`bb dist-jvm` the JVM archive; see [Building](docs/building.md).
+Prebuilt Babashka, Jolt, and JVM archives, release notes, and the changelog are
+on the [GitHub Releases page](https://github.com/kmetia/kmet-agent/releases).
+Download the archive for your host and run the executable inside it. To build
+artifacts from source, see [Building](docs/building.md).
 
 ## Documentation
 
