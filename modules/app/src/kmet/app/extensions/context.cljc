@@ -423,6 +423,13 @@
   (and (host-shared-name? (str ns-sym))
        (host-namespace-loaded? ns-sym)))
 
+(def ^:private host-share-companions
+  "Namespaces a shared host namespace's loaded macros expand into, which the
+   SCI context must also have: rewrite-clj.zip/subedit-> expands to
+   rewrite-clj.zip.subedit/subedit-node, and that namespace is not a require
+   of the extension source. Keep this map beside the sharing seam."
+  {'rewrite-clj.zip '[rewrite-clj.zip.subedit]})
+
 (defn- share-host-namespace!
   "Install the loaded host namespace NS-SYM into the SCI context
    CTX by reference. The lookup and copy run as the host: each intern is
@@ -430,13 +437,17 @@
    their identity. The loader calls this when a require has no extension
    source and the name is one of the host-shared families (kmet.*,
    clojure.*/babashka.* builtins, the FFI and the bundled ports). Other
-   third-party libraries stay on the deps/source path. Host namespaces are
-   shared, never released with the extension. Returns true when installed."
+   third-party libraries stay on the deps/source path. A shared namespace's
+   host-share-companions ride along, because a macro can expand into a sibling
+   namespace that no require names. Host namespaces are shared, never
+   released with the extension. Returns true when installed."
   [ctx ns-sym]
   (when (host-shared-name? (str ns-sym))
     (let [install! (fn []
                      (when-let [host-ns (find-ns ns-sym)]
                        (sci/add-namespace! ctx ns-sym (shared-var-map (ns-name host-ns)))
+                       (doseq [companion (get host-share-companions ns-sym)]
+                         (share-host-namespace! ctx companion))
                        true))]
       (if (host/jolt?) (install!) (on-bare-thread install!)))))
 

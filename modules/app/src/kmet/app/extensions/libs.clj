@@ -27,7 +27,8 @@
             [clojure.tools.reader]
             [edamame.core]
             [parinferish.core]
-            [rewrite-clj.zip]))
+            [rewrite-clj.zip]
+            [rewrite-clj.zip.subedit]))
 
 (def bundled-library-roots
   "The third-party roots of the fixed bundled set that the host's
