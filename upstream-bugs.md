@@ -5,18 +5,18 @@ compatibility note still in place.
 
 The latest `babashka.process` release is v0.6.26 (tag `cb3db75`, released to
 Clojars 2026-11-30); it adds `babashka.process/pid` and `destroy-tree`'s
-`{:force true}`. bb 1.13.230 and the Jolt v0.8.32 release vendor a build
-without either; upstream `main` and the installed Jolt
-`v0.8.32-142-ga1341761` vendor v0.6.26. Last checked on 2026-11-30 with the
-then-installed `v0.8.32-36-g921af941` (Linux).
+`{:force true}`. bb 1.13.231 and Jolt v0.8.33+ vendor it; the installed Jolt
+`v0.8.34-148-g4468a4989` has both. Last checked on 2026-12-09 with that build
+(Linux).
 
 The latest tagged release is
-[Jolt v0.8.32](https://github.com/jolt-lang/jolt/releases/tag/v0.8.32)
-(2026-11-30). It adds unix-domain sockets and NIO socket channels (#1911):
-`kmet.app.modes.server-unix/available?` passes on the installed build and
-`open` binds a socket. The `:jolt/min-version` floor in [`deps.edn`](deps.edn)
-and [`jolt/deps.edn`](jolt/deps.edn) is still `0.8.28`; a Jolt build before
-0.8.32 still falls back to TCP loopback for `--socket`.
+[Jolt v0.8.34](https://github.com/jolt-lang/jolt/releases/tag/v0.8.34)
+(2026-12-06). It adds the JSON string fast path and the zip filesystem; the
+unix-domain sockets and NIO socket channels arrived in v0.8.32 (#1911). The
+`:jolt/min-version` floor in [`deps.edn`](deps.edn) and
+[`jolt/deps.edn`](jolt/deps.edn) is `0.8.34`, so
+`kmet.app.modes.server-unix/available?` passes on every supported Jolt and
+`open` binds a socket. The capability probe still covers babashka/JVM hosts.
 
 kmet pins `jolt-lang/http-client` at the
 [v0.1.11 tag](https://github.com/jolt-lang/http-client/releases/tag/v0.1.11)
@@ -33,9 +33,9 @@ Closed by [PR #191](https://github.com/babashka/process/pull/191) (merged
 `babashka.process/pid` function. Process maps still expose only the
 underlying `:proc` object, so `kmet.host.process/process-pid` is the
 host-side workaround because `(.pid (:proc p))` is not callable from SCI
-extension contexts. The helper stays until bb and a Jolt release vendor
-v0.6.26: bb 1.13.230 and the Jolt v0.8.32 release (process at `43bdd65`,
-2026-04-25) lack it; upstream `main` and the installed build have it.
+extension contexts. The helper remains as the SCI-safe accessor now that both
+hosts vendor v0.6.26: bb 1.13.231 and Jolt v0.8.33+ have it (the Jolt v0.8.32
+release predates the bump).
 
 ### [babashka/process#190](https://github.com/babashka/process/issues/190) — `:force` option for `destroy-tree`
 
@@ -43,9 +43,9 @@ Closed by [PR #194](https://github.com/babashka/process/pull/194) (merged
 2026-11-27, master `3a33686`) and released in v0.6.26. `destroy-tree` only
 sent graceful `.destroy` to the process and its `ProcessHandle` descendants;
 `:force` sends a forced kill. Kmet's `kill-process-tree!` keeps the
-forced/group-kill path for cancellation and for bb 1.13.230, which still
-predates v0.6.26; Jolt `main` and the installed build now vendor it, so the
-upstream option can follow a Jolt release and the bb bump.
+forced/group-kill path for cancellation — it also catches background jobs
+reparented outside the ppid tree — but the upstream `:force` option is now
+available on both hosts (bb 1.13.231, Jolt v0.8.33+).
 
 ## Fixed upstream, workaround dropped
 
@@ -55,10 +55,8 @@ Closed as completed on 2026-11-30 by
 [PR #1969](https://github.com/jolt-lang/jolt/pull/1969) (merge `921af941`),
 which answers the Windows branch through `GetConsoleMode` (`cf4b255b9`).
 Jolt's `System/console` has matched the JVM on POSIX since v0.8.28 (commit
-`8ea23e22`); the fix is in upstream `main` and the installed Jolt
-`v0.8.32-142-ga1341761`, but not the v0.8.32 release. Kmet's Jolt/Windows
-shim was dropped with it, so `stdout-tty?` answers false on Windows on a
-Jolt build before the fix.
+`8ea23e22`); the Windows fix shipped in v0.8.33, so every supported Jolt
+answers it. Kmet's Jolt/Windows shim was dropped with the fix.
 
 ## Live issues
 
@@ -66,7 +64,7 @@ Jolt build before the fix.
 
 Still blocked on [babashka/sci#1093](https://github.com/babashka/sci/pull/1093);
 [yogthos/sci#2](https://github.com/yogthos/sci/pull/2), the CI fix for that PR,
-is also open. Jolt v0.8.32, the installed build and upstream `main` all
+is also open. Jolt v0.8.34, the installed build and upstream `main` all
 vendor SCI at `32d62a5`.
 
 On the installed Jolt, a SCI `defrecord` implementing a copied host

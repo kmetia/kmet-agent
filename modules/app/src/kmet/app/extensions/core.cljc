@@ -1774,7 +1774,7 @@
    touches its loader off the owner thread."
   [ext]
   (when-let [l @(:loader ext)]
-    (loader/unload! l))
+    (context/release-loader! l (:loader-kind ext)))
   (reset! (:loader ext) nil)
   (when-let [jar-files (:jar-files ext)]
     #?(:jolt (reset! jar-files {})

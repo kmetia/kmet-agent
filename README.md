@@ -78,7 +78,7 @@ On Termux, `bb kmet` also works from a checkout.
 ### Optional hosts
 
 ```sh
-jolt start          # native Jolt, needs Jolt v0.8.28 or newer
+jolt start          # native Jolt, needs Jolt v0.8.34 or newer
 bb start-jvm        # JVM Clojure, needs the Clojure CLI
 ```
 

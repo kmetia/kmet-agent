@@ -1,4 +1,4 @@
-{:jolt/min-version "0.8.28"
+{:jolt/min-version "0.8.34"
  ;; Jolt's floor is the LATEST tagged release — the host is young and moves
  ;; fast, so kmet targets the newest release rather than the oldest one a
  ;; feature needs (jolt/README.md § Bundled-extension loader floor).
@@ -100,7 +100,7 @@
         ;; host, net, ai and sklop are the app's module edges (pinned above for
         ;; the packager); mcp is a root edge.
         kmet/loader {:git/url "https://github.com/kmetia/loader.git"
-                     :git/sha "3596da2d44be9006f40961440ca7b19516841d96"}
+                     :git/sha "051a65af66a2657006730250417b78f55d9355ff"}
         kmet/reakt {:git/url "https://github.com/kmetia/reakt.git"
                     :git/sha "e1e93d384906b208b40106f6035e6186d6ba843c"}
         kmet/hikap {:git/url "https://github.com/kmetia/hikap.git"

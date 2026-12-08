@@ -9,6 +9,7 @@
             [babashka.fs :as fs]
             [sci.core :as sci]
             [kmet.app.libs.host :as host]
+            [kmet.loader.core :as loader]
             [kmet.loader.sci-loader :as loader-sci]
             #?(:jolt [kmet.loader.jolt-loader :as loader-jolt]))) ; jolt
 
@@ -1353,4 +1354,16 @@
        :sci (create-sci-loader ext artifact deps-resolver literal))
      :default
      (create-sci-loader ext artifact deps-resolver literal)))
+
+(defn release-loader!
+  "Unload L, then restore the host namespaces a native context evicted.
+   Only the :jolt backend records evictions; the SCI backend is a no-op.
+   Callers still own the jars the loader served."
+  [l loader-kind]
+  (try
+    (loader/unload! l)
+    (finally
+      #?(:jolt (when (= :jolt loader-kind)
+                 (loader-jolt/restore-evicted! l))
+         :default nil))))
 
