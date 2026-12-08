@@ -81,15 +81,16 @@
    the retry driver wraps). SIGNALS are the raw cancel atoms to watch (the
    transport polls their OR-view); THINKING (optional) is the reasoning
    level to request (pi: a compaction passes the session's thinking level,
-   branch summarization passes none). Returns the result map retry-call!
-   classifies: {:stop-reason kw :error-message str :tool-calls [...] :text
-   str :usage map}, :stop-reason :aborted when a cancel signal fired (a
-   signal that already fired short-circuits before auth resolution and the
-   request), or :stop-reason :error when the call threw synchronously (auth
-   resolution, the context hook, request setup) — the stream function
-   reports failures, it never throws into the retry driver (pi:
-   completeSummarization)."
-  [agent messages {:keys [signals thinking max-tokens]}]
+   branch summarization passes none). No output cap is sent (pi 1.4 #9512):
+   the model's configured output limit applies. Returns the result map
+   retry-call! classifies: {:stop-reason kw :error-message str :tool-calls
+   [...] :text str :usage map}, :stop-reason :aborted when a cancel signal
+   fired (a signal that already fired short-circuits before auth resolution
+   and the request), or :stop-reason :error when the call threw
+   synchronously (auth resolution, the context hook, request setup) — the
+   stream function reports failures, it never throws into the retry driver
+   (pi: completeSummarization)."
+  [agent messages {:keys [signals thinking]}]
   (let [ep (completion/resolve-endpoint agent)
         ;; the backstop deadline's own cut, OR'd into the run's signals: an
         ;; abandoned stream stops reading instead of collecting into buffers
@@ -141,7 +142,6 @@
                                      :session-id (some-> (:session agent) :id)
                                      :cache-retention :none
                                      :hooks (extensions/provider-hooks (:ctx agent))
-                                     :max-tokens max-tokens
                                      :on-text (fn [t] (swap! text-buf str t))
                                      :on-tool-call (fn [tc] (swap! tc-buf conj tc))
                                      :on-usage (fn [u] (reset! usage-buf u))
@@ -196,20 +196,6 @@
              :llm
              (:compactor settings)))))
 
-(defn- summarization-max-tokens
-  "The summarization call's output cap (pi: generateSummaryWithUsage's
-   maxTokens plus adjustMaxTokensForThinking): floor(0.8 * SETTINGS'
-   :reserve-tokens) for the summary text, plus the session's thinking
-   budget when MODEL reasons (models/thinking-budget-for), bounded by
-   MODEL's own maximum output. Reasoning tokens count against the same
-   ceiling, so without the allowance a deep-thinking session spends the
-   summary's budget on reasoning and generation stops `length` — an
-   incomplete summary the caller rejects."
-  [settings model thinking]
-  (let [base (long (Math/floor (* 0.8 (:reserve-tokens settings))))
-        cap (+ base (models/thinking-budget-for model thinking))]
-    (min cap (or (:max-tokens model) cap))))
-
 (defn stage-retry-policy
   "The flat policy {:max-retries :base-delay-ms :max-agent-delay-ms} every
    retry path in this namespace spends: the run's options under the ctx's
@@ -231,19 +217,16 @@
    footer totals include it (pi: CompactionEntry.usage) — {:error message}
    when the call failed (pi: the `Summarization failed: …` the caller
    wraps), or nil when a core/run cancel fired mid-call (the session
-   is left untouched)."
+   is left untouched). No output cap is sent (pi 1.4 #9512): the model's
+   configured output limit applies."
   [agent prep & [custom-instructions reason]]
-  (let [provider @(:provider agent)
-        max-tokens (when-let [mrec (models/get-model provider @(:model agent))]
-                     (summarization-max-tokens (:settings prep) mrec @(:thinking agent)))
-        signals [(:signal agent) (:compaction-signal agent)]
+  (let [signals [(:signal agent) (:compaction-signal agent)]
         msgs (core/summarization-messages
               (:messages prep) (:previous-summary prep) custom-instructions)
         result (retry/retry-call!
                 #(summarization-call agent msgs
                                      {:signals signals
-                                      :thinking @(:thinking agent)
-                                      :max-tokens max-tokens})
+                                      :thinking @(:thinking agent)})
                 (stage-retry-policy agent)
                 (apply concurrent/or-signal signals)
                 (summarization-retry-callbacks agent {:source :compaction
@@ -286,14 +269,10 @@
    …`). SIGNAL (optional, defaults to the agent's cancel signal) aborts the
    call. REPLACE-INSTRUCTIONS? (pi: replaceInstructions) makes
    CUSTOM-INSTRUCTIONS replace the builtin branch-summary prompt instead of
-   being appended."
+   being appended. Like the compaction summary it sends no output cap: the
+   model's configured output limit applies (pi 1.4 #9512)."
   [agent entries & [custom-instructions signal replace-instructions?]]
-  (let [provider @(:provider agent)
-        model (models/get-model provider @(:model agent))
-        ;; pi: branch summaries cap their output at a flat 4096 tokens
-        ;; (branch-summarization.ts maxTokens) — independent of the
-        ;; compaction reserve
-        max-tokens (min 4096 (or (:max-tokens model) 4096))
+  (let [model (models/get-model @(:provider agent) @(:model agent))
         ;; pi: the summarized entries are budgeted to the model's context
         ;; window minus branchSummary.reserveTokens (prepareBranchEntries
         ;; keeps whole entries newest-first)
@@ -310,8 +289,7 @@
                   custom-instructions
                   replace-instructions?)
             result (retry/retry-call!
-                    #(summarization-call agent msgs {:signals [signal]
-                                                     :max-tokens max-tokens})
+                    #(summarization-call agent msgs {:signals [signal]})
                     (stage-retry-policy agent)
                     signal
                     (summarization-retry-callbacks agent {:source :branch-summary}))]

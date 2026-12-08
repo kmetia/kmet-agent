@@ -773,10 +773,9 @@
       (finally (fs/delete-tree dir)))))
 
 (t/deftest test-loop-summarization-request-options
-  (t/testing "the summarization request carries pi's options: a compaction
-              reasons at the session's thinking level, a branch summary sends
-              none and caps its output at 4096 tokens (pi:
-              createSummarizationOptions / branch-summarization.ts)"
+  (t/testing "the summarization request carries pi's options: thinking
+              only for compaction, no output cap on either call (pi 1.4
+              #9512: createSummarizationOptions / branch-summarization.ts)"
     (models/load-catalogs! nil)
     (let [dir (test-tmp/temp-dir! "sess-")
           sess (session/create-session dir)
@@ -804,10 +803,8 @@
         (t/is (= 1 (count @seen)) "one summarization call")
         (t/is (= :xhigh (:thinking (first @seen)))
               "the compaction summary reasons at the session level (pi)")
-        (t/is (= 17184 (:max-tokens (first @seen)))
-              (str "floor(0.8 * the reserve) plus the :max-effort thinking budget "
-                   "(16384) caps the compaction summary (pi: "
-                   "adjustMaxTokensForThinking)"))
+        (t/is (not (contains? (first @seen) :max-tokens))
+              "no output cap: the model's configured limit applies (pi 1.4)")
         (t/is (empty? (:tools (first @seen))) "summarization carries no tools")
         (reset! seen [])
         (with-redefs [cfg/get-api-key (fn [_] "test-key")
@@ -825,21 +822,19 @@
                   "the branch preamble is applied")
             (t/is (nil? (:thinking (first @seen)))
                   "branch summaries send no reasoning (pi)")
-            (t/is (= 4096 (:max-tokens (first @seen)))
-                  "a flat 4096-token cap (pi)")))
+            (t/is (not (contains? (first @seen) :max-tokens))
+                  "no output cap: the model's configured limit applies (pi 1.4)")))
         (finally (fs/delete-tree dir))))))
 
 (t/deftest test-loop-compaction-model-overrides
   ;; pi: compaction.modelOverrides — per-model reserveTokens/keepRecentTokens;
   ;; the exact "provider/modelId" entry resolves before the ordinary settings
-  ;; and the resolved map rides the preparation (pi: preparation.settings)
-  ;; into the summarization cap.
+  ;; and the resolved map rides the preparation (pi: preparation.settings).
   (models/load-catalogs! nil)
   (let [dir (test-tmp/temp-dir! "sess-")]
     (try
-      (t/testing "a matching entry drives the prep and the summarization cap"
+      (t/testing "a matching entry drives the preparation"
         (let [events (atom [])
-              seen (atom [])
               sess (session/create-session dir)
               agent (support/make-agent-state
                      :session sess
@@ -856,7 +851,6 @@
           (with-redefs [cfg/get-api-key (fn [_] "test-key")
                         llm/send-message
                         (fn [opts]
-                          (swap! seen conj (select-keys opts [:max-tokens :thinking]))
                           (future
                             (when-let [on-text (:on-text opts)] (on-text "summary"))
                             (when-let [on-done (:on-done opts)] (on-done :stop))
@@ -873,9 +867,7 @@
                     :debug false}
                    (get-in (support/event-of events :session-before-compact)
                            [:preparation :settings]))
-                "preparation.settings carries the resolved entry (pi)")
-          (t/is (= 6400 (:max-tokens (first @seen)))
-                "the summary cap uses the override reserve (0.8 * 8000)")))
+                "preparation.settings carries the resolved entry (pi)")))
       (t/testing "a matching entry drives the window threshold"
         (let [sess (session/create-session dir)
               agent (support/make-agent-state

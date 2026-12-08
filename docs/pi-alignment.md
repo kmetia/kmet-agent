@@ -119,7 +119,7 @@ only the new surface and kmet's decision.
 
 | # | Change | pi | kmet decision |
 |---|---|---|---|
-| 1 | Summary requests use the model's output limit; the `0.8 × reserve` compaction cap and flat 4096 branch cap are gone | 1.4, #9512, `6fcb48670` | **Take** — todo. `compaction/stage.clj` still has both caps; see §8 |
+| 1 | Summary requests use the model's output limit; the `0.8 × reserve` compaction cap and flat 4096 branch cap are gone | 1.4, #9512, `6fcb48670` | **Done** — both calls send no output cap; the model's configured limit applies; see §8 |
 | 2 | Tool search and codemode declarations follow local `$ref`s (`$defs`, URI decoding, malformed escapes → unknown) | 1.8, #11803, `6d3e342b2` | **Take** — todo. `tools/search.clj` `schema-text` currently ignores `$ref` |
 | 3 | Bash `full_output_error` reports why truncated output could not be saved | 1.6.1, #10585 | **Take** — todo. `kmet.app.tools.bash-executor/truncate-and-persist!` can throw without a reason |
 | 4 | `exec()` accepts `maxBuffer`; the result has `truncated` | 1.5, #11360 | Defer — not scheduled; small extension API polish |
@@ -684,10 +684,9 @@ remain in §2.
 
 ### 8. Summarization calls (compaction / branch summary)
 
-Full pi ≤1.3 parity in `loop/summarize!` and `loop/generate-branch-summary`
-(pi `generateSummaryWithUsage` / `generateBranchSummary`, both through
-`completeSummarization`); the pi 1.4 output-cap change is the one named gap
-(audit item 1):
+Full pi 1.4 parity in `compaction/stage/summarize!` and
+`compaction/stage/generate-branch-summary` (pi `generateSummaryWithUsage` /
+`generateBranchSummary`, both through `completeSummarization`):
 
 | pi | kmet |
 |---|---|
@@ -696,7 +695,7 @@ Full pi ≤1.3 parity in `loop/summarize!` and `loop/generate-branch-summary`
 | `getSummarizationFailure` — `<label> failed: <errorMessage or Unknown error>`, `<label> failed: generation hit the token cap and the summary is incomplete` | ✅ `compaction/summarization-failure` (labels `Summarization` / `Branch summarization`), plus pi's tool-call guard (`… attempted to call a tool`) |
 | call-site failure text: `Compaction failed: …` (manual), `Auto-compaction failed: …` (threshold), `Context overflow recovery failed: …` (overflow) | ✅ `compaction/compaction-failure-message` — the cause rides `:compaction-end`, `:session-compact-failed`, and `/compact`'s error path (kmet previously emitted a fixed string with no cause) |
 | `createSummarizationOptions` — `reasoning = thinkingLevel` unless `off` (compaction); branch summaries pass no reasoning | ✅ `summarize!` passes the session thinking level, the branch summary none |
-| output cap (pi ≤1.3): `min(floor(0.8 * reserveTokens), model.maxTokens)` (compaction); a flat `4096` (branch) | **Gap (pi 1.4)** — pi #9512 removed both caps: summary requests use the model's output limit, with the reasoning option as the only thinking control. kmet still sends `0.8 × reserve` for compaction (plus thinking headroom) and `min(4096, model.maxTokens)` for branch summaries; scheduled in the [pi 1.4–1.8 audit](#pi-1418-audit-2026-12-08) item 1 |
+| output cap (pi ≤1.3): `min(floor(0.8 * reserveTokens), model.maxTokens)` (compaction); a flat `4096` (branch), both removed in pi 1.4 (#9512) | ✅ neither call sends a `maxTokens` override: the model's configured output limit applies, with the reasoning option as the only thinking control |
 | branch entries budgeted to `contextWindow - branchSummary.reserveTokens`, newest whole entries first, a summary entry still joining under 90% (`prepareBranchEntries`); nothing fits → `"No content to summarize"` with no call | ✅ `compaction/prepare-branch-entries` (kmet collects no file lists) |
 | `serializeConversation` — `[User]`, `[Assistant]`, `[Assistant tool calls]`, `[Tool result]` truncated to 2000 chars; thinking omitted, system messages excluded before serialization | ✅ `compaction/serialize-conversation` — same text and truncation, thinking omitted for the same reason (replayed thinking is often not in the live context, so it can make the request larger than the context it summarizes); `prepare` excludes system messages and carries the previous summary separately |
 | an empty response is appended (compaction) / yields the preamble alone (branch) | ✅ same, with a debug log |
@@ -705,14 +704,11 @@ Full pi ≤1.3 parity in `loop/summarize!` and `loop/generate-branch-summary`
 | `compact()` / `_runAutoCompaction` catch any error and still emit `compaction_end` + `session_compact_failed` (no error message when the abort signal fired), rethrowing only to the caller | ✅ an escaping exception is caught the same way (`:failed`, or `:aborted` when a cancel signal had fired), logged via `debug/log-error`, and reported through the same events |
 | a summarization call that *throws* (auth resolution, the context hook, request setup) propagates out of `retryAssistantCall` unretried into that catch | deviation: `summarization-call` normalizes the throw to an `:error` result, so the retry classifier applies — the call re-resolves auth per attempt, so a transient throw (a token refresh over a dead proxy) is worth retrying |
 
-Two deviations are still in the tree: the synchronous-throw normalization
-above, and the thinking headroom added to the compaction output cap for
-every API (pi added it only in its anthropic/Bedrock builders). The second is
-obsolete at pi 1.4: once the cap goes (audit item 1), the summary request
-sends no `maxTokens` and needs no headroom arithmetic. Otherwise the
-summarization auth decision is delegated to the LLM layer (`No API key
-for …` surfaces as the cause) rather than a pre-call guard, matching pi's
-thrown auth error while also covering an oauth-bearer credential.
+One deviation remains: the synchronous-throw normalization above.
+Otherwise the summarization auth decision is delegated to the LLM layer
+(`No API key for …` surfaces as the cause) rather than a pre-call guard,
+matching pi's thrown auth error while also covering an oauth-bearer
+credential.
 
 ## Appendix: Event type vocabulary
 

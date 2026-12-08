@@ -517,13 +517,12 @@ window falls back to the token cut under the LLM compactor and records
 `:keep-fallback :tail-too-large`; VCC respects explicit `keep:N` absolutely.
 Free-form `/compact` instructions are applied by the LLM compactor; VCC
 rejects them, so use `keep:N` or switch the compactor. Branch summaries remain
-LLM summaries regardless of `:compactor`. The summary's own output is capped at
-`0.8 ×` the effective reserve, plus the session level's thinking budget
-when the model reasons, bounded by the model's maximum output tokens (pi:
-`adjustMaxTokensForThinking`). The token budgets can be tuned per model
-with `:compact-model-overrides`, a map keyed by the exact
-`"provider/modelId"` (e.g. `"opencode-go/deepseek-v4.1-flash"`; internal
-slashes are part of the key). Each entry takes `:reserve-tokens` and/or
+LLM summaries regardless of `:compactor`. The summary request carries no
+output cap of its own: the model's configured output limit applies, with the
+session thinking level as the only reasoning control (pi 1.4). The token
+budgets can be tuned per model with `:compact-model-overrides`, a map keyed
+by the exact `"provider/modelId"` (e.g. `"opencode-go/deepseek-v4.1-flash"`;
+internal slashes are part of the key). Each entry takes `:reserve-tokens` and/or
 `:keep-recent-tokens` and falls back per field to the ordinary setting and
 then the built-in default (pi: `compaction.modelOverrides`) — a 1M-window
 model can reserve room for its responses without changing every other

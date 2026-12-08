@@ -2,7 +2,6 @@
 
 ## pi 1.4–1.8 borrowings
 
-- [ ] **Summary output limit** (audit 1) — `kmet.app.compaction.stage/summarization-max-tokens` still caps at `0.8 × reserve` and branch summaries at `min(4096, model.max-tokens)`. pi 1.4 (#9512) removed both caps; summary requests use the model's output limit. Update the compaction and branch-summary calls, `docs/pi-alignment.md` §8, and the tests.
 - [ ] **Local `$ref` in tool discovery** (audit 2) — `kmet.app.tools.search/schema-text` and the codemode declaration path must follow local `$ref`s (`$defs`), URI-decode segments, JSON-Pointer-unescape (`~1`/`~0`), and treat malformed escapes as unknown. pi 1.8 (#11803).
 - [ ] **Bash spill failure** (audit 3) — catch temp-file creation and `spit` failures in `kmet.app.tools.bash-executor/truncate-and-persist!`; surface `:full-output-error` in the result/details and the model-facing footer. pi 1.6.1 (#10585).
 - [ ] **`appendUsage` extension API** (audit 5) — let extensions record usage not carried by session messages; the footer and session stats count it. pi 1.8 (#12654).
