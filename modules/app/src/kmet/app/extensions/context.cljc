@@ -1085,14 +1085,23 @@
 
 (defn- jar-source-entries
   "Source entries in JAR under PREFIX (empty for the whole artifact), limited
-   to EXTS. DISPLAY-PREFIX prefixes the display path used in errors."
+   to EXTS. DISPLAY-PREFIX prefixes the display path used in errors. The
+   archive is opened once for the whole scan; each source is read from that
+   handle instead of reopening the zip per entry."
   [jar prefix exts display-prefix]
-  (for [name (jar-entry-names jar)
-        :when (and (str/starts-with? name prefix)
-                   (contains? exts (fs/extension name)))]
-    {:rel (subs name (count prefix))
-     :display (str display-prefix name)
-     :source (jar-entry-source jar name)}))
+  (with-open [zip (java.util.zip.ZipFile. (str jar))]
+    (into []
+          (keep (fn [^java.util.zip.ZipEntry e]
+                  (let [name (str/replace (.getName e) "\\" "/")]
+                    (when (and (not (.isDirectory e))
+                               (entry-name-ok? name)
+                               (str/starts-with? name prefix)
+                               (contains? exts (fs/extension name)))
+                      {:rel (subs name (count prefix))
+                       :display (str display-prefix name)
+                       :source (with-open [is (.getInputStream zip e)]
+                                 (slurp is))}))))
+          (enumeration-seq (.entries zip)))))
 
 (defn- own-source-entries
   "The extension's own source files under ROOT (a directory or a jar

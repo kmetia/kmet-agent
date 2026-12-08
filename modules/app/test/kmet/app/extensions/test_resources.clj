@@ -734,6 +734,31 @@
                                       "    (throw (ex-info \"ffi failed\" {}))))\n"))]
           (t/is (nil? (:error result)) (str "loaded: " (:error result))))))))
 
+(t/deftest test-jar-source-entries-reads-every-source-in-one-pass
+  ;; One ZipFile serves the scan: every source under the prefix is read, the
+  ;; unsafe entry is filtered, and the display path stays the archive key.
+  (let [dir (test-tmp/temp-dir! "test-ext-jar-sources-")
+        jar (str (fs/path dir "sources.jar"))]
+    (try
+      (with-open [zos (java.util.zip.ZipOutputStream. (io/output-stream jar))]
+        (doseq [[name content] [["a/core.clj" "(ns a.core)"]
+                                ["b/core.cljc" "(ns b.core)"]
+                                ["c/core.jolt" "(ns c.core)"]
+                                ["d/core.bb" "(ns d.core)"]
+                                ["notes.txt" "ignore"]
+                                ["skip/../bad.clj" "unsafe"]]]
+          (.putNextEntry zos (java.util.zip.ZipEntry. name))
+          (.write zos (.getBytes ^String content "UTF-8"))
+          (.closeEntry zos)))
+      (let [entries (#'ext-context/jar-source-entries
+                     jar "" #{"clj" "cljc" "jolt" "bb"} (str jar "!/"))]
+        (t/is (= #{"a/core.clj" "b/core.cljc" "c/core.jolt" "d/core.bb"}
+                 (set (map :rel entries))))
+        (t/is (= "(ns a.core)"
+                 (:source (first (filter #(= "a/core.clj" (:rel %)) entries)))))
+        (t/is (every? #(str/starts-with? (:display %) (str jar "!/")) entries)))
+      (finally (fs/delete-tree dir)))))
+
 (t/deftest ^:slow test-extension-bad-deps-fails-load
   (extensions/clear-extensions!)
   (let [dir (test-tmp/temp-dir! "test-ext-bad-deps-")]
