@@ -6,8 +6,11 @@
 
 - [x] **OSC 7577 program resume** — the TUI reports its resume command to supporting terminals, including `--agent-dir`, and clears it on quit.
 
-- [ ] **Small QoL batch** (audit 12) — fork a session whose source folder is gone; extension update changelogs; `blocked`/`blockedKind` for extension dialogs.
-  - TUI fixes in `../tui`: terminal restore on exit, unclosed display math, CJK emphasis, HTML comments, wheel under overlay, Konsole Kitty IDs, GNU screen truecolor, `Input.setValue`, Shift+Backspace, `@-` autocomplete.
+- [x] **Fork a session whose source folder is gone** (audit 12) — resume/import (and startup `--session`) offer Continue/Fork/Cancel when a session's recorded cwd is missing; Fork copies into the current cwd with `fork-from`, leaving the original untouched.
+
+- [x] **TUI fixes** (audit 12, in `../tui`) — HTML comments, GNU screen truecolor, `Input.setValue`, Shift+Backspace.
+
+- [ ] **TUI terminal restore on exit** (audit 12, in `../tui`) — restore terminal modes from a process exit hook when `tui-stop` never runs.
 
 ## For evaluation
 

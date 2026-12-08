@@ -73,7 +73,11 @@ the composition a run mounts, and how `--patch` edits it.
 recent session for the current directory (falling back to a fresh one when
 none exists) and `--session <id|path>` resumes a specific session, by id,
 id prefix, or file path. A resumed session continues with its history and
-its recorded working directory. `-r/--resume` browses sessions interactively
+its recorded working directory. When that directory no longer exists, the
+TUI offers Continue (run in the current directory this time, without storing
+the choice), Fork (copy the session into the current directory as a new
+session, leaving the original untouched), or Cancel; print mode continues in
+the current directory. `-r/--resume` browses sessions interactively
 and is TUI-only; print refuses it by name. RPC and the server open a fresh
 session per run and refuse all three flags instead of silently starting the
 fresh session they exist to prevent. An explicit `--session` wins over both

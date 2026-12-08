@@ -23,7 +23,6 @@
             [kmet.srce.core :as srce]
             [kmet.ui.tui.theme-controller :as theme-ctrl]
             [kmet.ui.tui.bash-execution :as bash-execution]
-            [kmet.ui.tui.chat-history :as chat-history]
             [kmet.ui.tui.dock :as dock]
             [kmet.ui.tui.session-selector :refer [show-resume-selector]]
             [kmet.host.process :as process]
@@ -313,18 +312,10 @@
             cs
             (fn [] (state/ensure-session-dir (runtime/config (:engine cs))))
             (fn [path]
-              ;; pi: emitBeforeSwitch (reason :resume) — extensions may cancel
-              (let [result (runtime/switch-session! (:engine cs) path)]
-                (when-not (:cancelled result)
-                  (session-admin/after-session-move! cs result)
-                  (let [sess (or (runtime/session (:engine cs))
-                                 (:session result))
-                        short-id (subs (:id sess) 0 (min 8 (count (:id sess))))]
-                    (session-admin/replay-session! cs sess true)
-                    (chat-history/chat-history-add-message! (:chat-history cs)
-                                                            {:role :assistant
-                                                             :content (str "Resumed session " short-id ".")})
-                    (tui/tui-request-render (:tui cs))))))))
+              (session-admin/switch-to-session! cs path))))
+         (when (and (:session opts) (not remote?))
+           (session-admin/prompt-missing-cwd!
+            cs (:file (runtime/session (:engine cs)))))
         ;; start the UI before initializing extensions so session_start
         ;; handlers can use interactive dialogs — kmet loads extensions
         ;; earlier, so the event fires once the layout + UI registry are

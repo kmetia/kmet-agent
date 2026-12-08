@@ -51,8 +51,9 @@
    footerDataProvider.setCwd — a resumed or imported session brings its
    recorded cwd): the system prompt's cwd line and everything reading the
    runtime cwd (footer pwd, extension ctx.cwd, tool resolution) follow it.
-   A recorded cwd that no longer exists keeps the current one (the front end
-   reports it); returns the cwd in effect."
+   A recorded cwd that no longer exists keeps the current one — the
+   interactive front end has already offered Continue/Fork/Cancel and continues
+   there; returns the cwd in effect."
   [engine sess]
   (let [sess-cwd (session/session-cwd sess)
         current (runtime/cwd engine)

@@ -173,7 +173,10 @@
   ;; the same set.
   (let [kmgr (kb/make-agent-keybindings-manager)]
     (t/testing "folded kmet chords on pi ids"
-      (t/is (= ["backspace" "ctrl+h"] (tui-kb/get-keys kmgr "tui.editor.deleteCharBackward")))
+      (t/is (= ["backspace" "ctrl+h" "shift+backspace"]
+               (tui-kb/get-keys kmgr "tui.editor.deleteCharBackward")))
+      (t/is (= ["delete" "ctrl+d" "shift+delete"]
+               (tui-kb/get-keys kmgr "tui.editor.deleteCharForward")))
       (t/is (= ["tab" "ctrl+i"] (tui-kb/get-keys kmgr "tui.input.tab")))
       (t/is (= ["up" "ctrl+p"] (tui-kb/get-keys kmgr "tui.select.up")))
       (t/is (= ["down" "ctrl+n"] (tui-kb/get-keys kmgr "tui.select.down")))

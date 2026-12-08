@@ -426,18 +426,7 @@
                                                            :content "Wait for the current response to finish before resuming."})
                   (show-resume-selector cs (fn [] (state/ensure-session-dir (runtime/config (:engine cs))))
                                         (fn [path]
-                                          ;; pi: emitBeforeSwitch (reason :resume)
-                                          ;; — extensions may cancel the switch
-                                          (let [result (runtime/switch-session! (:engine cs) path)]
-                                            (when-not (:cancelled result)
-                                              (let [sess (:session result)
-                                                    short-id (subs (:id sess) 0 (min 8 (count (:id sess))))]
-                                                (session-admin/after-session-move! cs result)
-                                                (session-admin/replay-session! cs (runtime/session (:engine cs)) true)
-                                                (chat-history/chat-history-add-message! (:chat-history cs)
-                                                                                        {:role :assistant
-                                                                                         :content (str "Resumed session " short-id ".")})
-                                                (tui/tui-request-render (:tui cs)))))))))})
+                                          (session-admin/switch-to-session! cs path)))))})
    (register-builtin-command!
    ;; pi: no equivalent — /followup is the slash-command form of Alt+Enter
    ;; (app.message.followUp), letting the follow-up text ride the args

@@ -11,6 +11,7 @@
             [kmet.tui.components.container :as container]
             [kmet.app.session.core :as session]
             [kmet.app.session.export :as session-export]
+            [kmet.app.session.listing :as listing]
             [kmet.ui.client :as runtime]
             [kmet.ui.tui.chat-history :as chat-history]
             [kmet.ui.tui.bash-execution :as be]
@@ -435,6 +436,149 @@
     (refresh-after-move! cs))
   nil)
 
+(defn- missing-session-cwd
+  "The recorded cwd of the session file at PATH when the directory no longer
+   exists, else nil (pi: getMissingSessionCwdIssue). Reads the header only —
+   the switch itself loads the session. An unreadable file has no opinion."
+  [path]
+  (when-let [header (and path
+                         (fs/exists? path)
+                         (listing/read-session-header path))]
+    (let [recorded (:cwd header)]
+      (when (and (seq (str recorded))
+                 (nil? (session/session-cwd {:header header})))
+        (str recorded)))))
+
+(defn- show-missing-cwd-dialog!
+  "Ask how to open a session whose recorded cwd is gone (pi:
+   getMissingSessionCwdOptions): Continue in the current cwd (not stored),
+   Fork into it as a new session, or Cancel. ON-CHOICE receives :continue,
+   :fork or :cancel."
+  [cs recorded on-choice]
+  (let [cwd (state/runtime-cwd cs)
+        options [[:continue (str "Continue in " cwd " (asks again next time)")]
+                 [:fork (str "Fork into " cwd " (new session ID, original kept)")]
+                 [:cancel "Cancel"]]
+        dlg-atom (atom nil)
+        close! (fn [] (dock/close-atom! cs dlg-atom))
+        choose! (fn [choice]
+                  (close!)
+                  (on-choice (some (fn [[k label]] (when (= label choice) k))
+                                   options)))
+        dlg (dialogs/make-selector-dialog
+             (str "Session cwd does not exist: " recorded)
+             (mapv second options)
+             choose!
+             (fn [] (close!) (on-choice :cancel))
+             (th/get-current-theme))]
+    (reset! dlg-atom dlg)
+    (dock/mount! cs dlg)
+    (tui/tui-request-render (:tui cs))))
+
+(defn- finish-switch!
+  "Adopt RESULT's moved session, replay it and announce it with VERB (plus
+   the short session id). Returns the session."
+  [cs result verb]
+  (let [sess (or (:session result) (runtime/session (:engine cs)))
+        id (:id sess)]
+    (after-session-move! cs result)
+    (replay-session! cs sess true)
+    (chat-history/chat-history-add-message!
+     (:chat-history cs)
+     {:role :assistant :content (str verb " " (subs id 0 (min 8 (count id))) ".")})
+    (tui/tui-request-render (:tui cs))
+    sess))
+
+(defn- switch-to-path!
+  [cs path verb]
+  (let [result (runtime/switch-session! (:engine cs) path)]
+    (when-not (:cancelled result)
+      (finish-switch! cs result verb))))
+
+(defn- fork-missing-cwd!
+  "Fork PATH into the runtime cwd and switch to the copy (pi:
+   switchToForkedSession): the original stays untouched; a vetoed or failed
+   switch removes the copy unless the live session already moved to it."
+  [cs path verb]
+  (let [fork-file (volatile! nil)]
+    (try
+      (let [engine (:engine cs)
+            fork (session/fork-from path
+                                    (state/runtime-cwd cs)
+                                    (cfg/get-session-dir (runtime/config engine)))
+            _ (vreset! fork-file (:file fork))
+            result (runtime/switch-session! engine (:file fork))]
+        (if (:cancelled result)
+          (do
+            (fs/delete-if-exists (:file fork))
+            (chat-history/chat-history-show-status! (:chat-history cs)
+                                                    (str verb " cancelled"))
+            (tui/tui-request-render (:tui cs))
+            nil)
+          (finish-switch! cs result "Forked into new session")))
+      (catch Exception e
+        (debug/log "fork of missing-cwd session failed: " e)
+        (when-let [f @fork-file]
+          (when (not= f (:file (runtime/session (:engine cs))))
+            (fs/delete-if-exists f)))
+        (chat-history/chat-history-show-status! (:chat-history cs)
+                                                (str verb " failed: " (ex-message e)))
+        (tui/tui-request-render (:tui cs))
+        nil))))
+
+(defn- choose-missing-cwd!
+  "Show the Continue/Fork/Cancel prompt for MISSING and run CONTINUE! or
+   FORK!; Cancel shows the status named by VERB."
+  [cs missing verb continue! fork!]
+  (show-missing-cwd-dialog!
+   cs missing
+   (fn [choice]
+     (case choice
+       :fork (fork!)
+       :continue (continue!)
+       (do
+         (chat-history/chat-history-show-status!
+          (:chat-history cs) (str verb " cancelled"))
+         (tui/tui-request-render (:tui cs)))))))
+
+(defn switch-to-session!
+  "Switch to the session file at PATH (pi: switchSession, reason :resume).
+   When its recorded cwd no longer exists, ask Continue/Fork/Cancel first
+   (pi: MissingSessionCwdError, #11975): Continue switches with the current
+   cwd, Fork copies the session into the current cwd and switches to the
+   copy, Cancel keeps the current session. The prompt is local-only — a
+   remote client already runs in the server's cwd. Returns the switched
+   session, or nil while the prompt is open (or on cancel)."
+  ([cs path] (switch-to-session! cs path "Resumed session"))
+  ([cs path verb]
+   (if-let [missing (when-not (runtime/remote? (:engine cs))
+                      (missing-session-cwd path))]
+     (do
+       (choose-missing-cwd! cs missing verb
+                            #(switch-to-path! cs path verb)
+                            #(fork-missing-cwd! cs path verb))
+       nil)
+     (switch-to-path! cs path verb))))
+
+(defn prompt-missing-cwd!
+  "Ask Continue/Fork/Cancel for an already-live session whose recorded cwd is
+   gone (startup --session): Continue keeps the current cwd (a no-op, the
+   runtime already fell back to it), Fork copies the session into the current
+   cwd and switches to it, and Cancel leaves the session open. No-op when the
+   cwd exists or the engine is remote."
+  [cs path]
+  (when-let [missing (when-not (runtime/remote? (:engine cs))
+                       (missing-session-cwd path))]
+    (choose-missing-cwd!
+     cs missing "Resume"
+     (fn []
+       (chat-history/chat-history-show-status!
+        (:chat-history cs)
+        (str "Resumed session in " (state/runtime-cwd cs)))
+       (tui/tui-request-render (:tui cs)))
+     #(fork-missing-cwd! cs path "Resume"))
+    nil))
+
 (defn restore-session!
   "Restore a session into the UI and the agent: a local runtime owns the
    swap (switch-session! — the session atom, the agent's in-memory context
@@ -577,26 +721,41 @@
              cs "Import session"
              (str "Replace current session with " (:source plan) "?")
              (fn []
-               (try
-                 ;; pi: emitBeforeSwitch + copy + switch live in the engine's
-                 ;; import; the front end keeps the confirmation and the
-                 ;; replay. The command follows the move when a client is
-                 ;; attached, so the caches/attachment are already refreshed.
-                 (let [client? (runtime/client-attached? (:engine cs))
-                       result (runtime/import-session! (:engine cs) (:source plan))]
-                   (if (:cancelled result)
-                     (chat-history/chat-history-show-status! chat "Import cancelled")
-                     (do
-                       (if client?
-                         (after-session-move! cs result)
-                         (install-live-session! cs))
-                       (sync-footer-model! cs)
-                       (replay-session! cs (runtime/session (:engine cs)) true)
-                       (chat-history/chat-history-show-status!
-                        chat (str "Session imported from: " (:source result)))
-                       (tui/tui-request-render (:tui cs)))))
-                 (catch Exception e
-                   (import-failed! chat e))))))
+               (let [run-import!
+                     (fn []
+                       (try
+                         ;; pi: emitBeforeSwitch + copy + switch live in the
+                         ;; engine's import; the front end keeps the
+                         ;; confirmation and the replay. The command follows
+                         ;; the move when a client is attached, so the
+                         ;; caches/attachment are already refreshed.
+                         (let [client? (runtime/client-attached? (:engine cs))
+                               result (runtime/import-session! (:engine cs) (:source plan))]
+                           (if (:cancelled result)
+                             (chat-history/chat-history-show-status! chat "Import cancelled")
+                             (do
+                               (if client?
+                                 (after-session-move! cs result)
+                                 (install-live-session! cs))
+                               (sync-footer-model! cs)
+                               (replay-session! cs (runtime/session (:engine cs)) true)
+                               (chat-history/chat-history-show-status!
+                                chat (str "Session imported from: " (:source result)))
+                               (tui/tui-request-render (:tui cs)))))
+                         (catch Exception e
+                           (import-failed! chat e))))]
+                 (if-let [missing (when-not (runtime/remote? (:engine cs))
+                                    (missing-session-cwd (:source plan)))]
+                   (show-missing-cwd-dialog!
+                    cs missing
+                    (fn [choice]
+                      (case choice
+                        :fork (fork-missing-cwd! cs (:source plan) "Import")
+                        :continue (run-import!)
+                        (do
+                          (chat-history/chat-history-show-status! chat "Import cancelled")
+                          (tui/tui-request-render (:tui cs))))))
+                   (run-import!))))))
           (catch Exception e
             (import-failed! chat e)))))))
 

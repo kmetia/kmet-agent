@@ -271,8 +271,8 @@
           [decision (subs text (inc nl))]))
       [::continue text])))
 
-(defn- read-session-header
-  "Best-effort bounded header read for discovery (pi:
+(defn read-session-header
+  "Best-effort bounded header read for discovery and resume (pi:
    readSessionHeaderForDiscovery): 4096-char chunked reads up to a 1 MB
    scan limit, line-oriented so a header spanning a chunk boundary is
    assembled (UTF-8 is decoded incrementally — split multi-byte sequences

@@ -53,30 +53,35 @@
 ;; ─── /import (pi: handleImportCommand) ────────────────────────────────────
 
 (defn- import-test-cs
-  "CoreState for the /import tests over a real handle: real chat/session/
-   agent/footer state so the resume path runs for real (pi: importFromJsonl
-   swaps the runtime), with only the dock and the render calls stubbed (no
-   terminal in tests).
+  "CoreState for the /import and resume tests over a real handle: real
+   chat/session/agent/footer state so the resume path runs for real (pi:
+   importFromJsonl swaps the runtime), with only the dock and the render calls
+   stubbed (no terminal in tests). SESSIONS-DIR, when given, is the runtime
+   config's sessions root — the home of a missing-cwd fork.
 
    The footer provider and the chat history read the handle's runtime cwd, as
    in build-layout, and the state's system-prompt options carry a
    launch-project context file — the switch must keep them (only the cwd line
    follows the session's working directory)."
-  [active-sess]
-  (let [handle (hs/handle-with {:session active-sess})
-        ch (chat-history/make-chat-history :cwd-fn #(runtime/cwd handle))
-        prov (fdp/make-footer-data-provider :cwd-atom (:cwd handle) :session active-sess)
-        ed (editor/make-editor)
-        prompt-opts {:cwd (runtime/cwd handle)
-                     :context-files [{:path "AGENTS.md" :content "LAUNCH-PROJECT CONTEXT"}]}
-        ag (runtime/agent-state handle)]
-    (reset! (:system-prompt-opts ag) prompt-opts)
-    (reset! (:system ag) (apply skills/build-system-prompt (mapcat identity prompt-opts)))
-    (hs/core-state handle {:tui nil
-                           :chat-history ch
-                           :editor ed
-                           :current-editor-atom (atom ed)
-                           :footer-provider prov})))
+  ([active-sess] (import-test-cs active-sess nil))
+  ([active-sess sessions-dir]
+   (let [handle (hs/handle-with {:session active-sess})
+         ch (chat-history/make-chat-history :cwd-fn #(runtime/cwd handle))
+         prov (fdp/make-footer-data-provider :cwd-atom (:cwd handle) :session active-sess)
+         ed (editor/make-editor)
+         prompt-opts {:cwd (runtime/cwd handle)
+                      :context-files [{:path "AGENTS.md" :content "LAUNCH-PROJECT CONTEXT"}]}
+         ag (runtime/agent-state handle)]
+     (reset! (:system-prompt-opts ag) prompt-opts)
+     (reset! (:system ag) (apply skills/build-system-prompt (mapcat identity prompt-opts)))
+     (hs/core-state handle
+                    (cond-> {:tui nil
+                             :chat-history ch
+                             :editor ed
+                             :current-editor-atom (atom ed)
+                             :footer-provider prov}
+                      sessions-dir (assoc :config (assoc cfg/default-config
+                                                         :session-dir sessions-dir)))))))
 
 (defn- last-message [ch] (select-keys (peek @(:messages-atom ch)) [:role :content]))
 
@@ -343,36 +348,221 @@
                 (t/is (= (:id active) (:id (runtime/session (:engine cs)))))))))
         (finally (fs/delete-tree dir))))))
 
-(deftest test-import-keeps-the-current-cwd-when-the-recorded-one-is-gone
-  (testing "a recorded cwd that no longer exists keeps the current runtime
-            cwd — kmet says so and continues (pi: MissingSessionCwdError asks
-            for a fallback cwd)"
+(deftest test-import-missing-cwd-continue
+  (testing "a recorded cwd that no longer exists offers Continue/Fork/Cancel;
+            Continue imports and keeps the current runtime cwd (pi:
+            MissingSessionCwdError opens in the fallback cwd)"
     (commands/clear-commands!)
     (support/install-app-keybindings!)
     ((var builtins/register-builtin-commands!) cfg/default-config)
     (let [dir (test-tmp/temp-dir! "test-import-gone-cwd-")
           gone (str dir "/gone-project")]
       (try
-        (let [src (session/create-session (str dir "/src") {:cwd gone})]
-          (append-message! src "from a deleted project")
-          (let [active (session/create-session (str dir "/dest"))
-                _ (append-message! active "hello")
-                cs (import-test-cs active)
-                ch (:chat-history cs)
-                before (fdp/fdp-get-cwd (:footer-provider cs))
-                sel-ref (atom nil)]
-            (with-redefs [tui/tui-request-render (fn [_])
-                          tui/tui-set-focus (fn [_ _])
-                          dock/mount! (support/capture-mount! sel-ref)]
-              ((:handler (commands/find-command "import")) cs (:file src))
-              (protocols/handle-input @sel-ref "\r")
-              (t/is (= (:id src) (:id (runtime/session (:engine cs)))) "the session still switches")
+        (let [src (session/create-session (str dir "/src") {:cwd gone})
+              _ (append-message! src "from a deleted project")
+              active (session/create-session (str dir "/dest"))
+              _ (append-message! active "hello")
+              cs (import-test-cs active (str dir "/sessions"))
+              ch (:chat-history cs)
+              before (fdp/fdp-get-cwd (:footer-provider cs))
+              sel-ref (atom nil)]
+          (with-redefs [tui/tui-request-render (fn [_])
+                        tui/tui-set-focus (fn [_ _])
+                        dock/mount! (support/capture-mount! sel-ref)]
+            ((:handler (commands/find-command "import")) cs (:file src))
+            (protocols/handle-input @sel-ref "\r")  ;; Yes
+            (protocols/handle-input @sel-ref "\r")  ;; Continue (first option)
+            (t/is (= (:id src) (:id (runtime/session (:engine cs)))) "the session still switches")
+            (t/is (= before (fdp/fdp-get-cwd (:footer-provider cs)))
+                  "the current cwd is kept")
+            (t/is (some #(and (= :status (:role %))
+                              (str/includes? (str (:content %)) "no longer exists"))
+                        @(:messages-atom ch))
+                  "and the user is told")))
+        (finally (fs/delete-tree dir))))))
+
+(deftest test-import-missing-cwd-fork
+  (testing "Fork copies the imported session into the current cwd as a new
+            session, leaving the original untouched (pi: switchToForkedSession)"
+    (commands/clear-commands!)
+    (support/install-app-keybindings!)
+    ((var builtins/register-builtin-commands!) cfg/default-config)
+    (let [dir (test-tmp/temp-dir! "test-import-fork-gone-cwd-")
+          gone (str dir "/gone-project")
+          sessions-dir (str dir "/sessions")]
+      (try
+        (let [src (session/create-session (str dir "/src") {:cwd gone})
+              _ (append-message! src "from a deleted project")
+              src-file (:file src)
+              active (session/create-session (str dir "/dest"))
+              _ (append-message! active "hello")
+              cs (import-test-cs active sessions-dir)
+              ch (:chat-history cs)
+              before (fdp/fdp-get-cwd (:footer-provider cs))
+              sel-ref (atom nil)]
+          (with-redefs [tui/tui-request-render (fn [_])
+                        tui/tui-set-focus (fn [_ _])
+                        dock/mount! (support/capture-mount! sel-ref)]
+            ((:handler (commands/find-command "import")) cs src-file)
+            (protocols/handle-input @sel-ref "\r")        ;; Yes
+            (protocols/handle-input @sel-ref "\u001b[B")  ;; down → Fork
+            (protocols/handle-input @sel-ref "\r")
+            (let [live (runtime/session (:engine cs))]
+              (t/is (not= (:id src) (:id live)) "the fork has a new session id")
+              (t/is (not= src-file (:file live)) "the original file is untouched")
+              (t/is (fs/exists? src-file) "the original stays on disk")
               (t/is (= before (fdp/fdp-get-cwd (:footer-provider cs)))
-                    "the current cwd is kept")
-              (t/is (some #(and (= :status (:role %))
-                                (str/includes? (str (:content %)) "no longer exists"))
+                    "the runtime cwd stays the current folder")
+              (t/is (= (str (fs/absolutize before)) (get-in live [:header :cwd]))
+                    "the fork records the current cwd")
+              (t/is (str/starts-with? (:file live) (str (fs/absolutize sessions-dir)))
+                    "the fork lives under the configured sessions root")
+              (t/is (some #(and (= :assistant (:role %))
+                                (str/includes? (str (:content %)) "Forked into new session"))
                           @(:messages-atom ch))
-                    "and the user is told"))))
+                    "the user is told it forked"))))
+        (finally (fs/delete-tree dir))))))
+
+(deftest test-resume-missing-cwd-continue-and-cancel
+  (testing "the resume path asks Continue/Fork/Cancel; Continue loads the
+            session in the current cwd, Cancel leaves the current session"
+    (let [dir (test-tmp/temp-dir! "test-resume-gone-cwd-")
+          gone (str dir "/gone-project")]
+      (try
+        (let [src (session/create-session (str dir "/src") {:cwd gone})
+              _ (append-message! src "from a deleted project")
+              active (session/create-session (str dir "/dest"))
+              _ (append-message! active "hello")
+              cs (import-test-cs active (str dir "/sessions"))
+              before (fdp/fdp-get-cwd (:footer-provider cs))
+              sel-ref (atom nil)]
+          (with-redefs [tui/tui-request-render (fn [_])
+                        tui/tui-set-focus (fn [_ _])
+                        dock/mount! (support/capture-mount! sel-ref)]
+            (session-admin/switch-to-session! cs (:file src))
+            (t/is (some? @sel-ref) "the missing-cwd choice is mounted")
+            (protocols/handle-input @sel-ref "\r")  ;; Continue
+            (t/is (= (:id src) (:id (runtime/session (:engine cs))))
+                  "Continue loads the session")
+            (t/is (= before (fdp/fdp-get-cwd (:footer-provider cs)))
+                  "in the current cwd")))
+        (finally (fs/delete-tree dir))))
+    (let [dir (test-tmp/temp-dir! "test-resume-gone-cwd-cancel-")
+          gone (str dir "/gone-project")]
+      (try
+        (let [src (session/create-session (str dir "/src") {:cwd gone})
+              _ (append-message! src "from a deleted project")
+              active (session/create-session (str dir "/dest"))
+              _ (append-message! active "hello")
+              cs (import-test-cs active (str dir "/sessions"))
+              before (fdp/fdp-get-cwd (:footer-provider cs))
+              sel-ref (atom nil)]
+          (with-redefs [tui/tui-request-render (fn [_])
+                        tui/tui-set-focus (fn [_ _])
+                        dock/mount! (support/capture-mount! sel-ref)]
+            (session-admin/switch-to-session! cs (:file src))
+            (protocols/handle-input @sel-ref "\u001b[B")
+            (protocols/handle-input @sel-ref "\u001b[B")  ;; Cancel
+            (protocols/handle-input @sel-ref "\r")
+            (t/is (= (:id active) (:id (runtime/session (:engine cs))))
+                  "Cancel keeps the current session")
+            (t/is (= before (fdp/fdp-get-cwd (:footer-provider cs))))))
+        (finally (fs/delete-tree dir))))))
+
+(deftest test-resume-missing-cwd-fork
+  (testing "Fork on resume copies the session into the current cwd, leaving
+            the original untouched (pi: switchToForkedSession)"
+    (let [dir (test-tmp/temp-dir! "test-resume-fork-gone-cwd-")
+          gone (str dir "/gone-project")
+          sessions-dir (str dir "/sessions")]
+      (try
+        (let [src (session/create-session (str dir "/src") {:cwd gone})
+              _ (append-message! src "from a deleted project")
+              src-file (:file src)
+              active (session/create-session (str dir "/dest"))
+              _ (append-message! active "hello")
+              cs (import-test-cs active sessions-dir)
+              before (fdp/fdp-get-cwd (:footer-provider cs))
+              sel-ref (atom nil)]
+          (with-redefs [tui/tui-request-render (fn [_])
+                        tui/tui-set-focus (fn [_ _])
+                        dock/mount! (support/capture-mount! sel-ref)]
+            (session-admin/switch-to-session! cs src-file)
+            (protocols/handle-input @sel-ref "\u001b[B")  ;; down → Fork
+            (protocols/handle-input @sel-ref "\r")
+            (let [live (runtime/session (:engine cs))]
+              (t/is (not= (:id src) (:id live)) "the fork has a new session id")
+              (t/is (not= src-file (:file live)) "the original file is untouched")
+              (t/is (fs/exists? src-file) "the original stays on disk")
+              (t/is (= before (fdp/fdp-get-cwd (:footer-provider cs)))
+                    "the runtime cwd stays the current folder")
+              (t/is (= (str (fs/absolutize before)) (get-in live [:header :cwd])))
+              (t/is (str/starts-with? (:file live) (str (fs/absolutize sessions-dir)))))))
+        (finally (fs/delete-tree dir))))))
+
+(deftest test-resume-missing-cwd-fork-veto-cleans-up
+  (testing "an extension vetoing the fork switch removes the new copy and
+            leaves the current session live"
+    (let [dir (test-tmp/temp-dir! "test-resume-fork-veto-")
+          gone (str dir "/gone-project")
+          sessions-dir (str dir "/sessions")
+          ctx-ref (atom nil)]
+      (try
+        (let [src (session/create-session (str dir "/src") {:cwd gone})
+              _ (append-message! src "from a deleted project")
+              src-file (:file src)
+              active (session/create-session (str dir "/dest"))
+              _ (append-message! active "hello")
+              cs (import-test-cs active sessions-dir)
+              ch (:chat-history cs)
+              sel-ref (atom nil)]
+          (tu/clear-listeners! (runtime/agent-ctx (:engine cs)))
+          (reset! ctx-ref (runtime/agent-ctx (:engine cs)))
+          (events/on! @ctx-ref :session-before-switch (fn [_] {:cancel true}))
+          (with-redefs [tui/tui-request-render (fn [_])
+                        tui/tui-set-focus (fn [_ _])
+                        dock/mount! (support/capture-mount! sel-ref)]
+            (session-admin/switch-to-session! cs src-file)
+            (protocols/handle-input @sel-ref "\u001b[B")  ;; down → Fork
+            (protocols/handle-input @sel-ref "\r")
+            (t/is (= (:id active) (:id (runtime/session (:engine cs))))
+                  "the current session stays live")
+            (t/is (empty? (fs/glob sessions-dir "**.ednl"))
+                  "the fork copy is removed")
+            (t/is (fs/exists? src-file) "the original stays on disk")
+            (t/is (some #(and (= :status (:role %))
+                              (str/includes? (str (:content %)) "cancelled"))
+                        @(:messages-atom ch)))))
+        (finally
+          (when @ctx-ref (tu/clear-listeners! @ctx-ref))
+          (fs/delete-tree dir))))))
+
+(deftest test-startup-missing-cwd-prompt-fork
+  (testing "startup --session asks about a gone recorded cwd; Fork copies the
+            session into the current cwd (pi: forkSessionOrExit)"
+    (let [dir (test-tmp/temp-dir! "test-startup-fork-gone-cwd-")
+          gone (str dir "/gone-project")
+          sessions-dir (str dir "/sessions")]
+      (try
+        (let [src (session/create-session (str dir "/src") {:cwd gone})
+              _ (append-message! src "from a deleted project")
+              src-file (:file src)
+              active (session/create-session (str dir "/dest"))
+              _ (append-message! active "hello")
+              cs (import-test-cs active sessions-dir)
+              before (fdp/fdp-get-cwd (:footer-provider cs))
+              sel-ref (atom nil)]
+          (with-redefs [tui/tui-request-render (fn [_])
+                        tui/tui-set-focus (fn [_ _])
+                        dock/mount! (support/capture-mount! sel-ref)]
+            (session-admin/prompt-missing-cwd! cs src-file)
+            (t/is (some? @sel-ref) "the startup choice is mounted")
+            (protocols/handle-input @sel-ref "\u001b[B")  ;; down → Fork
+            (protocols/handle-input @sel-ref "\r")
+            (let [live (runtime/session (:engine cs))]
+              (t/is (not= (:id src) (:id live)) "the fork has a new session id")
+              (t/is (fs/exists? src-file) "the original stays on disk")
+              (t/is (= before (fdp/fdp-get-cwd (:footer-provider cs)))))))
         (finally (fs/delete-tree dir))))))
 
 (deftest test-export-defaults-to-the-runtime-cwd

@@ -636,8 +636,9 @@
   "The working directory a session works in (pi: AgentSession._cwd — a
    resumed or imported session brings its recorded cwd): the header's :cwd
    as an absolute path when it is set and the directory still exists, else
-   nil. pi throws (MissingSessionCwdError) and the interactive mode asks /
-   falls back; kmet keeps the current cwd, so nil reads as \"no opinion\"."
+   nil. pi throws (MissingSessionCwdError) and the interactive mode asks;
+   kmet's engine keeps the current cwd (Continue), and the interactive front
+   end offers Continue/Fork/Cancel when it opens such a session."
   [session]
   (when-let [cwd (get-in session [:header :cwd])]
     (let [abs (-> (str cwd) fs/expand-home fs/absolutize fs/normalize str)]
