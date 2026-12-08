@@ -21,15 +21,7 @@
 ;; ─── Tool record ──────────────────────────────────────────────────────────
 
 (def ^:private description
-  (str "Fresh Clojure SCI sandbox with the active tools bridged in; definitions do not persist.\n"
-       "Files: (read \"p\") or (read \"p\" {:offset 1 :limit N :footer false :tail N}) (1-based line numbers); (write \"p\" text); (edit \"p\" old new) or (edit \"p\" pairs).\n"
-       "Shell: (bash \"cmd\" {:timeout N}) -> output + status; a nonzero exit is normal. OPTS: :cwd, :max-lines, :as :map.\n"
-       "Dense text: pass strings {\"name\" \"...\"} beside the code and read ($ \"name\"); use it for file content, edit old/new, or a shell script carrying backslashes, quotes, or newlines. Values take JSON escaping only.\n"
-       "Aliases: fs, str, set, edn, walk, json (clojure.data.json), p (babashka.process); no require needed. HTTP: (fetch \"url\" {:as :json}) -> {:status :headers :body}.\n"
-       "Tools: @(tools/call \"name\" args) settles with {:content :is-error :details :truncation :images}; @(tools/read {…}) is the per-tool shorthand, while (tools/call! …) is one call derefed, throwing when it fails; (tools/ok? r), (tools/text r) and (tools/error r) read a result. (tools/list) lists the callable tools with their descriptions and parameters; (tools/describe \"name\") returns one declaration. Inner results never enter the conversation.\n"
-       "Batch independent reads, commands, and tests into one call; emitted text and form values are interleaved in order (earlier values one line each, the last full).\n"
-       "Example: (emit {:spec (read \"SPEC-v2.txt\" {:offset 1 :limit 80}) :tests (bash \"bb test\" {:timeout 300 :max-lines 100})}).\n"
-       "Form values and (emit v) are both reported; println is discarded. Prefer (slurp path), (spit path text), fs/*, and (p/sh ...) for whole-file and shell work. (emit-image path) attaches an image. Output is capped at 16 KiB/2000 lines; :max-output-bytes raises it to 50 KiB."))
+  "Fresh Clojure SCI sandbox with the active tools bridged in; definitions do not persist.\nFiles: (read \"p\" {:offset 1 :limit N :footer false :tail N}) (1-based); (write \"p\" text); (edit \"p\" old new) or (edit \"p\" pairs).\nShell: (bash \"cmd\" {:timeout N}) -> output + status; a nonzero exit is normal. OPTS: :cwd, :max-lines, :as :map.\nDense text: strings {\"name\" \"...\"}; ($ \"name\") reads one. Aliases: fs, str, set, edn, walk, json (data.json), p (process). HTTP: (fetch \"url\" {:as :json}).\nTools: @(tools/call \"name\" args) -> {:content :is-error :details :truncation :images}; @(tools/read {…}); (tools/call! …) throws; (tools/ok? r), (tools/text r), (tools/error r) read results; (tools/list); (tools/describe \"name\"). Inner results stay out of the conversation.\nValues are returned; (emit v) adds output.\nExample: (emit {:spec (read \"SPEC-v2.txt\" {:offset 1 :limit 80}) :tests (bash \"bb test\" {:timeout 300 :max-lines 100})}).")
 
 (defn title
   "Quiet one-liner body for the codemode tool: `codemode $ ` and the first
@@ -55,23 +47,18 @@
    :name "codemode"
    :label "Codemode"
    :description description
-   :prompt-snippet "Fresh Clojure sandbox with tools; one script per phase. Files: (read \"p\" {:offset 1 :limit N}), (write \"p\" text), (edit \"p\" old new) or (edit \"p\" pairs); shell: (bash \"cmd\" {:timeout N}); tools: @(tools/call \"name\" args). Batch independent reads/tests in one call; (emit v) adds full output; (tools/list)."
+   :prompt-snippet "Fresh Clojure sandbox with tools; one script per phase. Batch reads and (bash \"cmd\" {:timeout N}); (emit v) for output; (tools/list) for tools."
    :prompt-guidelines
-   ["Use codemode for Clojure — including one-liners — instead of writing bb -e/bb -f scripts through bash, unless the code needs the project classpath or its tests."
-    "Use codemode when a fresh context matters: definitions do not persist between calls."
-    "Batch independent reads, commands, and tests into one codemode call: compose shell commands with &&/; in one (bash \"cmd1 && cmd2\" {:timeout N :max-lines N}), put several read/bash forms in one call, or emit a map of the values; not one call per file, command, or test suite."
-    "Use codemode when a command's output would flood the context: compute inside the script and (emit) only the digest — counts, matches, the lines that matter — instead of chaining bash cat/head/rg; e.g. (bash \"rg pattern path\" {:max-lines 20 :as :map}) then (emit {:count N :matches [...]}); println is discarded (emit the digest, or end on the value you want reported)."
-    "Inside a script prefer (slurp path), fs/* and (p/sh \"cmd\" \"arg\" {:out :string :err :string}) for local work over the bash and read tools — they return values, not rendered text — and call a tool only when its result is too large to read (a web fetch, an MCP call), emitting the filtered part: @(tools/call \"name\" args), or its per-tool var @(tools/read {…}). The bare read, write, edit and bash wrappers (also core/*) are available when you need the matching implementation's behavior."
-    "Put dense text in the call's strings map and read it with ($ \"name\"); never tunnel backslashes, quotes or newlines through a Clojure string or a shell heredoc inside the code."
-    "Use (fetch \"url\" {:as :json}) for HTTP; it returns {:status :headers :body}."
-    "A multi-form call interleaves emitted text and values: earlier values one line each and the last in full. println is discarded."
-    "When the answer is an image (a screenshot, a chart, a rendered page), attach it with (emit-image path) rather than describing it."]
+   ["Use codemode for Clojure — including one-liners — instead of bb -e/bb -f, unless the code needs the project classpath or tests. Fresh context per call: definitions do not persist."
+    "Batch one phase per call — reads, (bash \"cmd1 && cmd2\" {:timeout N :max-lines N}), tests, and (edit \"p\" pairs) — not one call per file, command, or test."
+    "Keep output small: compute in the script and (emit) the digest (counts, matches, key lines), not cat/head/rg; bind intermediates; bounded reads and (bash \"cmd\" {:max-lines N :as :map}); earlier values print one line each and the last full; println is discarded. Output cap: 16 KiB/2000 lines, :max-output-bytes up to 50 KiB."
+    "Prefer direct values: (slurp path), fs/*, (p/sh \"cmd\" \"arg\" {:out :string :err :string}), (bash \"cmd\" {:timeout N}); call tools with @(tools/call \"name\" args) or @(tools/read {…}) only when their result is too large to read. Bare read/write/edit/bash and core/* also work. For images, use (emit-image path), not a description."]
    :parameters {:type "object"
                 :properties
-                {"code" {:type "string" :description "One Clojure script (one or more top-level forms), evaluated in order; definitions do not persist."}
+                {"code" {:type "string" :description "Clojure script; forms run in order; definitions do not persist."}
                  "strings" {:type "object"
                             :additionalProperties {:type "string"}
-                            :description "Named literal strings for this call, read inside the code as ($ \"name\"). Use for file content, edit old/new, or shell scripts carrying backslashes, quotes, or newlines; values take JSON escaping only."}
+                            :description "Named literals; ($ \"name\") reads one. Use for file content, edits, or shell text; JSON escaping only."}
                  "timeout" {:type "number" :description "Seconds; omit or 0 = no deadline."}
                  "max-output-bytes" {:type "number" :description "Max result bytes (default 16 KiB, max 50 KiB)."}}
                 :required ["code"]}

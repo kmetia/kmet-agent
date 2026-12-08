@@ -178,24 +178,23 @@
 (t/deftest test-the-codemode-prompt-steers-batching
   (let [tool (tools/get-tool reg "codemode")]
     (t/is (str/includes? (:description tool)
-                         "Batch independent reads, commands, and tests"))
+                         "(read \"p\" {:offset 1 :limit N :footer false :tail N})"))
     (t/is (str/includes? (:description tool)
-                         "emitted text and form values are interleaved in order"))
+                         "Values are returned; (emit v) adds output."))
     (t/is (str/includes? (:description tool)
-                         "json (clojure.data.json)"))
+                         "json (data.json)"))
     (t/is (str/includes? (:description tool) "(fetch"))
-    (t/is (str/includes? (:description tool) "1-based line numbers"))
+    (t/is (str/includes? (:description tool) "(1-based)"))
     (t/is (str/includes? (:prompt-snippet tool)
-                         "Batch independent reads/tests"))
+                         "Batch reads and (bash \"cmd\" {:timeout N})"))
     (t/is (str/includes? (:prompt-snippet tool)
-                         "(read \"p\" {:offset 1 :limit N})")))
+                         "(tools/list)")))
   (let [guidelines (str/join "\n" (:prompt-guidelines (tools/get-tool reg "codemode")))]
-    (t/is (str/includes? guidelines "Batch independent reads"))
+    (t/is (str/includes? guidelines "Batch one phase per call"))
     (t/is (str/includes? guidelines "not one call per file"))
-    (t/is (str/includes? guidelines "compose shell commands"))
     (t/is (str/includes? guidelines "(bash \"cmd1 && cmd2\" {:timeout N :max-lines N})"))
     (t/is (str/includes? guidelines "(p/sh \"cmd\" \"arg\" {:out :string :err :string})"))
-    (t/is (str/includes? guidelines "(fetch"))))
+    (t/is (str/includes? guidelines "(emit-image path)"))))
 
 (t/deftest test-codemode-emit-compact-result
   (let [r (run "(core/emit {:count 2 :items [1 2]})")]
