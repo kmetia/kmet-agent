@@ -30,7 +30,7 @@
         parinferish/parinferish {:mvn/version "0.8.0"}
         ;; Boundary schemas: validate files and, later,
         ;; wire records at the edges. Prefer malli.core + malli.error only.
-        metosin/malli {:mvn/version "0.20.3"}}
+        metosin/malli {:mvn/version "0.20.4"}}
  ;; Each :doc is a one-line `bb tasks` summary, a blank line, then the
  ;; details; `bb <task> --help` prints the whole text (kmet.tasks.help).
  ;; :requires here is shared by every task and only pulls in that wrapper.

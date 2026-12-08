@@ -72,26 +72,26 @@
  ;; match the root deps.edn / bb.edn ones; kmet.test-module-deps holds every
  ;; manifest to one coordinate.
  :deps {kmet/host {:git/url "https://github.com/kmetia/host.git"
-                    :git/sha "2e2adb1bac6acf818d5ff943c76baf5a32c14c7e"}
+                   :git/sha "4a2ac9b1ec8136d5cca26a1c4496e20a5000ccbe"}
         kmet/net {:git/url "https://github.com/kmetia/net.git"
-                   :git/sha "b7bdcca442b44c27e950c1322880e12178fc1584"}
+                  :git/sha "226bb4ff500cad0621cfb10c5e0c584756185535"}
         kmet/sklop {:git/url "https://github.com/kmetia/sklop.git"
-                     :git/sha "e2c6cc162e5019b175241556df855c423661de70"}
+                    :git/sha "38d30f109efe47e3ac314be781a27e0db30bb482"}
         kmet/ai {:git/url "https://github.com/kmetia/ai.git"
-                  :git/sha "55f38eda120651553d9a476e1e339aa051b0a86f"}
+                 :git/sha "eca9019431c606f357916f18a8a84b0a39db233b"}
         ;; kmet/mcp is a root dependency (root deps.edn): the extension host
         ;; runtime-requires it through the shared-library allowlist, but no app
         ;; namespace requires it statically, so it is not an app module edge.
         babashka/fs {:mvn/version "0.5.34"}
-        babashka/process {:mvn/version "0.6.25"}
-        metosin/malli {:mvn/version "0.20.3"}
+        babashka/process {:mvn/version "0.6.26"}
+        metosin/malli {:mvn/version "0.20.4"}
         ;; The bundled extension set (kmet.app.extensions.libs) and
         ;; kmet.app.libs require these so the host loads them once and
         ;; extension contexts share the namespaces by reference.
         dev.weavejester/cljfmt {:mvn/version "0.16.6"}
         rewrite-clj/rewrite-clj {:mvn/version "1.3.58"}
         parinferish/parinferish {:mvn/version "0.8.0"}
-        borkdude/edamame {:mvn/version "1.6.44"}
+        borkdude/edamame {:mvn/version "1.6.45"}
         org.clojure/spec.alpha {:mvn/version "0.6.249"}
         org.clojure/tools.reader {:mvn/version "1.6.0"}
         ;; script.cljc requires clojure.data.json directly for the json alias
