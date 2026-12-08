@@ -118,6 +118,14 @@ Start with the [user documentation](docs/README.md):
 - [Building](docs/building.md) — Babashka, Jolt, and JVM distributions.
 - [Examples](docs/examples/README.md) — copyable settings and theme files.
 
+## Third-party extensions
+
+Community extensions are published under the GitHub topic
+[`kmet-extension`](https://github.com/topics/kmet-extension); tag your
+extension's repository with it to be listed. See
+[Customization](docs/customization.md) for installing one and
+[Writing extensions](docs/extensions.md) for building it.
+
 ## The name
 
 *kmet* (Cyrillic **кмет**) is an old Slavic word with two complementary
