@@ -847,7 +847,7 @@
     (t/is (:is-error r))
     (t/is (str/includes? (:content r) "kmet.host/kmet.net ports were removed")
           "other kmet.host/kmet.net namespaces get the generic replacement hint"))
-  (let [r (run "(require 'cheshire.core)")]
+  (let [r (run "(require 'example.lib)")]
     (t/is (:is-error r))
     (t/is (str/includes? (:content r) "outside the sandbox's namespace roots"))
     (t/is (not (str/includes? (:content r) "kmet's own namespaces"))
@@ -856,6 +856,37 @@
     (t/is (:is-error r))
     (t/is (str/includes? (:content r) "had not loaded")
           "a host namespace absent at build is named as not copied")))
+
+(defn- host-require?
+  [n]
+  (try (require n) true (catch Throwable _ false)))
+
+(t/deftest test-codemode-host-bundled-libraries
+  ;; cheshire/jsonista/bencode/reducers are copied when the host ships them
+  ;; and omitted otherwise, so a script gets the host's bundled surface. The
+  ;; call goes through the copied var, not just resolve: a library that cannot
+  ;; run under SCI is not a usable sandbox surface.
+  (doseq [[ns-sym var-sym code expected]
+          [['cheshire.core 'parse-string
+            "(require '[cheshire.core :as c]) (core/emit (c/generate-string {:a 1}))"
+            "{\"a\":1}"]
+           ['jsonista.core 'read-value
+            "(require '[jsonista.core :as j]) (core/emit (j/write-value-as-string {:a 1}))"
+            "{\"a\":1}"]
+           ['clojure.core.reducers 'fold
+            "(require '[clojure.core.reducers :as r]) (core/emit (r/fold + [1 2 3 4]))"
+            "10"]]]
+    (let [available? (host-require? ns-sym)]
+      (if available?
+        (do
+          (t/is (= "true"
+                   (:content (run (str "(require '" ns-sym ") (core/emit (some? (resolve '"
+                                       ns-sym "/" var-sym ")))"))))
+                (str ns-sym " is copied and require-able"))
+          (t/is (= expected (:content (run code)))
+                (str ns-sym " runs through the copied var")))
+        (t/is (:is-error (run code))
+              (str ns-sym " stays outside the sandbox on this host"))))))
 
 (t/deftest test-codemode-namespace-discovery
   ;; the sandbox is self-describing: all-ns lists its surface, ns-publics its vars

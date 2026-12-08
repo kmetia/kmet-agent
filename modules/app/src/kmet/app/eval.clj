@@ -1039,7 +1039,7 @@
          (bundled-line bundled) "\n"
          "  clojure.core: SCI's own core (not the host's), with (help) added.\n"
          "Not require-able: kmet.* namespaces; tools; babashka.nrepl; "
-         "libraries outside those roots (e.g. cheshire.core, jsonista.core).\n"
+         "libraries outside those roots.\n"
          "Sandbox namespaces: core (file and shell verbs), "
          "clj (structured edits, nREPL), eval (help, save, forget, move, result); "
          "user is each "

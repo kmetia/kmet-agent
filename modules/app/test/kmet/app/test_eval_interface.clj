@@ -198,6 +198,9 @@
     (t/is (not (str/includes? text "ns-publics")))
     (t/is (not (str/includes? text "(describe 'name)")))
     (t/is (not (str/includes? text "(index \"text\")")))
+    (when (try (require 'cheshire.core) true (catch Throwable _ false))
+      (t/is (str/includes? text "cheshire")
+            "the surface names a host-bundled library the sandbox copied"))
     (t/is (= "false" (eval-text env "(some? (resolve 'surface))")))))
 
 (t/deftest test-help-carries-the-persistence-and-result-contracts

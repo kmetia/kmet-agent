@@ -28,6 +28,7 @@
             [kmet.app.tools.bash :as bash-tool]
             [kmet.app.tools.edit :as edit-tool]
             [kmet.app.tools.file-search :as file-search]
+            [kmet.app.tools.host-libs :as host-libs]
             [kmet.app.tools.invoke :as invoke]
             [kmet.app.tools.read :as read-tool]
             [kmet.app.tools.schema :as schema]
@@ -771,11 +772,13 @@
    server, not a script API), plus the fixed bundled extension set
    (kmet.app.extensions.libs — the same shared copies extension contexts get,
    so a script's structural-editing and formatting vocabulary matches an
-   extension's). All other kmet namespaces stay out."
+   extension's) and the host-bundled libraries this host can require. All
+   other kmet namespaces stay out."
   [ns-sym]
   (let [n (str ns-sym)]
     (and (or (str/starts-with? n "clojure.")
              (str/starts-with? n "babashka.")
+             (host-libs/bundled? n)
              (@bundled-lib-namespace? n))
          (not= n "clojure.core")
          (not (str/starts-with? n "babashka.nrepl")))))
@@ -875,24 +878,6 @@
                       (catch Throwable _ nil)))))
           extra-core-vars)))
 
-(defn- require-host-namespaces!
-  "Host-require before value-sharing: babashka preloads babashka.fs/process,
-   Jolt does not; on both non-JVM hosts the common script namespaces (cli,
-   tasks) are required too, so the copy sees them. kmet.app.extensions.libs is
-   the fixed bundled extension set (its requires are the enumeration), loaded
-   here so the copy sees it. clojure.data.json is loaded for the json alias."
-  []
-  (require 'babashka.fs)
-  (require 'babashka.process)
-  ;; the common babashka script namespaces; Jolt vendors them, the JVM host
-  ;; does not ship them (its :dev classpath has fs/process only).
-  (when-not (host/jvm?)
-    (require 'babashka.cli)
-    (require 'babashka.tasks))
-  (require 'kmet.app.extensions.libs)
-  (require 'clojure.data.json)
-  nil)
-
 (defn- namespace-boundary
   "Why NAMESPACE is outside the sandbox's script surface: an excluded kmet or
    host-internal namespace, a host namespace that was not copied when the
@@ -960,7 +945,7 @@
    sandbox surface that does not change between calls, so a kept context
    (`eval`) copies it once and `codemode` copies it per call."
   []
-  (require-host-namespaces!)
+  (host-libs/require-host-namespaces!)
   (full-babashka-namespaces))
 
 (defn host-label
@@ -980,14 +965,16 @@
 
 (defn- surface-namespaces
   "Group the copied namespace names for `(help :surface)`: the clojure and
-   babashka roots and the fixed bundled set. Grouping lives here so the help
-   renderer and the copy filter name one set."
+   babashka roots and the bundled set (the fixed extension libs plus the
+   host-bundled libraries). Grouping lives here so the help renderer and the
+   copy filter name one set."
   [namespaces]
   (let [names (sort (map str namespaces))
         under (fn [root] (filterv #(str/starts-with? % (str root ".")) names))]
     {:clojure (under "clojure")
      :babashka (under "babashka")
-     :bundled (mapv (fn [root] [root (under root)]) @bundled-roots)}))
+     :bundled (mapv (fn [root] [root (under root)])
+                    (distinct (concat @bundled-roots host-libs/roots)))}))
 
 (defn surface
   "The live script surface for `(help :surface)`: HOST, the standard aliases,
