@@ -160,6 +160,8 @@
 (def ^:private ext-lang
   "File extension → highlight language name (kmet.tui.highlight set)."
   {"clj" "clojure" "cljs" "clojure" "cljc" "clojure" "cljd" "clojure"
+   "cljr" "clojure" "clje" "clojure" "jank" "clojure" "jolt" "clojure"
+   "joke" "clojure" "lg" "clojure" "glj" "clojure"
    "bb" "clojure" "edn" "clojure" "lpy" "clojure"
    "py" "python"
    "ts" "typescript" "mts" "typescript" "cts" "typescript"

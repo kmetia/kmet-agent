@@ -24,18 +24,17 @@
 (defn slurp-utf8 [f]
   (slurp f :encoding "UTF-8"))
 
+(def ^:private clojure-file-exts
+  "The Clojure-dialect source extensions the editing pipeline accepts, in the
+   order the rejection message lists them."
+  ["clj" "cljs" "cljc" "cljd" "cljr" "clje" "jank" "jolt" "joke" "lg" "glj" "bb" "edn" "lpy"])
+
 (defn clojure-file?
-  "True for Clojure-related file paths (.clj .cljs .cljc .cljd .bb .edn .lpy)."
+  "True for Clojure-dialect source file paths (see `clojure-file-exts`)."
   [file-path]
   (when file-path
-    (let [lower (str/lower-case file-path)]
-      (or (str/ends-with? lower ".clj")
-          (str/ends-with? lower ".cljs")
-          (str/ends-with? lower ".cljc")
-          (str/ends-with? lower ".cljd")
-          (str/ends-with? lower ".bb")
-          (str/ends-with? lower ".edn")
-          (str/ends-with? lower ".lpy")))))
+    (boolean (some #(str/ends-with? (str/lower-case (str file-path)) (str "." %))
+                   clojure-file-exts))))
 
 (defn not-clojure-file-msg
   "Rejection message for TOOL-NAME operating on a non-Clojure FILE-PATH.
@@ -48,7 +47,9 @@
            (str " has extension '." ext "'")
            " has no file extension")
          " — " tool-name
-         " only operates on .clj/.cljs/.cljc/.cljd/.bb/.edn/.lpy files.")))
+         " only operates on "
+         (str/join "/" (map #(str "." %) clojure-file-exts))
+         " files.")))
 
 (defn spit-utf8 [f content]
   (spit f content :encoding "UTF-8"))

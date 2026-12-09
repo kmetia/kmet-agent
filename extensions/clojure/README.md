@@ -26,7 +26,7 @@ clojure_edit:
 ```
 
 **Parameters:**
-- `file_path` — path to .clj/.cljs/.cljc/.bb/.edn file
+- `file_path` — path to a .clj/.cljs/.cljc/.cljd/.cljr/.clje/.jank/.jolt/.joke/.lg/.glj/.bb/.edn/.lpy file
 - `form_type` — `defn`, `defmethod`, `def`, `defmacro`, `deftest`, `ns`, `s/def`, etc.
 - `form_identifier` — form name; for defmethod use `"method-name dispatch-value"`
 - `content` — replacement Clojure source code; pass `""` with `operation: "replace"` to delete the form (same convention as the edit tool's empty `newText`)
@@ -97,7 +97,7 @@ clojure_paren_repair:
 ```
 
 **Parameters:**
-- `file_path` — path to .clj/.cljs/.cljc/.bb/.edn file to repair
+- `file_path` — path to a .clj/.cljs/.cljc/.cljd/.cljr/.clje/.jank/.jolt/.joke/.lg/.glj/.bb/.edn/.lpy file to repair
 - `format` — cljfmt after repair (default true)
 
 **Features:**

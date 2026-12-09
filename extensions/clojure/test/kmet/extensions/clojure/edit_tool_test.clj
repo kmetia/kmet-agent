@@ -135,6 +135,25 @@
     (is (str/includes? (:content result) "Not a Clojure file"))
     (is (str/includes? (:content result) "has extension '.txt'"))))
 
+(deftest ^:bb-only test-dialect-file-extensions
+  ;; The shared clojure-file? whitelist covers same-reader dialects; the
+  ;; dialect-specific forms below must survive the pipeline unchanged.
+  (ensure-test-dir!)
+  (doseq [ext ["cljr" "clje" "jank" "jolt" "joke" "lg" "glj"]]
+    (testing ext
+      (let [path  (str test-dir "/dialect." ext)
+            extra (case ext
+                    "jank" "\n(def cpp-value #cpp (:member (std.basic_string char) npos))\n"
+                    "glj"  "\n(defn ^go/string probe [] \"x\")\n"
+                    nil)]
+        (spit path (str "(ns dialect)\n\n(defn foo [] nil)\n" extra))
+        (let [result (edit-tool/execute (edit-opts path "defn" "foo" "(defn foo [] 1)"))]
+          (is (not (:is-error result)))
+          (is (str/includes? (read-test-file path) "(defn foo [] 1)"))
+          (when extra
+            (is (str/includes? (read-test-file path)
+                               (case ext "jank" "#cpp" "glj" "^go/string")))))))))
+
 (deftest ^:bb-only test-comment-form-type-rejected
   (let [path (write-test-file! "comment-reject" "(defn foo [] nil)")
         result (edit-tool/execute {:file_path path

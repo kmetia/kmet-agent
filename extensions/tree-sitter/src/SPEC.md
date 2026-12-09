@@ -130,7 +130,7 @@ model unless an outer hook replaces it), and **a throwing hook settles the
 call as an error** (fail-closed) — see `kmet.app.hooks`.
 
 1. **Language dispatch by file extension.**
-   - Clojure family (`.clj .cljs .cljc .cljd .bb .edn .lpy`):
+   - Clojure family (`.clj .cljs .cljc .cljd .cljr .clje .jank .jolt .joke .lg .glj .bb .edn .lpy`):
      if the **clojure extension is enabled, register nothing for these
      files** — its paren-repair hooks own them. Detection is within the
      extension contract, checked lazily per relevant hook invocation:

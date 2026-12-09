@@ -17,6 +17,10 @@
     (is (= :defer (route "clj" true)))
     (is (= :defer (route "edn" true)))
     (is (= :defer (route "bb" true))))
+  (testing "same-reader dialect extensions are clojure family"
+    (doseq [ext ["cljd" "cljr" "clje" "jank" "jolt" "joke" "lg" "glj" "lpy"]]
+      (is (= :defer (route ext true)) ext)
+      (is (= :delimiter (route ext false)) ext)))
   (testing "clojure family falls back to delimiter balance otherwise"
     (is (= :delimiter (route "clj" false)))
     (is (= :delimiter (route "cljs" false))))
@@ -25,7 +29,8 @@
       "rs" "md" "json" ""))
   (testing "case-insensitive"
     (is (= :tree-sitter (route "PY" true)))
-    (is (= :defer (route "CLJ" true)))))
+    (is (= :defer (route "CLJ" true)))
+    (is (= :defer (route "JANK" true)))))
 
 (deftest ^:bb-only live-clojure-detection-test
   (testing "clojure tools present -> defer"

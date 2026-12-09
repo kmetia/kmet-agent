@@ -102,7 +102,7 @@
   {:name            "clojure_paren_repair"
    :label           "Repair delimiters"
    :description
-   "Fix delimiter errors (unbalanced parentheses, brackets, braces) in a Clojure file (.clj/.cljs/.cljc/.cljd/.bb/.edn/.lpy; other file types are rejected) using a delimiter-only, indentation-based repair.\n\nUse this tool when:\n- A file has unbalanced delimiters causing parse errors\n- You need to repair a file after an errant edit\n- The file won't compile due to unbalanced parens/brackets\n\nDetection is via edamame (a parse error carrying an unclosed opener); repair is delimiter-only and indentation-based: unclosed openers are closed at the end of their indentation block, and stray or mismatched closers are dropped; explicit closers always win and existing code is never moved or restructured. The file is then formatted with cljfmt (honoring the project's cljfmt.edn) unless format=false.\n\nReturns a status message and diff showing what changed."
+   "Fix delimiter errors (unbalanced parentheses, brackets, braces) in a Clojure file (.clj/.cljs/.cljc/.cljd/.cljr/.clje/.jank/.jolt/.joke/.lg/.glj/.bb/.edn/.lpy; other file types are rejected) using a delimiter-only, indentation-based repair.\n\nUse this tool when:\n- A file has unbalanced delimiters causing parse errors\n- You need to repair a file after an errant edit\n- The file won't compile due to unbalanced parens/brackets\n\nDetection is via edamame (a parse error carrying an unclosed opener); repair is delimiter-only and indentation-based: unclosed openers are closed at the end of their indentation block, and stray or mismatched closers are dropped; explicit closers always win and existing code is never moved or restructured. The file is then formatted with cljfmt (honoring the project's cljfmt.edn) unless format=false.\n\nReturns a status message and diff showing what changed."
    :render-call renderers/render-edit-call
    :render-result renderers/render-edit-result
    :render-shell :self
@@ -118,7 +118,7 @@
     :required   ["file_path"]
     :properties
     {"file_path" {:type        "string"
-                  :description "Path to the Clojure file to repair (.clj, .cljs, .cljc, .cljd, .bb, .edn, .lpy)"}
+                  :description "Path to the Clojure file to repair (.clj, .cljs, .cljc, .cljd, .cljr, .clje, .jank, .jolt, .joke, .lg, .glj, .bb, .edn, .lpy)"}
      "format"    {:type        "boolean"
                   :description "Format the file with cljfmt after repairing delimiters (default: true)"}}}
    :execute execute :title title})

@@ -26,7 +26,7 @@
   (reset! api-atom api-map))
 
 (def ^:private clojure-family-exts
-  #{"clj" "cljs" "cljc" "cljd" "bb" "edn" "lpy"})
+  #{"clj" "cljs" "cljc" "cljd" "cljr" "clje" "jank" "jolt" "joke" "lg" "glj" "bb" "edn" "lpy"})
 
 (def ^:private clojure-extension-tools
   #{"clojure_edit" "clojure_edit_replace_sexp" "clojure_paren_repair"})
