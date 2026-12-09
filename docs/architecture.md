@@ -1263,7 +1263,9 @@ normal iteration loop is the changed-file set: `bb changed` lists changed files;
 with changed source namespaces; `bb test-ext-changed` runs only the slow ones;
 `bb lint-changed` follows the require graph to dependents;
 `bb format-check-changed` verifies formatting (`bb format-changed` writes the
-fix).
+fix). `jolt metrics [dir] [out] [options]` runs jolt-metrics' code-health
+report (complexity, maintainability, coupling, churn, duplicates,
+abstractions) over the tree; it is Jolt-only and report-only, not a gate.
 
 The full gates — `bb test` (fast suites, excluding `^:slow`), `bb test-ext`
 (only `^:slow`), `bb lint` (0 findings required), `bb format-check`, `bb check`,

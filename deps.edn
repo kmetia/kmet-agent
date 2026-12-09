@@ -300,4 +300,17 @@
   ;; generated entry root (kmet.tasks.build/generate-test-main!). target/
   ;; scratch, so `bb clean` removes it. Kept separate from :dev so the build
   ;; argv names the test roots and not a dev-mode-looking alias.
-  :kmet-test {:extra-paths ["test" "target/kmet-test-entry"]}}}
+  :kmet-test {:extra-paths ["test" "target/kmet-test-entry"]}}
+
+ ;; `jolt metrics`: jolt-metrics' code-health report. The task lives here, not
+ ;; in bb.edn, because the library is a Jolt program: `:extra-deps` pins it for
+ ;; this task only, so neither the app nor the bb classpath grows. The
+ ;; directory defaults to `.` (kmet.tasks.metrics); the rest is its CLI.
+ :tasks
+ {metrics {:doc "Code metrics report from jolt-metrics: complexity, maintainability, coupling, churn, duplicates, abstractions; `jolt metrics --help` for the CLI"
+           :requires ([kmet.tasks.metrics :as metrics])
+           :extra-deps {io.github.jlt-commons/jolt-metrics
+                        {:git/url "https://github.com/jlt-commons/jolt-metrics"
+                         :git/tag "v0.8.4"
+                         :git/sha "a0987c7ffaed0058a606ee71981aa489705010fb"}}
+           :task (apply metrics/-main *command-line-args*)}}}
