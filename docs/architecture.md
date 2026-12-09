@@ -282,7 +282,9 @@ scope. A plugin writes `inject [:tools]`, never `[:registries]`, so a per-agent
 override is per-seam rather than all-or-nothing. A service value is mostly a map
 of fns, so a malli schema could only assert `fn?`: the catalog entry plus one
 contract test per service is the check that pays (plugin *config* is still
-schema-validated at load).
+schema-validated at load). `test/kmet/test_service_keys.clj` parses this
+table, so a literal `:inject`, `:provide`, `srce/get` or `srce/provide!` key
+must appear here.
 
 | Service | Value | Provider |
 |---|---|---|
@@ -292,7 +294,8 @@ schema-validated at load).
 | `:commands` `:prompts` `:skills` | a `Registry` handle each | `kmet.app.registries/{commands,prompts,skills}` |
 | `:resources` | `{:catalog :unavailable :available? :global-selected? :project-state :selected? :selected-names :enabled? :enabled-names :set-global! :set-project!}` — selection over the three registries plus the eval sandbox's externally supplied verbs (`:verbs`), read through the scoped `:resources` settings; `:unavailable` reports stored entries no provider offers, and `:set-global!` accepts `:inherit` to forget one | `kmet.app.resources/plugin` |
 | `:events` | the event vocabulary registry | `kmet.app.events/plugin` |
-| `:systemPrompt` | ordered sections assembled over `:skills`, filtered by the `:resources` selection | `kmet.app.system-prompt/plugin` |
+| `:logger` | a logger fn `(fn [level & args])`; absent means silent | `kmet.app.debug/plugin` |
+| `:system-prompt` | ordered sections assembled over `:skills`, filtered by the `:resources` selection | `kmet.app.system-prompt/plugin` |
 | `:sessionPersistence` | `{:create! :load :paths :append! :entries :delete! :header}` | `kmet.app.session.backend/plugin` (EDNL files) |
 | `:sessions` | the log over the backend, plus the id index | `kmet.app.sessions/plugin` |
 | `:projections` | derived state over the log: inbox, boundaries, token meter | `kmet.app.projections/plugin` |
