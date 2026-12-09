@@ -4,7 +4,8 @@
    precedes the replay, and a detached client owns no session."
   (:require [clojure.edn :as edn]
             [clojure.test :refer [deftest is]]
-            [kmet.app.client :as client]))
+            [kmet.app.client :as client]
+            [kmet.app.protocol :as protocol]))
 
 (defn- fake-session
   "A session-shaped map with the atoms the EDN summary reads."
@@ -455,3 +456,8 @@
           "the response is not parked behind the listener")
       (deliver release true)
       ((:close! c)))))
+
+(deftest test-every-protocol-command-has-a-handler
+  (is (= protocol/client-commands
+         (set (keys (#'client/command-handlers (atom {}) {}))))
+      "the client dispatch table covers the documented vocabulary"))
