@@ -493,12 +493,13 @@
                                     (butlast args))
                              (apply f (child-env/merge-opts {:dir cwd}) args)))))))
         alive? (get fns 'alive?)
+        pid-of (get fns 'pid)
         track! (fn [p]
                  ;; the signal is captured here, not read in the future: a
                  ;; future does not convey the call's dynamic bindings on Jolt
                  (let [signal (:cancelled *call-state*)]
                    (try
-                     (when-let [pid (kprocess/process-pid p)]
+                     (when-let [pid (pid-of p)]
                        (kprocess/track-pid! pid)
                        ;; one watcher per process: untrack on exit and kill the
                        ;; tree on cancel/abort; a spawned command would

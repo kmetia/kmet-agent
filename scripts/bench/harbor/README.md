@@ -85,7 +85,7 @@ In checkout mode the adapter:
 5. runs `~/bin/kmet.sh` and detects the version with
    `~/bin/kmet.sh --version`.
 
-Use `--ak bb_version=1.13.229` to pin Babashka. This mode is the development
+Use `--ak bb_version=1.13.231` to pin Babashka. This mode is the development
 loop: it benchmarks uncommitted source with no `bb dist` step, but uploads
 Babashka plus the checkout for every trial. For a full benchmark run, build the
 dist zip once (or bake the checkout and Babashka into a task image).

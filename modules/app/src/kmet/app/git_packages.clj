@@ -341,7 +341,7 @@
     @proc
     (let [result (deref (future @proc) timeout-ms ::timeout)]
       (if (= ::timeout result)
-        (do (some-> (process/process-pid proc) process/kill-process-tree!)
+        (do (some-> (p/pid proc) process/kill-process-tree!)
             (throw (ex-info (str "git " (str/join " " (map str args))
                                  " timed out after " timeout-ms "ms")
                             {:type :git-timeout :args (vec args)})))

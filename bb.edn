@@ -1,4 +1,4 @@
-{:min-bb-version "1.13.229"
+{:min-bb-version "1.13.231"
  ;; tasks/ is a second source root, not part of the app: every bb-task
  ;; implementation lives there (see AGENTS.md § File layout). Both hosts
  ;; resolve kmet.tasks.* from it, and neither artifact carries it — the
@@ -17,7 +17,7 @@
         kmet/ai {:local/root "../ai"}
         kmet/sklop {:local/root "../sklop"}
         dev.weavejester/cljfmt {:mvn/version "0.16.6"}
-        ;; babashka >= 1.13.224 bundles data.json (2.5.2 as of 1.13.229) and
+        ;; babashka >= 1.13.224 bundles data.json (2.5.2 as of 1.13.231) and
         ;; the built-in wins over any declared copy; pinned at the bundled
         ;; version in lockstep with the jolt/JVM classpath (deps.edn).
         ;; Before the bundling, >= 2.5 could not load under SCI (definterface

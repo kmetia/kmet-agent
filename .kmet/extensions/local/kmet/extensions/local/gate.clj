@@ -115,7 +115,7 @@
                        result (if timeout-ms
                                 (let [r (deref proc timeout-ms ::timeout)]
                                   (if (= ::timeout r)
-                                    (do (when-let [pid (process/process-pid proc)]
+                                    (do (when-let [pid (p/pid proc)]
                                           (process/kill-process-tree! pid))
                                         (assoc @proc :timed-out? true))
                                     (assoc r :timed-out? false)))

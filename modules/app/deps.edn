@@ -72,13 +72,13 @@
  ;; match the root deps.edn / bb.edn ones; kmet.test-module-deps holds every
  ;; manifest to one coordinate.
  :deps {kmet/host {:git/url "https://github.com/kmetia/host.git"
-                   :git/sha "4a2ac9b1ec8136d5cca26a1c4496e20a5000ccbe"}
+                   :git/sha "60fe289c5a8323ad82bebd0581d713b4e56f0dcb"}
         kmet/net {:git/url "https://github.com/kmetia/net.git"
-                  :git/sha "226bb4ff500cad0621cfb10c5e0c584756185535"}
+                  :git/sha "0add4ca3f8e245376167d0df3d18a086d3be062f"}
         kmet/sklop {:git/url "https://github.com/kmetia/sklop.git"
-                    :git/sha "38d30f109efe47e3ac314be781a27e0db30bb482"}
+                    :git/sha "83aa45fcdae75b2b6546878aaf2e2bbeb55a554c"}
         kmet/ai {:git/url "https://github.com/kmetia/ai.git"
-                 :git/sha "eca9019431c606f357916f18a8a84b0a39db233b"}
+                 :git/sha "93c09fa3e47beb3def935c07d9afe384bb0f8778"}
         ;; kmet/mcp is a root dependency (root deps.edn): the extension host
         ;; runtime-requires it through the shared-library allowlist, but no app
         ;; namespace requires it statically, so it is not an app module edge.

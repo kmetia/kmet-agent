@@ -82,19 +82,19 @@
         ;; mcp-adapter extension; app's own src does not require it, so the
         ;; module is a root edge rather than an app dependency.
         kmet/mcp {:git/url "https://github.com/kmetia/mcp.git"
-                  :git/sha "994e228e8cfbe851261bc9808c0c91cd07ce7616"}
+                  :git/sha "2394d51db6fea2cc6727eb986b20f66fd95594a9"}
         ;; The app's module edges are pinned here too, so the packager's
         ;; sibling-checkout check covers every extracted project; the app
         ;; dependency carries the same coordinates for consumers outside this
         ;; repository.
         kmet/host {:git/url "https://github.com/kmetia/host.git"
-                   :git/sha "4a2ac9b1ec8136d5cca26a1c4496e20a5000ccbe"}
+                   :git/sha "60fe289c5a8323ad82bebd0581d713b4e56f0dcb"}
         kmet/net {:git/url "https://github.com/kmetia/net.git"
-                  :git/sha "226bb4ff500cad0621cfb10c5e0c584756185535"}
+                  :git/sha "0add4ca3f8e245376167d0df3d18a086d3be062f"}
         kmet/ai {:git/url "https://github.com/kmetia/ai.git"
-                 :git/sha "eca9019431c606f357916f18a8a84b0a39db233b"}
+                 :git/sha "93c09fa3e47beb3def935c07d9afe384bb0f8778"}
         kmet/sklop {:git/url "https://github.com/kmetia/sklop.git"
-                    :git/sha "38d30f109efe47e3ac314be781a27e0db30bb482"}
+                    :git/sha "83aa45fcdae75b2b6546878aaf2e2bbeb55a554c"}
 
         ;; kmet.loader, kmet.reakt, kmet.hikap, kmet.srce and kmet.tui are
         ;; their own projects, pinned here for JVM and packaged classpaths; the
@@ -129,7 +129,7 @@
 
         org.clojure/data.json {:mvn/version "2.5.2"}
         ;; ^ 2.5.2 on both hosts: babashka >= 1.13.224 bundles data.json
-        ;; (2.5.2 as of 1.13.229) and the built-in wins over any declared
+        ;; (2.5.2 as of 1.13.231) and the built-in wins over any declared
         ;; copy, so the pre-bundling concern (>= 2.5 uses definterface,
         ;; json.clj InternalPBR, which SCI would not analyze) is gone;
         ;; bb.edn pins the same version.
@@ -164,7 +164,7 @@
         ;; (bb has http-client built in; plain JVM clojure gets it too).
         ;; kmet.net.http routes direct/http-proxy traffic through it on
         ;; Jolt — curl stays only for SOCKS/https-scheme proxies. 0.4.26 is
-        ;; the copy bundled by the 1.13.229 min-bb floor.
+        ;; the copy bundled by the 1.13.231 min-bb floor.
         org.babashka/http-client {:mvn/version "0.4.26"}
         ;; The shims behind babashka.http-client on Jolt. PR #25 dropped
         ;; the libz shims and stale java.util.zip claims; PR #27 fixed body
@@ -210,7 +210,7 @@
         ;; drops cljfmt's org.clojure/clojure dep (vendored core), and
         ;; cljfmt.config requires clojure.spec.alpha. rewrite-clj is pinned
         ;; to the version the supported babashka bundles — 1.3.58 as of the
-        ;; 1.13.229 min-bb floor (bb's built-in wins over cljfmt's transitive
+        ;; 1.13.231 min-bb floor (bb's built-in wins over cljfmt's transitive
         ;; 1.2.50 there, so bb formats with it) — to keep both hosts on the
         ;; same parser — no longer a workaround, just parity.
         dev.weavejester/cljfmt {:mvn/version "0.16.6"}

@@ -53,9 +53,9 @@ resource locations.
 
 ## Prerequisites
 
-- [Babashka](https://babashka.org/) ≥ 1.13.229 (bundles JLine 4.4.7) — the
+- [Babashka](https://babashka.org/) ≥ 1.13.231 (bundles JLine 4.7.1) — the
   primary host
-- [Jolt](https://github.com/jolt-lang/jolt) ≥ v0.8.28 — optional: the same
+- [Jolt](https://github.com/jolt-lang/jolt) ≥ v0.8.34 — optional: the same
   code runs natively on Jolt (`jolt start`, `jolt dist`). kmet targets the
   latest tagged Jolt release.
 - A provider API key or supported OAuth credential. See [Providers and

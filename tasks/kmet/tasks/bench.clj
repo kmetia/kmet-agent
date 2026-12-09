@@ -156,7 +156,7 @@
   "SIGKILL P's tree. `destroy-tree` only sends SIGTERM, which a kmet process
    stuck in a provider request can ignore past the run timeout."
   [p]
-  (if-let [pid (kprocess/process-pid p)]
+  (if-let [pid (process/pid p)]
     (kprocess/kill-process-tree! pid)
     (process/destroy-tree p))
   p)

@@ -30,7 +30,7 @@ Run kmet from a checkout, or download a prebuilt archive for your host.
 
 ### From a checkout
 
-Install [Babashka](https://babashka.org/) 1.13.229 or newer, then:
+Install [Babashka](https://babashka.org/) 1.13.231 or newer, then:
 
 ```sh
 git clone https://github.com/kmetia/kmet-agent.git
