@@ -46,11 +46,10 @@ a file in a strictly lower-ranked module. The external `kmet.loader.*`,
 libraries are pinned below it. A leaf that both the app's business code and the
 components read therefore lives in `host` (or `net` when it is a wire/auth
 boundary), never in either of them. The exception is `kmet.app.libs.*`:
-app-domain helpers that extensions also need. It stays app-ranked for the guard,
-may require only `kmet.host.*` and `kmet.net.*` and its own subtree. The
-extension's own ns forms load it on demand (all loaded `kmet.*`
-namespaces are reachable by reference; see `extension.md` § allowed
-namespaces).
+app-domain helpers that extensions also need and that stay app-ranked for the
+guard (§ Layer boundaries). Extensions load it on demand through their own ns
+forms (all loaded `kmet.*` namespaces are reachable by reference; see
+`extension.md` § allowed namespaces).
 Themes are the TUI's now: `kmet.tui.theme` is loaded by the TUI row and read by
 the widgets and extensions, while app business code no longer reaches it.
 
@@ -1129,11 +1128,7 @@ inspection contract (`srce.md` §4): a catch-all label makes the line useless.
 
 ### Layer boundaries
 
-The workspace has one module (`app`, rank 4); the loader, reakt, hikap, srce,
-tk, tui, host, net, mcp, ai and sklop are separate projects pinned below it. A
-namespace may require only a file in a strictly lower-ranked module
-(`kmet.test-module-deps`), and a module's `:deps` is its src edge list
-(`kmet.test-modules-manifest`).
+The rank order and the module/deps rule are in § Project structure.
 
 - `kmet.loader.*` is an outer library: third-party deps and itself, no other
   `kmet.*` namespace.
@@ -1246,9 +1241,8 @@ pins its exact public surface. Two consequences for tests and REPL work:
   the explicit exit also covers any thread stuck outside that pool. bb exits
   on its own and the call is harmless there.
 - `babashka.fs` and `babashka.process` are built into babashka and vendored by
-  Jolt, so only the JVM resolves the Maven copies. Test-only libraries go in
-  the root `deps.edn`'s `:dev` alias (a module's `:deps` is its `src` edge
-  list); tooling-only dependencies belong in `bb.edn`/`deps.edn`.
+  Jolt, so only the JVM resolves the Maven copies. Dependency and test-classpath
+  rules are in § Project structure.
 - On Termux use `$TMPDIR` or another explicit writable directory rather than
   `/tmp`; `java.io.tmpdir` is unreliable there. Normalize zip entry
   separators before containment checks and normalize `fs/relativize` results
@@ -1262,52 +1256,24 @@ The task implementation lives in `tasks/kmet/tasks/`; packaging and
 cross-host build details are covered in the user-facing
 [`docs/building.md`](building.md) guide.
 
-```sh
-bb start           # Interactive TUI (kmet.app.core/-main)
-jolt start         # The native-host equivalent
-bb test            # Fast test suites (excludes ^:slow tests)
-bb test-ext        # Only the slow (^:slow) test suites
-bb lint            # clj-kondo over both reader views (babashka + jolt)
-bb format          # cljfmt (fix) / bb format-check (verify)
-bb clean           # Build artifacts, caches and logs (--dry-run lists them)
-bb check           # Verify all source namespaces compile
-bb check-deps      # Pinned sibling checkouts' own test suites (after check-pins)
-bb check-catalog   # docs/composition.md matches the built-in composition
-bb check-bundled-extensions  # extensions/ artifacts match their manifests
-bb generate-catalog          # Rewrite docs/composition.md
-bb generate-models           # Delegate to ../ai (network)
-bb check-model-data          # Offline catalog validation
-bb slop                      # SCBench verbosity/erosion (--dups lists clones)
-bb pack-extension <src-dir> [out.jar]
-bb help            # Task entry points
-```
+`bb tasks` prints one-line summaries and `bb <task> --help` (the same task works
+under `jolt`) prints full usage. Start with `bb start` (or `jolt start`); the
+normal iteration loop is the changed-file set: `bb changed` lists changed files;
+`bb test-changed` runs the changed test namespaces and the test namespaces paired
+with changed source namespaces; `bb test-ext-changed` runs only the slow ones;
+`bb lint-changed` follows the require graph to dependents;
+`bb format-check-changed` verifies formatting (`bb format-changed` writes the
+fix).
 
-`bb tasks` prints one-line summaries; `bb <task> --help` (the same task works
-under `jolt`) prints a task's full usage, arguments and notes.
+The full gates — `bb test` (fast suites, excluding `^:slow`), `bb test-ext`
+(only `^:slow`), `bb lint` (0 findings required) and `bb format-check` — are
+slow. Use the changed-file tasks while iterating and run the full gates when
+requested or before release. Lint must have zero errors, warnings and
+informational findings.
 
-The dev host uses the sibling `../loader`, `../reakt`, `../hikap`, `../srce`,
-`../tk`, `../tui`, `../host`, `../net`, `../mcp`, `../ai` and `../sklop`
-checkouts (`bb.edn`; the JVM dev aliases in `deps.edn`). The default
-coordinates stay pinned, so a fresh checkout builds without the siblings.
+The dev host uses the sibling checkouts described in § Project structure; the
+default coordinates stay pinned, so a fresh checkout builds without them.
 `jolt` invocations that read `deps.edn` take `-A:dev`.
-
-The `*-changed` tasks are the iteration loop — they cover only the current
-changes (git diff vs HEAD plus untracked): `test-changed` runs the changed test
-namespaces and the test namespaces paired with changed source namespaces, while
-`lint-changed` follows the require graph to reach dependents:
-
-```sh
-bb changed              # List changed files
-bb test-changed         # Changed/paired namespaces (non-slow)
-bb test-ext-changed     # ...only the slow ones
-bb lint-changed         # Lint changed files plus affected dependents
-bb format-check-changed # (or bb format-changed to write the fix)
-```
-
-The full gates — `bb test`, `bb test-ext`, `bb lint` (0 findings required) and
-`bb format-check` — are slow. Use the changed-file tasks while iterating and
-run the full gates when requested or before release. Lint must have zero
-errors, warnings and informational findings.
 
 nREPL: `bb nrepl` (7801, no port file), `bb nrepl-jvm [port]` (7803) and
 `jolt -A:dev nrepl-server 7802`; JVM and Jolt share `.nrepl-port`, so pass a
@@ -1344,7 +1310,7 @@ loader namespace, and `test-extension-host-installs-no-access-policy` asserts
 the host installs neither `allow` nor `deny` and keeps no validation list.
 
 The kernel's own gates (contract tests, self-containment, the no-`scope` ban)
-are in [`srce.md`](../modules/srce/src/kmet/srce/srce.md).
+are in [`srce.md`](https://github.com/kmetia/srce/blob/master/src/kmet/srce/srce.md).
 
 The commit-msg hook installed by `sh scripts/install_hooks.sh` refuses
 co-author trailers, AI session links, machine addresses and generated-with
