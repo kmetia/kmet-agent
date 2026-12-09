@@ -19,10 +19,12 @@ unix-domain sockets and NIO socket channels arrived in v0.8.32 (#1911). The
 `open` binds a socket. The capability probe still covers babashka/JVM hosts.
 
 kmet pins `jolt-lang/http-client` at the
-[v0.1.11 tag](https://github.com/jolt-lang/http-client/releases/tag/v0.1.11)
-(`abd0919`, 2026-11-27), six commits past v0.1.9: SSE (`:as :stream`,
-PR #50) and the WebSocket UTF-8 split fix (PR #52). There are no open
-tickets.
+[v0.1.13 tag](https://github.com/jolt-lang/http-client/releases/tag/v0.1.13)
+(`4763b46`, 2026-12-06), ten commits past v0.1.9: SSE (`:as :stream`,
+PR #50), the WebSocket UTF-8 split fix (PR #52), and the jolt-crypto bumps
+to 0.5.0 (v0.1.12, `d3572c3`) and 0.6.0 (v0.1.13; the zlib deflate fallback,
+so the native candidates are OpenSSL 3-only). v0.1.13 is a tag only; v0.1.12
+is the latest GitHub release. There are no open tickets.
 
 ## Fixed and released, bundled copies lag
 
@@ -33,9 +35,10 @@ Closed by [PR #191](https://github.com/babashka/process/pull/191) (merged
 `babashka.process/pid` function. Process maps still expose only the
 underlying `:proc` object, so `kmet.host.process/process-pid` is the
 host-side workaround because `(.pid (:proc p))` is not callable from SCI
-extension contexts. The helper remains as the SCI-safe accessor now that both
-hosts vendor v0.6.26: bb 1.13.231 and Jolt v0.8.33+ have it (the Jolt v0.8.32
-release predates the bump).
+extension contexts. The helper remains as the SCI-safe accessor: the latest
+hosts have v0.6.26 (bb 1.13.231, Jolt v0.8.33+; the Jolt v0.8.32 release
+predates the bump), but kmet's bb floor (1.13.229) does not, and the accessor
+is still not SCI-callable.
 
 ### [babashka/process#190](https://github.com/babashka/process/issues/190) — `:force` option for `destroy-tree`
 
@@ -45,7 +48,7 @@ sent graceful `.destroy` to the process and its `ProcessHandle` descendants;
 `:force` sends a forced kill. Kmet's `kill-process-tree!` keeps the
 forced/group-kill path for cancellation — it also catches background jobs
 reparented outside the ppid tree — but the upstream `:force` option is now
-available on both hosts (bb 1.13.231, Jolt v0.8.33+).
+available on bb 1.13.231 and Jolt v0.8.33+.
 
 ## Fixed upstream, workaround dropped
 
