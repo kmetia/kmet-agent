@@ -1387,3 +1387,10 @@
                  (loader-jolt/restore-evicted! l))
          :default nil))))
 
+(defn var-source?
+  "Is X a plugin var source: a host var, or a SCI backend var cell read
+   inside an extension's own context. babashka's `var?` answers true for both;
+   the JVM's only for the host kind, so callers use this instead."
+  [x]
+  (or (var? x) (instance? sci.lang.Var x)))
+

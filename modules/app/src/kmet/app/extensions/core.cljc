@@ -1403,14 +1403,14 @@
                    :row row})))
 
 (defn- row-source
-  "ROW's plugin source, ready to mount: a var as it is, or a symbol resolved two
-   ways — off the host classpath first, then through the extension's own loader.
-   The second path is what lets an extension structure **itself** out of rows:
-   its namespaces live in its loader and are not host-resolvable on every host."
+  "ROW's plugin source, ready to mount: a host var as it is, a SCI var as the
+   map it holds, or a symbol resolved two ways — off the host classpath first,
+   then through the extension's own loader. The second path lets an extension
+   structure **itself** out of rows; its namespaces are not host-resolvable."
   [ext row]
   (let [source (:plugin row)]
-    (if (var? source)
-      source
+    (if (context/var-source? source)
+      (if (var? source) source @source)
       (or (try (requiring-resolve source) (catch Throwable _ nil))
           ;; the extension's own namespaces: the loader answers with the var, so
           ;; the map it holds is what `srce/plugin!` mounts
@@ -1438,7 +1438,7 @@
 
    Everything is decided here, before anything mounts, so a bad declaration
    fails the load before the extension's body runs. Refused: a non-map, a
-   `:mode` row, a row without a keyword `:id`, a source that is neither a var
+   `:mode` row, a row without a keyword `:id`, a source that is neither a var (host or SCI)
    nor a symbol (an `:ext/…` keyword would compose another installed
    extension), and a key outside `extension-row-keys`."
   [ext plugin]
@@ -1461,7 +1461,7 @@
               (bad-extension-row ext row
                                  "needs every :rows entry to carry a keyword :id")
 
-              (not (or (symbol? (:plugin row)) (var? (:plugin row))))
+              (not (or (symbol? (:plugin row)) (context/var-source? (:plugin row))))
               (bad-extension-row ext row
                                  (str "needs row " (pr-str (:id row))
                                       " to name a plugin var; an :ext/… source"
