@@ -6,7 +6,7 @@
    Session replacement happens in kmet.app.session.core (compact-with-summary!,
    the append-only entry constructor), orchestration in
    kmet.app.compaction.stage. Depends on session/project-entries for the
-   projected cut point and kmet.app.loop.message for the bash/custom wire text
+   projected cut point and kmet.app.session.bash-text for the bash wire text
    (pi: compaction.ts imports buildSessionContext from session-manager and
    convertToLlm from the message converters).
 
@@ -15,7 +15,7 @@
    dedicated turn-prefix prompt and merges two summaries)."
   (:require [clojure.string :as str]
             [clojure.edn :as edn]
-            [kmet.app.loop.message :as message]
+            [kmet.app.session.bash-text :as bash-text]
             [kmet.app.session.core :as session]
             [kmet.ai.usage :as usage]))
 
@@ -451,7 +451,7 @@
                       ;; serialize the same text so it is not lost to a later
                       ;; compaction
                       :bash (when-not (:exclude-from-context? e)
-                              (let [t (str/trim (message/bash-entry-text e))]
+                              (let [t (str/trim (bash-text/bash-entry-text e))]
                                 (when (seq t) (str "[User]: " t))))
                       (:custom :custom-message)
                       (let [t (str/trim (entry-text (:content e)))]
