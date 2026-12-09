@@ -1266,10 +1266,14 @@ with changed source namespaces; `bb test-ext-changed` runs only the slow ones;
 fix).
 
 The full gates — `bb test` (fast suites, excluding `^:slow`), `bb test-ext`
-(only `^:slow`), `bb lint` (0 findings required) and `bb format-check` — are
-slow. Use the changed-file tasks while iterating and run the full gates when
-requested or before release. Lint must have zero errors, warnings and
-informational findings.
+(only `^:slow`), `bb lint` (0 findings required), `bb format-check`, `bb check`,
+`bb check-catalog`, `bb check-model-data` and `bb check-bundled-extensions` —
+are slow. Use the changed-file tasks while iterating and run the full gates
+when requested or before release. Lint must have zero errors, warnings and informational
+findings. The nightly workflow (`.github/workflows/nightly.yml`) runs them,
+plus the JVM twin suites, on a schedule and on manual dispatch; it checks out
+the pinned siblings from `deps.edn` with `scripts/ci/checkout_siblings.clj`
+first. There is no push/PR gate beyond attribution.
 
 The dev host uses the sibling checkouts described in § Project structure; the
 default coordinates stay pinned, so a fresh checkout builds without them.
@@ -1316,4 +1320,5 @@ The commit-msg hook installed by `sh scripts/install_hooks.sh` refuses
 co-author trailers, AI session links, machine addresses and generated-with
 footers at commit time; the attribution workflow
 (`.github/workflows/attribution.yml`) checks the same rules over a pushed or
-PR range. It is the repository's only CI check.
+PR range. It is the repository's only CI check on every push or PR; the
+nightly workflow runs the full gates on a schedule.
