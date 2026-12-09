@@ -785,15 +785,6 @@
 (defn- recorded-source? [record node]
   (= (:source record) (n/string node)))
 
-(defn definition-node-index
-  "Index of the top-level node in CHILDREN whose exact source is RECORD's
-   `:source`, or nil. The recorded source is authoritative: a definition is
-   found by the bytes the library wrote, not by a re-derived form name."
-  [children record]
-  (first (keep-indexed (fn [i node]
-                         (when (recorded-source? record node) i))
-                       children)))
-
 (defn definition-loc
   "The zipper location of RECORD's top-level form in ZLOC, matched by exact
    recorded source, or nil. ZLOC may point at a form or the file's forms node."

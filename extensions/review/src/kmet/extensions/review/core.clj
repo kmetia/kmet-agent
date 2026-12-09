@@ -158,12 +158,12 @@
    token strings."
   [value]
   (loop [tokens []
-         current ""
+         current []
          quote nil
          i 0]
     (if (>= i (count value))
       (if (seq current)
-        (conj tokens current)
+        (conj tokens (apply str current))
         tokens)
       (let [char (.charAt value i)]
         (cond
@@ -171,22 +171,22 @@
           (if (= char \\)
             (if (>= (inc i) (count value))
               (recur tokens current quote (inc i))
-              (recur tokens (str current (.charAt value (inc i))) quote (+ i 2)))
+              (recur tokens (conj current (.charAt value (inc i))) quote (+ i 2)))
             (if (= char quote)
               (recur tokens current nil (inc i))
-              (recur tokens (str current char) quote (inc i))))
+              (recur tokens (conj current char) quote (inc i))))
 
           (or (= char \") (= char \'))
           (recur tokens current char (inc i))
 
           (Character/isWhitespace char)
-          (recur (if (seq current) (conj tokens current) tokens)
-                 ""
+          (recur (if (seq current) (conj tokens (apply str current)) tokens)
+                 []
                  nil
                  (inc i))
 
           :else
-          (recur tokens (str current char) nil (inc i)))))))
+          (recur tokens (conj current char) nil (inc i)))))))
 
 (def ^:private target-types
   "Valid /review subcommand values (pi: switch cases). Note: pi
@@ -671,6 +671,7 @@
     :handler (fn [ctx _args]
                (handle-end-review-command api ctx))}))
 
+#_:jolt-metrics/ignore
 (defn shutdown [_api] nil)
 
 ;; the plugin the loader mounts; its body is `init` above

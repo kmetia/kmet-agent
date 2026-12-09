@@ -90,20 +90,20 @@
                    (str (theme/italic "esc") " close")]
             gap-w 2
             max-w (- inner-w 2)]
-        (loop [hs hints, cur-line "", cur-w 0]
+        (loop [hs hints, cur-line [], cur-w 0]
           (if (empty? hs)
             (when (seq cur-line)
               (vswap! lines conj
-                      (theme/fg t :dim (str "  " cur-line))))
+                      (theme/fg t :dim (str "  " (str/join "  " cur-line)))))
             (let [h (first hs)
                   hw (u/visible-width h)
                   needed (if (zero? cur-w) hw (+ gap-w hw))]
               (if (and (pos? cur-w) (> (+ cur-w needed) max-w))
                 (do (vswap! lines conj
-                            (theme/fg t :dim (str "  " cur-line)))
-                    (recur (rest hs) h hw))
+                            (theme/fg t :dim (str "  " (str/join "  " cur-line))))
+                    (recur (rest hs) [h] hw))
                 (recur (rest hs)
-                       (str cur-line (if (pos? cur-w) "  " "") h)
+                       (conj cur-line h)
                        (+ cur-w needed)))))))
       (vswap! lines conj (theme/fg t :border
                                    (str "╰" (apply str (repeat inner-w "─")) "╯")))

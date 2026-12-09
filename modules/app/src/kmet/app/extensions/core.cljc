@@ -514,12 +514,6 @@
   [owner transformer]
   (register-app-hook! owner :markdown-transformer transformer))
 
-(defn get-markdown-transformers
-  "Registered markdown transformers in registration order (owners in
-   first-registration order, each owner's in its own)."
-  []
-  (hooks-of :markdown-transformer))
-
 (defn apply-markdown-transformers
   "Apply the registered markdown transformers to MARKDOWN in registration
    order (pi: applyMarkdownTransformers); a transformer that throws is

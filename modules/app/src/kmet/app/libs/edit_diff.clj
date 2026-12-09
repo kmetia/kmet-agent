@@ -466,7 +466,7 @@
   [normalize content old-text]
   (let [content (normalize content)
         line (first (remove str/blank? (str/split-lines (normalize old-text))))]
-    (when (and line (not (empty? line)))
+    (when (and line (seq line))
       (when-let [index (str/index-of content line)]
         {:line (line-number-at content index)
          :text (preview line)}))))

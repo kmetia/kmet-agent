@@ -45,6 +45,7 @@
   (ext/register-skill! api (slurp (io/resource "skills/clojure-edit/SKILL.md"))
                        {:location "clojure:skills/clojure-edit/SKILL.md"}))
 
+#_:jolt-metrics/ignore
 (defn shutdown [_api]
   ;; best-effort: close the nREPL sessions this process created
   (nrepl/close-sessions!))

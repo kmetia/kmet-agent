@@ -259,12 +259,6 @@
   (when-let [f (first (reset-vals! subscription nil))]
     (f)))
 
-(defn once!
-  "Register F for TYPE's next emit on CTX; disposed before F runs."
-  ([ctx type f] (once! ctx type nil f))
-  ([ctx type {:keys [owner]} f]
-   (srce/once ctx type {:data owner} f)))
-
 ;; ── the service ───────────────────────────────────────────────────────────
 
 (defn- serve

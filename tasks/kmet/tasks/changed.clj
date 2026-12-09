@@ -367,11 +367,3 @@
   "Files to lint for the currently changed files."
   []
   (affected-lint-files-by (changed-clj-files)))
-
-(defn extension-changed-files
-  "Changed .clj files under extensions/. Extension test namespaces are part
-   of the root test registry (modules.edn :extensions), so the `bb *-changed`
-   tasks select them like any other affected test; this helper exposes the
-   raw changed extension paths."
-  []
-  (filter #(str/starts-with? % "extensions/") (changed-clj-files)))

@@ -1,0 +1,7 @@
+;; Surfaces called from outside the analyzed tree (extensions, tasks, tests),
+;; so jolt-metrics must not queue their public vars as unreferenced.
+{:api-namespaces ["kmet.extension"
+                  "kmet.app.libs.*"
+                  "kmet.ui.tui.tool-renderers"]
+ ;; Extension-isolation fixtures pin duplicate dependency versions deliberately.
+ :exclude ["test/fixtures/**"]}

@@ -209,7 +209,6 @@
 
 (defn open-docs [conn] (keys @(:docs conn)))
 (defn last-used [conn] (jrpc/last-used (:client conn)))
-(defn alive? [conn] (jrpc/alive? (:client conn)))
 (defn diagnostics-for [conn] @(:diags conn))
 
 ;; ── Claiming & fan-out ─────────────────────────────────────────────────

@@ -45,6 +45,7 @@
 
 ;; unload unregisters everything this extension added (tools + hooks)
 ;; automatically — nothing to tear down by hand
+#_:jolt-metrics/ignore
 (defn shutdown [_api] nil)
 
 ;; the plugin the loader mounts; its body is `init` above

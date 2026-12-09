@@ -425,8 +425,7 @@
                 "the stale scrollback is healed, not left for the next trigger")
           (t/is (false? (core/tui-scrollback-heal-pending? tui))
                 "the latch cleared")
-          (let [redraw (last (filterv #(str/includes? % clear-seq)
-                                      (drop frames-before (frame-writes (:writes vt)))))]
+          (let [redraw (peek (filterv #(str/includes? % clear-seq) (drop frames-before (frame-writes (:writes vt)))))]
             (t/is (str/includes? redraw "line 2 CHANGED")
                   "the healed rebuild re-emits the current content")))
         (finally
@@ -495,8 +494,7 @@
                 "the settle frame's above-window dirt forces the clearing rebuild")
           (t/is (false? (core/tui-scrollback-dirty? tui))
                 "the settled scrollback is healed, not left for the next trigger")
-          (let [redraw (last (filterv #(str/includes? % clear-seq)
-                                      (drop frames-before (frame-writes (:writes vt)))))]
+          (let [redraw (peek (filterv #(str/includes? % clear-seq) (drop frames-before (frame-writes (:writes vt)))))]
             (t/is (str/includes? redraw "line 2 CHANGED")
                   "the rebuilt scrollback re-emits the settled content")))
         (finally

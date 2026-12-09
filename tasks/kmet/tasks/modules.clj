@@ -174,12 +174,6 @@
                             (when (contains? roots root) ns)))
                     files)}))
 
-(defn test-namespaces
-  "Every test namespace, including host-scoped roots (the runner filters the
-   bb-only ones where it runs). See test-registry."
-  []
-  (:all (test-registry)))
-
 (defn bb-only-test-namespaces
   "The test namespaces under a :test-hosts [:bb] root — no tests on Jolt or
    the JVM, so a runner can skip requiring the tree there."

@@ -563,20 +563,19 @@
                           (seq save-label) (conj (str (italic save-label) " save"))
                           true (conj (str (italic "esc") " clear/close"))
                           true (conj (str (italic "ctrl+c") " quit"))))
-            gap " "
             gap-w 2
             max-w (- inner-w 2)]
-        (loop [hs hints, cur-line "", cur-w 0]
+        (loop [hs hints, cur-line [], cur-w 0]
           (if (empty? hs)
             (when (seq cur-line)
-              (vswap! lines conj (row t (fg (:hint t) cur-line) inner-w)))
+              (vswap! lines conj (row t (fg (:hint t) (str/join " " cur-line)) inner-w)))
             (let [h (first hs)
                   hw (u/visible-width h)
                   needed (if (zero? cur-w) hw (+ gap-w hw))]
               (if (and (pos? cur-w) (> (+ cur-w needed) max-w))
-                (do (vswap! lines conj (row t (fg (:hint t) cur-line) inner-w))
-                    (recur (rest hs) h hw))
-                (recur (rest hs) (str cur-line (if (pos? cur-w) gap "") h)
+                (do (vswap! lines conj (row t (fg (:hint t) (str/join " " cur-line)) inner-w))
+                    (recur (rest hs) [h] hw))
+                (recur (rest hs) (conj cur-line h)
                        (+ cur-w needed)))))))
       (vswap! lines conj
               (fg (:border t) (str "╰" (apply str (repeat inner-w "─")) "╯")))

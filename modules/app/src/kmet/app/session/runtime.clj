@@ -219,11 +219,6 @@
      :queues (loop-state/queued-messages agent-state)
      :last-outcome @(:last-outcome agent-state)}))
 
-(defn last-outcome
-  "The outcome of the last settled prompt (:completed | :error | :aborted)."
-  [engine]
-  @(:last-outcome (agent-state engine)))
-
 (defn turn-running?
   "True while a prompt started by `prompt!` has not settled. The runtime
    owns the flag: it is claimed synchronously by `prompt!` (or a handle's

@@ -3,15 +3,7 @@
    quiet-title path shortening, the one-line call names a title supplies, etc."
   (:require [babashka.fs :as fs]
             [clojure.edn :as edn]
-            [clojure.string :as str]
-            [kmet.app.libs.path :as path]))
-
-(defn safe-file-seq
-  "Like file-seq but with symlink cycle protection and a max-files limit.
-   Skips `.git` directories — a repo's object store is never source-search
-   material."
-  [dir-path]
-  (path/safe-file-seq dir-path))
+            [clojure.string :as str]))
 
 (defn positive-integer?
   "True when X is an integer greater than zero."

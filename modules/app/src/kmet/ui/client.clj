@@ -702,11 +702,6 @@
                       #(runtime/turn-running? engine))))
 
 ;; lifecycle and submission: the session moves and the input chain
-(defn emit-session-start-async! [engine payload]
-  (if (client-conn engine)
-    (command-data! engine {:type :emit-session-start :event payload})
-    (lifecycle/emit-session-start-async! engine payload)))
-
 (defn execute-extension-command! [engine text]
   (if (client-conn engine)
     (let [value (get-in (command-data! engine

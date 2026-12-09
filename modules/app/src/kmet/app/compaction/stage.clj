@@ -688,18 +688,6 @@
         (finally
           (reset! (:compacting? agent) false))))))
 
-(defn compact-context!
-  "Compact the context with the compactor selected by :compactor (:llm or
-   :vcc). OPTS may carry :keep-user-turns (0 compacts everything). Returns
-   true when a compaction happened, false when there was nothing to compact
-   (or one is in progress), and :aborted when cancelled."
-  ([agent]
-   (compact-context* default-strategies agent nil nil nil))
-  ([agent custom-instructions reason]
-   (compact-context* default-strategies agent custom-instructions reason nil))
-  ([agent custom-instructions reason opts]
-   (compact-context* default-strategies agent custom-instructions reason opts)))
-
 (defn- maybe-compact*
   "Proactively compact before a run (pi: _checkCompaction — threshold case).
    Triggers when the measured context usage comes within reserve tokens of
@@ -762,11 +750,6 @@
   "Proactively compact before a run with the selected compactor."
   [agent]
   (maybe-compact* default-strategies agent))
-
-(defn compact-for-overflow!
-  "Force-compact after a context-overflow error with the selected compactor."
-  [agent]
-  (compact-for-overflow* default-strategies agent))
 
 (defn- run-compact-context
   "The service-shaped compact-context!: ARGS may carry custom-instructions,

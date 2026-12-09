@@ -51,29 +51,6 @@
     (expand! text)
     text))
 
-(defn expand-user-message-text
-  "pi: prompt()'s expansion chain (sendUserMessage with
-   :expand-prompt-templates?): extension commands execute immediately and
-   consume the message; then skill commands and prompt templates expand.
-   Builtin commands are NOT dispatched (pi: _tryExecuteExtensionCommand only).
-   Returns the expanded text, or nil when an extension command consumed the
-   message."
-  [engine text]
-  (let [trimmed (str/trim text)]
-    (if (and (str/starts-with? trimmed "/")
-             (not (str/includes? trimmed "\n")))
-      (let [space (str/index-of trimmed " ")
-            cmd (if (nil? space) (subs trimmed 1) (subs trimmed 1 space))
-            args (if (nil? space) "" (str/trim (subs trimmed (inc space))))]
-        (if-let [c (commands/find-command cmd)]
-          (if-let [eh (:extension-handler c)]
-            (do (eh (extensions/build-extension-context) args)
-                nil ;; consumed — nothing to send
-                )
-            text) ;; builtin command — not dispatched here (pi parity)
-          (expand-text engine text)))
-      text)))
-
 (defn- apply-input-hooks
   "Run extension input hooks on TEXT; returns the (possibly transformed)
    text, or nil when a hook consumed the input (pi: session.prompt input

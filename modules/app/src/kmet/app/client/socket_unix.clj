@@ -10,16 +10,6 @@
   (:import [java.net StandardProtocolFamily UnixDomainSocketAddress]
            [java.nio.channels Channels SocketChannel]))
 
-(defn available?
-  "This host can open a unix-domain socket: the NIO classes resolve now, not
-   only at the first member call."
-  []
-  (try
-    (Class/forName "java.net.UnixDomainSocketAddress")
-    (Class/forName "java.nio.channels.SocketChannel")
-    true
-    (catch Throwable _ false)))
-
 (defn connect
   "A connection to the unix-domain socket at PATH."
   [path]
