@@ -78,7 +78,7 @@
         kmet/sklop {:git/url "https://github.com/kmetia/sklop.git"
                     :git/sha "83aa45fcdae75b2b6546878aaf2e2bbeb55a554c"}
         kmet/ai {:git/url "https://github.com/kmetia/ai.git"
-                 :git/sha "e40bf78c850a78fdc30e95c416d6dead7e8c934d"}
+                 :git/sha "c81ca1cb15e943e54b6753570fb3bfaa307f4c37"}
         ;; kmet/mcp is a root dependency (root deps.edn): the extension host
         ;; runtime-requires it through the shared-library allowlist, but no app
         ;; namespace requires it statically, so it is not an app module edge.
