@@ -36,3 +36,14 @@ host-side protocol dispatch works. Keep the pin in `jolt/deps.edn` and
 `modules/app/deps.edn` until Jolt releases the fix. This affects the `:sci`
 loader fallback; shipped extensions declare `:jolt` and use the native
 loader on Jolt.
+
+### [jolt#2224](https://github.com/jolt-lang/jolt/issues/2224) — `jolt build --dynamic` crashes with optional natives
+
+Reproduced on Windows amd64 with Jolt `v0.8.34-254-g38b3ea2a8`: the native
+encoder passes `false` to the optional static-link check, which calls
+`first` on it. kmet's [`dynamic-build-deps`](tasks/kmet/tasks/build_jolt.clj)
+uses a build-only `-Sdeps` overlay to disable OpenSSL archive links instead
+of forwarding `--dynamic`, keeping the runtime libraries optional.
+
+Once kmet's minimum supported Jolt includes the fix, remove the overlay and
+forward `--dynamic` to `jolt build` again.

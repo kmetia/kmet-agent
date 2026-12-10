@@ -93,12 +93,16 @@ Set `KMET_OPENSSL_STATIC_DIR` to override static OpenSSL archive discovery.
 Static native cross-builds are rejected: Jolt cannot yet link
 target-architecture archives while compiling on another host.
 
-A dynamic build passes `--dynamic` to Jolt, needs no C toolchain during
-packaging, and loads the native libraries named in Jolt's build output at run
-time; the binary is not self-contained. Its smoke test keeps `PATH`, since
-those runtime libraries must be reachable. A Windows static smoke test instead
-limits `PATH` to `System32`, proving no OpenSSL/lz4/zlib DLL is needed beside
-the artifact.
+A dynamic build needs no C toolchain during packaging and loads the native
+libraries named in Jolt's build output at run time; the binary is not
+self-contained. To avoid a Jolt encoder error when `--dynamic` is used with
+optional natives, `jolt dist` uses a build-only `-Sdeps` overlay to disable
+the project's OpenSSL archive links instead of forwarding the flag. This
+leaves the runtime candidates and their optional status unchanged.
+
+The dynamic smoke test keeps `PATH`, since those runtime libraries must be
+reachable. A Windows static smoke test instead limits `PATH` to `System32`,
+proving no OpenSSL/lz4/zlib DLL is needed beside the artifact.
 
 A direct `jolt build -m kmet.app.core` is still the one-off compiler command on
 Unix. Use `jolt dist` when you want kmet's mode defaults, archive staging, and

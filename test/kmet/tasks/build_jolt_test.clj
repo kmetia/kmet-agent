@@ -244,9 +244,7 @@
              (argv {:mode "dev" :flags ["--closed-world"] :out "/o"})))
       (is (= ["build" "-m" "kmet.app.core" "-o" "/o" "--opt" "--boot" "small"]
              (argv {:mode "optimized" :boot "small" :flags [] :out "/o"}))))
-    (testing "native link mode is explicit only when dynamic"
-      (is (= ["build" "-m" "kmet.app.core" "-o" "/o" "--dynamic"]
-             (argv {:mode "release" :flags [] :native-link :dynamic :out "/o"})))
+    (testing "static builds use the project manifest unmodified"
       (is (= ["build" "-m" "kmet.app.core" "-o" "/o"]
              (argv {:mode "release" :flags [] :native-link :static :out "/o"}))))
     (testing "cross builds carry the target and its pack"
@@ -259,6 +257,19 @@
     (testing "a plain app build never sees the test roots"
       (is (not-any? #{"-A:kmet-test" "kmet.tasks.test-main"}
                     (argv {:mode "release" :flags [] :out "/o"}))))))
+
+(deftest dynamic-build-argv-overrides-only-static-linking
+  (let [argv #'jbuild/build-argv
+        opts {:mode "optimized" :native-link :dynamic :out "/o"}
+        [flag overlay & command] (argv opts)
+        {:keys [jolt/native]} (edn/read-string (slurp "deps.edn"))]
+    (is (= "-Sdeps" flag))
+    (is (= {:jolt/native (mapv #(assoc % :static nil) native)
+            :jolt/build {:dynamic-natives false}}
+           (edn/read-string overlay)))
+    (is (= ["build" "-m" "kmet.app.core" "-o" "/o" "--opt"] command))
+    (is (= [flag overlay "-A:kmet-test" "build" "-m" "kmet.tasks.test-main" "-o" "/o" "--opt"]
+           (argv (assoc opts :test? true))))))
 
 (deftest binary-interpreter-probe-drives-the-launcher
   ;; the Termux launcher is only for glibc-linked artifacts; a jolt linked

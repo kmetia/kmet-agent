@@ -43,6 +43,7 @@
      then this wrapper's own `jolt build` call re-enters the task forever."
   (:require [babashka.fs :as fs]
             [babashka.process :as p]
+            [clojure.edn :as edn]
             [clojure.java.io :as io]
             [clojure.string :as str]
             ;; shared with the babashka packager: one artifact-version rule
@@ -394,24 +395,30 @@
                             {:type ::usage :argument arg})))))
       opts)))
 
+(defn- dynamic-build-deps
+  "Jolt's --dynamic encoder can pass false to the optional static link check,
+   which expects a descriptor or nil. Clear the project's static links for
+   this build instead, keeping optional natives optional. Explicit nil keeps
+   a dependency's archive from filling in the same declaration."
+  []
+  (let [{:keys [jolt/native]} (edn/read-string (slurp "deps.edn"))]
+    {:jolt/native (mapv #(assoc % :static nil) native)
+     :jolt/build {:dynamic-natives false}}))
+
 (defn- build-argv
-  "The `jolt build` argv for OPTS: the CLI's own flags, with the entry and
-   output pinned by the packager. Passed to the CLI undeclared flags stay
-   undeclared — jolt would skip an unknown option silently, which is why
-   parse-args validates them instead. Dynamic natives are forwarded as
-   `--dynamic`; static is Jolt's own build default. A --test build selects
-   :kmet-test first:
-   test/ and the generated entry root (deps.edn) join the project's own roots,
-   so the suite reaches the require closure the AOT walk starts from."
-  [{:keys [mode flags native-link boot target target-pack test?] :as opts}]
-  (cond-> (vec (concat (when test? ["-A:kmet-test"])
+  "The `jolt build` argv for OPTS, with the entry and output pinned by the
+   packager. A --test build selects :kmet-test before invoking build so the
+   suite reaches the require closure the AOT walk starts from."
+  [{:keys [mode flags native-link boot target target-pack test? entry out]}]
+  (cond-> (vec (concat (when (= :dynamic native-link)
+                         ["-Sdeps" (pr-str (dynamic-build-deps))])
+                       (when test? ["-A:kmet-test"])
                        ["build"
-                        "-m" (or (:entry opts) (if test? test-entry-ns entry-ns))
-                        "-o" (:out opts)]))
+                        "-m" (or entry (if test? test-entry-ns entry-ns))
+                        "-o" out]))
     (= mode "dev") (conj "--dev")
     (= mode "optimized") (conj "--opt")
     (seq flags) (into flags)
-    (= :dynamic native-link) (conj "--dynamic")
     boot (into ["--boot" boot])
     target (into ["--target" target])
     target-pack (into ["--target-pack" target-pack])))
