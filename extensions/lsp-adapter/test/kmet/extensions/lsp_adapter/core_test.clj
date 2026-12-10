@@ -36,7 +36,7 @@
           (is (some? tool))
           (is (= "LSP" (:label tool)))
           (is (true? (:contextual? tool)))
-          (is (= ["operation" "filePath"] (get-in tool [:parameters :required])))
+          (is (= ["operation" "path"] (get-in tool [:parameters :required])))
           (is (= ["definition" "references" "hover" "documentSymbol"
                   "workspaceSymbol" "implementation" "prepareCallHierarchy"
                   "incomingCalls" "outgoingCalls" "diagnostics"]

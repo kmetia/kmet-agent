@@ -72,7 +72,7 @@
 Supported operations (pass as `operation`): definition, references, hover,
 documentSymbol, workspaceSymbol (needs `query`), implementation,
 prepareCallHierarchy, incomingCalls, outgoingCalls, diagnostics. All need
-`filePath`; position-based ones also need `line` and `character`
+`path`; position-based ones also need `line` and `character`
 (1-based, as shown in editors). Empty results report (no results).
 Servers spawn lazily on first touch of a claimed language and may take
 seconds while indexing; a failed install stays failed until /lsp restart.
@@ -91,7 +91,7 @@ errors.")
                        :prompt-guidelines
                        ["Use the lsp tool for semantic code intelligence — definition, references, hover, documentSymbol, workspaceSymbol, implementation, call hierarchy, diagnostics."
                         "Prefer lsp/definition over grep to jump to a symbol's definition; lsp/references to check blast radius before an edit; lsp/diagnostics after editing to catch current errors."
-                        "lsp operations need filePath; position-based ones (definition, references, hover, implementation, prepareCallHierarchy, incomingCalls, outgoingCalls) also need 1-based line and character."
+                        "lsp operations need path; position-based ones (definition, references, hover, implementation, prepareCallHierarchy, incomingCalls, outgoingCalls) also need 1-based line and character."
                         "workspaceSymbol needs a query. Empty results report (no results)."
                         "Servers spawn lazily on first touch of a claimed language and may take seconds while indexing; a failed install stays failed until /lsp restart."]
                        :parameters
@@ -105,7 +105,7 @@ errors.")
                                  "incomingCalls" "outgoingCalls"
                                  "diagnostics"]
                           :description "Which LSP capability to invoke."}
-                         "filePath"
+                         "path"
                          {:type "string"
                           :description "File to query (absolute preferred; resolved against cwd)."}
                          "line" {:type "number"
@@ -114,7 +114,7 @@ errors.")
                                       :description "1-based character."}
                          "query" {:type "string"
                                   :description "workspaceSymbol search text."}}
-                        :required ["operation" "filePath"]}
+                        :required ["operation" "path"]}
                        :contextual? true
                        ;; Custom transcript renderers (pi: renderCall/
                        ;; renderResult) — structured sections from execute's

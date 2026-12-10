@@ -1366,19 +1366,19 @@
 
 (defn- edit-form-verb
   "Apply a structured whole-form edit (same arguments as the clojure_edit tool). Returns the tool result map."
-  {:arglists '([{:keys [file_path form_identifier form_type operation content]}])}
+  {:arglists '([{:keys [path form_identifier form_type operation content]}])}
   [args]
   (clj-edit/edit-form (assoc args :cwd (call-cwd))))
 
 (defn- replace-sexp-verb
   "Replace one form with another (same arguments as clojure_edit_replace_sexp). Returns the tool result map."
-  {:arglists '([{:keys [file_path match_form new_form replace_all operation]}])}
+  {:arglists '([{:keys [path match_form new_form replace_all operation]}])}
   [args]
   (clj-edit/replace-sexp (assoc args :cwd (call-cwd))))
 
 (defn- paren-repair-verb
   "Repair unbalanced delimiters (same arguments as clojure_paren_repair). Returns the tool result map."
-  {:arglists '([{:keys [file_path format]}])}
+  {:arglists '([{:keys [path format]}])}
   [args]
   (clj-edit/paren-repair (assoc args :cwd (call-cwd))))
 

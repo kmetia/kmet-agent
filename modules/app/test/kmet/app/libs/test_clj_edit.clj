@@ -395,6 +395,14 @@
     (is (string? (util/validate-form-shape (util/form-head "(def constant)")
                                            "(def constant)")))))
 
+(deftest ^:bb-only test-file-argument-key-is-path
+  (testing "the legacy file_path key is rejected"
+    (doseq [run [util/edit-form util/replace-sexp util/paren-repair]]
+      (let [result (run {:file_path "target/legacy.clj"})]
+        (is (:is-error result))
+        (is (str/includes? (:content result)
+                           "Missing required parameter: path"))))))
+
 (deftest ^:bb-only test-definition-loc-matches-the-recorded-source
   (let [source "(ns user)\n\n(def a 1)\n(def b 2)\n"
         zloc (z/of-string source)]

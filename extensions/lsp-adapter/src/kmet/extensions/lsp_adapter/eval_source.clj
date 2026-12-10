@@ -5,7 +5,7 @@
   (:require [kmet.extensions.lsp-adapter.tools :as tools]))
 
 (def source-description
-  "LSP: (lsp/request {:operation ... :filePath ...}) plus definition,
+  "LSP: (lsp/request {:operation ... :path ...}) plus definition,
    references, hover, document-symbol, workspace-symbol, implementation,
    prepare-call-hierarchy, incoming-calls, outgoing-calls and diagnostics.
    Paths resolve against the eval cwd; verbs return the tool result map.")
@@ -24,7 +24,7 @@
 
 (def ^:private request-doc
   (str "Run one LSP request with an args map "
-       "{:operation \"definition\" :filePath \"...\" :line 1 :character 1}. "
+       "{:operation \"definition\" :path \"...\" :line 1 :character 1}. "
        "Returns the tool result map."))
 
 (defn- verb

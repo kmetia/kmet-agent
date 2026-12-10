@@ -36,31 +36,31 @@
       (runtime/set-on-change! st (fn [] (swap! changes inc)))
       (testing "definition returns a shaped location"
         (let [out (:content (tools/execute st nil {:operation "definition"
-                                                   :filePath sample
+                                                   :path sample
                                                    :line 1 :character 1}))]
           (is (str/includes? out "── fake ("))
           (is (str/includes? out "sample.txt:5:3"))))
       (testing "hover shapes the server's contents"
         (is (str/includes? (:content (tools/execute st nil
                                                     {:operation "hover"
-                                                     :filePath sample
+                                                     :path sample
                                                      :line 1 :character 1}))
                            "hover docs for fake")))
       (testing "documentSymbol flattens the tree with kind names"
         (let [out (:content (tools/execute st nil {:operation "documentSymbol"
-                                                   :filePath sample}))]
+                                                   :path sample}))]
           (is (str/includes? out "alpha fn"))
           (is (str/includes? out "beta var"))))
       (testing "references lists both sites"
         (let [out (:content (tools/execute st nil {:operation "references"
-                                                   :filePath sample
+                                                   :path sample
                                                    :line 1 :character 1}))]
           (is (str/includes? out "sample.txt:10:1"))
           (is (str/includes? out "sample.txt:12:2"))))
       (testing "incomingCalls composes prepare + incoming"
         (let [out (:content (tools/execute st nil
                                            {:operation "incomingCalls"
-                                            :filePath sample
+                                            :path sample
                                             :line 1 :character 1}))]
           (is (str/includes? out "caller fn"))
           (is (str/includes? out "(1 site)"))))
@@ -71,7 +71,7 @@
              (fn []
                (str/includes? (:content (tools/execute st nil
                                                        {:operation "diagnostics"
-                                                        :filePath sample}))
+                                                        :path sample}))
                               "ERROR [1:1] fake diagnostic"))
              5000)))
       (testing "the on-change hook fired during connects"
@@ -100,7 +100,7 @@
                             out (try (:content (tools/execute
                                                 st nil
                                                 {:operation "definition"
-                                                 :filePath file
+                                                 :path file
                                                  :line 1 :character 1}))
                                      (catch Exception e (ex-message e)))]
                         [out (- (System/currentTimeMillis) t0)]))

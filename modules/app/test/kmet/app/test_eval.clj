@@ -56,9 +56,9 @@
              (:content (support/eval! env "(core/emit (string? (core/write \"status2.txt\" \"x\")))"))))
     (spit path "(ns status)\n\n(defn f [] 1)\n")
     (t/is (= "true"
-             (:content (support/eval! env "(core/emit (some? (clj/edit-form {:file_path \"status.clj\" :form_type \"defn\" :form_identifier \"f\" :operation \"replace\" :content \"(defn f [] 2)\"})))"))))
+             (:content (support/eval! env "(core/emit (some? (clj/edit-form {:path \"status.clj\" :form_type \"defn\" :form_identifier \"f\" :operation \"replace\" :content \"(defn f [] 2)\"})))"))))
     (t/is (= "true"
-             (:content (support/eval! env "(core/emit (:is-error (clj/edit-form {:file_path \"status.clj\" :form_type \"defn\" :form_identifier \"missing\" :operation \"replace\" :content \"(defn missing [] 1)\"})))"))))
+             (:content (support/eval! env "(core/emit (:is-error (clj/edit-form {:path \"status.clj\" :form_type \"defn\" :form_identifier \"missing\" :operation \"replace\" :content \"(defn missing [] 1)\"})))"))))
     (support/eval! env "(defn loose [] :ok)")
     (t/is (str/includes?
            (:content (support/eval! env "(core/emit (let [s (save 'loose \"Doc.\")] [(:name s) (:scope s) (:action s)]))"))

@@ -11,7 +11,7 @@
 
 (defn title
   [args]
-  (let [p (util/title-arg args :file_path)]
+  (let [p (util/title-arg args :path)]
     (when (and (string? p) (seq p))
       (str "clojure_paren_repair " (path/home-relative p)))))
 
@@ -115,10 +115,10 @@
     "The tool returns a diff of the changes."]
    :parameters
    {:type       "object"
-    :required   ["file_path"]
+    :required   ["path"]
     :properties
-    {"file_path" {:type        "string"
-                  :description "Path to the Clojure file to repair (.clj, .cljs, .cljc, .cljd, .cljr, .clje, .jank, .jolt, .joke, .lg, .glj, .bb, .edn, .lpy)"}
+    {"path" {:type        "string"
+             :description "Path to the Clojure file to repair (.clj, .cljs, .cljc, .cljd, .cljr, .clje, .jank, .jolt, .joke, .lg, .glj, .bb, .edn, .lpy)"}
      "format"    {:type        "boolean"
                   :description "Format the file with cljfmt after repairing delimiters (default: true)"}}}
    :execute execute :title title})

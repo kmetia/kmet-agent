@@ -980,14 +980,14 @@
    target file, and the file's existence before its form type — so a call
    missing two things names the first one in this list. CHECK-FILE? adds the
    existence check; the pure source operation leaves it to its caller."
-  [{:keys [file_path form_type form_identifier operation]}
+  [{:keys [path form_type form_identifier operation]}
    op-kw missing-content? blank-insert? check-file?]
   (cond
-    (str/blank? file_path)
-    {:content "Missing required parameter: file_path" :is-error true}
+    (str/blank? path)
+    {:content "Missing required parameter: path" :is-error true}
 
-    (not (clojure-file? file_path))
-    {:content (not-clojure-file-msg "clojure_edit" file_path)
+    (not (clojure-file? path))
+    {:content (not-clojure-file-msg "clojure_edit" path)
      :is-error true}
 
     (str/blank? form_type)
@@ -1014,8 +1014,8 @@
                    "An empty content deletes only with operation \"replace\".")
      :is-error true}
 
-    (and check-file? (not (fs/exists? file_path)))
-    {:content (str "File not found: " file_path) :is-error true}
+    (and check-file? (not (fs/exists? path)))
+    {:content (str "File not found: " path) :is-error true}
 
     (= form_type "comment")
     {:content (str "Form type 'comment' is not supported. "
@@ -1063,7 +1063,7 @@
    so nothing is parsed or re-indented; otherwise the replacement is re-indented
    to the found form's column and the edit re-run, because one pass would leave
    the content at column 0."
-  [zloc {:keys [file_path form_type content op-kw blank-content? enhanced-name]}]
+  [zloc {:keys [path form_type content op-kw blank-content? enhanced-name]}]
   (if blank-content?
     (edit-top-level-form zloc form_type enhanced-name content op-kw)
     (let [result (edit-top-level-form zloc form_type enhanced-name content op-kw)]
@@ -1073,25 +1073,25 @@
               form-col (second (z/position found-zloc))
               content' (if form-col
                          (format-form-in-isolation content form-col
-                                                   (project-fmt-opts file_path))
+                                                   (project-fmt-opts path))
                          content)]
           (edit-top-level-form zloc form_type enhanced-name content' op-kw))))))
 
 (defn- resolved-args
-  "ARGS with `:file_path` resolved against its `:cwd` (the tool's run cwd or
+  "ARGS with `:path` resolved against its `:cwd` (the tool's run cwd or
    the eval source's call cwd). Absolute paths pass through."
   [args]
-  (if-let [path (or (:file_path args) (get args "file_path"))]
-    (let [path (str path)]
-      (assoc args :file_path
-             (if (fs/absolute? path)
-               path
+  (if-let [p (or (:path args) (get args "path"))]
+    (let [p (str p)]
+      (assoc args :path
+             (if (fs/absolute? p)
+               p
                (str (fs/normalize
                      (fs/path (or (:cwd args)
                                   (get args "cwd")
                                   (System/getProperty "user.dir")
                                   ".")
-                              path))))))
+                              p))))))
     args))
 
 (defn- edit-args
@@ -1108,7 +1108,7 @@
 
 (defn edit-form-source
   "Apply the clojure_edit operation described by ARGS to SOURCE, without
-   reading or writing a file. `:file_path` only supplies the project's fmt
+   reading or writing a file. `:path` only supplies the project's fmt
    config; the caller owns the file."
   [source {:keys [form_type content] :as args}]
   (let [{:keys [op-kw missing-content? blank-content? blank-insert?]} (edit-args args)]
@@ -1116,9 +1116,9 @@
         (content-error form_type content op-kw)
         (edit-source
          source
-         (:file_path args)
+         (:path args)
          (fn [zloc]
-           (find-edit zloc {:file_path (:file_path args)
+           (find-edit zloc {:path (:path args)
                             :form_type form_type
                             :content content
                             :op-kw op-kw
@@ -1128,18 +1128,18 @@
 
 (defn edit-form
   "The clojure_edit operation as a plain function: ARGS is its map, including
-   `:file_path`; returns the tool result map and writes the file. A relative
-   `:file_path` resolves against `:cwd` when supplied."
+   `:path`; returns the tool result map and writes the file. A relative
+   `:path` resolves against `:cwd` when supplied."
   [args]
   (let [args (resolved-args args)
-        file_path (:file_path args)
+        path (:path args)
         {:keys [op-kw missing-content? blank-insert?]} (edit-args args)]
     (or (guard-args args op-kw missing-content? blank-insert? true)
         (try
-          (write-edited! file_path
-                         (edit-form-source (slurp-utf8 file_path) args))
+          (write-edited! path
+                         (edit-form-source (slurp-utf8 path) args))
           (catch Exception e
-            {:content (str "Error editing " file_path ": " (ex-message e))
+            {:content (str "Error editing " path ": " (ex-message e))
              :is-error true})))))
 
 ;; ─── S-expression edit (clojure_edit_replace_sexp and clj/replace-sexp) ─────
@@ -1367,17 +1367,17 @@
     "insert_after"  :insert-after
     :replace))
 
-(defn- sexp-file-error [file_path]
+(defn- sexp-file-error [path]
   (cond
-    (str/blank? file_path)
-    {:content "Missing required parameter: file_path" :is-error true}
+    (str/blank? path)
+    {:content "Missing required parameter: path" :is-error true}
 
-    (not (clojure-file? file_path))
-    {:content (not-clojure-file-msg "clojure_edit_replace_sexp" file_path)
+    (not (clojure-file? path))
+    {:content (not-clojure-file-msg "clojure_edit_replace_sexp" path)
      :is-error true}
 
-    (not (fs/exists? file_path))
-    {:content (str "File not found: " file_path) :is-error true}))
+    (not (fs/exists? path))
+    {:content (str "File not found: " path) :is-error true}))
 
 (defn- sexp-match-error [match_form]
   (if (str/blank? match_form)
@@ -1437,10 +1437,10 @@
 
 (defn replace-sexp
   "The clojure_edit_replace_sexp operation as a plain function: ARGS is its
-   map, including `:file_path`; returns the tool result map and writes the
-   file. A relative `:file_path` resolves against `:cwd` when supplied."
+   map, including `:path`; returns the tool result map and writes the
+   file. A relative `:path` resolves against `:cwd` when supplied."
   [raw-args]
-  (let [{:keys [file_path match_form new_form replace_all operation]}
+  (let [{:keys [path match_form new_form replace_all operation]}
         (resolved-args raw-args)
         op-kw (sexp-op operation)
         ;; insert operations never fan out
@@ -1448,11 +1448,11 @@
                           (not (contains? #{:insert-before :insert-after} op-kw)))
         content-form (when-not (or (nil? new_form) (str/blank? new_form))
                        new_form)]
-    (or (sexp-file-error file_path)
+    (or (sexp-file-error path)
         (sexp-match-error match_form)
         (sexp-new-error new_form operation op-kw)
         (edit-pipeline
-         file_path
+         path
          (fn [zloc]
            (find-and-edit-multi-sexp
             zloc match_form content-form
@@ -1538,17 +1538,17 @@
 
 (defn paren-repair
   "The clojure_paren_repair operation as a plain function: ARGS is its map,
-   including `:file_path`; returns the tool result map and writes the file. A
-   relative `:file_path` resolves against `:cwd` when supplied."
+   including `:path`; returns the tool result map and writes the file. A
+   relative `:path` resolves against `:cwd` when supplied."
   [raw-args]
-  (let [{:keys [file_path format]} (resolved-args raw-args)
+  (let [{:keys [path format]} (resolved-args raw-args)
         format? (if (nil? format) true (boolean format))]
     (cond
-      (str/blank? file_path)
-      {:content "Missing required parameter: file_path" :is-error true}
+      (str/blank? path)
+      {:content "Missing required parameter: path" :is-error true}
 
       :else
-      (let [result (repair-file! file_path format?)]
+      (let [result (repair-file! path format?)]
         (if (:success result)
           (cond-> {:content (:message result)}
             (:diff result) (assoc :details {:diff (:diff result)}))
@@ -1569,7 +1569,7 @@
 
 (defn title
   [tool-name args]
-  (when-let [p (title-nonblank (title-arg args :file_path))]
+  (when-let [p (title-nonblank (title-arg args :path))]
     (str tool-name
          " " (or (title-nonblank (title-arg args :operation)) "replace")
          (when-let [ft (title-nonblank (title-arg args :form_type))] (str " " ft))
@@ -1578,7 +1578,7 @@
 
 (defn title-sexp
   [tool-name args]
-  (when-let [p (title-nonblank (title-arg args :file_path))]
+  (when-let [p (title-nonblank (title-arg args :path))]
     (let [m (title-arg args :match_form)
           pv (when (string? m)
                (first (remove str/blank? (map str/trim (str/split-lines m)))))]

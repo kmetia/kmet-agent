@@ -54,9 +54,9 @@
         (doseq [[name operation] operation-verbs]
           (testing name
             (is (identical? result
-                            ((get vs (symbol name)) {:filePath "x.clj"})))
+                            ((get vs (symbol name)) {:path "x.clj"})))
             (is (= {:state st :signal signal :cwd cwd
-                    :args {:filePath "x.clj" :operation operation}}
+                    :args {:path "x.clj" :operation operation}}
                    (peek @calls)))))
         (testing "zero-arity operation call"
           ((get vs 'hover))
@@ -66,9 +66,9 @@
         (testing "request passes args through unchanged"
           (is (identical? result
                           ((get vs 'request)
-                           {:operation "hover" :filePath "x.clj"})))
+                           {:operation "hover" :path "x.clj"})))
           (is (= {:state st :signal signal :cwd cwd
-                  :args {:operation "hover" :filePath "x.clj"}}
+                  :args {:operation "hover" :path "x.clj"}}
                  (peek @calls))))))))
 
 (deftest usage-errors-still-throw-test
@@ -81,7 +81,7 @@
                         nil
                         (catch Exception e e))]
     (is (re-find #"operation is required" (ex-message request-error)))
-    (is (re-find #"filePath is required" (ex-message verb-error)))))
+    (is (re-find #"path is required" (ex-message verb-error)))))
 
 (deftest source-construction-does-not-spawn-test
   (with-redefs [runtime/for-file

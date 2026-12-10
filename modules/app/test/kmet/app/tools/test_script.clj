@@ -99,7 +99,7 @@
     (t/is (contains? help "core/fetch"))
     (t/is (str/includes? (pr-str (:arglists (get help "core/fetch"))) "follow-redirects"))
     (t/is (str/includes? (pr-str (:arglists (get help "core/session-recall"))) "scope"))
-    (t/is (str/includes? (pr-str (:arglists (get help "clj/edit-form"))) "file_path"))
+    (t/is (str/includes? (pr-str (:arglists (get help "clj/edit-form"))) "keys [path"))
     (t/is (str/includes? (pr-str (:arglists (get help "clj/replace-sexp"))) "match_form"))
     (t/is (str/includes? (pr-str (:arglists (get help "clj/paren-repair"))) "format"))))
 

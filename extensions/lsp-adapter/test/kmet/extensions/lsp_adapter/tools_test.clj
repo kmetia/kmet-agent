@@ -198,33 +198,38 @@
       (is (str/includes? (ex-message (usage-error #(tools/execute st nil
                                                                   {:operation "nope"})))
                          "unknown operation: nope")))
-    (testing "filePath is required"
+    (testing "path is required"
       (is (str/includes? (ex-message (usage-error #(tools/execute st nil
                                                                   {:operation "definition"})))
-                         "filePath is required")))
-    (testing "a position operation needs numeric 1-based coordinates"
-      (is (str/includes? (ex-message (usage-error #(tools/execute st nil
-                                                                  {:operation "definition"
-                                                                   :filePath "/p/a.clj"})))
-                         "requires numeric 1-based line and character"))
+                         "path is required"))
       (is (str/includes? (ex-message (usage-error #(tools/execute st nil
                                                                   {:operation "definition"
                                                                    :filePath "/p/a.clj"
+                                                                   :line 1 :character 1})))
+                         "path is required")))
+    (testing "a position operation needs numeric 1-based coordinates"
+      (is (str/includes? (ex-message (usage-error #(tools/execute st nil
+                                                                  {:operation "definition"
+                                                                   :path "/p/a.clj"})))
+                         "requires numeric 1-based line and character"))
+      (is (str/includes? (ex-message (usage-error #(tools/execute st nil
+                                                                  {:operation "definition"
+                                                                   :path "/p/a.clj"
                                                                    :line 1})))
                          "requires numeric 1-based line and character")))
     (testing "workspaceSymbol needs a query"
       (is (str/includes? (ex-message (usage-error #(tools/execute st nil
                                                                   {:operation "workspaceSymbol"
-                                                                   :filePath "/p/a.clj"})))
+                                                                   :path "/p/a.clj"})))
                          "workspaceSymbol requires query")))
     (testing "a vanished file is reported"
       (is (str/includes? (ex-message (usage-error #(tools/execute st nil
                                                                   {:operation "hover"
-                                                                   :filePath "/definitely/not/here.clj"
+                                                                   :path "/definitely/not/here.clj"
                                                                    :line 1 :character 1})))
                          "no such file")))))
 
-(deftest execute-resolves-filePath-against-cwd
+(deftest execute-resolves-path-against-cwd
   (let [dir (tu/temp-dir! "cwd")
         file (str (fs/path dir "sample.txt"))
         st (tu/new-state {:servers {}})
@@ -237,7 +242,7 @@
       (is (= {:content "(no results)"}
              (tools/execute st nil
                             {:operation "documentSymbol"
-                             :filePath "sample.txt"}
+                             :path "sample.txt"}
                             dir)))
       (is (= file @seen)))))
 
@@ -248,10 +253,10 @@
       ;; never has to exist)
       (is (str/includes? (ex-message (usage-error #(tools/execute st nil
                                                                   {:operation "goToDefinition"
-                                                                   :filePath "/p/a.clj"})))
+                                                                   :path "/p/a.clj"})))
                          "definition requires numeric 1-based line and character")))
     (testing "an aborted signal skips the round-trip"
       (is (= {:content "(aborted)"}
              (tools/execute st (atom true)
-                            {:operation "hover" :filePath "/p/a.clj"
+                            {:operation "hover" :path "/p/a.clj"
                              :line 1 :character 1}))))))

@@ -41,10 +41,10 @@
     "Multiple consecutive expressions in match_form are matched as a sequence."]
    :parameters
    {:type       "object"
-    :required   ["file_path" "match_form" "new_form" "operation"]
+    :required   ["path" "match_form" "new_form" "operation"]
     :properties
-    {"file_path"   {:type        "string"
-                    :description "Path to a Clojure file (.clj/.cljs/.cljc/.cljd/.cljr/.clje/.jank/.jolt/.joke/.lg/.glj/.bb/.edn/.lpy) to edit"}
+    {"path"   {:type        "string"
+               :description "Path to a Clojure file (.clj/.cljs/.cljc/.cljd/.cljr/.clje/.jank/.jolt/.joke/.lg/.glj/.bb/.edn/.lpy) to edit"}
      "match_form"  {:type        "string"
                     :description "The s-expression to find (include # for anonymous functions)"}
      "new_form"    {:type        "string"

@@ -2,6 +2,8 @@
 
 Clojure-aware tools for kmet, ported from [clojure-mcp](https://github.com/bhauman/clojure-mcp)
 (the nREPL client follows [clojure-mcp-light](https://github.com/bhauman/clojure-mcp-light)).
+The tool schemas follow kmet's parameter convention: the file argument is
+`path`, not clojure-mcp's `file_path`.
 
 ## Tools
 
@@ -18,7 +20,7 @@ extension; when it is selected, an eval script can also reach it through
 
 ```
 clojure_edit:
-  file_path: "src/my_app/core.clj"
+  path: "src/my_app/core.clj"
   form_type: "defn"
   form_identifier: "my-function"
   content: "(defn my-function [x y] (+ x y))"
@@ -26,7 +28,7 @@ clojure_edit:
 ```
 
 **Parameters:**
-- `file_path` — path to a .clj/.cljs/.cljc/.cljd/.cljr/.clje/.jank/.jolt/.joke/.lg/.glj/.bb/.edn/.lpy file
+- `path` — path to a .clj/.cljs/.cljc/.cljd/.cljr/.clje/.jank/.jolt/.joke/.lg/.glj/.bb/.edn/.lpy file
 - `form_type` — `defn`, `defmethod`, `def`, `defmacro`, `deftest`, `ns`, `s/def`, etc.
 - `form_identifier` — form name; for defmethod use `"method-name dispatch-value"`
 - `content` — replacement Clojure source code; pass `""` with `operation: "replace"` to delete the form (same convention as the edit tool's empty `newText`)
@@ -52,14 +54,14 @@ S-expression replacement. Changes a specific expression without touching surroun
 
 ```
 clojure_edit_replace_sexp:
-  file_path: "src/my_app/core.clj"
+  path: "src/my_app/core.clj"
   match_form: "(+ x 2)"
   new_form: "(+ x 10)"
   operation: "replace"
 ```
 
 **Parameters:**
-- `file_path` — path to file
+- `path` — path to file
 - `match_form` — s-expression(s) to find
 - `new_form` — replacement s-expression(s); pass `""` with `operation: "replace"` to delete the match (same convention as the edit tool's empty `newText`)
 - `replace_all` — replace all occurrences (default false)
@@ -92,12 +94,12 @@ then formats with cljfmt.
 
 ```
 clojure_paren_repair:
-  file_path: "src/my_app/core.clj"
+  path: "src/my_app/core.clj"
   format: true
 ```
 
 **Parameters:**
-- `file_path` — path to a .clj/.cljs/.cljc/.cljd/.cljr/.clje/.jank/.jolt/.joke/.lg/.glj/.bb/.edn/.lpy file to repair
+- `path` — path to a .clj/.cljs/.cljc/.cljd/.cljr/.clje/.jank/.jolt/.joke/.lg/.glj/.bb/.edn/.lpy file to repair
 - `format` — cljfmt after repair (default true)
 
 **Features:**

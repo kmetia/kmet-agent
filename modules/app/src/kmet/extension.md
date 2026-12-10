@@ -306,6 +306,13 @@ reporting that as `:restart-required` is still open ([`design.md`](design.md)
 (ext/set-active-tools api ["read" "write"])
 ```
 
+A first-party tool schema names its file argument `path` — the same key pi's
+built-in `read`/`write`/`edit` tools use. Do not introduce `filePath` or
+`file_path` synonyms in a kmet-owned schema. Foreign schemas (MCP tools,
+imported and legacy calls) keep their own keys; compatibility helpers may
+normalize those for display, summaries, and imported calls, but a kmet-owned
+schema declares one name.
+
 `set-active-tools` is the **session** selection: it changes what this agent
 sends now and is not persisted. Persistent global/project selection is owned
 by the host's `kmet.app.resources` service; there is no extension API for

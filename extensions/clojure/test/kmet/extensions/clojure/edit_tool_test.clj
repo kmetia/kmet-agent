@@ -27,8 +27,8 @@
 
 (defn- edit-opts
   "Shorthand for building an execute opts map."
-  [file_path form_type form_identifier content & [operation]]
-  (cond-> {:file_path       file_path
+  [path form_type form_identifier content & [operation]]
+  (cond-> {:path       path
            :form_type       form_type
            :form_identifier form_identifier
            :content         content}
@@ -43,11 +43,11 @@
                                    :form_identifier "foo"
                                    :content "(defn foo [])"})]
     (is (:is-error result))
-    (is (str/includes? (:content result) "file_path"))))
+    (is (str/includes? (:content result) "Missing required parameter: path"))))
 
 (deftest ^:bb-only test-missing-form-type
   (let [path (write-test-file! "missing-form-type" "(defn foo [] nil)")
-        result (edit-tool/execute {:file_path path
+        result (edit-tool/execute {:path path
                                    :form_identifier "foo"
                                    :content "(defn foo [] nil)"})]
     (is (:is-error result))
@@ -55,7 +55,7 @@
 
 (deftest ^:bb-only test-missing-form-identifier
   (let [path (write-test-file! "missing-form-id" "(defn foo [] nil)")
-        result (edit-tool/execute {:file_path path
+        result (edit-tool/execute {:path path
                                    :form_type "defn"
                                    :content "(defn foo [] nil)"})]
     (is (:is-error result))
@@ -65,7 +65,7 @@
   ;; content stays required (same convention as the edit tool's newText):
   ;; omitting it is an error, deletion uses an explicit empty string.
   (let [path (write-test-file! "missing-content" "(defn foo [] nil)")
-        result (edit-tool/execute {:file_path path
+        result (edit-tool/execute {:path path
                                    :form_type "defn"
                                    :form_identifier "foo"})]
     (is (:is-error result))
@@ -115,7 +115,7 @@
         (is (str/includes? (read-test-file path) "(defn foo [] nil)"))))))
 
 (deftest ^:bb-only test-file-not-found
-  (let [result (edit-tool/execute {:file_path "target/nonexistent-xyz.clj"
+  (let [result (edit-tool/execute {:path "target/nonexistent-xyz.clj"
                                    :form_type "defn"
                                    :form_identifier "foo"
                                    :content "(defn foo [] nil)"})]
@@ -126,7 +126,7 @@
   (let [path (do (ensure-test-dir!)
                  (str test-dir "/notes.txt"))
         _    (spit path "(defn foo [])")
-        result (edit-tool/execute {:file_path path
+        result (edit-tool/execute {:path path
                                    :form_type "defn"
                                    :form_identifier "foo"
                                    :content "(defn foo [] nil)"})]
@@ -156,7 +156,7 @@
 
 (deftest ^:bb-only test-comment-form-type-rejected
   (let [path (write-test-file! "comment-reject" "(defn foo [] nil)")
-        result (edit-tool/execute {:file_path path
+        result (edit-tool/execute {:path path
                                    :form_type "comment"
                                    :form_identifier "foo"
                                    :content "(comment foo)"})]
@@ -620,7 +620,7 @@
   (let [path (write-test-file! "default-op"
                                "(defn old [] 0)\n")
         ;; No :operation key — should default to replace
-        result (edit-tool/execute {:file_path path
+        result (edit-tool/execute {:path path
                                    :form_type "defn"
                                    :form_identifier "old"
                                    :content "(defn new [] 1)"})]
@@ -837,16 +837,16 @@
 (deftest ^:bb-only test-title
   (testing "full args"
     (is (= "clojure_edit replace defn foo in /a/b.clj"
-           (edit-tool/title {:file_path "/a/b.clj" :form_type "defn"
+           (edit-tool/title {:path "/a/b.clj" :form_type "defn"
                              :form_identifier "foo" :operation "replace"}))))
   (testing "string keys and home folding"
     (let [home (System/getProperty "user.home" "")]
       (is (= (str "clojure_edit replace defn foo in ~" "/b.clj")
-             (edit-tool/title {"file_path" (str home "/b.clj") "form_type" "defn"
+             (edit-tool/title {"path" (str home "/b.clj") "form_type" "defn"
                                "form_identifier" "foo" "operation" "replace"})))))
   (testing "defaults"
     (is (= "clojure_edit replace in /a/b.clj"
-           (edit-tool/title {:file_path "/a/b.clj"}))))
+           (edit-tool/title {:path "/a/b.clj"}))))
   (testing "missing path degrades to nil"
     (is (nil? (edit-tool/title {})))
     (is (nil? (edit-tool/title nil)))))

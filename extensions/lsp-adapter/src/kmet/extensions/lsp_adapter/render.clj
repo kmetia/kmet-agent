@@ -58,7 +58,7 @@
    1-based coords muted. Safe mid-stream (partial args render what's there)."
   [_name args theme width & [{:keys [cwd]}]]
   (let [op (arg args :operation)
-        fp (arg args :filePath)
+        fp (arg args :path)
         q (arg args :query)
         l (arg args :line)
         c (arg args :character)
@@ -80,7 +80,7 @@
 (defn title-lsp
   [args]
   (when-let [op (title-nonblank (arg args :operation))]
-    (let [fp (arg args :filePath)
+    (let [fp (arg args :path)
           q (arg args :query)
           l (arg args :line)
           c (arg args :character)]

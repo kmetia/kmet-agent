@@ -35,16 +35,16 @@
 (deftest ^:bb-only test-missing-file-path
   (let [result (paren-repair/execute {})]
     (is (:is-error result))
-    (is (str/includes? (:content result) "file_path"))))
+    (is (str/includes? (:content result) "Missing required parameter: path"))))
 
 (deftest ^:bb-only test-nonexistent-file
-  (let [result (paren-repair/execute {:file_path (str test-dir "/does-not-exist.clj")})]
+  (let [result (paren-repair/execute {:path (str test-dir "/does-not-exist.clj")})]
     (is (:is-error result))
     (is (str/includes? (:content result) "does not exist"))))
 
 (deftest ^:bb-only test-non-clojure-file
   (let [path (write-test-file! "notes.txt" "hello (unclosed")
-        result (paren-repair/execute {:file_path path})]
+        result (paren-repair/execute {:path path})]
     (is (:is-error result))
     (is (str/includes? (:content result) "Not a Clojure file"))))
 
@@ -54,7 +54,7 @@
 
 (deftest ^:bb-only test-repairs-missing-paren
   (let [path (write-test-file! "missing.clj" "(defn foo [x]\n  (+ x 1\n")
-        result (paren-repair/execute {:file_path path})]
+        result (paren-repair/execute {:path path})]
     (is (not (:is-error result)))
     (is (str/includes? (:content result) "delimiter-fixed"))
     (let [content (read-test-file path)]
@@ -63,7 +63,7 @@
 
 (deftest ^:bb-only test-repairs-extra-paren
   (let [path (write-test-file! "extra.clj" "(defn foo [x] (+ x 1)))\n")
-        result (paren-repair/execute {:file_path path})]
+        result (paren-repair/execute {:path path})]
     (is (not (:is-error result)))
     (is (str/includes? (:content result) "delimiter-fixed"))
     (let [content (read-test-file path)]
@@ -72,14 +72,14 @@
 
 (deftest ^:bb-only test-repairs-brackets-and-braces
   (let [path (write-test-file! "mixed.clj" "(let [x 1]\n  {:a x\n")
-        result (paren-repair/execute {:file_path path})]
+        result (paren-repair/execute {:path path})]
     (is (not (:is-error result)))
     (let [content (read-test-file path)]
       (is (str/includes? content "{:a x}")))))
 
 (deftest ^:bb-only test-no-changes-needed
   (let [path (write-test-file! "balanced.clj" "(def x 1)\n")
-        result (paren-repair/execute {:file_path path})]
+        result (paren-repair/execute {:path path})]
     (is (not (:is-error result)))
     (is (str/includes? (:content result) "No changes needed"))
     (is (= "(def x 1)\n" (read-test-file path)))))
@@ -89,7 +89,7 @@
   ;; This used to fall through to a false "No changes needed (no delimiter
   ;; errors)" success; it must fail with the actual remaining error.
   (let [path (write-test-file! "unterminated.clj" "(def s \"unterminated\n")
-        result (paren-repair/execute {:file_path path})]
+        result (paren-repair/execute {:path path})]
     (is (:is-error result))
     (is (str/includes? (:content result) "Could not fix"))
     (is (str/includes? (:content result) "Unbalanced delimiters in"))
@@ -100,7 +100,7 @@
 
 (deftest ^:bb-only test-format-false-keeps-formatting
   (let [path (write-test-file! "noformat.clj" "(defn foo[x](+ x 1\n")
-        result (paren-repair/execute {:file_path path :format false})]
+        result (paren-repair/execute {:path path :format false})]
     (is (not (:is-error result)))
     ;; delimiters fixed but cljfmt not applied — no space added after foo
     (let [content (read-test-file path)]
@@ -108,7 +108,7 @@
 
 (deftest ^:bb-only test-format-true-applies-cljfmt
   (let [path (write-test-file! "fmt.clj" "(defn foo[x](+ x 1\n")
-        result (paren-repair/execute {:file_path path})]
+        result (paren-repair/execute {:path path})]
     (is (not (:is-error result)))
     (let [content (read-test-file path)]
       (is (str/includes? content "(defn foo [x]")))))
@@ -119,7 +119,7 @@
                   "{:extra-indents {mydef [[:block 3] [:inner 1]]}}")
         path (str (fs/file dir "sample.clj"))
         _    (spit path "(mydef Foo nil\n  [container search-input]\n  (render [this w] (str a))\n")
-        result (paren-repair/execute {:file_path path})]
+        result (paren-repair/execute {:path path})]
     (try
       (is (not (:is-error result)))
       (let [content (read-test-file path)]
@@ -141,7 +141,7 @@
                   "      ))\n"
                   ")\n")
         path (write-test-file! "var-call.clj" body)
-        result (paren-repair/execute {:file_path path})]
+        result (paren-repair/execute {:path path})]
     (is (not (:is-error result)))
     (let [content (read-test-file path)]
       (is (str/includes? content "((var status/show-status-indicator!) cs :compaction"))
@@ -152,7 +152,7 @@
   ;; args and a deeper-indented continuation line must keep its closer.
   (let [path (write-test-file! "deep-continuation.clj"
                                "(defn f []\n  ((foo) a\n     (b))))\n")
-        result (paren-repair/execute {:file_path path})]
+        result (paren-repair/execute {:path path})]
     (is (not (:is-error result)))
     (let [content (read-test-file path)]
       (is (str/includes? content "((foo) a"))
@@ -163,7 +163,7 @@
   ;; closer: it goes after the string's closing quote, never inside it.
   (let [path (write-test-file! "multiline-string.clj"
                                "(do\n  (println \"hello\nworld\"\n")
-        result (paren-repair/execute {:file_path path})]
+        result (paren-repair/execute {:path path})]
     (is (not (:is-error result)))
     (let [content (read-test-file path)]
       (is (str/includes? content "world\"))")))))
@@ -174,7 +174,7 @@
   ;; stays a sibling instead of being swallowed by `(b`.
   (let [path (write-test-file! "dedent.clj"
                                "(defn a []\n  (b\n(defn b []\n  (c))\n")
-        result (paren-repair/execute {:file_path path})]
+        result (paren-repair/execute {:path path})]
     (is (not (:is-error result)))
     (let [content (read-test-file path)]
       (is (str/includes? content "(defn a []\n  (b))"))
@@ -182,21 +182,21 @@
 
 (deftest ^:bb-only test-returns-diff
   (let [path (write-test-file! "diff.clj" "(defn foo [x] (+ x 1\n")
-        result (paren-repair/execute {:file_path path})]
+        result (paren-repair/execute {:path path})]
     (is (not (:is-error result)))
     (is (some? (:details result)))
     (is (str/includes? (get-in result [:details :diff]) "+"))))
 
 (deftest ^:bb-only test-edn-files-supported
   (let [path (write-test-file! "config.edn" "{:a 1\n")
-        result (paren-repair/execute {:file_path path})]
+        result (paren-repair/execute {:path path})]
     (is (not (:is-error result)))
     (is (str/includes? (read-test-file path) "{:a 1}"))))
 
 (deftest ^:bb-only test-multiline-balanced-file
   (let [path (write-test-file! "multiline.clj"
                                "(defn process [items]\n  (map (fn [x]\n         (* x 2))\n       items))\n")
-        result (paren-repair/execute {:file_path path})]
+        result (paren-repair/execute {:path path})]
     (is (not (:is-error result)))
     (let [content (read-test-file path)]
       ;; file was balanced already — no changes
@@ -347,11 +347,11 @@
 
 (deftest ^:bb-only test-title
   (is (= "clojure_paren_repair /a/b.clj"
-         (paren-repair/title {:file_path "/a/b.clj"})))
+         (paren-repair/title {:path "/a/b.clj"})))
   (testing "string keys and home folding"
     (let [home (System/getProperty "user.home" "")]
       (is (= (str "clojure_paren_repair ~" "/b.clj")
-             (paren-repair/title {"file_path" (str home "/b.clj")})))))
+             (paren-repair/title {"path" (str home "/b.clj")})))))
   (testing "missing path degrades to nil"
     (is (nil? (paren-repair/title {})))
     (is (nil? (paren-repair/title nil)))))
@@ -360,7 +360,7 @@
   (let [dir (str (fs/absolutize (str test-dir "/ctx-cwd")))]
     (fs/create-dirs dir)
     (spit (str dir "/broken.clj") "(defn f []\n")
-    (let [result (paren-repair/execute {:file_path "broken.clj" :format false}
+    (let [result (paren-repair/execute {:path "broken.clj" :format false}
                                        nil nil {:cwd dir})]
       (is (not (:is-error result)) (:content result))
       (is (= "(defn f [])\n" (read-test-file (str dir "/broken.clj")))))

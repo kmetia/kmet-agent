@@ -34,7 +34,7 @@
    "goToImplementation" "implementation"})
 
 (def ^:private usage
-  (str "usage: lsp({operation, filePath[, line, character, query]}) — "
+  (str "usage: lsp({operation, path[, line, character, query]}) — "
        "operations: definition references hover documentSymbol "
        "workspaceSymbol implementation prepareCallHierarchy incomingCalls "
        "outgoingCalls diagnostics; line/character are 1-based"))
@@ -334,7 +334,7 @@
 (defn- read-request
   "The call ARGS names, or ::aborted when the run was interrupted. A malformed
    call throws its usage error in this order: no operation, an unlisted
-   operation, no filePath — so an aborted run that also named no operation still
+   operation, no path — so an aborted run that also named no operation still
    reports the missing operation."
   [signal args]
   (let [args (or args {})
@@ -345,7 +345,7 @@
       (str/blank? (str raw-op)) (usage-error "operation is required")
       (nil? op) (usage-error (str "unknown operation: " raw-op))
       (and signal @signal) ::aborted
-      (not (:filePath args)) (usage-error "filePath is required")
+      (not (:path args)) (usage-error "path is required")
       :else {:op op
              :spec spec
              :args args
@@ -440,7 +440,7 @@
 (defn execute
   "Tool executor. SIGNAL is the run's abort atom — polled before starting,
    so ESC skips the round-trip entirely (in-flight waits stay bounded by
-   request timeouts). CWD resolves :filePath and rides in the result details
+   request timeouts). CWD resolves :path and rides in the result details
    for the renderer; it defaults to the process cwd. Returns
    {:content string :details map} —
    CONTENT is the shaped multi-server text, DETAILS the structured sections
@@ -452,7 +452,7 @@
        {:content "(aborted)"}
        (let [{:keys [spec args]} request
              cwd (str (or cwd (fs/cwd)))
-             path (resolve-path cwd (:filePath args))]
+             path (resolve-path cwd (:path args))]
          (check-shape request)
          (if (:diagnostics spec)
            (diagnostics-result st path cwd)

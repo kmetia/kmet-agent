@@ -39,10 +39,10 @@
     "An edit that would introduce a duplicate top-level definition is refused and nothing is written."]
    :parameters
    {:type       "object"
-    :required   ["file_path" "form_identifier" "form_type" "operation" "content"]
+    :required   ["path" "form_identifier" "form_type" "operation" "content"]
     :properties
-    {"file_path"       {:type        "string"
-                        :description "Path to a Clojure file (.clj/.cljs/.cljc/.cljd/.cljr/.clje/.jank/.jolt/.joke/.lg/.glj/.bb/.edn/.lpy) containing the form to edit"}
+    {"path"       {:type        "string"
+                   :description "Path to a Clojure file (.clj/.cljs/.cljc/.cljd/.cljr/.clje/.jank/.jolt/.joke/.lg/.glj/.bb/.edn/.lpy) containing the form to edit"}
      "form_identifier" {:type        "string"
                         :description "Complete identifier of the form (e.g. function name, shape/area, or convert-length [:feet :inches])"}
      "form_type"       {:type        "string"

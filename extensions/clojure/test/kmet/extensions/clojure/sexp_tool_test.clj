@@ -27,8 +27,8 @@
 
 (defn- sexp-opts
   "Shorthand for building an execute opts map."
-  [file_path match_form new_form & {:keys [operation replace_all]}]
-  (cond-> {:file_path  file_path
+  [path match_form new_form & {:keys [operation replace_all]}]
+  (cond-> {:path  path
            :match_form match_form
            :new_form   new_form
            :operation  (or operation "replace")}
@@ -43,10 +43,10 @@
                                    :new_form "(+ x 2)"
                                    :operation "replace"})]
     (is (:is-error result))
-    (is (str/includes? (:content result) "file_path"))))
+    (is (str/includes? (:content result) "Missing required parameter: path"))))
 
 (deftest ^:bb-only test-file-not-found
-  (let [result (sexp-tool/execute {:file_path "target/nonexistent-xyz.clj"
+  (let [result (sexp-tool/execute {:path "target/nonexistent-xyz.clj"
                                    :match_form "(+ x 1)"
                                    :new_form "(+ x 2)"
                                    :operation "replace"})]
@@ -57,7 +57,7 @@
   (let [path (do (ensure-test-dir!)
                  (str test-dir "/notes.txt"))
         _    (spit path "(+ x 1)")
-        result (sexp-tool/execute {:file_path path
+        result (sexp-tool/execute {:path path
                                    :match_form "(+ x 1)"
                                    :new_form "(+ x 2)"
                                    :operation "replace"})]
@@ -66,7 +66,7 @@
 
 (deftest ^:bb-only test-missing-match-form
   (let [path (write-test-file! "missing-match" "(+ x 1)")
-        result (sexp-tool/execute {:file_path path
+        result (sexp-tool/execute {:path path
                                    :new_form "(+ x 2)"
                                    :operation "replace"})]
     (is (:is-error result))
@@ -76,7 +76,7 @@
   ;; new_form stays required (same convention as the edit tool's newText):
   ;; omitting it is an error, deletion uses an explicit empty string.
   (let [path (write-test-file! "missing-new" "(+ x 1)")
-        result (sexp-tool/execute {:file_path path
+        result (sexp-tool/execute {:path path
                                    :match_form "(+ x 1)"
                                    :operation "replace"})]
     (is (:is-error result))
@@ -147,7 +147,7 @@
 
 (deftest ^:bb-only test-match-form-whitespace-only
   (let [path (write-test-file! "whitespace-match" "(+ x 1)")
-        result (sexp-tool/execute {:file_path path
+        result (sexp-tool/execute {:path path
                                    :match_form "   \n  "
                                    :new_form "(+ x 2)"
                                    :operation "replace"})]
@@ -157,7 +157,7 @@
 
 (deftest ^:bb-only test-match-form-comment-only
   (let [path (write-test-file! "comment-match" "(+ x 1)")
-        result (sexp-tool/execute {:file_path path
+        result (sexp-tool/execute {:path path
                                    :match_form ";; just a comment"
                                    :new_form "(+ x 2)"
                                    :operation "replace"})]
@@ -168,7 +168,7 @@
   ;; Unbalanced new_form ("(defn foo [") is rejected — no auto-repair —
   ;; with the actual error: kind, location, opened-at.
   (let [path (write-test-file! "invalid-new" "(+ x 1)")
-        result (sexp-tool/execute {:file_path path
+        result (sexp-tool/execute {:path path
                                    :match_form "(+ x 1)"
                                    :new_form "(defn foo ["
                                    :operation "replace"})]
@@ -183,7 +183,7 @@
   ;; A balanced-looking but unparsable match_form names the reader error
   ;; and position instead of failing later as a confusing not-found.
   (let [path (write-test-file! "syntax-match" "(+ x 1)")
-        result (sexp-tool/execute {:file_path path
+        result (sexp-tool/execute {:path path
                                    :match_form "foo #"
                                    :new_form "(+ x 2)"
                                    :operation "replace"})]
@@ -194,7 +194,7 @@
 
 (deftest ^:bb-only test-new-form-unrepairable
   (let [path (write-test-file! "invalid-new2" "(+ x 1)")
-        result (sexp-tool/execute {:file_path path
+        result (sexp-tool/execute {:path path
                                    :match_form "(+ x 1)"
                                    :new_form "#_"
                                    :operation "replace"})]
@@ -204,7 +204,7 @@
 (deftest ^:bb-only test-new-form-unbalanced-rejected
   ;; Unbalanced new_form is rejected outright — no auto-repair.
   (let [path (write-test-file! "unbalanced-new" "(+ x 1)")
-        result (sexp-tool/execute {:file_path path
+        result (sexp-tool/execute {:path path
                                    :match_form "(+ x 1)"
                                    :new_form "(* x 2"
                                    :operation "replace"})]
@@ -216,7 +216,7 @@
 (deftest ^:bb-only test-match-form-unbalanced-rejected
   ;; Unbalanced match_form is rejected outright — no auto-repair.
   (let [path (write-test-file! "unbalanced-match" "(+ x 1)")
-        result (sexp-tool/execute {:file_path path
+        result (sexp-tool/execute {:path path
                                    :match_form "(* x 2"
                                    :new_form "(+ x 1)"
                                    :operation "replace"})]
@@ -230,7 +230,7 @@
   ;; missing the arg vector) is rejected — it used to be auto-repaired into
   ;; a bodyless "(defn- filter-kind)" and silently written to the file.
   (let [path (write-test-file! "broken-defn-new" "(+ x 1)")
-        result (sexp-tool/execute {:file_path path
+        result (sexp-tool/execute {:path path
                                    :match_form "(+ x 1)"
                                    :new_form "(defn- filter-kind"
                                    :operation "replace"})]
@@ -244,7 +244,7 @@
   ;; by structural validation — and the validator's actual reason is
   ;; spelled out instead of a generic rejection.
   (let [path (write-test-file! "incomplete-def-new" "(+ x 1)")
-        result (sexp-tool/execute {:file_path path
+        result (sexp-tool/execute {:path path
                                    :match_form "(+ x 1)"
                                    :new_form "(def foo)"
                                    :operation "replace"})]
@@ -256,7 +256,7 @@
 (deftest ^:bb-only test-new-form-valid-def-allowed
   ;; Valid definition forms still work.
   (let [path (write-test-file! "valid-def-new" "(+ x 1)")
-        result (sexp-tool/execute {:file_path path
+        result (sexp-tool/execute {:path path
                                    :match_form "(+ x 1)"
                                    :new_form "(def foo 3)"
                                    :operation "replace"})]
@@ -265,7 +265,7 @@
 
 (deftest ^:bb-only test-match-form-auto-repaired
   (let [path (write-test-file! "auto-repair-match" "(defn foo [] (* x 2))")
-        result (sexp-tool/execute {:file_path path
+        result (sexp-tool/execute {:path path
                                    :match_form "(* x 2"
                                    :new_form "(* x 3)"
                                    :operation "replace"})]
@@ -727,11 +727,11 @@
 (deftest ^:bb-only test-title
   (testing "match preview"
     (is (= "clojure_edit_replace_sexp replace (+ x 1) in /a.clj"
-           (sexp-tool/title {:file_path "/a.clj" :match_form "(+ x 1)\n(+ y 2)"
+           (sexp-tool/title {:path "/a.clj" :match_form "(+ x 1)\n(+ y 2)"
                              :operation "replace"}))))
   (testing "long match capped at 60 chars"
     (let [long-match (apply str (repeat 100 "x"))
-          t (sexp-tool/title {:file_path "/a.clj" :match_form long-match})]
+          t (sexp-tool/title {:path "/a.clj" :match_form long-match})]
       (is (str/includes? t (str (apply str (repeat 60 "x")) "…")))))
   (testing "missing path degrades to nil"
     (is (nil? (sexp-tool/title {})))

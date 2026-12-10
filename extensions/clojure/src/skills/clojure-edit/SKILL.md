@@ -91,7 +91,7 @@ bridge when the edit belongs in a script — do not apply the same edit twice.
 - Minimize comments; add them in separate edits when needed.
 - Rejected unbalanced content is not auto-fixed — fix it and retry. If a file
   is badly broken, repair it with `clojure_paren_repair` (or
-  `(clj/paren-repair {:file_path "…"})`); for persistent errors, break the
+  `(clj/paren-repair {:path "…"})`); for persistent errors, break the
   function up and verify in a REPL first.
 
 ## New files

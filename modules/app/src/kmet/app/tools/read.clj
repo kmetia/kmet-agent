@@ -75,7 +75,7 @@
        (str (fs/normalize (fs/path base-norm norm)))))))
 
 (defn- resolve-to-cwd
-  "Pi: resolveToCwd — resolve filePath relative to cwd with unicode/@ handling."
+  "Pi: resolveToCwd — resolve a file path relative to cwd with unicode/@ handling."
   [file-path cwd]
   (resolve-path file-path cwd {:normalize-unicode-spaces true :strip-at-prefix true}))
 
@@ -346,6 +346,7 @@
 
    The eval verb's `:start`/`:end` (inclusive) and `:as :lines` are
    verb-only; the model-facing read tool does not declare them."
+  ;; :file_path is a tolerated legacy spelling; the declared schema is :path.
   [{:keys [path file_path offset start limit end tail footer as]} _on-update signal _ctx]
   (let [raw-path (or path file_path)]
     (try

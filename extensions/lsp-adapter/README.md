@@ -36,7 +36,7 @@ A missing binary is reported once and remembered ("sticky broken") until
 ## The lsp tool
 
 ```
-lsp({operation: "definition", filePath: "src/x.clj", line: 42, character: 10})
+lsp({operation: "definition", path: "src/x.clj", line: 42, character: 10})
 ```
 
 Operations: `definition` `references` `hover` `documentSymbol`
@@ -59,8 +59,8 @@ unchanged) plus `lsp/definition`, `lsp/references`, `lsp/hover`,
 tool result map.
 
 ```clojure
-(lsp/definition {:filePath "src/x.clj" :line 42 :character 10})
-(:content (lsp/request {:operation "hover" :filePath "src/x.clj"
+(lsp/definition {:path "src/x.clj" :line 42 :character 10})
+(:content (lsp/request {:operation "hover" :path "src/x.clj"
                         :line 3 :character 1}))
 ```
 

@@ -333,7 +333,7 @@
     "target_edit" "apply_patch"})
 
 (def ^:private tool-summary-fields
-  {"read" "file_path" "edit" "file_path" "write" "file_path"
+  {"read" "path" "edit" "path" "write" "path"
    "glob" "pattern" "grep" "pattern"})
 
 (defn- tool-call-line

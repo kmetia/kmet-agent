@@ -34,7 +34,7 @@
 (deftest render-call
   (testing "a position operation shows the path and 1-based coordinates"
     (let [out (text (plain (render/render-lsp-call
-                            "lsp" {:operation "references" :filePath "/proj/src/core.clj"
+                            "lsp" {:operation "references" :path "/proj/src/core.clj"
                                    :line 235 :character 7}
                             t 120 {:cwd "/proj"})
                            120))]
@@ -60,7 +60,7 @@
 (deftest title-lsp
   (is (= "lsp definition /proj/src/core.clj:12:3"
          (render/title-lsp {:operation "definition"
-                            :filePath "/proj/src/core.clj" :line 12 :character 3})))
+                            :path "/proj/src/core.clj" :line 12 :character 3})))
   (is (= "lsp workspaceSymbol \"q\""
          (render/title-lsp {:operation "workspaceSymbol" :query "q"})))
   (testing "no operation means no title"
