@@ -49,6 +49,21 @@ Typical flow: `grep` finds candidates → `definition` jumps → `references`
 checks blast radius before an edit → after editing, `diagnostics` reports
 current errors.
 
+### Eval verbs
+
+The same operations are eval verbs: `lsp/request` (pass the tool args map
+unchanged) plus `lsp/definition`, `lsp/references`, `lsp/hover`,
+`lsp/document-symbol`, `lsp/workspace-symbol`, `lsp/implementation`,
+`lsp/prepare-call-hierarchy`, `lsp/incoming-calls`, `lsp/outgoing-calls` and
+`lsp/diagnostics`. Paths resolve against the eval cwd; each verb returns the
+tool result map.
+
+```clojure
+(lsp/definition {:filePath "src/x.clj" :line 42 :character 10})
+(:content (lsp/request {:operation "hover" :filePath "src/x.clj"
+                        :line 3 :character 1}))
+```
+
 ## Configuration — `.kmet/lsp.edn` (project-local, optional)
 
 Entries override same-id builtins or add custom servers. EDN only, used

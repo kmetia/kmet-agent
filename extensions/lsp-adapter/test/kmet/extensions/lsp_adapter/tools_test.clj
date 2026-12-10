@@ -2,7 +2,8 @@
   "The `lsp` tool's shaping and dispatch: the token-economical result
    summaries, the diagnostics report (push state only, no round-trip), and
    the usage errors a bad call earns. No server is spawned."
-  (:require [clojure.string :as str]
+  (:require [babashka.fs :as fs]
+            [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
             [kmet.extensions.lsp-adapter.lsp :as lsp]
             [kmet.extensions.lsp-adapter.runtime :as runtime]
@@ -222,6 +223,23 @@
                                                                    :filePath "/definitely/not/here.clj"
                                                                    :line 1 :character 1})))
                          "no such file")))))
+
+(deftest execute-resolves-filePath-against-cwd
+  (let [dir (tu/temp-dir! "cwd")
+        file (str (fs/path dir "sample.txt"))
+        st (tu/new-state {:servers {}})
+        seen (atom nil)]
+    (spit file "x")
+    (with-redefs [runtime/for-file
+                  (fn [_st path _f]
+                    (reset! seen path)
+                    {:results [] :errors []})]
+      (is (= {:content "(no results)"}
+             (tools/execute st nil
+                            {:operation "documentSymbol"
+                             :filePath "sample.txt"}
+                            dir)))
+      (is (= file @seen)))))
 
 (deftest execute-aliases-and-abort
   (let [st (tu/new-state {:servers {}})]

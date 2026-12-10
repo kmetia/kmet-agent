@@ -22,6 +22,23 @@ All five prefer structure over text: definitions are matched by parsed node
 shape per language rule set, and every call records its nearest enclosing
 definition, which is what makes caller/callee queries work.
 
+## Eval verbs
+
+All five tools are live eval verbs: `tree-sitter/list_symbols`,
+`tree-sitter/find_definition`, `tree-sitter/get_symbol_body`,
+`tree-sitter/find_callers` and `tree-sitter/find_callees`. Each takes the
+tool's args map (or no args), resolves relative `:path` and `:root` against
+the eval cwd (a missing `:root` defaults to it), and returns the tool result
+map (`:content`, `:details`, `:is-error`); read `:content`.
+
+Tree-sitter subprocesses do not poll the eval cancel signal, so a long
+parse is not aborted mid-call.
+
+```clojure
+(tree-sitter/list_symbols {:path "src/kmet/app/core.clj"})
+(tree-sitter/find_definition {:symbol "create-tool"})
+```
+
 ## Supported languages
 
 | Language | Extensions | Grammar source |

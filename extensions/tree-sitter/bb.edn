@@ -27,6 +27,7 @@
                               kmet.extensions.tree-sitter.grammars-test
                               kmet.extensions.tree-sitter.symbols-test
                               kmet.extensions.tree-sitter.tools-test
+                              kmet.extensions.tree-sitter.eval-source-test
                               kmet.extensions.tree-sitter.renderers-test
                               kmet.extensions.tree-sitter.validate-test
                               kmet.extensions.tree-sitter.dispatch-test

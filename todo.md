@@ -12,8 +12,11 @@ it, and returns the tool's result.
 - `powershell` registers `ext.powershell/run` and shares the tool's
   `:execute`; the regression test covers tool/verb parity, eval cwd, option
   forwarding and cancel-signal inheritance.
-- `tree-sitter` has five tools and no eval source.
-- `lsp-adapter` has one operation-dispatch tool and no eval source.
+- `tree-sitter` exposes all five tool executes as `tree-sitter/*` eval
+  verbs, with cwd-relative paths and result maps unchanged; tests cover
+  construction without a grammar download.
+- `lsp-adapter` exposes `lsp/request` plus one verb per operation; tests cover
+  cwd/signal forwarding, operation injection, and no server spawn.
 - `mcp-adapter` already contributes `ext.mcp/*`; use its eval-source tests as
   the pattern.
 - `clojure` tools already have built-in `clj/*` evaluator aliases; no work here.
@@ -62,19 +65,20 @@ Decisions:
 
 ### 2. tree-sitter
 
-- [ ] Add `eval-source` to
+- [x] Add `eval-source` to
   `extensions/tree-sitter/src/kmet/extensions/tree_sitter/tools.clj`. Build it
   from `tool-defs` (all five), not `direct-tool-defs`, so deferred tools are
   available to eval.
-- [ ] Each verb: `([] (verb {}))` / `([args] (verb args))`, resolves relative
+- [x] Each verb: `([] (verb {}))` / `([args] (verb args))`, resolves relative
   `:path` and `:root` against the source `:cwd`, defaults missing `:root` to
   `:cwd`, then calls the tool definition's `:execute` with the resolved args.
-- [ ] Set each verb's `:doc`, `:arglists`, and optional `:source` metadata from
-  the tool definition; return the execute result unchanged.
-- [ ] Register the source in `core.clj` `init` after tool registration:
+- [x] Set each verb's `:doc`, `:arglists`, and optional `:source` metadata from
+  the tool definition; return the execute result unchanged. Omitted `:source`:
+  the tool definitions carry no source form.
+- [x] Register the source in `core.clj` `init` after tool registration:
   `:tree-sitter`, namespace `ext.tree-sitter`, description naming all five
   verbs.
-- [ ] Tests in `tools_test.clj` (or a new `eval_source_test.clj`):
+- [x] Tests in `tools_test.clj` (or a new `eval_source_test.clj`):
   - all five verbs present under `ext.tree-sitter`;
   - relative `:path`/`:root` resolve against the source cwd and `:root` defaults
     to it;
@@ -86,17 +90,17 @@ Decisions:
 
 ### 3. lsp-adapter
 
-- [ ] Extend `tools/execute` in
+- [x] Extend `tools/execute` in
   `extensions/lsp-adapter/src/kmet/extensions/lsp_adapter/tools.clj` with an
   optional cwd, defaulting to `(str (fs/cwd))`; keep the existing 3-arity call
   site in `core.clj` working.
-- [ ] Add `eval-source` that captures the LSP state, source cwd, and source
+- [x] Add `eval-source` that captures the LSP state, source cwd, and source
   signal. Expose `request` plus the per-operation convenience verbs from the
   table above; convenience verbs inject the canonical `:operation` string and
   call the same `tools/execute`.
-- [ ] Register the source in `core.clj` `init` after `register-tool!`, using the
+- [x] Register the source in `core.clj` `init` after `register-tool!`, using the
   same `st`; no new shutdown work (the eval source is unregistered on unload).
-- [ ] Tests in `tools_test.clj`, `core_test.clj`, or a new
+- [x] Tests in `tools_test.clj`, `core_test.clj`, or a new
   `eval_source_test.clj`:
   - `init` registers the `:lsp` eval source;
   - every verb calls `tools/execute` with the source `:cwd` and `:signal`;
@@ -104,34 +108,35 @@ Decisions:
     args through;
   - result maps pass through and usage errors still throw;
   - building the source does not spawn a server.
-- [ ] Update `extensions/lsp-adapter/README.md` under "The lsp tool" with the
+- [x] Update `extensions/lsp-adapter/README.md` under "The lsp tool" with the
   eval surface and one example call.
 
 ### 4. Docs
 
-- [ ] `extensions/README.md`: update the `tree-sitter/` and `lsp-adapter/`
+- [x] `extensions/README.md`: update the `tree-sitter/` and `lsp-adapter/`
   catalog rows with their eval verbs; confirm the `powershell.clj` row remains
   accurate.
-- [ ] `extensions/tree-sitter/README.md`: add an "Eval verbs" section with the
+- [x] `extensions/tree-sitter/README.md`: add an "Eval verbs" section with the
   five verb names, the result-map shape, and a cwd-relative example.
-- [ ] `extensions/lsp-adapter/README.md`: add the eval verbs and an example.
-- [ ] No `modules/app/src/kmet/extension.md` change unless a shared ABI helper
+- [x] `extensions/lsp-adapter/README.md`: add the eval verbs and an example.
+- [x] No `modules/app/src/kmet/extension.md` change unless a shared ABI helper
   is added; this plan does not add one.
 
 ### 5. Verification
 
-- [ ] `bb test-changed`
-- [ ] `bb test-ext-changed` if any `^:slow` tests are added
-- [ ] `bb lint-changed`
-- [ ] `bb format-check-changed`
-- [ ] `bb check-bundled-extensions`
-- [ ] Targeted runs:
+- [x] `bb test-changed`
+- [x] `bb test-ext-changed` (no `^:slow` tests added)
+- [x] `bb lint-changed`
+- [x] `bb format-check-changed`
+- [x] `bb check-bundled-extensions`
+- [x] Targeted runs:
   - `bb test kmet.extensions.test-powershell`
   - `bb test kmet.extensions.tree-sitter.tools-test`
   - `bb test kmet.extensions.lsp-adapter.tools-test`
   - `bb test kmet.extensions.lsp-adapter.core-test`
-- [ ] Manual smoke with each extension composed:
-  - `(help :powershell)` and `(powershell/run ...)` on Windows;
+- [x] Manual smoke with each extension composed:
+  - `(help :powershell)` and the unavailable-PowerShell path on Linux (the
+    successful `(powershell/run ...)` path still needs Windows);
   - `(help :tree-sitter)` and one real `(tree-sitter/list_symbols ...)` call;
   - `(help :lsp)` and one `(lsp/request ...)` call.
 

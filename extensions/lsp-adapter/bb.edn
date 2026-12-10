@@ -19,6 +19,7 @@
  {test {:doc "Run lsp-adapter tests (args: test namespace names; defaults to the offline set; add the e2e suite to spawn the fake server)"
         :task (let [nss (or (some->> *command-line-args* (map symbol))
                             '[kmet.extensions.lsp-adapter.core-test
+                              kmet.extensions.lsp-adapter.eval-source-test
                               kmet.extensions.lsp-adapter.detect-test
                               kmet.extensions.lsp-adapter.lsp-test
                               kmet.extensions.lsp-adapter.panel-test

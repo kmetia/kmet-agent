@@ -440,17 +440,20 @@
 (defn execute
   "Tool executor. SIGNAL is the run's abort atom — polled before starting,
    so ESC skips the round-trip entirely (in-flight waits stay bounded by
-   request timeouts). Returns {:content string :details map} — CONTENT is
-   the shaped multi-server text, DETAILS the structured sections the TUI
-   renderer consumes (absent on usage/abort paths)."
-  [st signal args]
-  (let [request (read-request signal args)]
-    (if (= ::aborted request)
-      {:content "(aborted)"}
-      (let [{:keys [spec args]} request
-            cwd (str (fs/cwd))
-            path (resolve-path cwd (:filePath args))]
-        (check-shape request)
-        (if (:diagnostics spec)
-          (diagnostics-result st path cwd)
-          (run-op st request path cwd))))))
+   request timeouts). CWD resolves :filePath and rides in the result details
+   for the renderer; it defaults to the process cwd. Returns
+   {:content string :details map} —
+   CONTENT is the shaped multi-server text, DETAILS the structured sections
+   the TUI renderer consumes (absent on usage/abort paths)."
+  ([st signal args] (execute st signal args nil))
+  ([st signal args cwd]
+   (let [request (read-request signal args)]
+     (if (= ::aborted request)
+       {:content "(aborted)"}
+       (let [{:keys [spec args]} request
+             cwd (str (or cwd (fs/cwd)))
+             path (resolve-path cwd (:filePath args))]
+         (check-shape request)
+         (if (:diagnostics spec)
+           (diagnostics-result st path cwd)
+           (run-op st request path cwd)))))))

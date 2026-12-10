@@ -8,6 +8,7 @@
   (:require [babashka.fs :as fs]
             [clojure.string :as str]
             [kmet.extensions.lsp-adapter.detect :as detect]
+            [kmet.extensions.lsp-adapter.eval-source :as eval-source]
             [kmet.extensions.lsp-adapter.panel :as panel]
             [kmet.extensions.lsp-adapter.render :as render]
             [kmet.extensions.lsp-adapter.runtime :as runtime]
@@ -252,6 +253,10 @@ errors.")
     ;; runtime can't call the entry, so it invokes this injected hook
     (runtime/set-on-change! st #(update-status! st))
     (register-tool! st)
+    (ext/register-eval-source! api :lsp
+                               (fn [{:keys [cwd signal]}]
+                                 (eval-source/source st cwd signal))
+                               {:description eval-source/source-description})
     (ext/register-command! api
                            {:name "lsp"
                             :description

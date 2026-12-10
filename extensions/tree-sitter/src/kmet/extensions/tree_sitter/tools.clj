@@ -339,3 +339,55 @@
   "The tool maps the extension contributes as one `:deferred` tool source."
   []
   (filterv #(not (contains? direct-tool-names (:name %))) (tool-defs)))
+
+(def source-description
+  "Tree-sitter navigation: list_symbols, find_definition, get_symbol_body,
+   find_callers, find_callees. Paths and roots resolve against the eval cwd;
+   every verb returns the tool result map.")
+
+(defn- resolve-cwd-path
+  "PATH resolved against CWD when it is relative; absolute and non-string
+   values pass through."
+  [cwd path]
+  (if (and (string? path)
+           (not (str/blank? path))
+           (not (fs/absolute? path)))
+    (str (fs/path cwd path))
+    path))
+
+(defn- resolve-args
+  "TOOL args with :path and :root resolved against CWD; a missing, blank
+   or non-string root defaults to CWD."
+  [cwd args]
+  (let [args (or args {})
+        root (if (and (string? (:root args))
+                      (not (str/blank? (:root args))))
+               (:root args)
+               (str cwd))]
+    (cond-> (assoc args :root (resolve-cwd-path cwd root))
+      (contains? args :path) (update :path #(resolve-cwd-path cwd %)))))
+
+(defn- eval-verb
+  "The eval verb for TOOL: resolve eval CWD into the args, then call the
+   tool's execute unchanged."
+  [cwd tool]
+  (let [execute (:execute tool)]
+    (with-meta
+      (fn
+        ([] (execute (resolve-args cwd {})))
+        ([args] (execute (resolve-args cwd args))))
+      {:doc (:description tool)
+       :arglists '([] [args])})))
+
+(defn eval-source
+  "The eval source for CWD: all five tool executes as
+   `tree-sitter/<name>` verbs. Construction only builds closures; no
+   binary or grammar provisioning happens until a verb runs."
+  [{:keys [cwd]}]
+  (let [cwd (str cwd)]
+    {:doc source-description
+     :ns {'ext.tree-sitter
+          (into {}
+                (map (fn [tool]
+                       [(symbol (:name tool)) (eval-verb cwd tool)]))
+                (tool-defs))}}))

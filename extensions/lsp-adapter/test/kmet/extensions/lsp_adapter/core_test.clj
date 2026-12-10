@@ -49,6 +49,22 @@
           (is (string? (:prompt-snippet tool)))
           (is (not (str/includes? (:prompt-snippet tool) "\n"))))))))
 
+(deftest init-registers-the-eval-source
+  (with-extension
+    (fn [_api state _st]
+      (let [source-fn (get-in @state [:eval-sources :lsp])
+            source (source-fn {:cwd "/project"
+                               :signal (atom false)})]
+        (testing "the :lsp source is registered"
+          (is (fn? source-fn))
+          (is (string? (:doc source))))
+        (testing "request and every operation verb are exposed"
+          (is (= #{"request" "definition" "references" "hover"
+                   "document-symbol" "workspace-symbol" "implementation"
+                   "prepare-call-hierarchy" "incoming-calls"
+                   "outgoing-calls" "diagnostics"}
+                 (set (map name (keys (get-in source [:ns 'ext.lsp])))))))))))
+
 (deftest init-registers-the-command-and-shutdown-handler
   (with-extension
     (fn [_api state _st]

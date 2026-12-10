@@ -22,7 +22,8 @@
    `:deferred` source: `list_symbols`/`find_definition` are how symbol work
    starts, the other three refine one of them, so their schemas stay out of
    the declared set until `tool_search` loads them (docs/architecture.md
-   § Tools and the script sandbox)."
+   § Tools and the script sandbox). The same five executes back the
+   `:tree-sitter` eval source."
   [api]
   ;; the host agent dir (KMET_CODING_AGENT_DIR-aware) holds the CLI, grammar
   ;; and config caches
@@ -41,6 +42,8 @@
     :description
     (str "Symbol graph refinements — get_symbol_body (one definition's source), "
          "find_callers (who calls it), find_callees (what it calls)")})
+  (ext/register-eval-source! api :tree-sitter tools/eval-source
+                             {:description tools/source-description})
   (ext/on-tool api hooks/on-tool))
 
 ;; unload unregisters everything this extension added (tools + hooks)
