@@ -1135,6 +1135,19 @@
       {:rel rel :display (str f) :source (slurp (str f))})
     (jar-source-entries root "" own-source-extensions (str root "!/"))))
 
+(defn- jar-url-file
+  "The archive file a jar: URL points into, or nil. Parse the URL spelling
+   instead of calling JarURLConnection.getJarFileURL: babashka's native image
+   does not allow that reflection call, which left a packaged resource-dir
+   scan empty and its host requires un-preloaded."
+  [url]
+  (let [s (str url)
+        sep (str/index-of s "!/")]
+    (when (and (str/starts-with? s "jar:") sep)
+      (try
+        (io/file (java.net.URI. (subs s 4 sep)))
+        (catch Exception _ nil)))))
+
 (defn- resource-dir-entries
   "Own source entries for a resource-dir artifact PREFIX, from a classpath
    directory or jar entry. Returns {:rel :display :source} maps, or nil when
@@ -1150,8 +1163,7 @@
               root (if (fs/directory? f) f (fs/parent f))]
           (own-source-entries root))
         "jar"
-        (let [conn (.openConnection url)
-              jar (io/file (.toURI (.getJarFileURL conn)))]
+        (when-let [jar (jar-url-file url)]
           (jar-source-entries jar (str prefix "/")
                               own-source-extensions (str url "!/")))
         nil))

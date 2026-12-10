@@ -759,6 +759,34 @@
         (t/is (every? #(str/starts-with? (:display %) (str jar "!/")) entries)))
       (finally (fs/delete-tree dir)))))
 
+(t/deftest test-resource-dir-entries-from-jar-url
+  ;; A bundled resource dir in a packaged artifact is reached through a jar:
+  ;; URL. Babashka forbids JarURLConnection.getJarFileURL, so the scan parses
+  ;; the archive path from the URL instead of silently finding no sources
+  ;; (which left the extension's host requires un-preloaded).
+  (let [dir (test-tmp/temp-dir! "test-ext-resource-jar-")
+        jar (str (fs/path dir "bundle.jar"))]
+    (try
+      (with-open [zos (java.util.zip.ZipOutputStream. (io/output-stream jar))]
+        (doseq [[name content] [["extensions/ext-dir/extension.edn"
+                                 "{:name \"ext-dir\" :plugin multi-ext.main/plugin}"]
+                                ["extensions/ext-dir/multi_ext/main.clj"
+                                 "(ns multi-ext.main)"]]]
+          (.putNextEntry zos (java.util.zip.ZipEntry. name))
+          (.write zos (.getBytes ^String content "UTF-8"))
+          (.closeEntry zos)))
+      (let [url (java.net.URL.
+                 (str "jar:" (.toURL (.toURI (io/file jar)))
+                      "!/extensions/ext-dir/extension.edn"))]
+        (with-redefs [io/resource (fn [key]
+                                    (when (= "extensions/ext-dir/extension.edn"
+                                             (str key))
+                                      url))]
+          (let [entries (#'ext-context/resource-dir-entries "extensions/ext-dir")]
+            (t/is (= ["multi_ext/main.clj"] (mapv :rel entries)))
+            (t/is (= "(ns multi-ext.main)" (:source (first entries)))))))
+      (finally (fs/delete-tree dir)))))
+
 (t/deftest ^:slow test-extension-bad-deps-fails-load
   (extensions/clear-extensions!)
   (let [dir (test-tmp/temp-dir! "test-ext-bad-deps-")]
