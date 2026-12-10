@@ -247,6 +247,12 @@
    (keyword-handler #(runtime/set-compactor! engine %)
                     #(cfg/save-setting! [:compactor] %))
 
+   :eval-only
+   (bool-handler (fn [enabled?]
+                   (runtime/set-run-options! engine {:eval-only enabled?})
+                   (runtime/set-active-tools! engine nil))
+                 #(cfg/save-setting! [:eval-only] %))
+
    :steering-mode
    (keyword-handler #(runtime/set-steering-mode! engine %)
                     #(cfg/save-setting! [:steering-mode] %))
@@ -371,6 +377,9 @@
                                  img-rows
                                  [(bool-row :block-images "Block images" (:block-images (runtime/run-options engine))
                                             "Prevent images from being sent to LLM providers")
+                                  (bool-row :eval-only "Eval-only mode"
+                                            (:eval-only (runtime/run-options engine))
+                                            "Enable only the eval tool; tool rows and extension tools stay off, eval verbs are unaffected")
                                   (bool-row :skill-commands "Skill commands"
                                             (cfg/get-enable-skill-commands config)
                                             "Register skills as /skill:name commands")

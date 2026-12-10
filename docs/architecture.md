@@ -476,7 +476,9 @@ and never declared. `kmet.app.loop.state/declared-tools-for` builds the live
 candidate set from the resources selection (`kmet.app.resources/enabled-names
 :tool`, read live) and the loaded set; the selection is re-resolved on each read,
 so a tool that mounts later defaults on under a modifier-only list, while a
-plain list is absolute. `sync-tool-declarations!` records an explicit selection change and
+plain list is absolute. Eval-only mode (`:eval-only`) wins over both the
+persisted selection and the session override and leaves only `eval` enabled;
+verbs are outside the tool layer and keep their own selection. `sync-tool-declarations!` records an explicit selection change and
 `sync-resumed-declarations!` reconciles the recorded loadout before each
 request; both append a `:tool-change` entry and its wire marker to the live
 context. The request-time reconcile folds the context's markers, not the whole

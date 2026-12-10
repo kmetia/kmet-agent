@@ -66,6 +66,7 @@
    :tools (loop-state/declared-tools-for-session
            ctx session
            {:enabled-tool-names enabled-tool-names
+            :eval-only? (cfg/get-eval-only config)
             ;; a resumed session keeps the tools it was sent
             :loaded (when session
                       (loop-state/session-loaded-tools session))})})
@@ -128,6 +129,7 @@
                                :system-prompt-fn system-prompt-fn
                                :session session
                                :enabled-tool-names enabled-tool-names
+                               :eval-only (cfg/get-eval-only config)
                                :context-window (or (:context-window model-rec)
                                                    (:context-window config))
                                :compact-reserve-tokens (or (:compact-reserve-tokens config)

@@ -24,6 +24,7 @@
     [:map {:closed false}
      [:block-images {:optional true} :boolean]]]
    [:compactor {:optional true} [:enum :llm :vcc]]
+   [:eval-only {:optional true} :boolean]
    [:vcc-smart-keep-tail {:optional true} :boolean]
    [:vcc-continue-after-threshold-compact {:optional true} :boolean]
    [:vcc-debug {:optional true} :boolean]

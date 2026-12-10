@@ -18,6 +18,15 @@
             [kmet.app.loop.test-support :as support]
             [kmet.test-tmp :as test-tmp]))
 
+(defn- set-eval-only!
+  "Apply eval-only mode to AGENT the way the run state owns it: set the run
+   option, then reconcile declarations and the system prompt."
+  [agent enabled?]
+  (swap! (:cfg agent) assoc :eval-only (boolean enabled?))
+  (state/sync-tool-declarations! agent)
+  (state/refresh-system-prompt! agent)
+  nil)
+
 (t/use-fixtures
   :each
   ;; The app root is not this namespace's subject: `test-support/with-registry`
@@ -81,6 +90,88 @@
   (let [agent (support/make-agent-state)]
     (t/is (contains? (state/enabled-tool-names agent) "read")
           "no setting enables the live surface")))
+
+(t/deftest test-loop-eval-only-enables-only-eval
+  (support/with-registry
+    (fn []
+      (let [h (support/tool-table)
+            agent (support/make-agent-state
+                   :enabled-tool-names
+                   (support/tool-names ["read" "bash" "eval" "extension_tool"]))
+            extension-tool {:name "extension_tool"
+                            :description "extension"
+                            :parameters {:type "object" :properties {}}
+                            :execute (fn [_] {:content "ok"})}]
+        (try
+          (tools-registry/register-tool! h extension-tool)
+          (tools-registry/register-tool-source!
+           h ::sandbox
+           (fn [] {"sandbox_tool" {:description "sandbox"
+                                   :execute (fn [_] {:content "ok"})}})
+           {})
+          (t/is (contains? (state/enabled-tool-names agent) "extension_tool")
+                "without the mode, the selection names the extension tool")
+          (t/is (contains?
+                 (state/declared-tools-for
+                  (tools-registry/get-all-tools h)
+                  (tools-registry/get-contributed-tools h)
+                  {:selection (state/tool-selection agent)
+                   :loaded ["sandbox_tool"]})
+                 "sandbox_tool")
+                "without the mode, a loaded sandbox tool is declarable")
+          (set-eval-only! agent true)
+          (t/is (= #{"eval"} (state/enabled-tool-names agent))
+                "the mode leaves only eval enabled")
+          (t/is (= #{"eval"} (state/callable-tool-names agent)))
+          (t/is (= ["eval"] (mapv :name (state/active-tools agent))))
+          (t/is (not (contains?
+                      (state/declared-tools-for
+                       (tools-registry/get-all-tools h)
+                       (tools-registry/get-contributed-tools h)
+                       {:selection (state/tool-selection agent)
+                        :loaded ["sandbox_tool"]})
+                      "sandbox_tool"))
+                "a loaded sandbox tool is not declared under eval-only")
+          (t/testing "the session override cannot re-enable another tool"
+            (state/set-active-tools! agent ["bash"])
+            (t/is (= #{"eval"} (state/enabled-tool-names agent)))
+            (t/is (= ["eval"] (mapv :name (state/active-tools agent)))))
+          (t/testing "turning the mode off restores the override"
+            (set-eval-only! agent false)
+            (t/is (= #{"bash"} (state/enabled-tool-names agent))))
+          (finally
+            (tools-registry/unregister-tool-source! h ::sandbox)
+            (tools-registry/unregister-tool! h "extension_tool")))))))
+
+(t/deftest test-loop-eval-only-hides-a-recorded-sandbox-load
+  (support/with-registry
+    (fn []
+      (let [dir (test-tmp/temp-dir! "eval-only-recorded-")
+            sess (session/create-session dir)
+            h (support/tool-table)
+            agent (support/make-agent-state :session sess)
+            sandbox-tool {:name "sandbox_tool"
+                          :description "sandbox"
+                          :parameters {:type "object" :properties {}}
+                          :execute (fn [_] {:content "ok"})}]
+        (try
+          (tools-registry/register-tool-source!
+           h ::sandbox (fn [] {"sandbox_tool" sandbox-tool}) {})
+          (state/sync-tool-declarations! agent)
+          (state/promote-tools! agent ["sandbox_tool"])
+          (t/is (some #(= "sandbox_tool" (:name %))
+                      (state/active-tools agent))
+                "the session loaded the sandbox tool")
+          (set-eval-only! agent true)
+          (t/is (= #{"eval"} (set (map :name (state/active-tools agent))))
+                "the recorded load is hidden while the mode is on")
+          (set-eval-only! agent false)
+          (t/is (some #(= "sandbox_tool" (:name %))
+                      (state/active-tools agent))
+                "turning the mode off restores the recorded load")
+          (finally
+            (tools-registry/unregister-tool-source! h ::sandbox)
+            (fs/delete-tree dir)))))))
 
 (t/deftest test-loop-make-agent-state-with-opts
   (let [session {:dummy :session}

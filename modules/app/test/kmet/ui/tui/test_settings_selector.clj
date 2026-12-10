@@ -84,6 +84,7 @@
                          :thinking :off
                          :cfg {:auto-compact true
                                :block-images false
+                               :eval-only false
                                :steering-mode :one-at-a-time
                                :follow-up-mode :one-at-a-time
                                :loop-guard-enabled false
@@ -214,6 +215,24 @@
         (is (= 0 (:http-total-timeout-ms @(:cfg (runtime/agent-state (:engine cs))))))
         (is (= [[:http-total-timeout-ms] 0] (last @saved))
             "the disabled choice persists as zero")))))
+
+(deftest settings-panel-eval-only-applies-live-and-persists
+  (let [cs (settings-cs)
+        focused (atom nil)
+        saved (atom [])]
+    (with-redefs [core/tui-set-focus (fn [_ c] (reset! focused c))
+                  core/tui-request-render (fn [_] nil)
+                  cfg/save-setting! (fn [path value] (swap! saved conj [path value]))]
+      (ss/show-settings cs)
+      (let [sl @focused
+            row (settings-list/settings-list-get-item sl :eval-only)]
+        (is (= "false" (:value row)) "the default is off")
+        (settings-list/settings-list-select-item! sl :eval-only)
+        (core/handle-input sl "\r")
+        (is (true? (:eval-only (runtime/run-options (:engine cs))))
+            "the live run selects only eval")
+        (is (= [[:eval-only] true] (last @saved))
+            "and the setting persists")))))
 
 (deftest settings-panel-theme-row-opens-a-submenu
   (let [cs (assoc (settings-cs)

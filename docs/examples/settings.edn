@@ -19,6 +19,9 @@
          :base-delay-ms 2000}
  :loop-guard {:enabled false
               :threshold 3}
+ ;; only the eval tool is enabled; tool rows and extension tools stay off,
+ ;; while eval verbs keep their own :resources selection
+ :eval-only false
  :thinking-loop-guard-enabled false
  :steering-mode :all
  :follow-up-mode :one-at-a-time
