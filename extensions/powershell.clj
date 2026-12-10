@@ -108,8 +108,7 @@
                              :command-prefix utf8-output-prefix
                              :temp-file-prefix temp-file-prefix)))
         execute (if shell
-                  (fn [args & [on-update]]
-                    ((:execute tool) args on-update))
+                  (:execute tool)
                   (fn [_args & _]
                     {:content (unavailable-message) :is-error true}))]
     (assoc tool
@@ -129,7 +128,7 @@
    :ns {'ext.powershell
         {'run (with-meta
                 (fn [command & [opts]]
-                  (let [result (execute (merge opts {:command (str command)}) nil)]
+                  (let [result (execute (assoc opts :command (str command)) nil)]
                     (if (:is-error result)
                       (throw (ex-info (str (:content result))
                                       {:type :powershell/command-failed

@@ -9,8 +9,9 @@ it, and returns the tool's result.
 
 ## Current state
 
-- `powershell` already registers `ext.powershell/run` and shares the tool's
-  `:execute`; use it as the reference and keep it covered by a regression test.
+- `powershell` registers `ext.powershell/run` and shares the tool's
+  `:execute`; the regression test covers tool/verb parity, eval cwd, option
+  forwarding and cancel-signal inheritance.
 - `tree-sitter` has five tools and no eval source.
 - `lsp-adapter` has one operation-dispatch tool and no eval source.
 - `mcp-adapter` already contributes `ext.mcp/*`; use its eval-source tests as
@@ -49,14 +50,15 @@ Decisions:
 
 ### 1. powershell
 
-- [ ] Confirm `ext.powershell/run` still calls the tool's `:execute`; keep the
+- [x] Confirm `ext.powershell/run` still calls the tool's `:execute`; keep the
   existing content-or-throw contract.
-- [ ] Add or extend the regression test in
+- [x] Add or extend the regression test in
   `test/kmet/extensions/test_powershell.clj` for tool/verb parity and, if the
   harness makes it practical, cwd and cancel-signal inheritance.
-- [ ] Add `:source` metadata to `run` only if it stays accurate; no surface
-  rename or return-shape change.
-- [ ] Keep the `extensions/README.md` powershell line in sync.
+- [x] Add `:source` metadata to `run` only if it stays accurate; no surface
+  rename or return-shape change. Omitted: the verb is a closure over the tool's
+  `:execute`, so it has no standalone source form to keep accurate.
+- [x] Keep the `extensions/README.md` powershell line in sync.
 
 ### 2. tree-sitter
 

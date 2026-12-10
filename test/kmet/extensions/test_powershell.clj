@@ -7,6 +7,7 @@
             [kmet.app.test-eval-support :as support]
             [kmet.app.tools.bash :as bash-tool]
             [kmet.app.tools.registry :as tools]
+            [kmet.app.tools.util :as tool-util]
             [kmet.extension :as ext]))
 
 (defn- with-extension
@@ -99,10 +100,11 @@
         (t/is (= "boom" (ex-message thrown)))
         (t/is (= :powershell/command-failed (:type (ex-data thrown))))))))
 
-(t/deftest test-the-eval-verb-runs-and-observes-the-cancel-signal
+(t/deftest test-the-eval-verb-inherits-the-eval-context
   (with-shell "/fake/pwsh.exe"
     (fn []
       (let [mode (atom :ok)
+            seen (atom nil)
             started (promise)
             release (promise)
             signal (atom false)
@@ -110,14 +112,18 @@
             (init! (fake-tool
                     (fn [args & _]
                       (if (= :ok @mode)
-                        {:content (:command args) :is-error false}
+                        (do (reset! seen {:cwd (tool-util/cwd) :args args})
+                            {:content (:command args) :is-error false})
                         (do (deliver started bash-tool/*cancel-signal*)
                             @release
                             {:content "cancelled" :is-error true})))))
             env (sandbox-env source-fn)]
         (t/is (= "Get-ChildItem"
                  (:content (support/eval! env
-                                          "(ext.powershell/run \"Get-ChildItem\")"))))
+                                          "(ext.powershell/run \"Get-ChildItem\" {:timeout 5})"))))
+        (t/is (= {:cwd (:cwd env)
+                  :args {:command "Get-ChildItem" :timeout 5}}
+                 @seen))
         (let [source (first (filter #(= :powershell (:id %))
                                     ((:sources (:service env)))))]
           (t/is (= "PowerShell execution (Windows)." (:doc source)))
