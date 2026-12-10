@@ -71,9 +71,9 @@ pinned commits in `deps.edn` (tk in the `:jvm` alias).
 
 ### Tool scripts
 
-Begin every `bash`, `codemode` and `eval` execution script with a one-line
-comment stating what it does, using the script language's comment syntax. Keep
-it short and current.
+Begin every `eval`, `codemode`, `bash`, `powershell` and `nREPL` tool
+execution with a short comment on its first line stating what it does, using
+the script language's comment syntax. Keep it short and current.
 
 ### Portable Clojure
 
