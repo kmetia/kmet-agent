@@ -810,8 +810,11 @@ them. The alias prelude refers the core verbs unqualified, so `(read ...)` and
 `{:path :start :end :total-lines :lines [{:n :text}] :truncated?}`; a bounded
 read omits the continuation footer by default and `:as :lines` pages at 400.
 The options are verb-only — the `read` tool keeps pi's raw-text contract.
-`glob` and `grep` are the file-search verbs. `glob` lists paths matching a
-glob pattern; `grep` searches file contents and returns
+`glob` and `grep` are the file-search verbs. `glob` lists files and
+directories matching a glob pattern; directory paths end with `/`, and a
+directory is listed when it contains a visible file at any depth (empty or
+ignored-only directories are omitted). `grep` searches file contents and
+returns
 `{:matches [{:path :line :text}] :skipped :skipped-count :truncated? :files}`.
 Inside a git work tree both use git's file list, so `.gitignore` is
 honored (an explicitly named ignored directory is still searched); outside

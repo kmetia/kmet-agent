@@ -168,6 +168,15 @@
       (t/is (str/includes? grepped "src/a.clj"))
       (t/is (not (str/includes? grepped "src/b.txt"))))))
 
+(t/deftest test-core-glob-lists-directories
+  (let [s (kept-context)
+        dir (str (fs/absolutize (test-tmp/temp-dir! "test-core-glob-dirs-")))]
+    (fs/create-dirs (fs/path dir "data"))
+    (spit (str (fs/path dir "data/access.log")) "x\n")
+    (let [listed (:content (run-in s {} (str "(core/emit (core/glob \"*\" {:path "
+                                             (pr-str dir) "}))")))]
+      (t/is (str/includes? listed "data/")))))
+
 (defn- write-cancel-fixture!
   "Write a parent/child fixture in DIR whose child writes MARKER after a few
    seconds while the parent blocks; the parent writes STARTED once the child

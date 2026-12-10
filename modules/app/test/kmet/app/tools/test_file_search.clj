@@ -50,13 +50,42 @@
              (:paths (search/glob dir (str (fs/path dir "src" "*.clj")) nil))))
     (t/is (= ["root.clj"]
              (:paths (search/glob dir (str (fs/path dir "root.clj")) nil))))
-    (t/is (= #{"root.clj" "src/a.clj" "src/b.edn"}
+    (t/is (= #{"root.clj" "src/" "src/a.clj" "src/b.edn"}
              (set (:paths (search/glob dir (str dir "/") nil))))
-          "a trailing separator lists the directory's files")
+          "a trailing separator lists the directory's files and directories")
     (t/is (= ["src/a.clj"]
              (:paths (search/glob dir (str (fs/path dir "src" "*.clj"))
                                   {:path (str (fs/path dir "missing"))})))
           ":path is ignored for an absolute PATTERN")))
+
+(t/deftest test-glob-lists-files-and-directories
+  (let [dir (fixture {"README.md" "hi\n"
+                      "data/access.log" "x\n"
+                      "src/kmet/a.clj" "x\n"})]
+    (fs/create-dirs (fs/path dir "empty"))
+    (let [r (search/glob dir "*" {:path dir})]
+      (t/is (= ["README.md" "data/" "src/"] (:paths r)))
+      (t/is (= 3 (:total r)))
+      (t/is (not (:truncated? r))))
+    (t/is (= ["data/access.log"]
+             (:paths (search/glob dir "data/*" {:path dir}))))
+    (t/is (= ["src/kmet/a.clj"]
+             (:paths (search/glob dir "src/kmet/*" {:path dir}))))
+    (t/is (not (some #{"empty/"} (:paths (search/glob dir "*" {:path dir}))))
+          "a directory with no visible file is omitted")
+    (let [r (search/glob dir "**" {:path dir})]
+      (t/is (= #{"README.md" "data/" "data/access.log" "src/" "src/kmet/"
+                 "src/kmet/a.clj"}
+               (set (:paths r))))
+      (t/is (not (some #{"empty/"} (:paths r)))))
+    (let [r (search/glob dir "*" {:path dir :max 2})]
+      (t/is (= 2 (count (:paths r))))
+      (t/is (= 3 (:total r)))
+      (t/is (:truncated? r)))
+    (t/is (= ["README.md"]
+             (:paths (search/glob dir "*" {:path dir :exclude ["data" "src"]}))))
+    (t/is (= ["data/"]
+             (:paths (search/glob dir "*" {:path dir :exclude ["src" "README.md"]}))))))
 
 (t/deftest test-grep-matches-options-and-path-display
   (let [dir (fixture {"src/a.clj" "(def needle 1)\n(needle)\n"
@@ -178,7 +207,16 @@
         (t/is (= #{"target/x.clj"} (set (map :path (:matches r))))))
       (let [r (search/grep dir "needle" {:path dir :gitignore? false})]
         (t/is (some #(= "ignored.txt" (:path %)) (:matches r)))
-        (t/is (some #(= "target/x.clj" (:path %)) (:matches r)))))))
+        (t/is (some #(= "target/x.clj" (:path %)) (:matches r))))
+      (let [r (search/glob dir "*" {:path dir})]
+        (t/is (some #{"src/"} (:paths r)))
+        (t/is (some #{"build/"} (:paths r)))
+        (t/is (not (some #{"target/"} (:paths r)))
+              "an ignored-only directory has no visible file")
+        (t/is (not (some #{"ignored.txt"} (:paths r)))))
+      (let [r (search/glob dir "*" {:path dir :gitignore? false})]
+        (t/is (some #{"target/"} (:paths r)))
+        (t/is (some #{"ignored.txt"} (:paths r)))))))
 
 (t/deftest test-grep-context-lines
   (let [dir (fixture {"src/a.clj" "one\nneedle two\nthree\nneedle four\nfive\n"

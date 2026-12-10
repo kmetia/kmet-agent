@@ -398,6 +398,7 @@
     (t/is (str/includes? text "(bash \"cmd\" {:timeout N})"))
     (t/is (str/includes? text "(bash \"cmd\" {:timeout N})"))
     (t/is (str/includes? text "(glob \"p\")"))
+    (t/is (str/includes? text "lists files and dirs (dirs end with /)"))
     (t/is (str/includes? text "(grep \"p\")"))
     (t/is (str/includes? text "(fetch \"url\" {:as :json})"))
     (t/is (str/includes? text "(emit v)"))

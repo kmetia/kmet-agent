@@ -1,13 +1,15 @@
 (ns kmet.app.tools.file-search
-  "Ignore-aware file discovery and content search behind the eval sandbox's
+  "Ignore-aware path discovery and content search behind the eval sandbox's
    `glob` and `grep` verbs.
 
    A search inside a git work tree uses `git ls-files` for its candidate set,
    so tracked files and untracked files that git does not ignore are searched
    and `target/`, `.git/` and other ignored paths are skipped. An explicitly
    named ignored directory is still searched (the caller asked for it), and a
-   directory outside git falls back to the shared safe traversal. `grep` skips
-   binary and oversized files rather than trying to decode them."
+   directory outside git falls back to the shared safe traversal. `glob` lists
+   the visible files plus their ancestor directories (directories end with `/`);
+   a directory with no visible file is omitted. `grep` skips binary and
+   oversized files rather than trying to decode them."
   (:require [babashka.fs :as fs]
             [babashka.process :as proc]
             [clojure.string :as str]
@@ -122,13 +124,34 @@
   (when (< (count (:skipped @state)) max-skipped)
     (vswap! state update :skipped conj {:path shown :reason reason})))
 
-(defn- filtered-files
-  "Candidate files under BASE matching MATCHER and not EXCLUDES, sorted."
-  [base matcher excludes gitignore?]
-  (->> (candidate-files base gitignore?)
+(defn- ancestor-dirs
+  "Ancestor directories of FILE above BASE, nearest first."
+  [base file]
+  (let [base (fs/path base)]
+    (take-while #(and % (not= % base))
+                (iterate fs/parent (fs/parent file)))))
+
+(defn- filter-candidates
+  "CANDIDATES under BASE matching MATCHER and not EXCLUDES, sorted."
+  [candidates base matcher excludes]
+  (->> candidates
        (filter #(glob/matches? matcher (relative-path base %)))
        (remove #(glob/matches? excludes (relative-path base %)))
        (sort-by str)))
+
+(defn- filtered-files
+  "Candidate files under BASE matching MATCHER and not EXCLUDES, sorted."
+  [base matcher excludes gitignore?]
+  (filter-candidates (candidate-files base gitignore?) base matcher excludes))
+
+(defn- filtered-paths
+  "Candidate files and their ancestor directories under BASE matching MATCHER
+   and not EXCLUDES, sorted."
+  [base matcher excludes gitignore?]
+  (let [files (vec (candidate-files base gitignore?))]
+    (filter-candidates
+     (distinct (concat files (mapcat #(ancestor-dirs base %) files)))
+     base matcher excludes)))
 
 (defn- glob-meta-index
   "Index of the first glob metacharacter in PATTERN, or nil."
@@ -169,12 +192,14 @@
            :pattern (subs trimmed (inc slash))})))))
 
 (defn glob
-  "List files matching PATTERN. OPTS: :path (default: current directory),
-   :max (default 500), :exclude (glob or seq of globs relative to :path),
-   :gitignore? (default true), :stat (when true, add :entries with the same
-   count and order as :paths). PATTERN is relative to :path, or absolute; an
-   absolute PATTERN supplies its own base and :path is ignored. Returns
-   {:paths :total :truncated?}; with :stat also
+  "List files and directories matching PATTERN; directory paths end with `/`.
+   OPTS: :path (default: current directory), :max (default 500), :exclude (glob
+   or seq of globs relative to :path), :gitignore? (default true), :stat (when
+   true, add :entries with the same count and order as :paths). PATTERN is
+   relative to :path, or absolute; an absolute PATTERN supplies its own base and
+   :path is ignored. A directory is listed when it contains a visible file at
+   any depth; an empty or ignored-only directory is omitted. Returns
+   {:paths :total :truncated?} (:total counts paths); with :stat also
    {:entries [{:path :size :modified}]}, modified in epoch milliseconds and nil
    when the stat fails. Paths are relative to CWD, `~/...` under home, or
    absolute, `/`-separated."
@@ -191,16 +216,19 @@
         max (positive-int max default-max-paths)
         matcher (glob/compile-matcher pattern)
         excludes (compile-excludes exclude)
-        files (vec (filtered-files base matcher excludes gitignore?))
-        total (count files)
-        taken (vec (take max files))
-        paths (mapv #(path/display-path cwd %) taken)]
+        candidates (vec (filtered-paths base matcher excludes gitignore?))
+        total (count candidates)
+        taken (vec (take max candidates))
+        paths (mapv (fn [p]
+                      (str (path/display-path cwd p)
+                           (when (fs/directory? p) "/")))
+                    taken)]
     (cond-> {:paths paths
              :total total
              :truncated? (> total max)}
       stat (assoc :entries
-                  (mapv (fn [file shown]
-                          (assoc (stat-entry file) :path shown))
+                  (mapv (fn [p shown]
+                          (assoc (stat-entry p) :path shown))
                         taken paths)))))
 
 (defn- record-match!

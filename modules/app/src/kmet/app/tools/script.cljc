@@ -1195,9 +1195,9 @@
   ([url opts] (fetch-response url opts (:cancelled *call-state*))))
 
 (defn- glob-verb
-  "List files matching PATTERN; OPTS: :path, :max, :exclude, :gitignore?, :stat. With :stat the result adds :entries [{:path :size :modified}] in :paths order, modified in epoch milliseconds. PATTERN is relative to :path (default: the call's cwd). Returns {:paths :total :truncated?} with paths relative to the call's cwd."
+  "List files and directories matching PATTERN; directory paths end with `/`. A directory is listed when it contains a visible file at any depth; empty or ignored-only directories are omitted. OPTS: :path, :max, :exclude, :gitignore?, :stat. With :stat the result adds :entries [{:path :size :modified}] in :paths order, modified in epoch milliseconds. PATTERN is relative to :path (default: the call's cwd). Returns {:paths :total :truncated?} with paths relative to the call's cwd."
   {:arglists '([pattern] [pattern {:keys [path max exclude gitignore? stat]}])
-   :summary "List files matching a pattern."}
+   :summary "List files and directories matching a pattern."}
   ([pattern] (glob-verb pattern nil))
   ([pattern opts] (file-search/glob (call-cwd) pattern opts)))
 
