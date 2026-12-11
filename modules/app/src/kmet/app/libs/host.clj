@@ -12,7 +12,7 @@
    windows?. finite? is the same kind of shim: Double/isFinite is unshimmed
    on Jolt, so the isNaN/isInfinite statics compose it portably. stdout-tty?
    asks System/console on every host; Jolt answers it like the JVM on POSIX
-   from v0.8.28, and on Windows once jolt#1967 is in the running build."
+   from v0.8.28 and on Windows from v0.8.33."
   (:require [babashka.fs :as fs]))
 
 (defn jolt?
@@ -47,8 +47,7 @@
    redirected stdout never collects it. Every host answers from
    System/console, which is non-nil exactly when stdin and stdout are
    attached; Jolt has matched the JVM on POSIX since v0.8.28 and on Windows
-   once jolt#1967 is in the running build. A Jolt build without that fix
-   answers false on Windows."
+   since v0.8.33."
   []
   (some? (System/console)))
 

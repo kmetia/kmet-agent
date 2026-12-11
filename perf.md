@@ -44,8 +44,8 @@ filed as [jolt#1313](https://github.com/jolt-lang/jolt/issues/1313)).**
 dev build (`bb` 1.13.226, x86_64, 2026-10-12): #1313's identity hash is in
 and the surviving deficit is closed — the many-dep `force-run!` is linear
 again (1.66x bb at 50 deps, was 5.5x and superlinear on the phone; 1.2–1.7x
-out to 200 deps); #1316's io opts work, so the `spit` workaround can go at the
-next floor bump. Typing CPU, frame phases, queue drains and the parked handoff
+out to 200 deps); #1316's io opts work, and the `spit` workaround was retired
+in `../tui` (`6f9e609`). Typing CPU, frame phases, queue drains and the parked handoff
 are unchanged or better (§17).**
 
 **§18 chases the two remaining jolt outliers. The `str/replace
@@ -1245,14 +1245,12 @@ no longer separates from the untimed one, the §16.3 conclusion held. The SSE
 stream itself (§15/§16.4) was not re-run — its probe server was scratch — so
 #1318's socket bulk write is in the build but unmeasured here.
 
-### 17.5 #1316: the io workaround can go at the next floor bump
+### 17.5 #1316: the io workaround was retired
 
 `(io/writer f :append true)`, `(io/reader f :encoding "UTF-8")` and
-`(io/input-stream f)` all work in the installed dev build, and the append
-reads back correctly (scratch probe `target/perf-check-17/io-probe.clj`).
-kmet's `spit` workaround (`c56e80f7`) stays for now — the fix is on `main`,
-the declared floor is the v0.8.21 tag, and the workaround is a handful of
-lines. Remove it with the floor.
+`(io/input-stream f)` work in the installed dev build, and the append reads
+back correctly (scratch probe `target/perf-check-17/io-probe.clj`). The
+`spit` workaround (`c56e80f7`) was retired early in `../tui` (`6f9e609`).
 
 ### 17.6 Primitives — stable against §12.1
 

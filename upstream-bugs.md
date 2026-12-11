@@ -1,7 +1,6 @@
 # upstream-bugs — reported upstream issues
 
-Upstream issues tracked by kmet: open, or fixed upstream with a workaround or
-compatibility note still in place.
+Upstream issues tracked by kmet: open.
 
 The latest tagged release is
 [Jolt v0.8.34](https://github.com/jolt-lang/jolt/releases/tag/v0.8.34)
