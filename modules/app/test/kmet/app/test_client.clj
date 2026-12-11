@@ -5,6 +5,7 @@
   (:require [clojure.edn :as edn]
             [clojure.test :refer [deftest is]]
             [kmet.app.client :as client]
+            [kmet.app.client.stream :as stream]
             [kmet.app.protocol :as protocol]))
 
 (defn- fake-session
@@ -321,7 +322,7 @@
     ((:send! c) {:type :create-session :id "c1" :dir "dir" :cwd "/tmp/project"})
     (dotimes [i 600]
       ((:send! c) {:type :prompt :id (str "p" i) :message "x"}))
-    (is (= client/max-records (count ((:records c))))
+    (is (= stream/max-records (count ((:records c))))
         "a long-lived client keeps a bounded receive ring")
     (is (not= "c1" (:id (first ((:records c)))))
         "and drops the oldest records first")))

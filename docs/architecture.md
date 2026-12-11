@@ -109,6 +109,9 @@ kmet/app/
 │                         the TUI attaches through it and receives records
 ├── client/socket.clj   — the same connection value over a socket; the server
 │                         row serves it and `socket_unix.clj` adds unix
+├── client/stream.clj   — the receive side both clients share: bounded record
+│                         ring, listener lane + gap, replay and reset-gap
+│                         adoption
 ├── extensions/         — the extension host: core (the bound services, the
 │                         api, the registry tags), context (per-extension SCI),
 │                         libs (the bundled set), bundled.clj (artifact

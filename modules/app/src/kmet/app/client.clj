@@ -16,9 +16,12 @@
    selection and reload operations, session moves, approvals (`respond`) and
    extension UI records (`ui!`). A dialog goes the other way: `:request!`
    publishes a `:ui-request` on the session stream and blocks until the
-   client's `:respond` command resolves it."
+   client's `:respond` command resolves it. The receive side — bounded record
+   ring, listener lane and its gap, replay-on-subscribe, reset-gap adoption —
+   is `kmet.app.client.stream`, shared with the socket client."
 
-  (:require [kmet.app.events :as events]
+  (:require [kmet.app.client.stream :as stream]
+            [kmet.app.events :as events]
             [kmet.app.protocol :as protocol]
             [kmet.host.concurrent :as concurrent]
             [kmet.app.session.lifecycle :as lifecycle]
@@ -28,73 +31,18 @@
             [kmet.app.session.views :as views]
             [kmet.srce.core :as srce]))
 
-(def max-records
-  "How many received records a client keeps. A long-lived client is a transport
-   consumer, not the session log: replay and the durable log are authoritative,
-   so the in-memory ring is bounded like the registry's."
-  1024)
-
 (def ui-request-timeout-ms
   "How long an in-process dialog request waits for an answer before the caller
    is released with the cancel/default answer. Matches the server's extension
    dialog deadline."
   300000)
 
-(defn- remember!
-  "Append RECORD to CLIENT's bounded received-record ring."
-  [client record]
-  (swap! client update :records
-         (fn [records]
-           (let [records (conj records record)
-                 excess (- (count records) max-records)]
-             (if (pos? excess)
-               (subvec records excess)
-               records)))))
-
-(defn- notify-listeners!
-  [client record]
-  (doseq [[_ listener] (:listeners @client)]
-    (try (listener record) (catch Throwable _ nil))))
-
-(defn- listen-listeners!
-  "Consume CLIENT's listener lane. A slow listener no longer delays the
-   publishing thread; a record dropped from the bounded lane becomes a
-   `:stream-gap` before what survives."
-  [client]
-  (loop []
-    (let [{:keys [value dropped]}
-          (concurrent/take-dropped! (:listener-q @client))]
-      (if (= concurrent/closed value)
-        nil
-        (do
-          (when (pos? dropped)
-            (notify-listeners!
-             client
-             (cond-> {:type :stream-gap :dropped dropped}
-               (:session @client) (assoc :session (:session @client)))))
-          (notify-listeners! client value)
-          (recur))))))
-
-(defn- adopt-gap!
-  "Adopt the new session id a reset gap names, so a client that did not
-   initiate the move still addresses the stream it now receives. A transport
-   gap (dropped records) carries no `:reset?` and changes nothing."
-  [client record]
-  (when (and (= :stream-gap (:type record))
-             (:reset? record)
-             (:session record))
-    (swap! client assoc :session (:session record)))
-  record)
-
 (defn- deliver!
-  "Append RECORD to CLIENT's received records and offer it to its listener
-   lane."
+  "Adopt a session move, then append RECORD to CLIENT's received records and
+   offer it to its listener lane."
   [client record]
-  (adopt-gap! client record)
-  (remember! client record)
-  (when (seq (:listeners @client))
-    (concurrent/offer! (:listener-q @client) record))
-  record)
+  (stream/adopt-gap! client record)
+  (stream/deliver! client record))
 
 (defn- subscriber
   "The registry subscriber for CLIENT. During attach, records go to BUFFER so a
@@ -619,16 +567,12 @@
 
 (defn- client
   [registry]
-  (let [client (atom {:id (str "client-" (random-uuid))
-                      :registry registry
-                      :session nil
-                      :records []
-                      :listeners {}
-                      :listener-q (concurrent/bounded-queue
-                                   (* 4 max-records))
-                      :branch-summaries {}})
+  (let [client (stream/state
+                {:id (str "client-" (random-uuid))
+                 :registry registry
+                 :branch-summaries {}})
         handlers (command-handlers client registry)]
-    (concurrent/spawn (fn [] (listen-listeners! client)))
+    (concurrent/spawn (fn [] (stream/listen! client)))
     {:id (:id @client)
      :send! (fn [command] (send! client handlers command))
      :request! (fn [request]
@@ -653,8 +597,8 @@
                      protocol/no-listener)))
      :records (fn [] (:records @client))
      :session (fn [] (:session @client))
-     :subscribe! (fn [id listener] (swap! client assoc-in [:listeners id] listener))
-     :unsubscribe! (fn [id] (swap! client update :listeners dissoc id) nil)
+     :subscribe! (fn [id listener] (stream/subscribe! client id listener))
+     :unsubscribe! (fn [id] (stream/unsubscribe! client id))
      :ui! (fn [record]
             (when-let [session (:session @client)]
               ((:ui! (:registry @client)) session record)))
@@ -662,7 +606,7 @@
                (when-let [session (:session @client)]
                  ((:detach! (:registry @client)) session (:id @client))
                  (swap! client assoc :session nil))
-               (concurrent/close! (:listener-q @client)))}))
+               (stream/close! client))}))
 
 (defn service
   "The `:client` value: `:connect!` returns a fresh in-process client."

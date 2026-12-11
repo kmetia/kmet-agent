@@ -256,8 +256,9 @@ The socket carries the protocol records, but not every local-only surface:
   the restart instead.
 
 `kmet.app.client.socket/connect!` is the reference client for this subset.
-Its listener queue is bounded too: a listener that stops draining sees a local
-`:stream-gap` before whatever survives.
+The receive side (`kmet.app.client.stream`) is shared with the in-process
+client: its listener queue is bounded too, so a listener that stops draining
+sees a local `:stream-gap` before whatever survives.
 
 A composition can replace its `:client` row with
 `kmet.app.client.socket/plugin` (`:client-socket`; config `:host`/`:port` or

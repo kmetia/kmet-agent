@@ -21,11 +21,12 @@
    sees only later records unless it asks for `{:replay? true}`, which delivers
    the ring first; the connection advertises this as `:replay-on-subscribe?` so
    the TUI client seam can request it. Remote clients are a documented subset
-   (`docs/serve.md`)."
+   (`docs/serve.md`). The receive side is `kmet.app.client.stream`, shared with
+   the in-process client."
   (:require [babashka.fs :as fs]
             [clojure.edn :as edn]
             [clojure.java.io :as io]
-            [kmet.app.client :as client]
+            [kmet.app.client.stream :as stream]
             [kmet.app.invocation :as invocation]
             [kmet.app.protocol :as protocol]
             [kmet.host.concurrent :as concurrent]
@@ -54,88 +55,16 @@
   (let [closed (:closed? @state)]
     (when (compare-and-set! closed false true)
       (try ((:close! (:transport @state))) (catch Throwable _))
-      (concurrent/close! (:listener-q @state))
+      (stream/close! state)
       (swap! state assoc :session nil))))
-
-(defn- remember!
-  [state record]
-  (swap! state update :records
-         (fn [records]
-           (let [records (conj records record)
-                 excess (- (count records) client/max-records)]
-             (if (pos? excess)
-               (subvec records excess)
-               records)))))
-
-(defn- notify-listeners!
-  [state record]
-  (doseq [[_ listener] (:listeners @state)]
-    (try (listener record) (catch Throwable _ nil))))
-
-(defn- notify-one!
-  [listener record]
-  (try (listener record) (catch Throwable _ nil)))
-
-(defn- subscribe!
-  "Add LISTENER for ID. With REPLAY? it first receives the records already in
-  the ring; live records that arrive during the replay are buffered behind it,
-  so a late subscriber sees the attach replay before the events that follow."
-  [state id listener replay?]
-  (if-not replay?
-    (swap! state assoc-in [:listeners id] listener)
-    (let [lock (Object.)
-          buffer (atom [])
-          replaying? (atom true)
-          wrapped (fn [record]
-                    (let [direct? (locking lock
-                                    (if @replaying?
-                                      (do (swap! buffer conj record) false)
-                                      true))]
-                      (when direct?
-                        (notify-one! listener record))))
-          records (:records @state)]
-      (swap! state assoc-in [:listeners id] wrapped)
-      (doseq [record records] (notify-one! listener record))
-      (locking lock
-        (doseq [record @buffer] (notify-one! listener record))
-        (reset! replaying? false)))))
-
-(defn- listen!
-  "Consume the listener queue. A listener may call `send!` and wait for its
-   response: this thread is not the reader, so the response can still be read
-   and resolved while the listener blocks. The queue is bounded; a slow
-   listener gets a stream gap before whatever survives."
-  [state]
-  (loop []
-    (let [{:keys [value dropped]} (concurrent/take-dropped! (:listener-q @state))]
-      (if (= concurrent/closed value)
-        nil
-        (do (when (pos? dropped)
-              (notify-listeners! state
-                                 (cond-> {:type :stream-gap :dropped dropped}
-                                   (:session @state) (assoc :session (:session @state)))))
-            (notify-listeners! state value)
-            (recur))))))
-
-(defn- deliver!
-  [state record]
-  (remember! state record)
-  (when (seq (:listeners @state))
-    (concurrent/offer! (:listener-q @state) record))
-  record)
 
 (defn- update-session!
   [state record]
   (when-not @(:closed? @state)
-    (cond
-      ;; a reset gap is a session move: every attached client adopts the new
-      ;; id, then resyncs from the new stream
-      (and (= :stream-gap (:type record))
-           (:reset? record)
-           (:session record))
-      (swap! state assoc :session (:session record))
-
-      (and (= :response (:type record)) (:success record))
+    ;; a reset gap is a session move: every attached client adopts the new id,
+    ;; then resyncs from the new stream
+    (stream/adopt-gap! state record)
+    (when (and (= :response (:type record)) (:success record))
       (cond
         (= :detach (:command record)) (swap! state assoc :session nil)
         (:session record) (swap! state assoc :session (:session record))))))
@@ -164,7 +93,7 @@
     (when (and (= :response (:type record)) answer)
       (swap! state update :pending dissoc (:id record))
       (deliver answer record))
-    (deliver! state record)
+    (stream/deliver! state record)
     (when (and (not (realized? ready))
                (contains? #{:ready :error} (:type record)))
       (deliver ready record))))
@@ -235,10 +164,10 @@
    :records (fn [] (:records @state))
    :session (fn [] (:session @state))
    :subscribe! (fn
-                 ([id listener] (subscribe! state id listener false))
+                 ([id listener] (stream/subscribe! state id listener false))
                  ([id listener {:keys [replay?]}]
-                  (subscribe! state id listener replay?)))
-   :unsubscribe! (fn [id] (swap! state update :listeners dissoc id) nil)
+                  (stream/subscribe! state id listener replay?)))
+   :unsubscribe! (fn [id] (stream/unsubscribe! state id))
    :remote? true
    :replay-on-subscribe? true
    :ui! (fn [record]
@@ -335,21 +264,17 @@
   (let [transport (open-transport {:host host :port port :socket socket
                                    :connect-timeout-ms connect-timeout-ms})
         ready (promise)
-        state (atom {:transport transport
-                     :in (:in transport)
-                     :out (:out transport)
-                     :out-lock (Object.)
-                     :closed? (atom false)
-                     :listener-q (concurrent/bounded-queue
-                                  (* 4 client/max-records))
-                     :listeners {}
-                     :records []
-                     :pending {}
-                     :ready ready
-                     :session nil
-                     :command-timeout-ms command-timeout-ms})]
+        state (stream/state
+               {:transport transport
+                :in (:in transport)
+                :out (:out transport)
+                :out-lock (Object.)
+                :closed? (atom false)
+                :pending {}
+                :ready ready
+                :command-timeout-ms command-timeout-ms})]
     (concurrent/spawn (fn [] (read-loop! state)))
-    (concurrent/spawn (fn [] (listen! state)))
+    (concurrent/spawn (fn [] (stream/listen! state)))
     (try
       (write-record! state (merge {:type :auth :token token} auth))
       (let [answer (deref ready connect-timeout-ms ::timeout)]
