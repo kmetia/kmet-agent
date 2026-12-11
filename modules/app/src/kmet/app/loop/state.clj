@@ -161,8 +161,7 @@
          enables: a set, or a 0-arg fn read per selection; nil falls back to
          every live tool except a built-in marked :default-enabled? false),
          :eval-only (default false — only the `eval` tool is enabled, whatever
-         the resources selection or a session override says; eval verbs keep
-         their own :resources selection),
+         the selection says; eval verbs keep their own :resources selection),
          :ctx (the ctx this run reads its loop stages and tool table from and
          scopes its events to — a run names one, because a state without a ctx
          has no tool table; an agent's run passes its own child ctx, which
@@ -611,74 +610,59 @@ Be precise and concise in your responses."}}]
   (tools/get-contributed-tools (srce/get ctx :tools)))
 
 (defn- selection-from
-  "The selection map `select-tools` and `promotable-tools` take. ACTIVE is
-   the session override (nil = none); ENABLED-SOURCE is a set or 0-arg fn from
-   the resources service; LIVE-NAMES is the fallback surface. EVAL-ONLY? wins
-   over both the override and the resources selection and leaves only the
-   `eval` tool enabled; an eval tool that is not mounted selects nothing, the
-   same as any other selected name."
+  "The selection map `select-tools` and `promotable-tools` take. ACTIVE is the
+   session override (nil = none); ENABLED-SOURCE is a set or 0-arg fn from the
+   resources service; LIVE-NAMES is the fallback surface. EVAL-ONLY? wins and
+   enables only `eval`."
   [active enabled-source live-names eval-only?]
-  (let [enabled (or active
-                    (let [names (if (fn? enabled-source)
-                                  (enabled-source)
-                                  enabled-source)]
-                      (some-> names set))
+  (let [source (if (fn? enabled-source) (enabled-source) enabled-source)
+        enabled (or active (some-> source set)
                     (into #{} (remove tools/default-off-tool? live-names)))]
     (cond-> {:enabled (if eval-only? #{"eval"} enabled)}
       eval-only? (assoc :eval-only? true))))
 
 (defn- selection
   "The live selection for AGENT over LIVE-NAMES (default: its current model-
-   facing table). Eval-only mode wins; otherwise the session override wins;
-   otherwise the resources source is read; a state with neither falls back to
-   the static defaults."
+   facing table). Eval-only wins, then the session override, the resources
+   source, and finally the static defaults."
   ([agent] (selection agent (keys (tool-table agent))))
   ([agent live-names]
-   (selection-from @(:active-tools agent)
-                   (:enabled-tool-names agent)
-                   live-names
-                   (:eval-only @(:cfg agent)))))
+   (selection-from @(:active-tools agent) (:enabled-tool-names agent)
+                   live-names (:eval-only @(:cfg agent)))))
 
 (defn tool-selection
   "The selection AGENT's run settings apply, in `select-tools`'s shape — what a
-   script's callable set and the `tool_search` binding resolve against, so a
-   search's candidates and the next request's declared set use one rule.
-   Eval-only mode wins; otherwise the session override (`set-active-tools!`)
-   wins; otherwise the resources selection applies."
+   script's callable set and the `tool_search` binding resolve against. Eval-only
+   wins, then the session override (`set-active-tools!`), then the resources
+   selection."
   [agent]
   (selection agent))
 
 (defn enabled-tool-names
-  "The names AGENT's selection enables over the live table — the set the
-   `/tools` dialog shows as enabled. Eval-only mode wins; otherwise the session
-   override wins; otherwise the resources selection applies."
+  "The names AGENT's selection enables over the live table — the set the `/tools`
+   dialog shows as enabled. Eval-only wins, then the session override, then the
+   resources selection."
   [agent]
   (let [names (set (keys (tool-table agent)))]
     (into #{} (filter names) (:enabled (selection agent names)))))
 
-(defn- selected-contributed
-  "CONTRIBUTED for a selection: eval-only mode excludes the sandbox surface
-   entirely, so a tool loaded before the mode cannot stay declared."
-  [selection contributed]
-  (if (:eval-only? selection) {} contributed))
-
 (defn- recorded-selected?
-  "Whether a recorded declaration NAME is still selected: the resources
-   selection enables it, or it is a sandbox contribution the model-facing
-   table does not hold (not selectable and not filtered). A contributed name
-   that collides with a table tool keeps the table tool's selection."
-  [enabled table contributed name]
-  (or (contains? enabled name)
-      (and (not (contains? table name))
+  "Whether a recorded declaration NAME is still selected: SELECTION enables it,
+   or it is a sandbox contribution the model-facing table does not hold (not
+   selectable and not filtered). Eval-only mode excludes the sandbox surface
+   entirely, so a loaded tool cannot stay declared."
+  [selection table contributed name]
+  (or (contains? (:enabled selection) name)
+      (and (not (:eval-only? selection))
+           (not (contains? table name))
            (contains? contributed name))))
 
 (declare loaded-tools)
 
 (defn orphaned-deferred-tools
-  "Selected `:deferred` tools that no selected discovery tool can promote and
-   that are not already loaded, sorted; nil when the selection does not orphan
-   any. `tool_search` is the only discovery tool, so excluding it while keeping
-   an unloaded deferred tool selected leaves that tool unreachable."
+  "Selected `:deferred` tools no selected discovery tool can promote and that
+   are not loaded, sorted; nil when the selection orphans none. Excluding
+   `tool_search` while keeping an unloaded deferred tool selected orphans it."
   [agent]
   (let [table (tool-table agent)
         selected (tools/select-tools table (tool-selection agent))
@@ -721,12 +705,11 @@ Be precise and concise in your responses."}}]
 (declare sync-tool-declarations! sync-resumed-declarations!)
 
 (defn promote-tools!
-  "Record NAMES as loaded in the agent's session (see `loaded-tools`) and
-   record the resulting declared set as a :tool-change entry, which declares
-   them on the next request. The entries are invisible chat-wise and appended
-   to the branch, so a resumed or forked session keeps the promotion. Returns
-   the :tool-load entry, or nil without a session — a promotion that cannot be
-   recorded is not a load."
+  "Record NAMES as loaded in the agent's session (see `loaded-tools`) and the
+   resulting declared set as a :tool-change entry, declaring them next request.
+   The entries are invisible chat-wise and appended to the branch, so a resumed
+   or forked session keeps the promotion. Returns the :tool-load entry, or nil
+   without a session — a promotion that cannot be recorded is not a load."
   [agent names]
   (when (seq names)
     (when-let [sess (:session agent)]
@@ -764,16 +747,15 @@ Be precise and concise in your responses."}}]
    so this is the wire order.
 
    The discovery gate is `kmet.app.tools.registry/promotable-tools` — the
-   selection over the `:deferred` tools and the contributed catalog — not the
-   raw table: a deferred tool the selection excludes declares no `tool_search`,
-   and a sandbox source alone does. `tool_search`'s candidate list reads the
-   same derivation, so the gate and the search cannot disagree.
+   selection over `:deferred` tools and the contributed catalog, never the raw
+   table: a deferred tool the selection excludes declares no `tool_search`, and
+   `tool_search`'s candidates read the same derivation, so they cannot disagree.
 
    LOADED is a name seq (see `loaded-tools`); CONTRIBUTED may be nil for a
    caller with no sandbox sources."
   [table contributed {:keys [selection loaded]}]
   (let [loaded (set loaded)
-        contributed (selected-contributed selection contributed)
+        contributed (if (:eval-only? selection) {} contributed)
         promotable (tools/promotable-tools table contributed selection)
         searchable? (boolean (seq promotable))
         from-table (keep (partial declared-record loaded searchable?)
@@ -840,9 +822,8 @@ Be precise and concise in your responses."}}]
 (defn declared-tools-for-session
   "The declared set a state over SESSION has, for a caller that must build the
    prompt before the state exists (`kmet.app.loop.driver/prompt-options`): the
-   session's recorded declarations when it has any, else the live derivation
-   over CTX's table and the run's selection. The selection carries the run's
-   `:eval-only?` flag, so the prompt's Available-tools list matches the wire."
+   session's recorded declarations when it has any, else the live derivation.
+   The selection carries the run's `:eval-only?` flag, so it matches the wire."
   [ctx session {:keys [active-tools enabled-tool-names loaded eval-only?]}]
   (let [recorded (some-> session session/session-tool-state)
         table (ctx-tool-table ctx)
@@ -857,8 +838,7 @@ Be precise and concise in your responses."}}]
                                          contributed
                                          {:selection selection
                                           :loaded loaded})
-                    #(recorded-selected? (:enabled selection) table
-                                         (selected-contributed selection contributed) %))))
+                    #(recorded-selected? selection table contributed %))))
 
 (defn active-tools
   "The tools sent to the LLM (pi: AgentSession.getActiveToolNames → the
@@ -868,13 +848,11 @@ Be precise and concise in your responses."}}]
    that may have changed. Before the first :tool-change entry (a session that
    predates the record, a bare test state) it falls back to the live
    derivation. An explicit session selection (`set-active-tools!`) is the
-   declared set itself — the live derivation under that selection, never the
-   transcript — so a change held past a tool batch still reaches the next
-   request. Eval-only mode wins over the session selection and leaves only the
-   `eval` tool. Read once per request and threaded through it — the wire list,
-   the declared set and dispatch all resolve against that one capture, so a
-   tool unloaded mid-request still executes for the request that was offered
-   it."
+   declared set itself, never the transcript, so a change held past a tool
+   batch still reaches the next request. Eval-only wins over it. Read once per
+   request and threaded through it: the wire list, the declared set and
+   dispatch all resolve against that one capture, so a tool unloaded mid-request
+   still executes for the request that was offered it."
   [agent]
   (let [override @(:active-tools agent)
         recorded (some-> (:session agent) session/session-tool-state)
@@ -893,8 +871,7 @@ Be precise and concise in your responses."}}]
       (declared-tools recorded
                       #(runtime-tool-map (:ctx agent))
                       #(live-declared-tools agent selection)
-                      #(recorded-selected? (:enabled selection) table
-                                           (selected-contributed selection contributed) %)))))
+                      #(recorded-selected? selection table contributed %)))))
 
 (defn- tool-declaration
   "The model-visible half of a tool record: the declaration a :tool-change
@@ -1041,9 +1018,8 @@ Be precise and concise in your responses."}}]
    redefinition, and extension tools the branch never mentioned; a recorded
    removal stays removed and a tool this state watched unmount is dropped. An
    explicit session selection (`set-active-tools!`) replaces that restore: the
-   live set under it is recorded, so a change made while a tool batch ran is
-   declared at the request boundary. Eval-only mode wins over both. The loop
-   calls this once before every request."
+   live set under it is recorded. Eval-only wins over both. The loop calls this
+   once before every request."
   [agent]
   (when-let [sess (:session agent)]
     (let [override @(:active-tools agent)
@@ -1062,9 +1038,7 @@ Be precise and concise in your responses."}}]
                     ;; batch is recorded
                     live
                     (or (resume-declarations sess branch-previous live seen
-                                             #(recorded-selected?
-                                               (:enabled selection) table
-                                               (selected-contributed selection contributed) %)
+                                             #(recorded-selected? selection table contributed %)
                                              (set (loaded-tools agent)))
                         live))]
       (record-tool-change! agent (context-tool-state agent) current))))
@@ -1092,10 +1066,9 @@ Be precise and concise in your responses."}}]
    prompt's Available tools list and tool-derived guidelines stay in sync
    with what the model can actually call. The updated options are stored
    back, so a later rebuild from them — refresh-prompt-cwd! on a session
-   switch — keeps the same tool set (pi: _rebuildSystemPrompt).
-   While eval-only mode is on, the effective selection enables only
-   `eval`; the mode has to be turned off before NAMES can take effect.
-   Changes take effect on the next agent turn.
+   switch — keeps the same tool set (pi: _rebuildSystemPrompt). While
+   eval-only mode is on, the effective selection enables only `eval`; the mode
+   must be turned off before NAMES can take effect. Changes apply next turn.
 
    RECORD? (default true) writes the resulting declared-set delta to the
    session. A session switch passes false: the incoming session's own record
