@@ -59,7 +59,6 @@
             [kmet.app.tools.registry :as registry]
             [kmet.app.tools.script :as script]
             [kmet.app.tools.util :as tool-util]
-            [kmet.app.libs.clj-eval :as clj-eval]
             [kmet.app.libs.ranking :as ranking]
             [kmet.host.concurrent :as concurrent]
             [kmet.app.libs.text :as text]
@@ -529,22 +528,12 @@
       (swap! (:change-lines env) conj line)
       {:name qualified :scope target :action :move})))
 
-(defn- nrepl-eval-verb
-  "Evaluate Clojure code in a running nREPL server (same arguments as the clojure_eval tool)."
-  {:arglists '([{:keys [code port host ns timeout]}])}
-  [cwd]
-  (fn [args]
-    (clj-eval/evaluate
-     (assoc args :cwd (or (:cwd script/*call-state*) cwd))
-     (:cancelled script/*call-state*))))
-
 (def ^:private eval-verb-vars
   {"eval/forget" #'forget-verb
    "eval/help" #'help-verb
    "eval/save" #'save-verb
    "eval/result" #'results/result-verb
-   "eval/move" #'move-verb
-   "clj/nrepl-eval" #'nrepl-eval-verb})
+   "eval/move" #'move-verb})
 
 (def ^:private eval-verb-help
   (into {}
@@ -732,9 +721,8 @@
   [name]
   (case (namespace (symbol (str name)))
     "core" 0
-    "clj" 1
-    "eval" 2
-    3))
+    "eval" 1
+    2))
 
 (defn- first-sentence
   [text]
@@ -751,8 +739,8 @@
     (if (str/blank? line) "(no docstring)" line)))
 
 (defn- help-builtin-entries
-  "The enabled built-in verbs as help entries, ordered by group (core, clj,
-   eval) then canonical name."
+  "The enabled built-in verbs as help entries, ordered by group (core, eval)
+   then canonical name."
   [env]
   (->> builtin-verb-help
        vals
@@ -1040,10 +1028,10 @@
          "  clojure.core: SCI's own core (not the host's), with (help) added.\n"
          "Not require-able: kmet.* namespaces; tools; babashka.nrepl; "
          "libraries outside those roots.\n"
-         "Sandbox namespaces: core (file and shell verbs), "
-         "clj (structured edits, nREPL), eval (help, save, forget, move, result); "
-         "user is each "
-         "call's namespace; ext.<id> is live-only.\n"
+         "Sandbox namespaces: core (file and shell verbs), eval (help, "
+         "save, forget, move, result); mounted sources add their own (the "
+         "clojure extension's :clj source adds clj: structured edits and "
+         "nREPL). user is each call's namespace; ext.<id> is live-only.\n"
          "Core: Clojure/SCI — " script/core-summary
          "\nUnqualified read is the file reader; clojure.core/read remains "
          "available. Read a long file in ranges with "
@@ -1058,9 +1046,9 @@
          "\nOwnership: define in user; core, clj and eval are read-only; "
          "ext.* is live-only. Local let/fn bindings are scratch; every call "
          "starts in user."
-         "\nEdit results: write and edit return their success message; clj edit "
-         "verbs return a result map; save, move and forget return a status "
-         "map with :name, :scope and :action."
+         "\nEdit results: write and edit return their success message; the "
+         "mounted clj edit verbs return a result map; save, move and forget "
+         "return a status map with :name, :scope and :action."
          "\nClasses: " (get class-surface-texts classes) "\n"
          "Limits: 16 KiB / 2,000 lines per result by default (50 KiB with "
          ":max-output-bytes); timeout capped at 24 h (omit or 0 = no deadline); "
@@ -1173,8 +1161,8 @@
   "The one usage line a miss appends."
   []
   (str "Use (help) for the index, (help 'name) for one contract, "
-       "(help \"query\") to search, or (help :surface) / (help :source-id) "
-       "for a source."))
+       "(help \"query\") to search, (help :surface) / (help :source-id) "
+       "for a source, or any keyword that is not a source to search."))
 
 (defn- help-miss
   "The short miss for WHAT: a nearest-name suggestion and one usage line."
@@ -1195,11 +1183,12 @@
           (throw e))))))
 
 (defn- help-search-document
-  "One ranking document for ENTRY. The displayed name is searched; the
-   summary, doc line and arglists fold into :description. Source text is
-   never searched or shown."
+  "One ranking document for ENTRY. The displayed and canonical names are
+   searched; the summary, doc line and arglists fold into :description. Source
+   text is never searched or shown."
   [entry]
-  (let [description (->> [(help-summary entry)
+  (let [description (->> [(str (:name entry))
+                          (help-summary entry)
                           (eval-format/doc-line (:doc entry))
                           (eval-format/arglists-text (:arglists entry))]
                          (remove str/blank?)
@@ -1275,14 +1264,17 @@
       (help-miss env what))))
 
 (defn- help-keyword-text
-  "KEYWORD's help: :surface or one mounted source's catalog."
+  "KEYWORD's help: :surface, one mounted source's catalog, or — when no source
+   matches — the same ranked search a string query runs, so a namespace-shaped
+   keyword such as `:core` still finds its verbs."
   [env keyword]
   (if (= :surface keyword)
     (surface-help (:surface env))
     (if-let [source (source-for-keyword env keyword)]
       (str "Eval source " (name (source-topic source)) ":\n"
            (eval-format/source-line source))
-      (help-miss env keyword))))
+      (or (help-search-text env (subs (str keyword) 1))
+          (help-miss env keyword)))))
 
 (defn- help-index
   [env]
@@ -1290,7 +1282,8 @@
         session-only (session-only-entries env)
         host (or (get-in env [:surface :host]) (script/host-label))]
     (str "Eval help: (help) index, (help \"query\") search, "
-         "(help :source) one source catalog, or (help 'name) one verb or definition."
+         "(help :source) one source catalog, or (help 'name) one verb or "
+         "definition. A keyword that is not a source searches by name."
          "\nHost: " host " — (help :surface) for this host's exact surface."
          "\nBuilt-in verbs:\n" (str/join "\n" (builtin-verb-lines env))
          "\n" (source-help env)
@@ -1299,8 +1292,9 @@
 
 (defn- environment-help
   "The `(eval/help)` text. With no argument it is the index; a keyword expands
-   :surface or one mounted source; a symbol is one exact contract; a string is
-   an exact contract first, then a ranked query; KEY selects one raw field."
+   :surface or one mounted source, else searches by name; a symbol is one exact
+   contract; a string is an exact contract first, then a ranked query; KEY
+   selects one raw field."
   ([env] (help-index env))
   ([env what] (environment-help env what nil))
   ([env what key]
@@ -1532,14 +1526,12 @@
         save-fn (save-verb env-ref)
         result-fn (results/result-verb env-ref)
         move-fn (move-verb env-ref)
-        nrepl-fn (nrepl-eval-verb cwd)
         base (script/base-namespaces)
         sci-ctx (script/context
                   (assoc (update base 'clojure.core merge
                                  {'help (if (contains? disabled "eval/help")
                                           (script/disabled-verb-stub "eval/help")
                                           help-fn)})
-                         'clj (script/stub-verbs "clj" {'nrepl-eval nrepl-fn} disabled)
                          'eval (script/stub-verbs "eval" {'forget forget-fn
                                                           'save save-fn
                                                           'result result-fn
@@ -2464,9 +2456,9 @@
 
 (defn- service-verbs
   "The available eval verbs for CWD, keyed by canonical name: the built-in
-   core/clj/eval verbs plus each mounted source's current values. `/config`
-   groups a source's verbs by the extension that registered it and shows the
-   simple call surface."
+   core/eval verbs plus each mounted source's current values. `/config` groups
+   a source's verbs by the extension that registered it and shows the simple
+   call surface."
   [service cwd]
   (let [{:keys [info owners]} (resolve-sources service
                                                (or cwd (tool-util/cwd))
@@ -2474,7 +2466,8 @@
         builtin (map (fn [name]
                        {:name name
                         ;; the eval help's own call surface: core/eval verbs
-                        ;; are unqualified, clj verbs keep their namespace
+                        ;; are unqualified, a source's verbs keep their
+                        ;; contributed namespace (clj/edit-form, mcp/search)
                         :display-name (eval-format/display-name name)
                         :provider {:kind :builtin :id :verb/builtin}})
                      (keys builtin-verb-help))

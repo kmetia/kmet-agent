@@ -169,7 +169,7 @@
       (nil? active) (str "no session-only definition named " name)
       (= :defmethod kind) (str name " is already saved; redefine the method to update its file")
       (defs/docstring-kind? kind) (str name " is already saved; redefine it with a docstring to update the file")
-      :else (str name " is already saved; edit its file with clj/edit-form"))))
+      :else (str name " is already saved; edit its file with the edit tool"))))
 
 (defn- save-record
   "NAME's unwritten record when it can be saved, with `:method?`; throws the

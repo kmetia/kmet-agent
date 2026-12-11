@@ -845,7 +845,7 @@
       {:content (str "Error editing " file-path ": " (ex-message e))
        :is-error true})))
 
-;; ─── Top-level definition edit (clojure_edit and clj/edit-form) ─────────────
+;; ─── Top-level definition edit (clojure_edit and the extension's clj/edit-form) ─
 
 (def ^:private op-kinds
   "The operations the tool publishes, and the keyword the edit pipeline

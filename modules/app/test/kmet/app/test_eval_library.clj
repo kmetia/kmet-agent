@@ -47,7 +47,7 @@
 
 (t/deftest test-system-namespaces-are-refused-and-extension-namespaces-are-live-only (let [env (support/eval-ctx)] (let [result (support/call-tool env "eval" {:code "(ns core) (defn read \"Mine.\" [path] :mine)"})] (t/is (:is-error result)) (t/is (str/includes? (:content result) "system-owned"))) (let [result (support/call-tool env "eval" {:code "(ns clj) (defn edit-form \"Mine.\" [args] :mine)"})] (t/is (:is-error result)) (t/is (str/includes? (:content result) "system-owned"))) (let [result (support/eval! env "(ns ext.license) (defn custom \"Doc.\" [] :ok)")] (t/is (not (:is-error result)) (:content result)) (t/is (str/includes? (:content result) "extension; live-only")) (t/is (not (fs/exists? (support/library-file env :cwd "ext.license" "custom.clj")))))))
 
-(t/deftest test-clj-structure-verbs-do-not-depend-on-the-tool-surface (let [env (support/eval-ctx) path (str (fs/path (:cwd env) "edit-me.clj"))] (spit path "(ns edit-me)\n\n(defn f [] 1)\n") (binding [script/*enabled-tools-fn* (constantly #{})] (let [result (support/eval! env (str "(:content (clj/edit-form {:path \"edit-me.clj\" " ":form_type \"defn\" :form_identifier \"f\" " ":operation \"replace\" " ":content \"(defn f [] 2)\"}))"))] (t/is (= "Edit applied." (:content result))) (t/is (str/includes? (slurp path) "(defn f [] 2)"))) (let [result (support/eval! env (str "(:content (clj/replace-sexp {:path \"edit-me.clj\" " ":match_form \"(defn f [] 2)\" " ":new_form \"(defn f [] 3)\" " ":operation \"replace\"}))"))] (t/is (= "Edit applied." (:content result))) (t/is (str/includes? (slurp path) "(defn f [] 3)"))) (spit path "(defn f []\n") (let [result (support/eval! env "(:content (clj/paren-repair {:path \"edit-me.clj\" :format false}))")] (t/is (not (:is-error result)) (:content result)) (t/is (str/includes? (:content result) "Fixed"))))))
+(t/deftest test-clj-structure-verbs-need-only-the-clj-source (let [env (support/eval-ctx) _ (support/register-clj-source! env) path (str (fs/path (:cwd env) "edit-me.clj"))] (spit path "(ns edit-me)\n\n(defn f [] 1)\n") (binding [script/*enabled-tools-fn* (constantly #{})] (let [result (support/eval! env (str "(:content (clj/edit-form {:path \"edit-me.clj\" " ":form_type \"defn\" :form_identifier \"f\" " ":operation \"replace\" " ":content \"(defn f [] 2)\"}))"))] (t/is (= "Edit applied." (:content result))) (t/is (str/includes? (slurp path) "(defn f [] 2)"))) (let [result (support/eval! env (str "(:content (clj/replace-sexp {:path \"edit-me.clj\" " ":match_form \"(defn f [] 2)\" " ":new_form \"(defn f [] 3)\" " ":operation \"replace\"}))"))] (t/is (= "Edit applied." (:content result))) (t/is (str/includes? (slurp path) "(defn f [] 3)"))) (spit path "(defn f []\n") (let [result (support/eval! env "(:content (clj/paren-repair {:path \"edit-me.clj\" :format false}))")] (t/is (not (:is-error result)) (:content result)) (t/is (str/includes? (:content result) "Fixed"))))))
 
 (t/deftest test-a-redefinition-overwrites-its-file
   (let [env (support/eval-ctx)
@@ -764,10 +764,11 @@
       (t/is (str/includes? (:content result) "[eval: forgot demo/x (cwd)]")))
     (t/is (not (fs/exists? path)))))
 
-(t/deftest the-nrepl-eval-verb-needs-no-tool-surface
-  ;; clj/nrepl-eval is an eval verb over kmet.app.libs.clj-eval, not a tool bridge:
-  ;; it works with every tool disabled.
-  (let [env (support/eval-ctx)]
+(t/deftest the-nrepl-eval-verb-needs-only-the-clj-source
+  ;; clj/nrepl-eval comes from the :clj eval source over kmet.app.libs.clj-eval,
+  ;; not a tool bridge: it works with every tool disabled.
+  (let [env (support/eval-ctx)
+        _ (support/register-clj-source! env)]
     (with-redefs [nrepl/eval-code
                   (fn [_opts]
                     {:ok? true :values ["3"] :out "" :err ""

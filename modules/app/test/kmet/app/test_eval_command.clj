@@ -437,7 +437,7 @@
       (t/is (str/includes? content "saved defn")))
     (let [[[level _ content]] (run env "help :core")]
       (t/is (= :info level))
-      (t/is (str/includes? content "No help for :core.")))))
+      (t/is (str/includes? content "Help matches for \"core\"")))))
 
 (t/deftest sources-list-contributed-verbs
   (let [env (eval-env {:service-sources

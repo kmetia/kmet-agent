@@ -36,7 +36,6 @@
             [kmet.app.tools.util :as tool-util]
             [kmet.app.tools.write :as write-tool]
             [kmet.app.child-env :as child-env]
-            [kmet.app.libs.clj-edit :as clj-edit]
             [kmet.host.concurrent :as concurrent]
             [kmet.app.libs.host :as host]
             [kmet.net.http :as http]
@@ -1364,29 +1363,6 @@
    'spawn #'spawn-verb
    'session-recall #'session-recall-verb})
 
-(defn- edit-form-verb
-  "Apply a structured whole-form edit (same arguments as the clojure_edit tool). Returns the tool result map."
-  {:arglists '([{:keys [path form_identifier form_type operation content]}])}
-  [args]
-  (clj-edit/edit-form (assoc args :cwd (call-cwd))))
-
-(defn- replace-sexp-verb
-  "Replace one form with another (same arguments as clojure_edit_replace_sexp). Returns the tool result map."
-  {:arglists '([{:keys [path match_form new_form replace_all operation]}])}
-  [args]
-  (clj-edit/replace-sexp (assoc args :cwd (call-cwd))))
-
-(defn- paren-repair-verb
-  "Repair unbalanced delimiters (same arguments as clojure_paren_repair). Returns the tool result map."
-  {:arglists '([{:keys [path format]}])}
-  [args]
-  (clj-edit/paren-repair (assoc args :cwd (call-cwd))))
-
-(def ^:private clj-verb-vars
-  {'edit-form #'edit-form-verb
-   'replace-sexp #'replace-sexp-verb
-   'paren-repair #'paren-repair-verb})
-
 (defn disabled-verb-stub
   "A callable that reports NAME as disabled. The var stays bound because the
    sandbox prelude refers core and eval verbs by name; a disabled verb fails
@@ -1422,11 +1398,6 @@
   [disabled]
   (namespace-fns "core" core-verb-vars disabled))
 
-(defn- clj-namespace-fns
-  "The clj namespace's functions from the built-in verb registry."
-  [disabled]
-  (namespace-fns "clj" clj-verb-vars disabled))
-
 (defn- verb-help-entry
   "One built-in help entry from V, keyed as NS-NAME/SYM. An explicit
    :summary overrides the docstring's first sentence in the flat help index."
@@ -1440,11 +1411,9 @@
             summary (assoc :summary summary))]))
 
 (def builtin-verb-help
-  "The model-facing doc/arglists of the sandbox's built-in core and clj verbs, keyed by qualified name. Generated from the verb vars' metadata, so the help surface follows the call surface."
+  "The model-facing doc/arglists of the sandbox's built-in core verbs, keyed by qualified name. Generated from the verb vars' metadata, so the help surface follows the call surface."
   (into {}
-        (concat
-         (map (fn [[sym v]] (verb-help-entry "core" sym v)) core-verb-vars)
-         (map (fn [[sym v]] (verb-help-entry "clj" sym v)) clj-verb-vars))))
+        (map (fn [[sym v]] (verb-help-entry "core" sym v)) core-verb-vars)))
 
 (declare tools-namespace)
 
@@ -1452,11 +1421,9 @@
   "The per-call half of the sandbox namespaces: SCI core patches
    (slurp/spit/file-seq/pmap), the cwd/pid-tracking process wrappers, the
    `core` namespace (the registry's cwd/emit/spawn/read/write/edit/bash
-   verbs, which call the tool implementations, not the tool bridge), the
-   direct `clj/edit-form`, `clj/replace-sexp` and `clj/paren-repair` verbs
-   (which call `kmet.app.libs.clj-edit` directly), and — unless the caller opted
-   out with `:tools? false` — the `tools` namespace (discovery, dispatch,
-   the result readers and one var per active tool).
+   verbs, which call the tool implementations, not the tool bridge), and —
+   unless the caller opted out with `:tools? false` — the `tools` namespace
+   (discovery, dispatch, the result readers and one var per active tool).
    The functions read `*call-state*` at call time, so a kept context's
    definitions follow the current call; `seed!` layers them over
    `base-namespaces` for the call. `:source-namespaces` — the eval source
@@ -1471,8 +1438,7 @@
                                                  (core-fns)
                                                  (extra-core-vars-map))
                             'babashka.process process
-                            'core (core-namespace-fns disabled)
-                            'clj (clj-namespace-fns disabled)}
+                            'core (core-namespace-fns disabled)}
                      tools? (assoc 'tools (tools-namespace (or surface {}))))]
     (reduce-kv (fn [acc ns-name ns-map]
                  (update acc ns-name #(merge (or % {}) ns-map)))

@@ -12,9 +12,10 @@ The tool schemas follow kmet's parameter convention: the file argument is
 Structure-aware form editing. Finds Clojure definitions by type and name, then replaces or inserts around them.
 
 The tools here are the model-facing schemas and renderers over
-`kmet.app.libs.clj-edit`. The same engine backs eval's direct `clj/edit-form`,
-`clj/replace-sexp` and `clj/paren-repair` verbs, which do not require this
-extension; when it is selected, an eval script can also reach it through
+`kmet.app.libs.clj-edit`. The extension's `:clj` eval source contributes the
+direct `clj/edit-form`, `clj/replace-sexp` and `clj/paren-repair` verbs, so
+they exist in an eval call only while this extension is mounted. When it is
+selected, an eval script can also reach the same implementations through
 `tools/clojure_edit`, `tools/clojure_edit_replace_sexp` and
 `tools/clojure_paren_repair`.
 
@@ -119,7 +120,7 @@ Evaluate Clojure code in a running nREPL server. The server must already be
 running: `bb nrepl`, `clj -M:nrepl`, `lein repl`, or the project's REPL.
 
 The evaluation path lives in `kmet.app.libs.clj-eval` over the nREPL client in
-`kmet.app.libs.nrepl`, shared with the eval tool's direct `clj/nrepl-eval`
+`kmet.app.libs.nrepl`, shared with the extension's `clj/nrepl-eval` eval verb
 verb. The tool is therefore optional when the eval row is selected.
 
 ```
@@ -194,8 +195,8 @@ Editing guidelines pulled on demand when working with Clojure files. Covers:
 | Rename a symbol everywhere in a file | `clojure_edit_replace_sexp` with `replace_all` |
 | Fix unbalanced delimiters after an errant edit | `clojure_paren_repair` |
 | Small text changes or several disjoint hunks | `edit` |
-| Scripted or batch edits | `eval` with `clj/edit-form`, `clj/replace-sexp` or `clj/paren-repair` (direct), or `tools/clojure_edit*` when the tool bridge is wanted |
-| Verify a change in a running nREPL | `clj/nrepl-eval` in an eval call (direct), or `clojure_eval` when the tool bridge is wanted |
+| Scripted or batch edits | `eval` with `clj/edit-form`, `clj/replace-sexp` or `clj/paren-repair` (this extension's `:clj` source), or `tools/clojure_edit*` when the tool bridge is wanted |
+| Verify a change in a running nREPL | `clj/nrepl-eval` in an eval call (this extension's `:clj` source), or `clojure_eval` when the tool bridge is wanted |
 
 `clojure_edit_replace_sexp`, `clojure_paren_repair` and `clojure_eval` are
 deferred: when they are not declared, load them with `tool_search` first. The

@@ -436,9 +436,11 @@ with the `(help :source-id)` entry point. Keep `:description` a summary, not a c
 lists the source's verbs and `(help)` keeps one line per source. Eval calls run in `user`; the source is called as `<id>/verb`
 (`license/add!`) while the values keep the internal `ext.<id>` home. The
 alias points at `ext.<id>`, so put verbs meant as `<id>/verb` there; a verb in
-a subnamespace keeps its dotted path (`license.internal/verb`). The source id
-must not collide with the sandbox's standard aliases, namespaces, or eval
-verbs.
+a subnamespace keeps its dotted path (`license.internal/verb`). The bundled
+Clojure extension's `:clj` source is the one host-namespace exception: it
+contributes `clj` directly, so its verbs keep the `clj/edit-form` surface. A
+third-party source id must not collide with the sandbox's standard aliases,
+namespaces, or eval verbs.
 
 `/config` lists each contributed verb under the extension that registered the
 source, labelled with the eval call surface (`verb/license/add!` under the
@@ -452,9 +454,10 @@ selectable: `/eval` commands from `:commands` are not, and a source's values
 do not become `/config` rows for the user library.
 
 - `:ns` and `:macros` namespaces must be exactly `ext.<source-id>` or start
-  with `ext.<source-id>.`; any other namespace is refused. The system
-  namespaces (`core`, `clj`, `eval`) and the fixed host namespaces are never
-  writable by a source.
+  with `ext.<source-id>.`; any other namespace is refused. The one exception
+  is the bundled `:clj` source, which may contribute `clj` and its
+  subnamespaces. The system namespaces (`core`, `eval`) and the fixed host
+  namespaces are never writable by a source.
 - The fn receives the call's `:cwd`, `:project-dir`, `:agent-dir`, the cancel
   `:signal`, and `:verbs` — keyword-keyed (`{:read-file f :edit g
   :write-file h}`) values of the same file operations the system exposes as
@@ -499,7 +502,8 @@ do not become `/config` rows for the user library.
   `(help "query")` for a ranked search over names, summaries, doc lines and
   arglists, `(help 'name)` for one full contract, `(help 'name :file|:source)`
   for one raw field, `(help :source-id)` for one source catalog, and
-  `(help :surface)` for the host surface. A miss names the nearest spelling
+  `(help :surface)` for the host surface. A keyword that names no mounted
+  source runs the same ranked search. A miss names the nearest spelling
   and one usage line; it never appends the index. Raw source text is never
   searched or dumped by default.
 

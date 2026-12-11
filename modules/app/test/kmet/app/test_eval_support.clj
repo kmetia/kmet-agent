@@ -8,6 +8,7 @@
             [kmet.app.extensions.core :as extensions]
             [kmet.app.session.core :as session]
             [kmet.app.tools.registry :as tools]
+            [kmet.extensions.clojure.eval-source :as clj-eval-source]
             [kmet.app.tools.script :as script]
             [kmet.srce.core :as srce]
             [kmet.test-tmp :as test-tmp]
@@ -60,6 +61,12 @@
     (empty? opts) {}
     (and (= 1 (count opts)) (map? (first opts))) (first opts)
     :else (apply hash-map opts)))
+
+(defn register-clj-source!
+  "Mount the clojure extension's :clj eval source on ENV's tool handle."
+  [env]
+  (tools/register-eval-source! (:tools env) :clj clj-eval-source/source
+                               {:owner [:test :eval-source :clj]}))
 
 (defn eval!
   [env code & opts]

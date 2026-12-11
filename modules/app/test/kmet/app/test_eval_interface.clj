@@ -453,9 +453,16 @@
                          "help verb ([] [what] [what key]) (built-in)"))
     (t/is (str/includes? (eval-text env "(eval/help 'eval/result)")
                          "result verb ([] [id] [id {:keys [offset limit]}]"))
-    (t/is (str/includes? (eval-text env "(eval/help 'clj/nrepl-eval)")
-                         "nrepl-eval verb ([{:keys [code port host ns timeout]}]) (built-in)"))
     (t/is (not (str/includes? (eval-text env "(help)") "  library ([])")))))
+
+(t/deftest test-the-clj-source-carries-its-contracts
+  (let [env (support/eval-ctx)
+        _ (support/register-clj-source! env)]
+    (t/is (str/includes? (eval-text env "(eval/help 'clj/nrepl-eval)")
+                         "nrepl-eval verb ([{:keys [code port host ns timeout]}]) (source)"))
+    (t/is (str/includes? (eval-text env "(eval/help 'clj/replace-sexp)")
+                         "match_form"))
+    (t/is (str/includes? (eval-text env "(help :clj)") "edit-form"))))
 
 (t/deftest test-bare-help-alias-and-shadowing
   (let [env (support/eval-ctx)]

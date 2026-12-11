@@ -1,5 +1,5 @@
 ;; kmet.app.libs.nrepl — nREPL client shared by the clojure extension tool and
-;; eval's clj/nrepl-eval verb.
+;; its clj/nrepl-eval eval verb.
 ;;
 ;; Ported from clojure-mcp-light's nrepl-client / nrepl-eval (EPL-2.0, the
 ;; client behind clj-nrepl-eval), with two differences kmet's portable
@@ -235,7 +235,7 @@
 
 (def default-timeout-ms
   "Default read/eval deadline in milliseconds (the clojure_eval and
-   clj/nrepl-eval default)."
+   the extension's clj/nrepl-eval default)."
   120000)
 
 (def ^:private max-int 2147483647)
@@ -456,7 +456,7 @@
 (defn close-sessions!
   "Best-effort: send the nREPL close op for every cached session and clear
    the cache. The clojure extension calls it on unload/reload; sessions
-   created by eval's clj/nrepl-eval verb otherwise live for the process."
+   created by its clj/nrepl-eval verb otherwise live for the process."
   []
   (doseq [[[host port] {:keys [session]}] @session-store]
     (when session

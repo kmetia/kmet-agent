@@ -42,8 +42,14 @@
     (t/is (= ":ok" (:content (support/eval! env "(loose)"))))
     (t/is (some #(= "user/loose" (:name %)) (support/eval-library env)))))
 
+(t/deftest test-the-clj-verbs-are-source-only
+  (let [env (support/eval-ctx)]
+    (t/is (= "false"
+             (:content (support/eval! env "(some? (resolve 'clj/edit-form))"))))))
+
 (t/deftest test-edit-verbs-return-a-status
   (let [env (support/eval-ctx)
+        _ (support/register-clj-source! env)
         path (str (fs/path (:cwd env) "status.clj"))]
     (t/is (str/includes? (:content (support/eval! env "(core/write \"status.txt\" \"alpha\")"))
                          "wrote 5 bytes to status.txt"))

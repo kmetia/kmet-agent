@@ -499,14 +499,15 @@ declares its family's entry point directly (`clojure_edit`,
 `list_symbols`/`find_definition`) and contributes its refinements as one
 `:deferred` source, so a default composition declares 6 schemas fewer and
 announces the two sources instead. The clojure extension's edit-family tool records are
-schema/render wrappers over the shared `kmet.app.libs.clj-edit` engine; the same
-engine backs the sandbox's direct `clj/edit-form`, `clj/replace-sexp` and
-`clj/paren-repair` verbs and is reachable through the `tools` bridge
-(`tools/clojure_edit`, `tools/clojure_edit_replace_sexp`,
-`tools/clojure_paren_repair`) when the extension is selected. Its
-`clojure_eval` tool is likewise a schema/render wrapper: the evaluation path
-is `kmet.app.libs.clj-eval` over `kmet.app.libs.nrepl`, which an eval call exposes
-directly as `clj/nrepl-eval`. The advertised set is a session fact. The selection mutation (`set-active-tools!`)
+schema/render wrappers over the shared `kmet.app.libs.clj-edit` engine; the
+extension's `:clj` eval source contributes the direct `clj/edit-form`,
+`clj/replace-sexp` and `clj/paren-repair` verbs, and the same engine is
+reachable through the `tools` bridge (`tools/clojure_edit`,
+`tools/clojure_edit_replace_sexp`, `tools/clojure_paren_repair`) when the
+extension is selected. Its `clojure_eval` tool is likewise a schema/render
+wrapper: the evaluation path is `kmet.app.libs.clj-eval` over
+`kmet.app.libs.nrepl`, which the `:clj` source exposes as `clj/nrepl-eval`.
+The advertised set is a session fact. The selection mutation (`set-active-tools!`)
 records the live selection with `sync-tool-declarations!`;
 the loop reconciles the recorded loadout before every request with
 `sync-resumed-declarations!`; a promotion uses the same resumed reconcile. Both
@@ -829,18 +830,17 @@ must be relative: rooted, drive-qualified, UNC and `~/...` forms belong in
 `:path`, not a pattern. Result paths use `/` on every platform.
 The same prelude refers the eval verbs (`library`, `sources`, `index`, `save`,
 `forget`, `move`, `result`), so the sandbox has one
-unqualified call surface. `clj` verbs stay namespaced (`clj/edit-form`), and a
-mounted source whose values live
-under `ext.<id>` is called as `<id>/verb` (`mcp/search`) while its values keep
-their internal `ext.<id>` home. The
-clojure extension's tools wrap the shared
-`kmet.app.libs.clj-edit` engine; an eval script can use the direct `clj/edit-form`,
-`clj/replace-sexp` and `clj/paren-repair` verbs without the extension. The
-`clojure_eval` tool shares `kmet.app.libs.clj-eval` with the direct
-`clj/nrepl-eval` verb, so nREPL evaluation likewise needs no extension. The
-eval tool's description and `(help)` name the shared script surface
-(aliases, require-able namespaces and bundled libs) without depending on
-`codemode`, since either row can be selected alone. The host-specific half is
+unqualified call surface. A mounted source whose values live under
+`ext.<id>` is called as `<id>/verb` (`mcp/search`) while its values keep their
+internal `ext.<id>` home. The clojure extension's tools wrap the shared
+`kmet.app.libs.clj-edit` engine, and its `:clj` eval source contributes the
+`clj` namespace: `clj/edit-form`, `clj/replace-sexp`, `clj/paren-repair` and
+`clj/nrepl-eval` exist in an eval call only while the extension is mounted.
+The `clojure_eval` tool shares `kmet.app.libs.clj-eval` with
+`clj/nrepl-eval`. The eval tool's description and `(help)` name the shared
+script surface (aliases, require-able namespaces and bundled libs) without
+depending on `codemode`, since either row can be selected alone. The
+host-specific half is
 `(help :surface)`: the environment records the base namespace map and the
 host's class-table shape when it builds, and that text renders the aliases,
 every copied `clojure.*`/`babashka.*` namespace, the bundled roots, the
@@ -852,7 +852,10 @@ categories (kmet-owned, not loaded at build, outside the roots), so a failed
 `require` is a discovery step. Host-specific sandbox differences stay in the
 manual, not in the model-facing text. A mounted eval
 source's id is a help keyword — `(help :license)` lists that source's
-description and verbs, while `(help)` gives it one count/entry-point line.
+description and verbs, while `(help)` gives it one count/entry-point line. A
+keyword that names no mounted source falls back to the same ranked search, so
+`(help :core)` still finds core verbs and `(help :clj)` finds the Clojure
+extension's source when mounted.
 `/eval list` reads the disk index
 across both roots (the built environment's pinned roots when the session has
 one, else the command cwd), so it shows the library rather than one session's
@@ -902,7 +905,10 @@ immediately after it are its help text; a string resolves an exact canonical
 or displayed name first, then ranks names, summaries, doc lines and arglists
 and returns the top five. `(help 'name :source)` reads the defining form and
 `:file` names its file. Raw source text is neither searched nor dumped by the
-default help view. Unknown help returns the nearest spelling and one usage
+default help view. A keyword that is not `:surface` and not a mounted
+source id falls back to the same ranked search, so `(help :core)` still
+finds core verbs; the clojure extension's mounted `:clj` source expands with
+`(help :clj)`. Unknown help returns the nearest spelling and one usage
 line, never the index.
 
 Every library record carries its model-visible interface, parsed from the

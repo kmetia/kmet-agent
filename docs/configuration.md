@@ -237,9 +237,9 @@ The three surfaces are:
   labelled `type/name` (a `:deferred` tool source's tools sit under the
   extension that registered the source). A verb row uses the call surface
   under its extension group — `verb/mcp/search` under `ext/mcp-adapter`,
-  `verb/read` under `Built-in verbs` (a clj verb keeps its namespace,
-  `verb/clj/edit-form`) — while settings store the canonical key
-  (`ext.mcp/search`, `core/read`) so
+  `verb/clj/edit-form` under `ext/clojure` for the `:clj` eval source, and
+  `verb/read` under `Built-in verbs` — while settings store the canonical key
+  (`ext.mcp/search`, `clj/edit-form`, `core/read`) so
   two sources cannot collide. Provider groups start collapsed; each heading
   shows the group's total, enabled and project-override counts, Space/Enter
   expands or collapses it, and a non-blank search expands matching groups.
@@ -384,10 +384,10 @@ re-sends the current array; that is a fallback, not a regression.
 
 `/config` also lists the callable names of the eval sandbox. A built-in verb is
 shown under `Built-in verbs` with the name the eval tool uses (`verb/read`,
-`verb/save`, `verb/help`; a `clj` verb keeps its namespace,
-`verb/clj/edit-form`); a source verb is shown under the extension that
-registered the source, labelled with the eval call surface
-(`verb/mcp/search` under `ext/mcp-adapter` for the `:mcp` eval source). A
+`verb/save`, `verb/help`); a source verb is shown under the extension that
+registered the source, labelled with the eval call surface (`verb/mcp/search`
+under `ext/mcp-adapter` for the `:mcp` eval source, and
+`verb/clj/edit-form` under `ext/clojure` for the `:clj` source). A
 subnamespace keeps its dotted path (`ext.license.internal/add!` shows as
 `verb/license.internal/add!`). Settings store the canonical source key
 (`core/read`, `clj/edit-form`, `eval/help`, `ext.mcp/search`), so two sources
@@ -402,7 +402,8 @@ part of this selection. A persisted `:resources :verbs` entry naming a removed
 verb becomes unavailable and is reported by the existing unavailable-entry
 path. The model-facing surface is `(help)` for the index, `(help 'name)` for
 one contract, `(help "query")` for a ranked search, `(help :source-id)` for a
-source catalog, and `(help :surface)` for the host surface.
+mounted source catalog, and `(help :surface)` for the host surface; a
+keyword that names no source falls back to the ranked search.
 
 A source resolves per cwd and may fail or contribute nothing; its verbs then
 fall under `Stored, unavailable` until the source returns. A disabled built-in

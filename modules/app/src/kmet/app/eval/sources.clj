@@ -10,11 +10,15 @@
             [kmet.app.eval.command-verbs :as command-verbs]))
 
 (def reserved-source-namespaces
-  "Namespaces an extension source may not contribute to: the model's
-   `user`, the system `core`, `clj` and `eval`, and the fixed host
-   namespaces the sandbox installs around them."
-  #{"user" "core" "clj" "eval" "clojure" "clojure.core"
+  "Namespaces an extension source may not contribute to: the model's `user`,
+   the system `core` and `eval`, and the fixed host namespaces the sandbox
+   installs around them. `clj` is contributed only by the `:clj` source."
+  #{"user" "core" "eval" "clojure" "clojure.core"
     "babashka.process"})
+
+(def ^:private host-source-namespaces
+  "Source ids that contribute a fixed host namespace instead of `ext.<id>`."
+  {:clj "clj"})
 
 (def reserved-source-keys
   "Built-in keys refused even when a namespace check would allow them. A
@@ -22,9 +26,7 @@
   #{"eval/forget" "eval/help" "eval/move" "eval/result" "eval/save"
     "core/read" "core/write" "core/edit" "core/bash"
     "core/fetch" "core/emit" "core/emit-image" "core/cwd" "core/env"
-    "core/now" "core/sleep" "core/spawn" "core/session-recall"
-    "clj/edit-form" "clj/replace-sexp" "clj/paren-repair"
-    "clj/nrepl-eval"})
+    "core/now" "core/sleep" "core/spawn" "core/session-recall"})
 
 (def ^:private reserved-command-names
   "The unqualified `/eval` verbs a source may not replace, read from the
@@ -134,14 +136,19 @@
     (str/replace s "/" ".")))
 
 (defn extension-namespace
-  "The only namespace an extension source may contribute: `ext.<id>`."
+  "The default namespace an extension source contributes: `ext.<id>`."
   [id]
   (symbol (str "ext." (source-id-name id))))
 
-(defn- extension-namespace?
-  "Is NS-NAME `ext.<id>` or a subnamespace of it?"
+(defn- source-namespace-root
+  "The namespace SOURCE-ID may contribute: its host namespace, or `ext.<id>`."
+  [id]
+  (str (or (get host-source-namespaces id) (extension-namespace id))))
+
+(defn- source-namespace?
+  "Is NS-NAME SOURCE-ID's namespace or a subnamespace of it?"
   [id ns-name]
-  (let [root (str (extension-namespace id))]
+  (let [root (source-namespace-root id)]
     (or (= (str ns-name) root)
         (str/starts-with? (str ns-name) (str root ".")))))
 
@@ -151,9 +158,10 @@
     (when-let [namespace (first (filter reserved-namespace? namespaces))]
       (bad-source! id (str "eval source " (pr-str id)
                            " may not contribute to " namespace)))
-    (when-let [namespace (first (remove #(extension-namespace? id %) namespaces))]
+    (when-let [namespace (first (remove #(source-namespace? id %) namespaces))]
       (bad-source! id (str "eval source " (pr-str id)
-                           " may contribute only to " (extension-namespace id)
+                           " may contribute only to "
+                           (source-namespace-root id)
                            " or its subnamespaces; got " namespace)))
     (when-let [key (first (filter reserved-key? contributed))]
       (bad-source! id (str "eval source " (pr-str id)

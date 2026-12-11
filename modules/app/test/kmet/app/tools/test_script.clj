@@ -82,8 +82,6 @@
   (let [help script/builtin-verb-help
         core-names (set (map #(str "core/" %) script/core-refer-verbs))]
     (t/is (= (set (filter #(str/starts-with? % "core/") (keys help))) core-names))
-    (t/is (= #{"clj/edit-form" "clj/replace-sexp" "clj/paren-repair"}
-             (set (filter #(str/starts-with? % "clj/") (keys help)))))
     (doseq [[name {:keys [doc arglists]}] help]
       (t/is (string? doc) (str name " has a docstring"))
       (t/is (seq arglists) (str name " has arglists")))
@@ -98,10 +96,7 @@
     (t/is (str/includes? (pr-str (:arglists (get help "core/grep"))) "context"))
     (t/is (contains? help "core/fetch"))
     (t/is (str/includes? (pr-str (:arglists (get help "core/fetch"))) "follow-redirects"))
-    (t/is (str/includes? (pr-str (:arglists (get help "core/session-recall"))) "scope"))
-    (t/is (str/includes? (pr-str (:arglists (get help "clj/edit-form"))) "keys [path"))
-    (t/is (str/includes? (pr-str (:arglists (get help "clj/replace-sexp"))) "match_form"))
-    (t/is (str/includes? (pr-str (:arglists (get help "clj/paren-repair"))) "format"))))
+    (t/is (str/includes? (pr-str (:arglists (get help "core/session-recall"))) "scope"))))
 
 (t/deftest test-strings-side-channel
   (let [s (kept-context)

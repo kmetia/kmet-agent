@@ -1106,6 +1106,7 @@
             "the worker answered from the run's resolver"))))
 
 (t/deftest test-codemode-has-no-eval-only-verbs
-  ;; clj/nrepl-eval is an eval verb; codemode's fresh sandbox does not get it
+  ;; the clj verbs come from the eval-only :clj source; codemode's fresh
+  ;; sandbox does not mount eval sources.
   (t/is (= "false"
-           (:content (run "(core/emit (contains? (ns-publics 'clj) 'nrepl-eval))")))))
+           (:content (run "(core/emit (some? (resolve 'clj/nrepl-eval)))")))))

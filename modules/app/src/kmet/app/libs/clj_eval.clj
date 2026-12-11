@@ -6,7 +6,7 @@
 
 (ns kmet.app.libs.clj-eval
   "nREPL evaluation shared by the clojure extension's clojure_eval tool and
-   eval's clj/nrepl-eval verb: target discovery, delimiter repair, and the
+   its clj/nrepl-eval eval verb: target discovery, delimiter repair, and the
    model-facing result shape."
   (:require [clojure.string :as str]
             [kmet.app.libs.clj-edit :as clj-edit]

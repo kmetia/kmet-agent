@@ -93,7 +93,7 @@
   (let [env (support/eval-ctx)]
     (register! env :boom (fn [_] (throw (ex-info "boom" {}))))
     (register! env :bad-user (fn [_] {:ns {'user {'nope 1}}}))
-    (register! env :bad-clj (fn [_] {:ns {'clj {'edit-form 1}}}))
+    (register! env :bad-core (fn [_] {:ns {'core {'read 1}}}))
     (register! env :bad-macro (fn [_] {:macros {'user {'nope (fn [_ _] nil)}}}))
     (register! env :bad-key (fn [_] {:ns {'eval {'library 1}}}))
     (register! env :bad-fixed (fn [_] {:ns {'tools {'call 1}}}))
@@ -110,17 +110,32 @@
           errors (source-errors (:service env))
           ids (set (map :id errors))]
       (t/is (= "3" (:content result)))
-      (t/is (= #{:boom :bad-user :bad-clj :bad-macro :bad-key
+      (t/is (= #{:boom :bad-user :bad-core :bad-macro :bad-key
                  :bad-fixed :bad-http :bad-command :bad-move :bad-describe
                  :bad-reload :bad-index}
                ids))
       (t/is (seq (get-in result [:details :source-errors])))
-      (t/is (str/includes? (pr-str (:details result)) "may not contribute to clj"))
+      (t/is (str/includes? (pr-str (:details result)) "may not contribute to core"))
       (t/is (str/includes? (pr-str (:details result)) "may not contribute to eval"))
       (t/is (str/includes? (pr-str (:details result))
                            "may contribute only to ext.bad-http"))
       (t/is (= "false" (:content (support/eval! env "(some? (resolve 'user/nope))"))))
       (t/is (= "false" (:content (support/eval! env "(some? (resolve 'sources))")))))))
+
+(t/deftest the-clj-source-may-contribute-the-clj-namespace
+  (let [env (support/eval-ctx)]
+    (register! env :clj
+               (fn [_] {:ns {'clj {'probe (fn [] :ok)}}}))
+    (t/is (= ":ok" (:content (support/eval! env "(clj/probe)"))))))
+
+(t/deftest only-the-clj-source-may-contribute-the-clj-namespace
+  (let [env (support/eval-ctx)]
+    (register! env :not-clj
+               (fn [_] {:ns {'clj {'probe (fn [] :ok)}}}))
+    (support/eval! env ":warm")
+    (t/is (some #(str/includes? (:error %)
+                                "may contribute only to ext.not-clj")
+                (source-errors (:service env))))))
 
 (t/deftest a-model-redefinition-shadows-a-source-value
   (let [env (support/eval-ctx)]

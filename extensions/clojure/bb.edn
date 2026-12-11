@@ -35,6 +35,7 @@
                               kmet.extensions.clojure.edit-tool-test
                               kmet.extensions.clojure.sexp-tool-test
                               kmet.extensions.clojure.paren-repair-test
+                              kmet.extensions.clojure.eval-source-test
                               kmet.app.libs.test-nrepl
                               kmet.extensions.clojure.eval-tool-test])]
                 (doseq [ns-sym nss]

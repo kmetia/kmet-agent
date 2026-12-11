@@ -19,9 +19,9 @@ better when the edit belongs in a script.
 | Change an expression inside a form, or rename a symbol everywhere | `clojure_edit_replace_sexp` |
 | Fix unbalanced delimiters after a broken edit | `clojure_paren_repair` |
 | Small text changes, comments, several disjoint hunks | `edit` |
-| Edit as part of a script or batch | `eval` with `clj/edit-form`, `clj/replace-sexp` or `clj/paren-repair` (direct), or `tools/clojure_edit*` when the tool bridge is wanted |
+| Edit as part of a script or batch | `eval` with `clj/edit-form`, `clj/replace-sexp` or `clj/paren-repair` (this extension's `:clj` source), or `tools/clojure_edit*` when the tool bridge is wanted |
 | Edit a definition already in the eval library | redefine it with a docstring in `eval`; `(save 'name "doc")` writes an undocumented redefinition |
-| Verify a change in a running nREPL | `clojure_eval`, or `eval` with `clj/nrepl-eval` (direct) |
+| Verify a change in a running nREPL | `clojure_eval`, or `eval` with `clj/nrepl-eval` (this extension's `:clj` source) |
 
 `clojure_edit_replace_sexp`, `clojure_paren_repair` and `clojure_eval` are
 deferred: load them with `tool_search` when they are not declared. The eval
@@ -66,12 +66,13 @@ bridge when the edit belongs in a script — do not apply the same edit twice.
 
 ## eval bridge
 
-- The eval tool ships direct verbs over `kmet.app.libs.clj-edit`:
+- This extension mounts a `:clj` eval source, so an eval call can use
   `(clj/edit-form args)`, `(clj/replace-sexp args)` and
   `(clj/paren-repair args)`. They take the same argument maps and return the
   same result shape as the tool calls, resolve relative paths against the eval
-  call's cwd, and do not require this extension. `(clj/nrepl-eval args)`
-  likewise shares `kmet.app.libs.clj-eval` with `clojure_eval`.
+  call's cwd, and exist only while this extension is selected.
+  `(clj/nrepl-eval args)` likewise shares `kmet.app.libs.clj-eval` with
+  `clojure_eval`.
 - When this extension is selected, the same implementations are also reachable
   through the sandbox's `tools` namespace: `(tools/clojure_edit args)`,
   `(tools/clojure_edit_replace_sexp args)` and
