@@ -92,7 +92,7 @@
         kmet/net {:git/url "https://github.com/kmetia/net.git"
                   :git/sha "0add4ca3f8e245376167d0df3d18a086d3be062f"}
         kmet/ai {:git/url "https://github.com/kmetia/ai.git"
-                 :git/sha "c81ca1cb15e943e54b6753570fb3bfaa307f4c37"}
+                 :git/sha "ec93ee7ded8bfffb9d1ffd3fa2295d0ab6510cd9"}
         kmet/sklop {:git/url "https://github.com/kmetia/sklop.git"
                     :git/sha "83aa45fcdae75b2b6546878aaf2e2bbeb55a554c"}
 
@@ -149,8 +149,10 @@
         ;; access, offset/zoned date-time parsing and ZoneId/of fixes.
         ;; v0.0.20 (e8940a9) adds LocalDate/LocalTime ofInstant and honors
         ;; [...] optional sections in ofPattern, both formatting and parsing.
+        ;; v0.0.21 (f5f94685) makes OffsetDateTime now/toString 3x faster and
+        ;; parsing 11x faster.
         io.github.jolt-lang/time {:git/url "https://github.com/jolt-lang/time.git"
-                                  :git/sha "e8940a9dd19391fedc85149f74f91d6850940ada"}
+                                  :git/sha "f5f94685c510076594c17f39b8c51d652b0837d8"}
         ;; jolt-lang/jolt-crypto — the OpenSSL-backed java.security /
         ;; javax.crypto shims (MessageDigest, Mac, Cipher, SecureRandom, EC +
         ;; RSA, RFC 0014; inert on bb/JVM) — arrives through http-client
@@ -311,6 +313,6 @@
            :requires ([kmet.tasks.metrics :as metrics])
            :extra-deps {io.github.jlt-commons/jolt-metrics
                         {:git/url "https://github.com/jlt-commons/jolt-metrics"
-                         :git/tag "v0.8.4"
-                         :git/sha "a0987c7ffaed0058a606ee71981aa489705010fb"}}
+                         :git/tag "v0.9.0"
+                         :git/sha "115a84112afa2ad55a24dce0708383856fbe1061"}}
            :task (apply metrics/-main *command-line-args*)}}}
