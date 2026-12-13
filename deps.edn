@@ -93,7 +93,7 @@
         kmet/net {:git/url "https://github.com/kmetia/net.git"
                   :git/sha "0add4ca3f8e245376167d0df3d18a086d3be062f"}
         kmet/ai {:git/url "https://github.com/kmetia/ai.git"
-                 :git/sha "ec93ee7ded8bfffb9d1ffd3fa2295d0ab6510cd9"}
+                 :git/sha "5e3255a17dce3c9722022df6e7bb3437b8641c6f"}
         kmet/sklop {:git/url "https://github.com/kmetia/sklop.git"
                     :git/sha "83aa45fcdae75b2b6546878aaf2e2bbeb55a554c"}
 
