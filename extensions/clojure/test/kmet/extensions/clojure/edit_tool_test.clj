@@ -139,7 +139,7 @@
   ;; The shared clojure-file? whitelist covers same-reader dialects; the
   ;; dialect-specific forms below must survive the pipeline unchanged.
   (ensure-test-dir!)
-  (doseq [ext ["cljr" "clje" "jank" "jolt" "joke" "lg" "glj"]]
+  (doseq [ext ["cljr" "clje" "jank" "jolt" "joke" "lg" "glj" "cljn"]]
     (testing ext
       (let [path  (str test-dir "/dialect." ext)
             extra (case ext

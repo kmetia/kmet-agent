@@ -30,7 +30,7 @@
 
 (deftest ^:bb-only test-clojure-file-predicate
   (testing "accepts all Clojure-family extensions, case-insensitively"
-    (doseq [ext ["clj" "cljs" "cljc" "cljd" "cljr" "clje" "jank" "jolt" "joke" "lg" "glj" "bb" "edn" "lpy"]]
+    (doseq [ext ["clj" "cljs" "cljc" "cljd" "cljr" "clje" "jank" "jolt" "joke" "lg" "glj" "bb" "edn" "lpy" "cljn"]]
       (is (true? (util/clojure-file? (str "a." ext))) ext)
       (is (true? (util/clojure-file? (str "a." (str/upper-case ext)))) ext))
     (is (true? (util/clojure-file? "/deep/path/to/a.clj"))))
@@ -46,7 +46,7 @@
 
 (deftest ^:bb-only test-not-clojure-file-msg
   (testing "names the offending extension"
-    (is (= "Not a Clojure file: foo.txt has extension '.txt' — clojure_edit only operates on .clj/.cljs/.cljc/.cljd/.cljr/.clje/.jank/.jolt/.joke/.lg/.glj/.bb/.edn/.lpy files."
+    (is (= "Not a Clojure file: foo.txt has extension '.txt' — clojure_edit only operates on .clj/.cljs/.cljc/.cljd/.cljr/.clje/.jank/.jolt/.joke/.lg/.glj/.bb/.edn/.lpy/.cljn files."
            (util/not-clojure-file-msg "clojure_edit" "foo.txt"))))
   (testing "extensionless paths say so explicitly"
     (is (str/includes? (util/not-clojure-file-msg "clojure_edit" "notes") "has no file extension")))
@@ -54,7 +54,7 @@
     (let [msg (util/not-clojure-file-msg "clojure_paren_repair" "a.clj.bak")]
       (is (str/includes? msg ".bak"))
       (is (str/includes? msg "clojure_paren_repair"))
-      (is (str/includes? msg ".clj/.cljs/.cljc/.cljd/.cljr/.clje/.jank/.jolt/.joke/.lg/.glj/.bb/.edn/.lpy")))))
+      (is (str/includes? msg ".clj/.cljs/.cljc/.cljd/.cljr/.clje/.jank/.jolt/.joke/.lg/.glj/.bb/.edn/.lpy/.cljn")))))
 
 ;; ═══════════════════════════════════════════════════════════════════════════════
 ;; Lint repair

@@ -18,7 +18,7 @@
     (is (= :defer (route "edn" true)))
     (is (= :defer (route "bb" true))))
   (testing "same-reader dialect extensions are clojure family"
-    (doseq [ext ["cljd" "cljr" "clje" "jank" "jolt" "joke" "lg" "glj" "lpy"]]
+    (doseq [ext ["cljd" "cljr" "clje" "jank" "jolt" "joke" "lg" "glj" "lpy" "cljn"]]
       (is (= :defer (route ext true)) ext)
       (is (= :delimiter (route ext false)) ext)))
   (testing "clojure family falls back to delimiter balance otherwise"

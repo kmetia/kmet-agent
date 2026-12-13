@@ -27,7 +27,7 @@
 (def ^:private clojure-file-exts
   "The Clojure-dialect source extensions the editing pipeline accepts, in the
    order the rejection message lists them."
-  ["clj" "cljs" "cljc" "cljd" "cljr" "clje" "jank" "jolt" "joke" "lg" "glj" "bb" "edn" "lpy"])
+  ["clj" "cljs" "cljc" "cljd" "cljr" "clje" "jank" "jolt" "joke" "lg" "glj" "bb" "edn" "lpy" "cljn"])
 
 (defn clojure-file?
   "True for Clojure-dialect source file paths (see `clojure-file-exts`)."
