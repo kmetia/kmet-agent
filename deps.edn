@@ -109,7 +109,7 @@
         kmet/hikap {:git/url "https://github.com/kmetia/hikap.git"
                     :git/sha "f9db3d61ae0d0bc9dbaee1d47158e56daecfb2c6"}
         kmet/srce {:git/url "https://github.com/kmetia/srce.git"
-                   :git/sha "b3e78d4a70385d71237a517421345cc01ba09c27"}
+                   :git/sha "eb1a43c276691a620bb6ddcc7646a5809215c966"}
         kmet/tui {:git/url "https://github.com/kmetia/tui.git"
                   :git/sha "33ed722557adda6d5bdee48b097cb90110aa1e45"}
 
