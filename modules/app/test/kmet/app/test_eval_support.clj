@@ -120,11 +120,6 @@
   [env]
   ((:sources (:service env)) {:cwd (:cwd env)}))
 
-(defn live-entries
-  "The session's live-only definitions from the service's `:live` reader."
-  [env]
-  ((:live (:service env)) {:session (:session env)}))
-
 (defn script-content
   "RESULT's content without the first-eval library report lines — the script's
    own output, for a test comparing exact output after an environment build."

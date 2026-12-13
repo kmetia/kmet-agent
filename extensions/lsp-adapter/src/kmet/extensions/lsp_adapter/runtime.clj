@@ -15,7 +15,6 @@
             [kmet.extensions.lsp-adapter.detect :as detect]
             [kmet.extensions.lsp-adapter.lsp :as lsp]))
 
-(def request-timeout-ms 30000)
 (def initialize-timeout-ms 60000)
 (def idle-timeout-minutes 15)
 

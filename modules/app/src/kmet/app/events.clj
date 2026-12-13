@@ -40,13 +40,6 @@
 ;; `--dump-config`'s card projection, so composition can be printed without
 ;; loading a plugin namespace.
 
-(def domains
-  "Which half of the app emits an event: `:loop` (the agent loop's own lifecycle
-   and streaming) or `:app` (the interactive mode, the session admin and the
-   provider bridges) — the split a front end's event handler needs, because it
-   consumes the loop's stream and may ignore the app's."
-  #{:loop :app})
-
 (declare plugin)
 
 (defn builtin-events

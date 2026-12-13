@@ -20,26 +20,12 @@
             [kmet.app.tools.read :as read-tool]
             [kmet.app.tools.util :as tool-util]))
 
-(def execute-tool-contract
-  "The injected per-tool dispatcher. `kmet.app.tools.registry/execute-tool`
-   satisfies it (the registry builds the codemode record's seam from it), and
-   the loop's tool executor presents the same shape:
-
-     (fn [tool-name args {:keys [signal ctx on-update tools]}]
-       {:content … :is-error …})
-
-   Passed in rather than required: the executor is a value, so this
-   namespace stays below the registry and the tool layer shares one pipeline
-   without a require cycle. A missing executor is a programming error, not a
-   tool failure, so it throws a named error rather than degrading into one."
-  nil)
-
 (defn- executor
   "EXECUTE-TOOL, or the named error for a caller that forgot to pass one."
   [execute-tool]
   (or execute-tool
       (throw (ex-info (str "invoke/execute-tool-call requires an execute-tool fn; "
-                           "see execute-tool-contract")
+                           "see kmet.app.tools.invoke/execute-tool-call")
                       {:cause ::missing-execute-tool}))))
 
 (defn- blocked-result
@@ -93,7 +79,7 @@
    case; the loop's futures already convey the run-wide ones. Returns the
    result map; never throws for a tool failure — a throwing tool becomes an
    error result (a missing EXECUTE-TOOL does throw: see
-   execute-tool-contract). Catches Throwable, not just Exception: a pool
+   execute-tool-call). Catches Throwable, not just Exception: a pool
    worker must settle its promise whatever the tool throws, and the loop gets
    the same per-call isolation (a tool Error cannot take the run down)."
   [execute-tool {:keys [tool-name args signal ctx on-update tools bindings]}]

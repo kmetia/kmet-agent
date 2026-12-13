@@ -57,11 +57,6 @@
   [prefix]
   (test-tmp/temp-dir! (str "kmet-" prefix "-")))
 
-(defn delete-file!
-  "Remove PATH, ignoring a missing file."
-  [path]
-  (try (fs/delete path) (catch Exception _ nil)))
-
 (defn delete-tree!
   "Remove DIR, ignoring a missing tree."
   [dir]

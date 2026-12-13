@@ -703,12 +703,6 @@
    :editor nil
    :custom nil})
 
-(def request-pending
-  "Port return marker: the request was forwarded to an asynchronous client
-   (or an in-process dialog that has not resolved yet) and is answered later
-   by the front end's request/respond pair."
-  ::pending)
-
 (defn ui-request-default
   "The degraded default answer for request kind KIND (nil for an unknown
    kind)."

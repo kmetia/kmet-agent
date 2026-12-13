@@ -1,10 +1,8 @@
 (ns kmet.extensions.lsp-adapter.test-util
   "Shared fixtures for the lsp-adapter suites: the extension root, temp
-   dirs, a config/state builder, an ANSI-stripping renderer, the fake
-   server path and its spawner."
+   dirs, a config/state builder, an ANSI-stripping renderer and the fake
+   server path."
   (:require [babashka.fs :as fs]
-            [babashka.process :as proc]
-            [clojure.java.io :as io]
             [clojure.string :as str]
             [kmet.tui.core :as core]
             [kmet.extensions.lsp-adapter.runtime :as runtime]
@@ -85,27 +83,6 @@
    :root-markers ["root-marker.txt"]})
 
 ;; ─── Fake server (^:slow suites) ──────────────────────────────────────────
-
-(defn spawn-server!
-  "Start the HTTP-ish fixture that prints 'PORT <n>' (the OAuth-style
-   helpers). The LSP fake is spawned by the runtime, not by tests."
-  [script & args]
-  (let [out-file (str (temp-dir! "fake") "/server.out")
-        p (proc/process (into ["bb" (fixture script)] args)
-                        {:in :discard :out out-file :err :discard})]
-    (loop [waited 0]
-      (let [out (try (slurp out-file) (catch Exception _ ""))]
-        (if-let [m (re-find #"PORT (\d+)" out)]
-          {:proc p :port (Long/parseLong (second m)) :out-file out-file}
-          (if (< waited 10000)
-            (do (Thread/sleep 100) (recur (+ waited 100)))
-            (do (try (proc/destroy-tree p) (catch Exception _ nil))
-                (throw (ex-info (str "fixture did not start: " script)
-                                {:type ::server-start-failed})))))))))
-
-(defn stop-server! [{:keys [proc out-file]}]
-  (when proc (try (proc/destroy-tree proc) (catch Exception _ nil)))
-  (when out-file (io/delete-file (io/file out-file) true)))
 
 (defn wait-until
   ([pred] (wait-until pred 5000))

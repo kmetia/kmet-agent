@@ -23,8 +23,6 @@
 (def ^:const K-TAB "\t")
 (def ^:const K-ENTER "\r")
 (def ^:const K-ESC "\u001b")
-(def ^:const K-ALT-LEFT "\u001bb")
-(def ^:const K-ALT-RIGHT "\u001bf")
 ;; Control characters
 (def ctrl (comp str char))
 

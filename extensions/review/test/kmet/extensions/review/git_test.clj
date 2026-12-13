@@ -10,11 +10,6 @@
 
 ;; -- Helpers ------------------------------------------------------------
 
-(defn- sh
-  "Run a shell command, returning the :exit code."
-  [cmd & args]
-  (:exit (apply p/sh cmd args [:out :string :err :string])))
-
 (defn- exec
   "Build a minimal api with :exec that runs commands in DIR."
   [dir]
