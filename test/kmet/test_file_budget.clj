@@ -93,7 +93,6 @@
    "../tk/src/kmet/tk/dsl.clj" {:loc 1832 :defns 119}
    "modules/app/src/kmet/app/tools/script.cljc" {:loc 2335 :defns 127}
    "modules/app/src/kmet/app/extensions/core.cljc" {:loc 2035 :defns 148}
-   "modules/app/src/kmet/app/compaction/vcc.clj" {:loc 1882 :defns 108}
    "../tui/src/kmet/tui/components/editor.clj" {:loc 1804 :defns 94}
    "modules/app/src/kmet/app/loop/state.clj" {:loc 1648 :defns 95}
    "modules/app/src/kmet/app/libs/clj_edit.clj" {:loc 1597 :defns 108}})

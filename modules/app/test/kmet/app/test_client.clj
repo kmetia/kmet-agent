@@ -95,7 +95,6 @@
      :switch-model! (fn [_id model level] [model level])
      :switch-model-by-id! (fn [_id provider model level] [provider model level])
      :set-auto-compaction! (fn [_id enabled?] enabled?)
-     :set-compactor! (fn [_id compactor] compactor)
      :refresh-loop-stages! (fn [_id] :refreshed)
      :apply-run-tools! (fn [_id entries] entries)
      :queue-compaction-message! (fn [_id message mode] [message mode])
@@ -342,8 +341,6 @@
                    [:data :value])))
     (is (true? (get-in ((:send! c) {:type :set-auto-compact :id "s2" :enabled true})
                        [:data :value])))
-    (is (= :vcc (get-in ((:send! c) {:type :set-compactor :id "s3" :compactor :vcc})
-                        [:data :value])))
     (is (= :refreshed (get-in ((:send! c) {:type :refresh-loop-stages :id "s4"})
                               [:data :value])))
     (is (= [{:name "eval"}]

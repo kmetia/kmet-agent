@@ -70,8 +70,7 @@
    attached to the initial user message; they flow to the provider as OpenAI
    image_url / Anthropic image blocks. The wire filter that honors
    :block-images lives in kmet.app.loop.message."
-  (:require [kmet.app.config :as cfg]
-            [kmet.app.permissions :as permissions]
+  (:require [kmet.app.permissions :as permissions]
             [kmet.app.projections :as projections]
             [kmet.app.compaction :as compact]
             [kmet.app.loop.completion :as completion]
@@ -401,19 +400,6 @@
       (or boundary-continues? (= :continue decision)) :continue
       :else nil)))
 
-(defn- vcc-auto-continue?
-  "The VCC permission for its own continue after a threshold compaction.
-   Kmet's auto-continue is a loop decision (the post-turn compaction happens
-   before the next request), so this is the equivalent of pi-vcc's
-   continueAfterThresholdCompact without a Pi-version gate."
-  [agent]
-  (let [cfg @(:cfg agent)
-        vcc (cfg/get-vcc-settings cfg)]
-    (and (= :vcc (get cfg :compactor :llm))
-         (not (cfg/vcc-provider-skipped? @(:provider agent)
-                                         (:skip-for-providers vcc)))
-         (not= false (:continue-after-threshold-compact vcc true)))))
-
 (defn- complete-turn!
   "Complete a turn — pi's hook order: prepareNextTurn, then finishTurn (see
    finish-turn!). Returns the merged decision :end | :continue | nil."
@@ -610,7 +596,7 @@
         (cond
           give-up? :loop-guard
           (and compacted? (= :end decision) (not terminate?)
-               (vcc-auto-continue? agent)) :continue
+               (compact/continue-after-threshold-compact? agent)) :continue
           (= :end decision) :settled
           (= :continue decision) :continue
           terminate? :settled

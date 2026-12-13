@@ -307,8 +307,8 @@ must appear here.
 | `:sessionRegistry` | session-keyed runtime: create/load/list, attach/detach, lazy agent creation, `:seq` replay, per-session approvals and extension UI request/respond, idle reaping | `kmet.app.session.registry/plugin` |
 | `:agentLoop` | the driver; registers the `:agents` factory | `kmet.app.loop.driver/plugin` |
 | `:retry-policy` `:loop-guard` | the loop's stages | `kmet.app.loop.stages/{retry-policy-row,loop-guard-row}` |
-| `:compactor/llm` `:compactor/vcc` | the two builtin compaction strategies (`{:prepare :summarize :supports-custom-instructions?}`); the LLM one summarizes with the model, the VCC one deterministically | `kmet.app.compaction.{llm,vcc}/plugin` |
-| `:compaction` | the compaction stage's operations over the injected compactors, dispatching on the `:compactor` setting | `kmet.app.compaction/plugin` |
+| `:compactor/llm` `:compactor/vcc` | compaction strategies (`{:prepare :summarize :supports-custom-instructions?}` plus optional `:available?`/`:continue-after-threshold-compact?`); the LLM one summarizes with the model, the VCC one deterministically | `kmet.app.compaction.llm/plugin`; `:compactor/vcc` is provided app-wide by the bundled VCC extension |
+| `:compaction` | the compaction stage's operations over the injected compactors; selects `:compactor/vcc` when mounted and available, otherwise `:compactor/llm` | `kmet.app.compaction/plugin` |
 | `:permissions` | `{:policy :remember!}` — the tool-call decision | `kmet.app.permissions/permissions`, per agent |
 | `:approvals` | `{:ask!}` — the one `:ask` delivery seam | `kmet.app.permissions/approvals` at the root; the TUI and server rows supply their own |
 | `:shell` `:sandbox` | the agent's shell options; the realm names a script's tool calls are blocked from | provided per agent by the agents factory; a preset row that mounts first wins |
@@ -525,9 +525,10 @@ connecting), a tool this state watched unmount is removed while it stays gone
 (a remount restores it unless the persisted selection excludes it), and an
 extension tool registered after the record joins the next request. `:tool-load` entries
 remain the promotion log, so disabling a loaded tool hides it without
-forgetting the load. A compaction marks `session_recall` loaded — the
-selection still decides whether it is declared — so the summary's recall note
-names a declared tool rather than a discovery step. `callable-tool-names` is the other half — the selection
+forgetting the load. The VCC extension records a `session_recall` promotion on
+`:session-compact` (a `:tool-load` entry); the selection still decides whether
+it is declared, so the summary's recall note names a declared tool rather than
+a discovery step. `callable-tool-names` is the other half — the selection
 minus the `:model-only` tools.
 
 **A tool change is a transcript message, not a rebuilt array.** Each
@@ -794,12 +795,13 @@ a live environment; `list`, `describe`, `sources`, `drop` and `move` also work
 from disk and prefix `Eval inactive` to their output. An unknown leading
 name that resolves to a definition or source verb is a `describe` shorthand;
 an unresolvable one keeps the unknown-verb hint. The system already provides
-`read`, `write`, `edit`, `bash`, `glob`, `grep` and `session-recall` (also
-`core/...`); the row does not mount a separate eval source for the verbs, and
-there is no `tools` namespace. The built-in help index is generated from the
-verb vars' docstrings and arglists, so `(help)` follows the call surface
-instead of a separate table. `session-recall` calls the same `run-recall`
-implementation as the `session_recall` tool. `bash` is the plain-output shell
+`read`, `write`, `edit`, `bash`, `glob` and `grep` (also `core/...`); the row
+does not mount a separate eval source for the verbs, and there is no `tools`
+namespace. The built-in help index is generated from the verb vars' docstrings
+and arglists, so `(help)` follows the call surface instead of a separate table.
+The bundled VCC extension's `:vcc` eval source contributes
+`(vcc/session-recall ...)`, which shares `run-recall` with the `session_recall`
+tool. `bash` is the plain-output shell
 verb: its result carries the command output and a status footer, and a nonzero
 exit is a normal result. Its options add `:cwd`, `:timeout`, `:max-lines`,
 `:max-bytes` and `:as :map` (exit code, shown output, truncation and spill

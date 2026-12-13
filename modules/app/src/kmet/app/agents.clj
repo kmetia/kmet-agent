@@ -87,7 +87,7 @@
   [:set-model! :set-model-by-id! :switch-model! :switch-model-by-id!
    :cycle-model! :set-thinking-level!
    :cycle-thinking-level! :set-scoped-models! :set-auto-compaction!
-   :set-compactor! :set-steering-mode! :set-follow-up-mode!
+   :set-steering-mode! :set-follow-up-mode!
    :set-block-images! :set-system-prompt! :rebuild-system-prompt!
    :set-config! :set-run-options!
    :set-http-idle-timeout-ms! :set-http-total-timeout-ms! :clear-queues!

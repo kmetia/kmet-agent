@@ -201,9 +201,9 @@ and a failed delivery arrives as `:compaction-flush-failed` (`:error`,
 `:count`). `steer` and `follow-up` are refused while a compaction runs —
 retry after `:compaction-end` — so they cannot start a run beside it.
 `:keep-user-turns` overrides the cut for that compaction (0 compacts
-everything). With `:compactor :vcc`, free-form `:custom-instructions` are
-rejected before the compaction runs; use `:keep-user-turns` or switch to
-`:llm`. A run in flight defers the compaction instead of aborting it: the
+everything). With the VCC extension mounted as the compactor, free-form
+`:custom-instructions` are rejected before the compaction runs; use
+`:keep-user-turns` or disable the VCC extension. A run in flight defers the compaction instead of aborting it: the
 request is queued and starts when the run settles, and the response carries
 `:scheduled true`. `cycle-model` and `cycle-thinking-level` answer nil data
 when the model offers fewer than two choices.

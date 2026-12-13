@@ -48,7 +48,7 @@
     :respond :rebuild-system-prompt :import-session
     :set-model :switch-model :cycle-model :set-thinking-level
     :cycle-thinking-level :set-config :set-scoped-models :set-run-options
-    :set-auto-compact :set-compactor :set-steering-mode :set-follow-up-mode
+    :set-auto-compact :set-steering-mode :set-follow-up-mode
     :set-block-images :set-http-idle-timeout :set-http-total-timeout
     :refresh-loop-stages :apply-run-tools :refresh-resources
     :branch-summary :abort-branch-summary

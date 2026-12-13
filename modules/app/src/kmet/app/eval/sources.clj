@@ -26,7 +26,7 @@
   #{"eval/forget" "eval/help" "eval/move" "eval/result" "eval/save"
     "core/read" "core/write" "core/edit" "core/bash"
     "core/fetch" "core/emit" "core/emit-image" "core/cwd" "core/env"
-    "core/now" "core/sleep" "core/spawn" "core/session-recall"})
+    "core/now" "core/sleep" "core/spawn"})
 
 (def ^:private reserved-command-names
   "The unqualified `/eval` verbs a source may not replace, read from the

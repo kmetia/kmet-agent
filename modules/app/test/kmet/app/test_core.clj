@@ -552,7 +552,7 @@
 (deftest dump-config-prints-the-built-in-composition
   (let [{:keys [code out]} (support/run-main ["--dump-config"])]
     (is (zero? code))
-    (is (str/starts-with? out "profile :tui rows=33 patches=1")
+    (is (str/starts-with? out "profile :tui rows=31 patches=1")
         (str "the bundle: the logger, the process world, the extension host, the bus, the"
              " four registries, the resource selector, the prompt builder, the session log and its"
              " storage, the projections, the agent registry, the loop's two"
@@ -578,7 +578,7 @@
     (try
       (let [{:keys [code out]} (support/run-main ["--dump-config" "--patch" path])]
         (is (zero? code))
-        (is (str/starts-with? out "profile :tui rows=34 patches=2"))
+        (is (str/starts-with? out "profile :tui rows=32 patches=2"))
         (is (str/includes? out ":app/sample"))
         (is (str/includes? out "inject={:tools nil}"))
         (is (str/includes? out "config={:a 1, :b {:c 2}}")
@@ -595,7 +595,7 @@
       (with-redefs [cfg/patch-paths (fn [] [path])]
         (let [{:keys [code out err]} (support/run-main ["--dump-config"])]
           (is (zero? code) "the stale row no longer fails the composition")
-          (is (str/starts-with? out "profile :tui rows=33 patches=1"))
+          (is (str/starts-with? out "profile :tui rows=31 patches=1"))
           (is (str/includes? err "Warning: removed :ext/tools")
               "the removal is announced on stderr")
           (is (= {:rows [] :patch []} (edn/read-string (slurp path)))
@@ -613,7 +613,7 @@
       (with-redefs [cfg/patch-paths (fn [] [path])]
         (let [{:keys [code out err]} (support/run-main ["--dump-config"])]
           (is (zero? code) "the stale patch no longer fails the composition")
-          (is (str/starts-with? out "profile :tui rows=33 patches=2"))
+          (is (str/starts-with? out "profile :tui rows=31 patches=2"))
           (is (str/includes? err "Warning: dropped {:id :tool/run_code, :remove true}")
               "the drop is announced on stderr")
           (is (str/includes? err path))
@@ -665,7 +665,7 @@
       (with-redefs [cfg/patch-paths (fn [] [global local])]
         (let [{:keys [code out]} (support/run-main ["--dump-config"])]
           (is (zero? code))
-          (is (str/starts-with? out "profile :tui rows=34 patches=2")
+          (is (str/starts-with? out "profile :tui rows=32 patches=2")
               "the global layer inserts the row; the project layer patches it")
           (is (str/includes? out "config={:a 2}")
               "the project layer applies over the global one"))
@@ -692,7 +692,7 @@
         (let [{:keys [code out]} (support/run-main ["--dump-default-config"
                                                     "--patch" path])]
           (is (zero? code) "neither the ambient layer nor --patch is read")
-          (is (str/starts-with? out "profile :tui rows=33 patches=1"))))
+          (is (str/starts-with? out "profile :tui rows=31 patches=1"))))
       (finally (io/delete-file path true)))))
 
 (deftest dump-state-prints-the-booted-tree
@@ -703,8 +703,8 @@
       (is (zero? code))
       (is (str/starts-with? out "[:app]")
           "the root frame, at the origin of every unit path")
-      (is (str/includes? out "children=32")
-          (str "the twenty-nine bundle rows the world is deferred out of, then the"
+      (is (str/includes? out "children=30")
+          (str "the twenty-seven bundle rows the world is deferred out of, then the"
                " TUI's mode row — mounted, not run"))
       (is (str/includes? out ":active"))
       (is (str/includes? out "provides=[commands]"))
@@ -766,8 +766,8 @@
       (let [{:keys [code err]} (support/run-main ["--patch" path "hello"])]
         (is (= 1 code))
         (is (str/includes? err
-                           (str "booted 31 plugin rows (31 fibers, 1 deferred: :world, services:"
-                                " agents approvals client commands compaction compactor/llm compactor/vcc"
+                           (str "booted 29 plugin rows (29 fibers, 1 deferred: :world, services:"
+                                " agents approvals client commands compaction compactor/llm"
                                 " events llm logger loop-guard projections prompts resources retry-policy"
                                 " sessionPersistence sessionRegistry sessions skills system-prompt"
                                 " tools ui)"))

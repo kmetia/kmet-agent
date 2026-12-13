@@ -13,7 +13,6 @@
             [kmet.tui.core :as core]
             [kmet.tui.theme :as th]
             [kmet.app.session.runtime :as runtime]
-            [kmet.ui.client :as ui-client]
             [kmet.ui.tui.interactive.test-handle-support :as hs]))
 
 ;; The settings panel reads a handle's run options; the fixture installs the
@@ -346,24 +345,15 @@
                         [:theme :show-hardware-cursor :clear-on-shrink
                          :show-images :image-width-cells]))))))))
 
-(deftest compactor-row-selects-the-builtin-strategy
-  (testing "the panel exposes :compactor and the change applies live + persists"
+(deftest compactor-strategy-is-not-a-settings-row
+  (testing "the strategy is chosen by the mounted extension, not a /settings row"
     (let [cs (settings-cs)
-          focused (atom nil)
-          applied (atom nil)
-          saved (atom nil)]
+          focused (atom nil)]
       (with-redefs [core/tui-set-focus (fn [_ c] (reset! focused c))
-                    core/tui-request-render (fn [_] nil)
-                    ui-client/set-compactor! (fn [_ c] (reset! applied c))
-                    cfg/save-setting! (fn [path value] (reset! saved [path value]))]
+                    core/tui-request-render (fn [_] nil)]
         (ss/show-settings cs)
         (let [sl @focused
-              row (settings-list/settings-list-get-item sl :compactor)
               handlers ((var ss/row-handlers) {:cs cs
                                                :engine (:engine cs)})]
-          (is (some? row) "the compactor row is present")
-          (is (= "llm" (:value row)))
-          (is (= ["llm" "vcc"] (:values row)))
-          ((get handlers :compactor) "vcc")
-          (is (= :vcc @applied))
-          (is (= [[:compactor] :vcc] @saved)))))))
+          (is (nil? (settings-list/settings-list-get-item sl :compactor)))
+          (is (not (contains? handlers :compactor))))))))

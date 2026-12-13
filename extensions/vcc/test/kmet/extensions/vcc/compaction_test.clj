@@ -1,38 +1,51 @@
-(ns kmet.app.compaction.test-modes
-  "Compactor selection and keep:N orchestration: VCC runs without the LLM,
+(ns kmet.extensions.vcc.compaction-test
+  "VCC integration with the compaction contract: VCC runs without the LLM,
    VCC rejects free-form instructions, and an explicit keep:N cut is honored
-   by both builtin compactors."
+   by both compactors."
   (:require [clojure.string :as str]
             [clojure.test :as t]
             [babashka.fs :as fs]
             [kmet.ai.llm :as llm]
             [kmet.app.compaction :as compact]
             [kmet.app.compaction.stage :as stage]
-            [kmet.app.compaction.vcc :as vcc]
-            [kmet.app.loop.state :as loop-state]
             [kmet.app.loop.test-support :as support]
             [kmet.app.session.core :as session]
             [kmet.app.session.context :as context]
+            [kmet.extensions.vcc.compactor :as vcc]
+            [kmet.srce.core :as srce]
             [kmet.test-tmp :as test-tmp]))
 
 (t/use-fixtures :each support/with-host)
 
+(defn- with-compaction-ctx
+  "Run F with a child ctx whose :compaction service selects VCC over LLM."
+  [vcc-config f]
+  (let [ctx (srce/extend (support/process-ctx) {})
+        strategies {:llm stage/llm-strategy
+                    :vcc (vcc/make-strategy vcc-config)}]
+    (srce/provide! ctx :compaction (stage/make-implementation strategies))
+    (try (f ctx) (finally (srce/dispose-subtree! ctx)))))
+
 (defn- with-session
   "Run F with a session and an agent whose compaction reads the given
-   settings."
-  [{:keys [compactor on-event keep-recent-tokens context-window
+   settings. :vcc selects the VCC strategy; VCC-CONFIG configures it."
+  [{:keys [vcc vcc-config on-event keep-recent-tokens context-window
            compact-reserve-tokens enabled-tool-names]} f]
   (let [dir (test-tmp/temp-dir! "compaction-modes-")
-        sess (session/create-session dir)]
+        sess (session/create-session dir)
+        run (fn [ctx]
+              (f sess (support/make-agent-state
+                       :ctx ctx
+                       :session sess
+                       :keep-recent-tokens (or keep-recent-tokens 20000)
+                       :context-window context-window
+                       :compact-reserve-tokens compact-reserve-tokens
+                       :enabled-tool-names enabled-tool-names
+                       :on-event on-event)))]
     (try
-      (f sess (support/make-agent-state
-               :session sess
-               :compactor (or compactor :llm)
-               :keep-recent-tokens (or keep-recent-tokens 20000)
-               :context-window context-window
-               :compact-reserve-tokens compact-reserve-tokens
-               :enabled-tool-names enabled-tool-names
-               :on-event on-event))
+      (if vcc
+        (with-compaction-ctx (or vcc-config {}) run)
+        (run (support/process-ctx)))
       (finally
         (fs/delete-tree dir)))))
 
@@ -57,7 +70,7 @@
 
 (t/deftest vcc-compactor-runs-without-the-llm
   (with-session
-    {:compactor :vcc :keep-recent-tokens 5}
+    {:vcc true :keep-recent-tokens 5}
     (fn [sess agent]
       (user! sess "first request with enough words to need compaction")
       (assistant! sess "first answer")
@@ -71,31 +84,11 @@
         (t/is (= :compaction (:role entry)))
         (t/is (str/includes? (:summary entry) "[Early Session Requests]"))
         (t/is (= :vcc (get-in entry [:details :compactor])))
-        (t/is (pos? (:tokens-before entry)))
-        (t/is (contains? (set (loop-state/loaded-tools agent)) "session_recall")
-              "the compaction auto-loads the deferred recall tool"))
-      (loop-state/sync-resumed-declarations! agent)
-      (t/is (contains? (set (map :name (loop-state/active-tools agent)))
-                       "session_recall")
-            "the summary's recall note names a declared tool"))))
-
-(t/deftest compaction-keeps-a-disabled-session-recall-off
-  (with-session
-    {:compactor :vcc :keep-recent-tokens 5
-     :enabled-tool-names (support/tool-names ["-session_recall"])}
-    (fn [sess agent]
-      (user! sess "first request with enough words to need compaction")
-      (assistant! sess "first answer")
-      (user! sess "second request with enough words to need compaction")
-      (assistant! sess "second answer")
-      (t/is (true? (compact/compact-context! agent nil :manual)))
-      (loop-state/sync-resumed-declarations! agent)
-      (t/is (not (contains? (set (map :name (loop-state/active-tools agent)))
-                            "session_recall"))))))
+        (t/is (pos? (:tokens-before entry)))))))
 
 (t/deftest vcc-preserves-a-branch-summary
   (with-session
-    {:compactor :vcc :keep-recent-tokens 1}
+    {:vcc true :keep-recent-tokens 1}
     (fn [sess agent]
       (user! sess "one")
       (assistant! sess "a")
@@ -110,7 +103,7 @@
 (t/deftest vcc-rejects-free-form-instructions
   (let [events (atom [])]
     (with-session
-      {:compactor :vcc :keep-recent-tokens 1
+      {:vcc true :keep-recent-tokens 1
        :on-event (fn [e] (swap! events conj e))}
       (fn [sess agent]
         (user! sess "one")
@@ -126,7 +119,7 @@
 
 (t/deftest vcc-accepts-keep-n-without-instructions
   (with-session
-    {:compactor :vcc :keep-recent-tokens 1}
+    {:vcc true :keep-recent-tokens 1}
     (fn [sess agent]
       (user! sess "first request")
       (assistant! sess "a")
@@ -141,7 +134,7 @@
 (t/deftest keep-n-cut-is-shared-by-both-compactors
   (doseq [compactor [:llm :vcc]]
     (with-session
-      {:compactor compactor :keep-recent-tokens 20000}
+      {:vcc (= compactor :vcc) :keep-recent-tokens 20000}
       (fn [sess agent]
         (let [_ (user! sess "one")
               _ (assistant! sess "a1")
@@ -173,7 +166,7 @@
 
 (t/deftest keep-zero-compacts-everything
   (with-session
-    {:compactor :vcc :keep-recent-tokens 20000}
+    {:vcc true :keep-recent-tokens 20000}
     (fn [sess agent]
       (user! sess "one")
       (assistant! sess "a1")
@@ -187,7 +180,7 @@
 
 (t/deftest vcc-keep-n-larger-than-history-compacts-all
   (with-session
-    {:compactor :vcc :keep-recent-tokens 1}
+    {:vcc true :keep-recent-tokens 1}
     (fn [sess agent]
       (user! sess "one")
       (assistant! sess "a")
@@ -199,7 +192,7 @@
 
 (t/deftest keep-n-counts-the-projection-not-omitted-users
   (with-session
-    {:compactor :vcc :keep-recent-tokens 20000}
+    {:vcc true :keep-recent-tokens 20000}
     (fn [sess agent]
       (let [u1 (user! sess "omitted request")
             _ (assistant! sess "a")
@@ -213,7 +206,7 @@
 
 (t/deftest vcc-explicit-keep-n-is-respected-without-a-budget-recut
   (with-session
-    {:compactor :vcc
+    {:vcc true
      :keep-recent-tokens 1
      :context-window 10
      :compact-reserve-tokens 2}
@@ -234,7 +227,7 @@
 
 (t/deftest llm-compactor-still-accepts-instructions
   (with-session
-    {:compactor :llm :keep-recent-tokens 1}
+    {:keep-recent-tokens 1}
     (fn [sess agent]
       (user! sess "one")
       (assistant! sess "a")
@@ -252,13 +245,13 @@
 
 (t/deftest a-replaced-vcc-strategy-may-accept-instructions
   (with-session
-    {:compactor :vcc :keep-recent-tokens 1}
+    {:vcc true :keep-recent-tokens 1}
     (fn [sess agent]
       (user! sess "one")
       (assistant! sess "a")
       (user! sess "two")
       (let [strategies {:llm stage/llm-strategy
-                        :vcc (assoc vcc/strategy
+                        :vcc (assoc (vcc/make-strategy {})
                                     :supports-custom-instructions? true)}]
         (t/is (true? ((var stage/compact-context*)
                       strategies agent "focus on tests" :manual nil)))
@@ -268,26 +261,11 @@
 
 (t/deftest keep-user-turns-is-validated-at-the-contract
   (with-session
-    {:compactor :vcc :keep-recent-tokens 1}
+    {:vcc true :keep-recent-tokens 1}
     (fn [sess agent]
       (user! sess "one")
       (t/is (re-find #"non-negative integer" (keep-error agent "1")))
       (t/is (re-find #"non-negative integer" (keep-error agent -1))))))
-
-(t/deftest live-compactor-setter-selects-vcc
-  (with-session
-    {:compactor :llm :keep-recent-tokens 1}
-    (fn [sess agent]
-      (user! sess "one")
-      (assistant! sess "a")
-      (user! sess "two")
-      (loop-state/set-compactor! agent :vcc)
-      (t/is (= :vcc (:compactor @(:cfg agent))))
-      (with-redefs [llm/send-message
-                    (fn [& _]
-                      (throw (ex-info "VCC must not call the LLM" {})))]
-        (t/is (true? (compact/compact-context! agent nil :manual))))
-      (t/is (= :vcc (get-in (compaction-entry sess) [:details :compactor]))))))
 
 (defn- llm-summary-stub []
   (fn [_opts]
@@ -298,10 +276,9 @@
 
 (t/deftest vcc-skip-for-providers-defers-to-the-llm
   (with-session
-    {:compactor :vcc :keep-recent-tokens 1}
+    {:vcc true :vcc-config {:skip-for-providers ["xai"]} :keep-recent-tokens 1}
     (fn [sess agent]
       (reset! (:provider agent) :xai)
-      (swap! (:cfg agent) assoc :vcc-skip-for-providers ["xai"])
       (user! sess "one")
       (assistant! sess "a")
       (user! sess "two")
@@ -311,7 +288,7 @@
 
 (t/deftest vcc-smart-keep-grows-a-small-tail
   (with-session
-    {:compactor :vcc :keep-recent-tokens 1}
+    {:vcc true :keep-recent-tokens 1}
     (fn [sess agent]
       (user! sess "first request here")
       (assistant! sess "a")

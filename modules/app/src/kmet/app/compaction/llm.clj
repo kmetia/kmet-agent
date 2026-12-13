@@ -4,8 +4,8 @@
    The strategy itself lives in kmet.app.compaction.stage next to the
    orchestration it shares (summarization call, retry reporting, output cap);
    this namespace only provides it as the `:compactor/llm` service, so the
-   `:compaction` row can inject both builtin strategies and /settings can
-   switch between them."
+   `:compaction` row can inject it and use it whenever no extension supplies
+   the higher-priority :compactor/vcc strategy."
   (:require [kmet.app.compaction.stage :as stage]
             [kmet.srce.core :as srce]))
 

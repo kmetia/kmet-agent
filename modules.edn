@@ -35,7 +35,8 @@
   {:name "review" :src "extensions/review/src" :test "extensions/review/test"
    :test-hosts [:bb]}
   {:name "mcp-adapter" :src "extensions/mcp-adapter/src" :test "extensions/mcp-adapter/test"}
-  {:name "lsp-adapter" :src "extensions/lsp-adapter/src" :test "extensions/lsp-adapter/test"}]
+  {:name "lsp-adapter" :src "extensions/lsp-adapter/src" :test "extensions/lsp-adapter/test"}
+  {:name "vcc" :src "extensions/vcc/src" :test "extensions/vcc/test"}]
  ;; Classpath roots beyond the module and extension trees; :test marks the root
  ;; that holds tests (the runner scans module test dirs, this root, and the
  ;; extension test dirs).

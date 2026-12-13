@@ -94,9 +94,10 @@
    script can reach through a tool is the boundary and not the composition
    (`kmet.app.sandbox`, docs/architecture.md § Service catalog). Key absent —
    a caller outside a run — means no ctx, not the process's.
-   TOOL-NAME gates `:session-record`: only the two builtins that inspect
-   history get the live record, not extension tools (their `:session` facade
-   is branch/custom-only)."
+   TOOL-NAME gates `:session-record`: only tools that inspect history — the
+   builtin `eval` and `session_recall` (the bundled VCC extension registers that
+   same tool name) — get the live record, not arbitrary extension tools (their
+   `:session` facade is branch/custom-only)."
   [agent tool-name]
   (cond-> (extensions/build-extension-context)
     ;; absent when the state has no ctx, so "no :srce-ctx" reads as "no ctx"

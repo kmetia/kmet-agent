@@ -1,9 +1,9 @@
-(ns kmet.app.tools.test-session-recall
+(ns kmet.extensions.vcc.session-recall-test
   (:require [babashka.fs :as fs]
             [clojure.string :as str]
             [clojure.test :as t]
             [kmet.app.session.core :as session]
-            [kmet.app.tools.session-recall :as recall]))
+            [kmet.extensions.vcc.session-recall :as recall]))
 
 (defn- with-session [f]
   (let [dir "target/test-session-recall"
@@ -77,6 +77,34 @@
                            "outside the available range"))
       (t/is (str/includes? (recall/run-recall sess {:mode "touched" :page 9})
                            "No file operations found")))))
+
+(t/deftest tool-execute-recalls-session
+  (with-session
+    (fn [sess]
+      (add-turn! sess "auth token decision" "later work")
+      (add-turn! sess "newest request" "newest answer")
+      (let [result ((:execute recall/definition)
+                    {:query "auth token"} nil nil {:session-record sess})]
+        (t/is (not (:is-error result)))
+        (t/is (str/includes? (:content result) "auth token decision"))))))
+
+(t/deftest eval-recall-verb-reads-the-live-session
+  (with-session
+    (fn [sess]
+      (add-turn! sess "auth token decision" "later work")
+      (add-turn! sess "newest request" "newest answer")
+      (let [recall-fn (recall/make-eval-recall! sess)]
+        (t/is (str/includes? (recall-fn "auth token") "auth token decision"))
+        (t/is (str/includes? (recall-fn {:query "auth token" :scope "all"})
+                             "auth token decision"))
+        (t/is (str/includes? (recall-fn "auth token" :page 1)
+                             "auth token decision"))
+        (t/is (string? (recall-fn)))
+        (t/is (seq (:arglists (meta recall-fn))))))))
+
+(t/deftest eval-recall-needs-a-session
+  (t/is (thrown-with-msg? Exception #"needs an agent session"
+                          ((recall/make-eval-recall! nil)))))
 
 (t/deftest output-cap-does-not-split-a-surrogate-pair
   (let [cap @#'recall/output-cap

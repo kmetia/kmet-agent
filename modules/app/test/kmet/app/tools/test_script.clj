@@ -96,7 +96,7 @@
     (t/is (str/includes? (pr-str (:arglists (get help "core/grep"))) "context"))
     (t/is (contains? help "core/fetch"))
     (t/is (str/includes? (pr-str (:arglists (get help "core/fetch"))) "follow-redirects"))
-    (t/is (str/includes? (pr-str (:arglists (get help "core/session-recall"))) "scope"))))
+    (t/is (not (contains? help "core/session-recall")))))
 
 (t/deftest test-strings-side-channel
   (let [s (kept-context)

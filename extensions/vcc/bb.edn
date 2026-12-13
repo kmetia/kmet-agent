@@ -1,0 +1,27 @@
+{:paths ["src" "test" "../../test"
+         "../../../host/src"
+         "../../../net/src"
+         "../../../mcp/src"
+         "../../../ai/src"
+         "../../../sklop/src" "../../modules/app/src"
+         "../../modules/app/test"]
+ :deps {kmet/loader {:local/root "../../../loader"}
+        kmet/reakt {:local/root "../../../reakt"}
+        kmet/hikap {:local/root "../../../hikap"}
+        kmet/srce {:local/root "../../../srce"}
+        kmet/tk {:local/root "../../../tk"}
+        kmet/tui {:local/root "../../../tui"}
+        org.clojure/data.json {:mvn/version "2.5.2"}
+        metosin/malli {:mvn/version "0.20.4"}}
+ :tasks
+ {test {:doc "Run VCC extension tests (args: test namespace names)"
+        :task (let [nss (or (some->> *command-line-args* (map symbol))
+                            '[kmet.extensions.vcc.compactor-test
+                              kmet.extensions.vcc.session-recall-test
+                              kmet.extensions.vcc.compaction-test
+                              kmet.extensions.vcc.core-test])]
+                (doseq [ns-sym nss]
+                  (require ns-sym))
+                (let [summary (apply clojure.test/run-tests nss)]
+                  (when (pos? (+ (:fail summary) (:error summary)))
+                    (System/exit 1))))}}}

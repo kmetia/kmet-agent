@@ -326,12 +326,13 @@
                  (script/read-text path {:offset offset :limit limit} signal)))})
 
 (defn- call-source
-  [service source cwd signal]
+  [service source cwd signal session]
   (let [args {:cwd cwd
               :project-dir (str (fs/path cwd ".kmet"))
               :agent-dir (:agent-dir service)
               :signal signal
-              :verbs (source-verbs signal)}]
+              :verbs (source-verbs signal)
+              :session session}]
     (try
       (binding [tool-util/*cwd* cwd
                 bash-tool/*shell* bash-tool/*shell*
@@ -345,28 +346,31 @@
   "Read every registered source once for CWD/SIGNAL. Sources are merged in
    registration order, so a later source wins a shared key. A throwing or
    invalid source contributes nothing; its error is reported in :info and
-   :errors. :owners maps each source id to the owner path that registered it."
-  [service cwd signal]
-  (let [registrations (source-registrations service)
-        results (mapv #(call-source service % cwd signal)
-                      registrations)
-        good (filterv #(contains? % :values) results)
-        errors (mapv #(select-keys % [:id :error])
-                     (filterv #(contains? % :error) results))
-        values (reduce (fn [acc source] (merge acc (:values source))) {} good)
-        commands (reduce (fn [acc source] (merge acc (:commands source))) {} good)
-        owners (into {} (map (juxt :id :owner)) registrations)]
-    {:ids (mapv :id registrations)
-     :owners owners
-     :values values
-     :keys (set (keys values))
-     :commands commands
-     :info (mapv (fn [result]
-                   (if-let [error (:error result)]
-                     {:id (:id result) :error error}
-                     (select-keys result [:id :doc :verbs])))
-                 results)
-     :errors errors}))
+   :errors. :owners maps each source id to the owner path that registered it.
+   SESSION is the live session when the read serves an eval call, nil for
+   settings/manifest reads that do not invoke values."
+  ([service cwd signal] (resolve-sources service cwd signal nil))
+  ([service cwd signal session]
+   (let [registrations (source-registrations service)
+         results (mapv #(call-source service % cwd signal session)
+                       registrations)
+         good (filterv #(contains? % :values) results)
+         errors (mapv #(select-keys % [:id :error])
+                      (filterv #(contains? % :error) results))
+         values (reduce (fn [acc source] (merge acc (:values source))) {} good)
+         commands (reduce (fn [acc source] (merge acc (:commands source))) {} good)
+         owners (into {} (map (juxt :id :owner)) registrations)]
+     {:ids (mapv :id registrations)
+      :owners owners
+      :values values
+      :keys (set (keys values))
+      :commands commands
+      :info (mapv (fn [result]
+                    (if-let [error (:error result)]
+                      {:id (:id result) :error error}
+                      (select-keys result [:id :doc :verbs])))
+                  results)
+      :errors errors})))
 
 (declare verb-selected? disabled-verbs eval-disabled-verbs filter-source-info builtin-verb-help)
 
@@ -380,7 +384,7 @@
   (let [{:keys [ids values commands info errors]
          ;; the map's :keys set shadows clojure.core/keys if bound as `keys`
          source-keys :keys}
-        (resolve-sources service cwd signal)
+        (resolve-sources service cwd signal (:session env))
         stale (remove source-keys @(:active-source-keys env))
         disabled (disabled-verbs service (keys values))
         info (filter-source-info service info)]
@@ -1480,8 +1484,9 @@
   "Build a fresh environment: the SCI context, the library index, and every
    library definition evaluated into it. SIGNAL is the first call's cancel
    signal, passed to the sources so a source value captured at build time
-   (and reused by that first call) still observes cancellation."
-  [service cwd signal]
+   (and reused by that first call) still observes cancellation. SESSION is
+   the live session the sources receive for that call."
+  [service cwd signal session]
   (let [roots (roots-for service cwd)
         failures (atom [])
         library (atom {})
@@ -1491,6 +1496,7 @@
         disabled (eval-disabled-verbs service)
         env {:roots roots
              :cwd cwd
+             :session session
              :scope-key (session-store/encode-cwd cwd)
              :failures failures
              :library library
@@ -1579,7 +1585,7 @@
         env (get @(:envs service) id)]
     (cond
       (nil? env)
-      (let [env (build-environment service cwd signal)]
+      (let [env (build-environment service cwd signal session)]
         (when @(:disposed? service)
           (throw (ex-info "the agent's eval service is disposed"
                           {:type :eval/disposed})))
@@ -1622,7 +1628,7 @@
    broken file cannot empty a working session. The fresh environment's
    first-eval build report is cleared: the reload itself reports the outcome."
   [service old]
-  (let [fresh (build-environment service (:cwd old) nil)
+  (let [fresh (build-environment service (:cwd old) nil (:session old))
         build-failures (vec @(:failures fresh))]
     (if (seq build-failures)
       {:env old :kept? true :failures build-failures}
@@ -1996,7 +2002,7 @@
 (defn- eval!*
   [service env cwd
    {:keys [code timeout limits signal source-signal abort on-update ctx drop scope
-           session-recall strings]}]
+           strings]}]
   (let [code (some-> code str)
         scope (normalize-scope scope)
         lock (:lock env)]
@@ -2041,7 +2047,6 @@
                                                                    (results/store-result! env result)))
                                                  :source-namespaces (:namespaces sources)
                                                  :disabled-verbs @(:disabled-verbs env)
-                                                 :session-recall session-recall
                                                  :extra-details extra-details
                                                  :tools? false})]
                          (reset! (:reported-source-ids env) ids)

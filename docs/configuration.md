@@ -475,10 +475,15 @@ Goal/Progress/Next-Steps checkpoint, updated on subsequent compactions) and
 replaced with a summary entry; `:keep-recent-tokens` (default 20000) sets how
 many recent tokens to keep.
 
-`:compactor` selects the builtin summarizer: `:llm` (the default) or `:vcc`.
-VCC is deterministic and makes no model call. It emits fixed
+Core compaction uses the LLM compactor. The bundled **VCC extension** (`:ext/vcc`,
+see [`extensions/vcc/README.md`](../extensions/vcc/README.md)) supplies a
+deterministic compactor and the `session_recall` tool; when the extension row
+is mounted the app uses VCC by default and falls back to the LLM compactor for
+providers in its skip list. Remove the row to return to LLM summaries.
+
+VCC makes no model call. It emits fixed
 `[Early Session Requests]`, `[Files And Changes]` (Modified/Created/Read),
-`[Commits]`, `[Tracked Commands]` (when `:vcc-track-commands` is set),
+`[Commits]`, `[Tracked Commands]` (when `:track-commands` is set),
 `[User Messages]`, `[Branch Summary]`, and a brief transcript whose `(#N)`
 refs point at the same global index `session_recall` uses. The summary is merged
 with the previous one, wrapped to 120 characters, and closed with a
@@ -487,34 +492,44 @@ brief is selected by signal under a size-relative budget. User messages and
 tool values are clipped, and failed tool calls are marked but never counted
 as file changes or commits.
 
-VCC settings (all optional):
+VCC settings live in the extension row's `:config` (all optional):
 
-- `:vcc-smart-keep-tail` (default `true`): when the default keep:1 tail is at
+```edn
+{:rows [{:id :ext/vcc :plugin :ext/vcc
+         :config {:smart-keep-tail true
+                  :continue-after-threshold-compact true
+                  :skip-for-providers []
+                  :skip-custom-types [:tool-sources :eval-library]
+                  :track-commands []
+                  :debug false}}]}
+```
+
+- `:smart-keep-tail` (default `true`): when the default keep:1 tail is at
   most 5k tokens, grow it to the largest user-turn tail under 25k. An explicit
   `keep:N` is always respected. An oversized default tail is re-cut to the
   25k token budget; a window with no user anchor uses that budget directly.
-- `:vcc-skip-for-providers` (default `[]`): provider ids for which VCC defers
-  to `:llm`; matched case-insensitively.
-- `:vcc-continue-after-threshold-compact` (default `true`): after a VCC
+- `:skip-for-providers` (default `[]`): provider ids for which VCC defers
+  to the LLM compactor; matched case-insensitively.
+- `:continue-after-threshold-compact` (default `true`): after a VCC
   threshold compaction that would otherwise settle the run, continue the
   turn instead of stopping.
-- `:vcc-skip-custom-types` (default `[:tool-sources :eval-library]`):
+- `:skip-custom-types` (default `[:tool-sources :eval-library]`):
   `custom_message` types left out of the summary input.
-- `:vcc-track-commands` (default `[]`): command names/prefixes remembered in
+- `:track-commands` (default `[]`): command names/prefixes remembered in
   `[Tracked Commands]` (for example `["docker" "gh pr"]`). The 10 most
   recent invocations per name are kept.
-- `:vcc-debug` (default `false`): write `pi-vcc-debug.json` in the agent dir.
+- `:debug` (default `false`): write `pi-vcc-debug.json` in the agent dir.
 
-The `session_recall` tool searches the current
+The VCC extension also registers the `session_recall` tool and the `:vcc`
+eval source. `session_recall` searches the current
 session (including entries dropped by compaction), reads a `#N` range or
 expands entries, lists touched files, and drills into a `#N:path` file
-operation. Results are capped at 50 KB. It is available with both the LLM and
-VCC compactors. The tool is deferred; a compaction marks it loaded, so the
-summary's recall note names it directly whenever the selection enables it.
-Before the first compaction, load it with `tool_search`. Inside the eval
-sandbox the same implementation is available as `(session-recall ...)`,
-with no args (recent), a params map, a query string, or a query plus keyword
-options.
+operation. Results are capped at 50 KB. The tool is deferred; a compaction
+records its promotion, so the summary's recall note names it directly
+whenever the selection enables it. Before the first compaction, load it with
+`tool_search`. Inside the eval sandbox the extension source exposes
+`(vcc/session-recall ...)` with no args (recent), a params map, a query
+string, or a query plus keyword options.
 
 `/compact keep:N` overrides the cut for that compaction: the last N user turns
 (and everything after the Nth-from-last user message) are kept verbatim and
@@ -525,8 +540,8 @@ An explicit `keep:N` that would keep a tail larger than the model's context
 window falls back to the token cut under the LLM compactor and records
 `:keep-fallback :tail-too-large`; VCC respects explicit `keep:N` absolutely.
 Free-form `/compact` instructions are applied by the LLM compactor; VCC
-rejects them, so use `keep:N` or switch the compactor. Branch summaries remain
-LLM summaries regardless of `:compactor`. The summary request carries no
+rejects them, so use `keep:N` or disable the VCC extension. Branch summaries
+remain LLM summaries regardless of the selected compactor. The summary request carries no
 output cap of its own: the model's configured output limit applies, with the
 session thinking level as the only reasoning control (pi 1.4). The token
 budgets can be tuned per model with `:compact-model-overrides`, a map keyed

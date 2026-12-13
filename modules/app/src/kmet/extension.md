@@ -411,7 +411,7 @@ source with that call's signal.
 
 ```clojure
 (ext/register-eval-source! api :license
-  (fn [{:keys [cwd project-dir agent-dir signal verbs]}]
+  (fn [{:keys [cwd project-dir agent-dir signal verbs session]}]
     (let [{:keys [edit]} verbs]
       {:doc "Add the SPDX header to a source file."
        :ns {'ext.license {'add! (with-meta
@@ -459,9 +459,11 @@ do not become `/config` rows for the user library.
   subnamespaces. The system namespaces (`core`, `eval`) and the fixed host
   namespaces are never writable by a source.
 - The fn receives the call's `:cwd`, `:project-dir`, `:agent-dir`, the cancel
-  `:signal`, and `:verbs` — keyword-keyed (`{:read-file f :edit g
-  :write-file h}`) values of the same file operations the system exposes as
-  `read` (with opts), `edit` and `write`, built for that call.
+  `:signal`, `:session` (the live session when the read serves an eval call,
+  nil for settings/manifest reads that do not invoke values), and `:verbs` —
+  keyword-keyed (`{:read-file f :edit g :write-file h}`) values of the same
+  file operations the system exposes as `read` (with opts), `edit` and `write`,
+  built for that call.
 - `:ns` and `:macros` contribute values to the environment. `:macros` entries
   are host macro fns (they receive SCI's form and environment before their
   arguments). A value may carry `:doc`, `:arglists` and `:source` metadata (the
@@ -892,7 +894,7 @@ Three events fire **before** session mutations; handlers may return
                        ; :tokens-before counts the projection, and :settings
                        ; is the resolved CompactionSettings
                        ; ({:enabled :reserve-tokens :keep-recent-tokens
-                       ;   :compactor :keep-user-turns?})
+                       ;   :keep-user-turns?})
 
 ;; after a successful compaction — the appended rollup entry
 (ext/on-event api :session-compact
@@ -1451,10 +1453,9 @@ Compaction is available on the context as `(:compact ctx)`:
 ```
 
 `:custom-instructions` are rejected when the selected compactor does not
-support them (the builtin VCC compactor cannot apply prose); use
-`:keep-user-turns` or switch the compactor in `/settings`. `:keep-user-turns`
-is a non-negative integer: 0 compacts everything, N keeps the last N user
-turns.
+support them (the VCC extension's compactor cannot apply prose); use
+`:keep-user-turns` or disable the VCC extension. `:keep-user-turns` is a
+non-negative integer: 0 compacts everything, N keeps the last N user turns.
 
 ### Shell
 

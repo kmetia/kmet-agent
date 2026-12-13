@@ -309,11 +309,6 @@
 
 (defn set-auto-compact! [engine enabled?] (loop-state/set-auto-compact! (agent-state engine) enabled?))
 
-(defn set-compactor!
-  "Select the context compactor live (:llm or :vcc)."
-  [engine compactor]
-  (loop-state/set-compactor! (agent-state engine) compactor))
-
 (defn set-steering-mode! [engine mode] (loop-state/set-steering-mode! (agent-state engine) mode))
 
 (defn set-follow-up-mode! [engine mode] (loop-state/set-follow-up-mode! (agent-state engine) mode))

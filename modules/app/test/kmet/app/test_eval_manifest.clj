@@ -30,15 +30,6 @@
     :session (:session env)
     :enabled-tool-names (loop-support/tool-names entries))))
 
-(defn- compacting-agent
-  "An eval-selected agent whose compaction uses VCC, so a test needs no LLM."
-  [env]
-  (loop-support/make-agent-state
-   :ctx (:ctx env)
-   :session (:session env)
-   :enabled-tool-names (loop-support/tool-names ["eval"])
-   :compactor :vcc))
-
 (defn- listings [sess]
   (filter #(and (= :custom-message (:role %))
                 (= session/eval-library-custom-type (:custom-type %)))
@@ -209,11 +200,11 @@
           "and corrected once")))
 
 (t/deftest a-compaction-reannounces-the-library-manifest
-  ;; VCC excludes the generated manifest from its summary; the post-compaction
-  ;; sync must compare against the projection so the model still learns which
-  ;; eval sources (for example ext.mcp) exist.
+  ;; The compaction replaces the context (including the generated manifest);
+  ;; the post-compaction sync must compare against the projection so the model
+  ;; still learns which eval sources (for example ext.mcp) exist.
   (let [env (support/eval-ctx)
-        agent (compacting-agent env)
+        agent (agent-for env)
         sess (:session env)]
     (write-definition! env :cwd "user/saved" "(defn saved [] 1)")
     (session/append-entry sess {:role :user
@@ -222,8 +213,9 @@
                                 :content [{:type :text :text "answer"}]})
     (t/is (some? (state/sync-eval-library-listing! agent)))
     (t/is (= 1 (count (listings sess))))
-    (t/is (true? (compact/compact-context! agent nil :manual
-                                           {:keep-user-turns 0})))
+    (t/is (true? (loop-support/with-summarization-stub
+                   #(compact/compact-context! agent nil :manual
+                                              {:keep-user-turns 0}))))
     (t/is (= 2 (count (listings sess)))
           "the compaction re-announces the manifest it dropped")
     (t/is (str/includes? (:content (last (listings sess))) "1 saved definition"))

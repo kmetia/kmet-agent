@@ -1,8 +1,8 @@
-(ns kmet.app.compaction.test-vcc
+(ns kmet.extensions.vcc.compactor-test
   (:require [babashka.fs :as fs]
             [clojure.string :as str]
             [clojure.test :as t]
-            [kmet.app.compaction.vcc :as vcc]
+            [kmet.extensions.vcc.compactor :as vcc]
             [kmet.app.session.core :as session]))
 
 (defn- user [text]

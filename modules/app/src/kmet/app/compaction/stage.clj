@@ -3,7 +3,8 @@
    behind the `:compaction` contract (`kmet.app.compaction`), which is what the
    loop and the session handle call. It owns the events, threshold/overflow
    checks, abort state and append; the cut and the summary come from the
-   selected builtin compactor (`:llm` or `:vcc`).
+   selected compactor (the VCC extension's :compactor/vcc when mounted,
+   otherwise the builtin LLM compactor).
 
    The compaction stage of the agent loop (owner: kmet.app.compaction.core
    is what compaction is — algorithms, cut point, prompts; this namespace is
@@ -12,7 +13,8 @@
    (measured usage vs. the model's context window) and reactively after a
    context-overflow error (compact once, then retry). Compaction summarizes
    the pre-cut conversation (pi: core/compaction) and replaces it
-   with a summary entry; the `:compactor` setting picks the summarizer. The summarization call is retried with the configured
+   with a summary entry; the mounted compactor strategy summarizes (the VCC
+   extension's :compactor/vcc when present, otherwise the LLM compactor). The summarization call is retried with the configured
    retry policy (pi: completeSummarization → retryAssistantCall), reports
    :summarization-retry-* events while it backs off, and reasons at the
    session's thinking level; a failure surfaces its cause behind pi's reason
@@ -20,7 +22,6 @@
   (:require [clojure.string :as str]
             [kmet.app.llm :as llm]
             [kmet.app.compaction.core :as core]
-            [kmet.app.compaction.vcc :as vcc]
             [kmet.app.debug :as debug]
             [kmet.app.retry :as retry]
             [kmet.host.concurrent :as concurrent]
@@ -178,23 +179,14 @@
    next check or compaction; :enabled mirrors the live :auto-compact
    toggle."
   [agent]
-  (let [settings (merge (cfg/get-compaction-settings
-                         (assoc (select-keys agent
-                                             [:compact-reserve-tokens
-                                              :keep-recent-tokens
-                                              :compact-model-overrides])
-                                :auto-compact (boolean (:auto-compact @(:cfg agent)))
-                                :compactor (get @(:cfg agent) :compactor :llm))
-                         @(:provider agent)
-                         @(:model agent))
-                        (cfg/get-vcc-settings @(:cfg agent)))]
-    (assoc settings
-           :compactor
-           (if (and (= :vcc (:compactor settings))
-                    (cfg/vcc-provider-skipped? @(:provider agent)
-                                               (:skip-for-providers settings)))
-             :llm
-             (:compactor settings)))))
+  (cfg/get-compaction-settings
+   (assoc (select-keys agent
+                       [:compact-reserve-tokens
+                        :keep-recent-tokens
+                        :compact-model-overrides])
+          :auto-compact (boolean (:auto-compact @(:cfg agent))))
+   @(:provider agent)
+   @(:model agent)))
 
 (defn stage-retry-policy
   "The flat policy {:max-retries :base-delay-ms :max-agent-delay-ms} every
@@ -253,9 +245,9 @@
    :supports-custom-instructions? true})
 
 (def default-strategies
-  "The two builtin compactors by setting keyword."
-  {:llm llm-strategy
-   :vcc vcc/strategy})
+  "The core compactor strategies: the LLM compactor. An extension may provide
+   :compactor/vcc; the :compaction row passes that strategy alongside this one."
+  {:llm llm-strategy})
 
 (defn generate-branch-summary
   "LLM summary of abandoned branch entries for tree navigation (pi:
@@ -414,15 +406,22 @@
       succeeded? true
       :else result)))
 
+(defn- strategy-available?
+  "True when STRATEGY is usable for AGENT; a strategy may decline (VCC defers
+   to the LLM compactor for its skip-for-providers list)."
+  [strategy agent]
+  (if-let [f (:available? strategy)]
+    (boolean (f agent))
+    true))
+
 (defn- selected-strategy
-  "The compactor selected by SETTINGS' :compactor (:llm by default)."
-  [strategies settings]
-  (case (:compactor settings)
-    :vcc (:vcc strategies)
-    :llm (:llm strategies)
-    (do (debug/log (str "Unknown compactor " (pr-str (:compactor settings))
-                        "; using :llm"))
-        (:llm strategies))))
+  "The preferred compactor strategy for AGENT: :vcc when mounted and available,
+   otherwise :llm."
+  [strategies agent]
+  (let [vcc (:vcc strategies)]
+    (if (and (map? vcc) (strategy-available? vcc agent))
+      vcc
+      (:llm strategies))))
 
 (defn- prepare-compaction
   "Gather the compaction plan for REASON (pi: prepareCompaction): the branch
@@ -432,7 +431,7 @@
    The 4-arity takes the already-selected strategy and resolved settings."
   ([agent reason]
    (let [settings (compaction-settings agent)]
-     (prepare-compaction (selected-strategy default-strategies settings)
+     (prepare-compaction (selected-strategy default-strategies agent)
                          agent reason settings)))
   ([strategy agent reason settings]
    (let [sess (:session agent)
@@ -539,7 +538,7 @@
   (if (compaction-aborted? agent)
     :aborted
     (let [settings (compaction-settings-for agent (:keep-user-turns opts))
-          strategy (selected-strategy strategies settings)
+          strategy (selected-strategy strategies agent)
           ;; VCC cannot apply free-form instructions; reject them instead of
           ;; dropping them silently.
           _ (when (and (not (:supports-custom-instructions? strategy true))
@@ -547,9 +546,9 @@
               (throw (ex-info
                       (str "The selected compactor cannot apply custom compaction "
                            "instructions. Remove the instructions, use keep:N, or "
-                           "switch the compactor in /settings.")
+                           "disable the VCC extension.")
                       {:type :kmet/compactor-rejects-instructions
-                       :compactor (:compactor settings)})))
+                       :compactor (if (= strategy (:vcc strategies)) :vcc :llm)})))
           {:keys [entries prep problem] :as plan}
           (prepare-compaction strategy agent reason settings)]
       (cond
@@ -764,19 +763,31 @@
                     {:type :kmet.app/bad-compaction-args
                      :count (count args)}))))
 
+(defn- continue-after-threshold-compact?*
+  "Whether the strategy selected for AGENT asks the loop to continue after a
+   threshold compaction that would otherwise settle the turn."
+  [strategies agent]
+  (if-let [f (:continue-after-threshold-compact?
+              (selected-strategy strategies agent))]
+    (boolean (f agent))
+    false))
+
 (defn make-implementation
-  "The `:compaction` service over STRATEGIES — a map with :llm and :vcc
-   compactor maps. The row builds it from the injected strategy services."
+  "The `:compaction` service over STRATEGIES — a map with :llm and an optional
+   :vcc compactor map. The row builds it from the injected strategy services."
   [strategies]
-  (when-not (and (map? (:llm strategies)) (map? (:vcc strategies)))
-    (throw (ex-info (str "the :compaction service requires :compactor/llm "
-                         "and :compactor/vcc")
+  (when-not (map? (:llm strategies))
+    (throw (ex-info "the :compaction service requires :compactor/llm"
                     {:type :kmet.app/missing-compactor
-                     :missing (vec (remove #(map? (get strategies %))
-                                           [:llm :vcc]))})))
+                     :missing [:llm]})))
+  (when (and (some? (:vcc strategies)) (not (map? (:vcc strategies))))
+    (throw (ex-info "the :compaction service requires :compactor/vcc to be a strategy map"
+                    {:type :kmet.app/missing-compactor
+                     :missing [:vcc]})))
   {:maybe-compact! (fn [agent] (maybe-compact* strategies agent))
    :compact-for-overflow! (fn [agent] (compact-for-overflow* strategies agent))
    :compact-context! (fn [agent & args] (run-compact-context strategies agent args))
+   :continue-after-threshold-compact? (fn [agent] (continue-after-threshold-compact?* strategies agent))
    :omit-recovery-attempt! omit-recovery-attempt!
    :abort-compaction! abort-compaction!
    :reset-compaction-blocked! reset-compaction-blocked!

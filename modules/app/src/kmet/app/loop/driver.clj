@@ -140,7 +140,6 @@
                                    16384)
                                :compact-token-threshold (:compact-token-threshold config)
                                :auto-compact (get config :auto-compact true)
-                               :compactor (or (:compactor config) :llm)
                                :steering-mode (or (:steering-mode config) :all)
                                :follow-up-mode (or (:follow-up-mode config) :one-at-a-time)
                                :keep-recent-tokens (or (:keep-recent-tokens config) 20000)
@@ -577,7 +576,6 @@
                         :cycle-thinking-level! runtime/cycle-thinking-level!
                         :set-scoped-models! runtime/set-scoped-models!
                         :set-auto-compaction! runtime/set-auto-compact!
-                        :set-compactor! runtime/set-compactor!
                         :set-steering-mode! runtime/set-steering-mode!
                         :set-follow-up-mode! runtime/set-follow-up-mode!
                         :set-block-images! runtime/set-block-images!

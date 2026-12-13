@@ -18,7 +18,6 @@
    the two are registered and disposed together."
   (:require [clojure.string :as str]
             [kmet.app.tools.script :as script]
-            [kmet.app.tools.session-recall :as session-recall]
             [kmet.app.tools.tool :as tool]
             [kmet.app.tools.util :as tool-util]
             [kmet.app.libs.text :as text]
@@ -51,11 +50,6 @@
                              :on-update on-update
                              :ctx ctx
                              :strings strings
-                             :session-recall
-                             (when-let [sess (:session-record ctx)]
-                               (fn [params]
-                                 (session-recall/run-recall
-                                  sess (session-recall/normalize-params params))))
                              :cwd (or (:cwd ctx) (tool-util/cwd))})
           (catch Exception e
             {:content (str "Error evaluating: " (ex-message e)) :is-error true}))

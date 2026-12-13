@@ -123,7 +123,7 @@
        "; cwd-resolving slurp, "
        "spit and file-seq; core verbs, also referred unqualified: read, write, "
        "edit, glob, grep, fetch, cwd, env, now, sleep, emit, emit-image, "
-       "spawn, session-recall and $ (named strings) "
+       "spawn and $ (named strings) "
        "(core/<verb> stays available); the core, clj and eval "
        "namespaces; the loaded clojure.* and babashka.* namespaces and the "
        "bundled libs (rewrite-clj, cljfmt, edamame, parinferish) are "
@@ -134,7 +134,7 @@
    functions the `core` namespace installs, so `(emit v)` and `(core/emit v)`
    are one call; `read` deliberately shadows `clojure.core/read`."
   '[read write edit bash glob grep fetch cwd env now sleep emit emit-image spawn
-    session-recall $])
+    $])
 
 (def alias-prelude
   "The aliases and core refers every script gets without its own require — the
@@ -683,33 +683,6 @@
   (when-let [state *call-state*]
     (emit-image! (:emit-state state) (:cwd state) x)))
 
-(defn- session-recall-params
-  "Normalize the eval verb's arguments: no args (recent), a params map, a
-   query string, or a query string plus keyword options."
-  [args]
-  (cond
-    (empty? args) {}
-
-    (and (= 1 (count args)) (map? (first args)))
-    (first args)
-
-    (and (= 1 (count args)) (string? (first args)))
-    {:query (first args)}
-
-    (and (= 1 (count args)) (nil? (first args)))
-    {}
-
-    (string? (first args))
-    (let [opts (rest args)]
-      (when (odd? (count opts))
-        (throw (ex-info "session-recall options need a value after each keyword"
-                        {:type :eval/bad-argument})))
-      (merge {:query (first args)} (apply hash-map opts)))
-
-    :else
-    (throw (ex-info "session-recall expects no args, a params map, a query, or a query plus keyword options"
-                    {:type :eval/bad-argument}))))
-
 (defn- tool-name
   "The registry name for X — strings pass through, keywords/symbols lose
    their prefix (`:read` → \"read\"), anything else stringifies. Discovery
@@ -1227,24 +1200,6 @@
   [ms]
   (Thread/sleep (long ms)))
 
-(defn- recall!
-  "Run the call's session-recall with ARGS."
-  [args]
-  (if-let [recall (:session-recall *call-state*)]
-    (recall (session-recall-params args))
-    (throw (ex-info "session-recall needs an agent session"
-                    {:type :eval/no-session}))))
-
-(defn- session-recall-verb
-  "Recall this session's history: no args, a params map, a query string, or a query plus keyword options. Returns the recall text."
-  {:arglists '([] [{:keys [query range expand page scope mode]}]
-                  [query]
-                  [query & {:keys [range expand page scope mode]}])
-   :summary "Recall this session's history."}
-  ([] (recall! []))
-  ([params] (recall! [params]))
-  ([query & opts] (recall! (into [query] opts))))
-
 (defn- emit-verb
   "Add each VALUE to the call's output in call order. stdout and stderr are
    discarded; a call interleaves emitted text and form values, earlier values
@@ -1360,8 +1315,7 @@
    'sleep #'sleep-verb
    'emit #'emit-verb
    'emit-image #'emit-image-verb
-   'spawn #'spawn-verb
-   'session-recall #'session-recall-verb})
+   'spawn #'spawn-verb})
 
 (defn disabled-verb-stub
   "A callable that reports NAME as disabled. The var stays bound because the
@@ -2091,7 +2045,7 @@
    reach a tool (the `eval` sandbox)."
   [{:keys [tool cwd timeout limits signal abort ctx on-update
            get-all-tools get-contributed-tools select-tools execute-tool
-           source-namespaces session-recall tools? disabled-verbs strings]
+           source-namespaces tools? disabled-verbs strings]
     :or {tools? true}}]
   (require-tool! tool)
   (let [cwd (or cwd (tool-util/cwd))
@@ -2148,7 +2102,6 @@
      :surface surface
      :source-namespaces (or source-namespaces {})
      :disabled-verbs (set disabled-verbs)
-     :session-recall session-recall
      :strings (validated-strings (restore-string-names strings))
      :abort abort
      :emit-events emit-events

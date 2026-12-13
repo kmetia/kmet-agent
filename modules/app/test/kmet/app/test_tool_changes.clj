@@ -3,6 +3,7 @@
    it, and the request data the three mid-conversation wires consume."
   (:require [babashka.fs :as fs]
             [clojure.test :as t]
+            [kmet.app.compaction :as compact]
             [kmet.app.loop.state :as state]
             [kmet.app.session.core :as session]
             [kmet.app.session.schema :as schema]
@@ -128,7 +129,7 @@
         fresh (support/make-agent-state :session session)]
     (try
       (state/sync-tool-declarations! fresh)
-      (t/is (= #{"bash" "edit" "read" "write" "tool_search"}
+      (t/is (= #{"bash" "edit" "read" "write"}
                (names (state/active-tools fresh))))
       (let [resumed (support/make-agent-state :session session)]
         (state/restore-session-context! resumed)
@@ -138,7 +139,7 @@
         (let [entry (peek (changes session))]
           (t/is (= ["eval"] (mapv :name (:added entry)))
                 "the opt-in built-in is declared")
-          (t/is (= ["bash" "edit" "tool_search" "write"] (:removed entry))
+          (t/is (= ["bash" "edit" "write"] (:removed entry))
                 "and the tools the selection drops are removed")))
       (finally (fs/delete-tree dir)))))
 
@@ -238,8 +239,8 @@
                                         :enabled-tool-names (support/tool-names ["-bash" "-edit" "-write" "-codemode" "-eval"]))]
     (try
       (state/sync-tool-declarations! agent)
-      ;; the persisted selection keeps the unrelated built-ins out; session_recall
-      ;; is deferred, so tool_search is already declared before the source mounts
+      ;; the persisted selection keeps the unrelated built-ins out; the deferred
+      ;; source makes tool_search declare on resume
       (tools/register-tool-source! h ::catalog
                                    (fn [] {"deferred-a" (tool-map "deferred-a")})
                                    {:exposure :deferred :description "A catalog"})
@@ -261,42 +262,17 @@
   (let [h (support/tool-table)]
     (deferred-source! h ::catalog {"deferred-a" (tool-map "deferred-a")})
     (try
-      (t/is (= ["deferred-a" "session_recall"]
+      (t/is (= ["deferred-a"]
                (state/orphaned-deferred-tools
                 (support/make-agent-state :enabled-tool-names (support/tool-names ["-tool_search"]))))
             "selected deferred tools with no discovery tool are orphaned")
       (t/is (nil? (state/orphaned-deferred-tools
                    (support/make-agent-state
-                    :enabled-tool-names (support/tool-names ["-tool_search" "-deferred-a" "-session_recall"]))))
+                    :enabled-tool-names (support/tool-names ["-tool_search" "-deferred-a"]))))
             "excluding the deferred tools too loses nothing")
       (finally
         (tools/unregister-tool-source! h ::catalog)))))
 
-(t/deftest a-compaction-loaded-builtin-joins-a-recorded-loadout
-  (let [{:keys [session dir]} (temp-session)
-        agent (support/make-agent-state :session session)]
-    (try
-      (state/sync-tool-declarations! agent)
-      (t/is (contains? (names (state/active-tools agent)) "tool_search")
-            "the deferred recall tool needs a discovery gate before compaction")
-      (t/is (not (contains? (names (state/active-tools agent)) "session_recall")))
-      (session/compact-with-summary! session "summary" nil)
-      (state/sync-resumed-declarations! agent)
-      (t/is (contains? (names (state/active-tools agent)) "session_recall")
-            "the compaction-derived load joins the recorded loadout")
-      (finally (fs/delete-tree dir)))))
-
-(t/deftest a-compaction-loaded-builtin-is-not-orphaned
-  (let [{:keys [session dir]} (temp-session)
-        agent (support/make-agent-state
-               :session session
-               :enabled-tool-names (support/tool-names ["-tool_search"]))]
-    (try
-      (t/is (= ["session_recall"] (state/orphaned-deferred-tools agent)))
-      (session/compact-with-summary! session "summary" nil)
-      (t/is (nil? (state/orphaned-deferred-tools agent))
-            "a loaded deferred tool is not orphaned without tool_search")
-      (finally (fs/delete-tree dir)))))
 (t/deftest test-the-prompt-derivation-honors-the-enabled-setting
   (let [{:keys [session dir]} (temp-session)
         ctx (support/process-ctx)]
@@ -466,9 +442,7 @@
 (t/deftest test-a-compaction-reannounces-a-dropped-listing-in-the-request
   (let [h (support/tool-table)
         {:keys [session dir]} (temp-session)
-        agent (support/make-agent-state :session session
-                                        :compactor :vcc
-                                        :compact-token-threshold 10)]
+        agent (support/make-agent-state :session session)]
     (try
       (deferred-source! h ::catalog {"deferred-a" (tool-map "deferred-a")})
       (session/append-entry session {:role :user
@@ -477,9 +451,12 @@
                                      :content [{:type :text :text "answer"}]})
       (let [listing (state/sync-tool-sources-listing! agent)
             text (-> listing :content first :text)
+            _ (t/is (true? (support/with-summarization-stub
+                             #(compact/compact-context! agent nil :manual
+                                                        {:keep-user-turns 0}))))
             sent (support/run-turn-capturing-llm agent {:message "hi"})]
         (t/is (some #(= :compaction (:role %)) (session/get-branch session))
-              "the prompt-start threshold compaction ran")
+              "the manual compaction ran")
         (t/is (some (fn [m]
                       (and (= :custom (:role m))
                            (= session/tool-sources-custom-type (:custom-type m))

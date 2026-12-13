@@ -167,13 +167,12 @@
          has no tool table; an agent's run passes its own child ctx, which
          carries its own :loop-guard and :retry-policy stages, and a process
          run passes the app root)"
-  [& {:keys [model provider system session on-event flush-compaction-queue thinking base-url api-type steering-mode follow-up-mode max-retries base-delay-ms max-agent-delay-ms branch-summary-reserve-tokens tool-hook system-prompt-override transform-context prepare-next-turn prepare-request finish-turn get-api-key scoped-models system-prompt-opts system-prompt-fn compact-token-threshold context-window compact-reserve-tokens keep-recent-tokens compact-model-overrides http-idle-timeout-ms http-total-timeout-ms auto-compact compactor loop-guard-enabled loop-guard-threshold thinking-loop-guard-enabled block-images enabled-tool-names eval-only ctx]
+  [& {:keys [model provider system session on-event flush-compaction-queue thinking base-url api-type steering-mode follow-up-mode max-retries base-delay-ms max-agent-delay-ms branch-summary-reserve-tokens tool-hook system-prompt-override transform-context prepare-next-turn prepare-request finish-turn get-api-key scoped-models system-prompt-opts system-prompt-fn compact-token-threshold context-window compact-reserve-tokens keep-recent-tokens compact-model-overrides http-idle-timeout-ms http-total-timeout-ms auto-compact loop-guard-enabled loop-guard-threshold thinking-loop-guard-enabled block-images enabled-tool-names eval-only ctx]
       :or {provider :opencode-go
            thinking :off
            steering-mode :all
            follow-up-mode :one-at-a-time
            auto-compact true
-           compactor :llm
            max-retries 3
            base-delay-ms 2000
            max-agent-delay-ms retry/default-max-agent-delay-ms
@@ -219,7 +218,6 @@ Be precise and concise in your responses."}}]
                                 :steering-mode steering-mode
                                 :follow-up-mode follow-up-mode
                                 :auto-compact (boolean auto-compact)
-                                :compactor (keyword (or compactor :llm))
                                 :block-images (boolean block-images)
                                 :eval-only (boolean eval-only)
                                 :context-window context-window
@@ -679,23 +677,14 @@ Be precise and concise in your responses."}}]
       orphaned)))
 
 (defn session-loaded-tools
-  "The tool names SESS has loaded: what `tool_search` promoted into the
-   declared set (the branch's `:tool-load` entries, in load order) plus
-   `session_recall` once the branch holds a compaction summary — a compaction
-   auto-loads it, so the summary's recall note names a declared tool without a
-   search round trip. A fold over the branch, so resume, `/tree` and a fork see
-   the load set the branch carries; nil (no session) has none."
+  "The tool names SESS has loaded: what `tool_search` (or an extension's
+   compaction event) promoted into the declared set (the branch's `:tool-load`
+   entries, in load order). A fold over the branch, so resume, `/tree` and a
+   fork see the load set the branch carries; nil (no session) has none."
   [sess]
-  (let [promoted (into []
-                       (comp (mapcat #(get-in % [:data :names])) (distinct))
-                       (if sess (session/get-custom-entries sess :tool-load) []))
-        compacted? (and sess
-                        (some #(= :compaction (:role %))
-                              (session/get-branch sess)))]
-    (cond-> promoted
-      (and compacted?
-           (not (some #(= "session_recall" %) promoted)))
-      (conj "session_recall"))))
+  (into []
+        (comp (mapcat #(get-in % [:data :names])) (distinct))
+        (if sess (session/get-custom-entries sess :tool-load) [])))
 
 (defn loaded-tools
   "The tool names AGENT's session has loaded (see `session-loaded-tools`)."
@@ -1402,15 +1391,6 @@ Be precise and concise in your responses."}}]
    is unaffected."
   [agent enabled?]
   (swap! (:cfg agent) assoc :auto-compact (boolean enabled?)))
-
-(defn set-compactor!
-  "Select the context compactor live (:llm or :vcc); the next compaction
-   reads it."
-  [agent compactor]
-  (when-not (contains? #{:llm :vcc} compactor)
-    (throw (ex-info (str "Unknown compactor: " (pr-str compactor))
-                    {:type :invalid-compactor :compactor compactor})))
-  (swap! (:cfg agent) assoc :compactor compactor))
 
 (defn set-http-idle-timeout-ms!
   "Set the SSE idle timeout live (pi: setHttpIdleTimeoutMs); 0 disables."

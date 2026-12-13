@@ -45,7 +45,6 @@ its layers; this page is what the build ships.
 | `:tool/codemode` | `kmet.app.tools.codemode/plugin` | `tools` |  |  | default-enabled?=false |
 | `:tool/eval` | `kmet.app.eval.plugin/plugin` | `commands`, `tools` |  |  | default-enabled?=false |
 | `:tool/tool_search` | `kmet.app.tools.search/plugin` | `tools` |  |  |  |
-| `:tool/session_recall` | `kmet.app.tools.session-recall/plugin` | `tools` |  |  |  |
 | `:commands` | `kmet.app.registries/commands` |  | `commands` |  |  |
 | `:prompts` | `kmet.app.registries/prompts` |  | `prompts` |  |  |
 | `:skills` | `kmet.app.registries/skills` |  | `skills` |  |  |
@@ -59,7 +58,6 @@ its layers; this page is what the build ships.
 | `:loop-guard` | `kmet.app.loop.stages/loop-guard-row` |  | `loop-guard` |  |  |
 | `:llm` | `kmet.app.llm/plugin` |  | `llm` |  |  |
 | `:compactor/llm` | `kmet.app.compaction.llm/plugin` | `llm` | `llm` |  |  |
-| `:compactor/vcc` | `kmet.app.compaction.vcc/plugin` |  | `vcc` |  |  |
 | `:compaction` | `kmet.app.compaction/plugin` | `llm`, `vcc` | `compaction` |  |  |
 | `:agent-loop` | `kmet.app.loop.driver/plugin` | `agents`, `projections`, `sessions`, `system-prompt` |  |  |  |
 | `:approvals` | `kmet.app.permissions/approvals` |  | `approvals` |  |  |
@@ -88,7 +86,6 @@ its layers; this page is what the build ships.
 | `:tool/codemode` | `kmet.app.tools.codemode/plugin` | `tools` |  |  | default-enabled?=false |
 | `:tool/eval` | `kmet.app.eval.plugin/plugin` | `commands`, `tools` |  |  | default-enabled?=false |
 | `:tool/tool_search` | `kmet.app.tools.search/plugin` | `tools` |  |  |  |
-| `:tool/session_recall` | `kmet.app.tools.session-recall/plugin` | `tools` |  |  |  |
 | `:commands` | `kmet.app.registries/commands` |  | `commands` |  |  |
 | `:prompts` | `kmet.app.registries/prompts` |  | `prompts` |  |  |
 | `:skills` | `kmet.app.registries/skills` |  | `skills` |  |  |
@@ -102,7 +99,6 @@ its layers; this page is what the build ships.
 | `:loop-guard` | `kmet.app.loop.stages/loop-guard-row` |  | `loop-guard` |  |  |
 | `:llm` | `kmet.app.llm/plugin` |  | `llm` |  |  |
 | `:compactor/llm` | `kmet.app.compaction.llm/plugin` | `llm` | `llm` |  |  |
-| `:compactor/vcc` | `kmet.app.compaction.vcc/plugin` |  | `vcc` |  |  |
 | `:compaction` | `kmet.app.compaction/plugin` | `llm`, `vcc` | `compaction` |  |  |
 | `:agent-loop` | `kmet.app.loop.driver/plugin` | `agents`, `projections`, `sessions`, `system-prompt` |  |  |  |
 | `:approvals` | `kmet.app.permissions/approvals` |  | `approvals` |  |  |
@@ -125,7 +121,6 @@ its layers; this page is what the build ships.
 | `:tool/codemode` | `kmet.app.tools.codemode/plugin` | `tools` |  |  | default-enabled?=false |
 | `:tool/eval` | `kmet.app.eval.plugin/plugin` | `commands`, `tools` |  |  | default-enabled?=false |
 | `:tool/tool_search` | `kmet.app.tools.search/plugin` | `tools` |  |  |  |
-| `:tool/session_recall` | `kmet.app.tools.session-recall/plugin` | `tools` |  |  |  |
 | `:commands` | `kmet.app.registries/commands` |  | `commands` |  |  |
 | `:prompts` | `kmet.app.registries/prompts` |  | `prompts` |  |  |
 | `:skills` | `kmet.app.registries/skills` |  | `skills` |  |  |
@@ -139,7 +134,6 @@ its layers; this page is what the build ships.
 | `:loop-guard` | `kmet.app.loop.stages/loop-guard-row` |  | `loop-guard` |  |  |
 | `:llm` | `kmet.app.llm/plugin` |  | `llm` |  |  |
 | `:compactor/llm` | `kmet.app.compaction.llm/plugin` | `llm` | `llm` |  |  |
-| `:compactor/vcc` | `kmet.app.compaction.vcc/plugin` |  | `vcc` |  |  |
 | `:compaction` | `kmet.app.compaction/plugin` | `llm`, `vcc` | `compaction` |  |  |
 | `:agent-loop` | `kmet.app.loop.driver/plugin` | `agents`, `projections`, `sessions`, `system-prompt` |  |  |  |
 | `:approvals` | `kmet.app.permissions/approvals` |  | `approvals` |  |  |
@@ -162,7 +156,6 @@ its layers; this page is what the build ships.
 | `:tool/codemode` | `kmet.app.tools.codemode/plugin` | `tools` |  |  | default-enabled?=false |
 | `:tool/eval` | `kmet.app.eval.plugin/plugin` | `commands`, `tools` |  |  | default-enabled?=false |
 | `:tool/tool_search` | `kmet.app.tools.search/plugin` | `tools` |  |  |  |
-| `:tool/session_recall` | `kmet.app.tools.session-recall/plugin` | `tools` |  |  |  |
 | `:commands` | `kmet.app.registries/commands` |  | `commands` |  |  |
 | `:prompts` | `kmet.app.registries/prompts` |  | `prompts` |  |  |
 | `:skills` | `kmet.app.registries/skills` |  | `skills` |  |  |
@@ -176,7 +169,6 @@ its layers; this page is what the build ships.
 | `:loop-guard` | `kmet.app.loop.stages/loop-guard-row` |  | `loop-guard` |  |  |
 | `:llm` | `kmet.app.llm/plugin` |  | `llm` |  |  |
 | `:compactor/llm` | `kmet.app.compaction.llm/plugin` | `llm` | `llm` |  |  |
-| `:compactor/vcc` | `kmet.app.compaction.vcc/plugin` |  | `vcc` |  |  |
 | `:compaction` | `kmet.app.compaction/plugin` | `llm`, `vcc` | `compaction` |  |  |
 | `:agent-loop` | `kmet.app.loop.driver/plugin` | `agents`, `projections`, `sessions`, `system-prompt` |  |  |  |
 | `:approvals` | `kmet.app.permissions/approvals` |  | `approvals` |  |  |
@@ -200,7 +192,6 @@ its layers; this page is what the build ships.
 | `:tool/codemode` | `kmet.app.tools.codemode/plugin` | `tools` |  |  | default-enabled?=false |
 | `:tool/eval` | `kmet.app.eval.plugin/plugin` | `commands`, `tools` |  |  | default-enabled?=false |
 | `:tool/tool_search` | `kmet.app.tools.search/plugin` | `tools` |  |  |  |
-| `:tool/session_recall` | `kmet.app.tools.session-recall/plugin` | `tools` |  |  |  |
 | `:commands` | `kmet.app.registries/commands` |  | `commands` |  |  |
 | `:prompts` | `kmet.app.registries/prompts` |  | `prompts` |  |  |
 | `:skills` | `kmet.app.registries/skills` |  | `skills` |  |  |
@@ -214,7 +205,6 @@ its layers; this page is what the build ships.
 | `:loop-guard` | `kmet.app.loop.stages/loop-guard-row` |  | `loop-guard` |  |  |
 | `:llm` | `kmet.app.llm/plugin` |  | `llm` |  |  |
 | `:compactor/llm` | `kmet.app.compaction.llm/plugin` | `llm` | `llm` |  |  |
-| `:compactor/vcc` | `kmet.app.compaction.vcc/plugin` |  | `vcc` |  |  |
 | `:compaction` | `kmet.app.compaction/plugin` | `llm`, `vcc` | `compaction` |  |  |
 | `:agent-loop` | `kmet.app.loop.driver/plugin` | `agents`, `projections`, `sessions`, `system-prompt` |  |  |  |
 | `:approvals` | `kmet.app.modes.server/approvals` | `sessionRegistry` | `approvals` |  |  |
@@ -238,7 +228,6 @@ its layers; this page is what the build ships.
 | `:tool/codemode` | `kmet.app.tools.codemode/plugin` | `tools` |  |  | default-enabled?=false |
 | `:tool/eval` | `kmet.app.eval.plugin/plugin` | `commands`, `tools` |  |  | default-enabled?=false |
 | `:tool/tool_search` | `kmet.app.tools.search/plugin` | `tools` |  |  |  |
-| `:tool/session_recall` | `kmet.app.tools.session-recall/plugin` | `tools` |  |  |  |
 | `:commands` | `kmet.app.registries/commands` |  | `commands` |  |  |
 | `:prompts` | `kmet.app.registries/prompts` |  | `prompts` |  |  |
 | `:skills` | `kmet.app.registries/skills` |  | `skills` |  |  |
@@ -252,7 +241,6 @@ its layers; this page is what the build ships.
 | `:loop-guard` | `kmet.app.loop.stages/loop-guard-row` |  | `loop-guard` |  |  |
 | `:llm` | `kmet.app.llm/plugin` |  | `llm` |  |  |
 | `:compactor/llm` | `kmet.app.compaction.llm/plugin` | `llm` | `llm` |  |  |
-| `:compactor/vcc` | `kmet.app.compaction.vcc/plugin` |  | `vcc` |  |  |
 | `:compaction` | `kmet.app.compaction/plugin` | `llm`, `vcc` | `compaction` |  |  |
 | `:agent-loop` | `kmet.app.loop.driver/plugin` | `agents`, `projections`, `sessions`, `system-prompt` |  |  |  |
 | `:ui` | `kmet.ui.tui/provider-plugin` |  | `approvals`, `ui` |  |  |
@@ -276,7 +264,6 @@ its layers; this page is what the build ships.
 | `:tool/codemode` | `kmet.app.tools.codemode/plugin` | `tools` |  |  | default-enabled?=false |
 | `:tool/eval` | `kmet.app.eval.plugin/plugin` | `commands`, `tools` |  |  | default-enabled?=false |
 | `:tool/tool_search` | `kmet.app.tools.search/plugin` | `tools` |  |  |  |
-| `:tool/session_recall` | `kmet.app.tools.session-recall/plugin` | `tools` |  |  |  |
 | `:commands` | `kmet.app.registries/commands` |  | `commands` |  |  |
 | `:prompts` | `kmet.app.registries/prompts` |  | `prompts` |  |  |
 | `:skills` | `kmet.app.registries/skills` |  | `skills` |  |  |
@@ -290,7 +277,6 @@ its layers; this page is what the build ships.
 | `:loop-guard` | `kmet.app.loop.stages/loop-guard-row` |  | `loop-guard` |  |  |
 | `:llm` | `kmet.app.llm/plugin` |  | `llm` |  |  |
 | `:compactor/llm` | `kmet.app.compaction.llm/plugin` | `llm` | `llm` |  |  |
-| `:compactor/vcc` | `kmet.app.compaction.vcc/plugin` |  | `vcc` |  |  |
 | `:compaction` | `kmet.app.compaction/plugin` | `llm`, `vcc` | `compaction` |  |  |
 | `:agent-loop` | `kmet.app.loop.driver/plugin` | `agents`, `projections`, `sessions`, `system-prompt` |  |  |  |
 | `:ui` | `kmet.ui.tui/provider-plugin` |  | `approvals`, `ui` |  |  |
@@ -314,7 +300,6 @@ its layers; this page is what the build ships.
 | `:tool/codemode` | `kmet.app.tools.codemode/plugin` | `tools` |  |  | default-enabled?=false |
 | `:tool/eval` | `kmet.app.eval.plugin/plugin` | `commands`, `tools` |  |  | default-enabled?=false |
 | `:tool/tool_search` | `kmet.app.tools.search/plugin` | `tools` |  |  |  |
-| `:tool/session_recall` | `kmet.app.tools.session-recall/plugin` | `tools` |  |  |  |
 | `:commands` | `kmet.app.registries/commands` |  | `commands` |  |  |
 | `:prompts` | `kmet.app.registries/prompts` |  | `prompts` |  |  |
 | `:skills` | `kmet.app.registries/skills` |  | `skills` |  |  |
@@ -328,7 +313,6 @@ its layers; this page is what the build ships.
 | `:loop-guard` | `kmet.app.loop.stages/loop-guard-row` |  | `loop-guard` |  |  |
 | `:llm` | `kmet.app.llm/plugin` |  | `llm` |  |  |
 | `:compactor/llm` | `kmet.app.compaction.llm/plugin` | `llm` | `llm` |  |  |
-| `:compactor/vcc` | `kmet.app.compaction.vcc/plugin` |  | `vcc` |  |  |
 | `:compaction` | `kmet.app.compaction/plugin` | `llm`, `vcc` | `compaction` |  |  |
 | `:agent-loop` | `kmet.app.loop.driver/plugin` | `agents`, `projections`, `sessions`, `system-prompt` |  |  |  |
 | `:ui` | `kmet.ui.tui/provider-plugin` |  | `approvals`, `ui` |  |  |
@@ -418,19 +402,6 @@ Example: (emit {:spec (read "SPEC-v2.txt" {:offset 1 :limit 80}) :tests (bash "b
 Searches over deferred tool metadata and exposes matching tools for the next model call.
 
 Some of the tools, such as tools of MCP servers, may not have been provided to you upfront, and you should use this tool (`tool_search`) to search for the required tools. For MCP tool discovery, always use `tool_search`.
-
----
-
-### `session_recall`
-
-**Label:** Session Recall
-
-**Parameters:** `query`, `range`, `expand`, `page`, `scope`, `mode`
-
-**Description:**
-
-Recall earlier session entries, including those dropped by compaction.
-One selector per call: query (keywords/regex, 5/page), range [from, to] (20/page), expand [N, ...], mode "touched" (files worked on), or query "#N:path" (file content at entry N; append ":full" for all lines). Options: page, scope "lineage" (default) or "all". #N is a summary ref like (#12). Cap: 50 KB.
 
 ---
 

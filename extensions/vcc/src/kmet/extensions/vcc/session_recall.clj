@@ -1,16 +1,18 @@
-(ns kmet.app.tools.session-recall
+(ns kmet.extensions.vcc.session-recall
   "`session_recall`: search the live session, including entries dropped by
    compaction, and expand a summary's #N refs (pi-vcc: src/tools/recall.ts).
    The session record is passed in the tool context by the loop; the EDN
-   entries are already in memory, so no file reader is needed."
+   entries are already in memory, so no file reader is needed. The VCC
+   extension registers both the deferred tool and the eval-source verb."
   (:require [babashka.fs :as fs]
             [clojure.string :as str]
             [kmet.app.session.core :as session]
-            [kmet.app.tools.registry :as registry]
             [kmet.app.tools.tool :as tool]
             [kmet.app.tools.util :as tool-util]
-            [kmet.app.libs.text :as text]
-            [kmet.srce.core :as srce]))
+            [kmet.app.libs.text :as text]))
+
+(defn- parse-digits [s]
+  (reduce (fn [n c] (+ (* n 10) (- (int c) (int \0)))) 0 (str s)))
 
 (def ^:private search-page-size 5)
 (def ^:private range-page-size 20)
@@ -425,8 +427,8 @@
 (defn- parse-drill [q]
   (when-let [[_ n path suffix] (re-matches #"^#(\d+):(.+?)(?::(full|\d+(?::\d+)?))?$" q)]
     (let [[offset limit] (when (and suffix (not= suffix "full"))
-                           (mapv parse-long (str/split suffix #":")))]
-      {:index (parse-long n)
+                           (mapv parse-digits (str/split suffix #":")))]
+      {:index (parse-digits n)
        :path path
        :full (= suffix "full")
        :offset offset
@@ -526,7 +528,7 @@
 (defn- to-index [v]
   (cond
     (integer? v) v
-    (string? v) (when-let [[_ n] (re-matches #"\s*#?(\d+)\s*" v)] (parse-long n))
+    (string? v) (when-let [[_ n] (re-matches #"\s*#?(\d+)\s*" v)] (parse-digits n))
     :else nil))
 
 (defn- index-list [v]
@@ -534,7 +536,7 @@
     (sequential? v) (vec (keep to-index v))
     (string? v) (let [t (str/replace (str/trim v) #"^\[|\]$" "")]
                   (when (re-matches #"\s*#?\d+(\s*[,\s]\s*#?\d+)*\s*" t)
-                    (mapv parse-long (re-seq #"\d+" t))))
+                    (mapv parse-digits (re-seq #"\d+" t))))
     :else (when-let [n (to-index v)] [n])))
 
 (defn- range-pair [v]
@@ -543,7 +545,7 @@
     (string? v) (when-let [[_ a b] (re-matches
                                     #"\[?\s*#?(\d+)\s*(?:(?:-|\.\.|,|to)\s*#?(\d+)\s*)?\]?"
                                     (str/trim v))]
-                  [(parse-long a) (parse-long (or b a))])
+                  [(parse-digits a) (parse-digits (or b a))])
     :else (when-let [n (to-index v)] [n n])))
 
 (defn normalize-params [raw]
@@ -751,8 +753,50 @@
    :execute execute
    :contextual? true))
 
-(srce/defplugin plugin
-  {:name :tool/session_recall
-   :inject [:tools]
-   :apply (fn [ctx config] (registry/mount-tool! ctx definition config))})
+(defn- eval-args->params
+  "Normalize the eval verb's arguments: no args (recent), a params map, a
+   query string, or a query string plus keyword options."
+  [args]
+  (cond
+    (empty? args) {}
+
+    (and (= 1 (count args)) (map? (first args)))
+    (first args)
+
+    (and (= 1 (count args)) (string? (first args)))
+    {:query (first args)}
+
+    (and (= 1 (count args)) (nil? (first args)))
+    {}
+
+    (string? (first args))
+    (let [opts (rest args)]
+      (when (odd? (count opts))
+        (throw (ex-info "session-recall options need a value after each keyword"
+                        {:type :eval/bad-argument})))
+      (merge {:query (first args)} (apply hash-map opts)))
+
+    :else
+    (throw (ex-info "session-recall expects no args, a params map, a query, or a query plus keyword options"
+                    {:type :eval/bad-argument}))))
+
+(defn make-eval-recall!
+  "Build the eval-sandbox `session-recall` verb over SESS — no args (recent),
+   a params map, a query string, or a query plus keyword options."
+  [sess]
+  (let [call! (fn [args]
+                (if sess
+                  (run-recall sess (normalize-params (eval-args->params args)))
+                  (throw (ex-info "session-recall needs an agent session"
+                                  {:type :eval/no-session}))))]
+    (with-meta
+      (fn
+        ([] (call! []))
+        ([params] (call! [params]))
+        ([query & opts] (call! (into [query] opts))))
+      {:doc "Recall this session's history: no args, a params map, a query string, or a query plus keyword options. Returns the recall text."
+       :arglists '([] [{:keys [query range expand page scope mode]}]
+                      [query]
+                      [query & {:keys [range expand page scope mode]}])
+       :source "(vcc/session-recall ...)"})))
 

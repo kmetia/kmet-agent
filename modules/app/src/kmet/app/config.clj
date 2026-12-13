@@ -21,16 +21,6 @@
    :compact-token-threshold nil
    ;; pi: autoCompact — gates proactive compaction (overflow recovery stays on)
    :auto-compact true
-   ;; the builtin compactor selected for context compaction: :llm | :vcc
-   :compactor :llm
-   ;; VCC compactor settings (pi-vcc: pi-vcc-config.json). The skip lists are
-   ;; fail-closed: a malformed value coerces to an empty list/set.
-   :vcc-smart-keep-tail true
-   :vcc-continue-after-threshold-compact true
-   :vcc-skip-for-providers []
-   :vcc-skip-custom-types [:tool-sources :eval-library]
-   :vcc-track-commands []
-   :vcc-debug false
    ;; pi: reserveTokens — tokens reserved for prompt + response
    :compact-reserve-tokens 16384
    :keep-recent-tokens 20000
@@ -761,57 +751,14 @@
    (default true), and each token field resolves through the exact
    \"provider/modelId\" :compact-model-overrides entry, then the ordinary
    :compact-reserve-tokens / :keep-recent-tokens, then the built-in
-   default. Returns {:enabled bool :reserve-tokens n :keep-recent-tokens
-   n}, plus :compactor (:llm | :vcc)."
+   default. Returns {:enabled bool :reserve-tokens n :keep-recent-tokens n}."
   [config provider model-id]
   (let [model-key (str (name provider) "/" model-id)]
     {:enabled (boolean (get config :auto-compact true))
      :reserve-tokens (compaction-token-setting config model-key
                                                :compact-reserve-tokens :reserve-tokens)
      :keep-recent-tokens (compaction-token-setting config model-key
-                                                   :keep-recent-tokens :keep-recent-tokens)
-     :compactor (let [c (get config :compactor :llm)]
-                  (if (contains? #{:llm :vcc} c) c :llm))}))
-
-(defn get-vcc-settings
-  "Effective VCC compactor settings (pi-vcc settings.ts): booleans default
-   as documented, string lists coerce fail-closed, and :vcc-track-commands is
-   trimmed, de-duplicated and blank-free — a blank name would match every
-   command."
-  [config]
-  (let [strings (fn [v]
-                  (if (sequential? v)
-                    (vec (keep #(when (string? %)
-                                  (let [s (str/trim %)] (when (seq s) s)))
-                               v))
-                    []))
-        custom-types (get config :vcc-skip-custom-types
-                          [:tool-sources :eval-library])
-        custom-types (if (sequential? custom-types) custom-types [])]
-    {:smart-keep-tail
-     (boolean (get config :vcc-smart-keep-tail true))
-     :continue-after-threshold-compact
-     (boolean (get config :vcc-continue-after-threshold-compact true))
-     :skip-for-providers
-     (mapv str/lower-case (strings (get config :vcc-skip-for-providers)))
-     :skip-custom-types
-     (->> custom-types
-          (keep (fn [x] (cond (keyword? x) x
-                              (string? x) (keyword x)
-                              :else nil)))
-          set)
-     :track-commands (vec (distinct (strings (get config :vcc-track-commands))))
-     :debug (boolean (get config :vcc-debug false))}))
-
-(defn vcc-provider-skipped?
-  "True when PROVIDER is one of SKIP-FOR-PROVIDERS, matched
-   case-insensitively against the provider id; an absent provider never
-   skips."
-  [provider skip-for-providers]
-  (let [provider (some-> provider name str/lower-case)
-        skipped (into #{} (keep #(some-> % str str/trim not-empty str/lower-case))
-                      skip-for-providers)]
-    (boolean (and provider (contains? skipped provider)))))
+                                                   :keep-recent-tokens :keep-recent-tokens)}))
 
 (defn get-branch-summary-settings
   "Branch-summary settings (pi: settings-manager branchSummary block —

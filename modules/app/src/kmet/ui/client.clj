@@ -186,7 +186,6 @@
   {:set-active-tools! [:set-active-tools :names runtime/set-active-tools!]
    :set-auto-compact! [:set-auto-compact :enabled runtime/set-auto-compact!]
    :set-block-images! [:set-block-images :blocked? runtime/set-block-images!]
-   :set-compactor! [:set-compactor :compactor runtime/set-compactor!]
    :set-config! [:set-config :config runtime/set-config!]
    :set-follow-up-mode! [:set-follow-up-mode :mode runtime/set-follow-up-mode!]
    :set-http-idle-timeout-ms! [:set-http-idle-timeout :ms
@@ -641,7 +640,6 @@
 (defn set-active-tools! [engine names] (set-cmd! engine :set-active-tools! names))
 (defn set-auto-compact! [engine enabled?] (set-cmd! engine :set-auto-compact! enabled?))
 (defn set-block-images! [engine blocked?] (set-cmd! engine :set-block-images! blocked?))
-(defn set-compactor! [engine compactor] (set-cmd! engine :set-compactor! compactor))
 (defn set-config! [engine config] (set-cmd! engine :set-config! config))
 (defn set-follow-up-mode! [engine mode] (set-cmd! engine :set-follow-up-mode! mode))
 (defn set-http-idle-timeout-ms! [engine ms] (set-cmd! engine :set-http-idle-timeout-ms! ms))

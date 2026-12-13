@@ -10,6 +10,7 @@
  ;; artifacts are the .clj file itself).
  :artifacts
  [{:name "clojure"         :kind :dir  :root "clojure/src"}
+  {:name "vcc"             :kind :dir  :root "vcc/src"}
   {:name "lsp-adapter"     :kind :dir  :root "lsp-adapter/src"}
   {:name "mcp-adapter"     :kind :dir  :root "mcp-adapter/src"}
   {:name "review"          :kind :dir  :root "review/src"}

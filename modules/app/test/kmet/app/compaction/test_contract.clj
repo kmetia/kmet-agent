@@ -6,12 +6,12 @@
   (:require [clojure.test :as t :refer [deftest is testing]]
             [kmet.app.compaction :as compaction]
             [kmet.app.compaction.stage :as stage]
-            [kmet.app.compaction.vcc :as vcc]
             [kmet.srce.core :as srce]))
 
 (deftest the-builtin-is-the-stage-implementation
   (is (= #{:maybe-compact! :compact-for-overflow! :compact-context!
-           :omit-recovery-attempt! :abort-compaction! :reset-compaction-blocked!
+           :continue-after-threshold-compact? :omit-recovery-attempt!
+           :abort-compaction! :reset-compaction-blocked!
            :stage-retry-policy :generate-branch-summary}
          (set (keys compaction/builtin)))
       "one operation per entry point the loop and the session handle call")
@@ -25,7 +25,9 @@
     (compaction/reset-compaction-blocked! agent)
     (is (false? @(:compaction-blocked agent)) "the builtin's body ran")
     (is (nil? (compaction/abort-compaction! agent)))
-    (is (true? @(:compaction-signal agent)))))
+    (is (true? @(:compaction-signal agent)))
+    (is (false? (compaction/continue-after-threshold-compact? agent))
+        "the default LLM strategy does not request a continuation")))
 
 (deftest a-mounted-implementation-is-what-callers-reach
   (let [ctx (srce/root)
@@ -43,7 +45,6 @@
 (deftest the-row-provides-the-builtin-and-takes-no-config
   (let [world (srce/root)]
     (srce/provide! world :compactor/llm stage/llm-strategy)
-    (srce/provide! world :compactor/vcc vcc/strategy)
     (srce/plugin! world #'compaction/plugin nil)
     (is (= compaction/builtin (srce/get world :compaction))
         "the row's value is the builtin; a profile replaces it by id")
@@ -51,6 +52,34 @@
       (is (thrown-with-msg? Exception #"takes no :config"
                             ((:apply compaction/plugin)
                              (srce/extend world {}) {:reserve-tokens 1}))))))
+
+(deftest an-extension-vcc-strategy-is-selected-when-mounted
+  (let [world (srce/root)
+        vcc (assoc stage/llm-strategy :continue-after-threshold-compact? (fn [_] true))]
+    (srce/provide! world :compactor/llm stage/llm-strategy)
+    (srce/provide! world :compactor/vcc vcc)
+    (srce/plugin! world #'compaction/plugin nil)
+    (let [impl (srce/get world :compaction)]
+      (is (not= compaction/builtin impl)
+          "a mounted VCC strategy builds the implementation over both strategies")
+      (is (true? ((:continue-after-threshold-compact? impl) {:ctx world}))))))
+
+(deftest mounting-and-unmounting-vcc-reloads-the-compaction-service
+  (let [world (srce/root)
+        vcc (assoc stage/llm-strategy
+                   :continue-after-threshold-compact? (fn [_] true))]
+    (srce/provide! world :compactor/llm stage/llm-strategy)
+    (srce/plugin! world #'compaction/plugin nil)
+    (srce/settle! world)
+    (is (= compaction/builtin (srce/get world :compaction)))
+    (let [dispose (srce/provide! world :compactor/vcc vcc)]
+      (srce/settle! world)
+      (is (not= compaction/builtin (srce/get world :compaction)))
+      (is (true? (compaction/continue-after-threshold-compact? {:ctx world})))
+      (dispose)
+      (srce/settle! world)
+      (is (= compaction/builtin (srce/get world :compaction)))
+      (is (false? (compaction/continue-after-threshold-compact? {:ctx world}))))))
 
 (deftest the-row-refuses-a-missing-compactor-service
   (let [world (srce/root)

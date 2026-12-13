@@ -138,13 +138,10 @@
 
 (t/deftest test-built-in-tool-exposures
   ;; a built-in written before exposures existed declares none and reads as
-  ;; :direct; tool_search is :model-only and session_recall :deferred.
+  ;; :direct; tool_search is :model-only.
   (let [h (tu/tool-registry)]
     (doseq [[name tool] (tools/get-all-tools h)]
-      (t/is (= (cond
-                 (= name search/tool-search-name) :model-only
-                 (= name "session_recall") :deferred
-                 :else nil)
+      (t/is (= (when (= name search/tool-search-name) :model-only)
                (:exposure tool))
             name)
       (t/is (keyword? (tool/exposure tool)) name))))
@@ -227,8 +224,7 @@
 
 (t/deftest test-tool-search-is-declared-only-when-a-deferred-tool-exists
   (let [h (support/tool-table)
-        agent (support/make-agent-state
-               :enabled-tool-names (support/tool-names ["-session_recall"]))]
+        agent (support/make-agent-state)]
     (search-tool! h)
     (try
       (t/is (not (contains? (names (state/active-tools agent)) search/tool-search-name))
@@ -619,7 +615,7 @@
   ;; instead of trusting the append-only branch.
   (let [h (support/tool-table)
         {:keys [session dir]} (temp-session)
-        agent (support/make-agent-state :session session :compactor :vcc)]
+        agent (support/make-agent-state :session session)]
     (try
       (deferred-source! h ::catalog "A catalog" {"deferred-a" (tool-map "deferred-a")})
       (session/append-entry session {:role :user
@@ -628,8 +624,9 @@
                                      :content [{:type :text :text "answer"}]})
       (t/is (some? (state/sync-tool-sources-listing! agent)))
       (t/is (= 1 (count (listings session))))
-      (t/is (true? (compact/compact-context! agent nil :manual
-                                             {:keep-user-turns 0})))
+      (t/is (true? (support/with-summarization-stub
+                     #(compact/compact-context! agent nil :manual
+                                                {:keep-user-turns 0}))))
       (t/is (= 2 (count (listings session)))
             "the compaction re-announces the listing it dropped")
       (t/is (str/includes? (:content (last (listings session))) "A catalog"))

@@ -468,7 +468,6 @@
    :set-auto-compact (fn [command]
                        (setting! client command :set-auto-compaction!
                                  [(:enabled command)]))
-   :set-compactor (setting-handler client :set-compactor! :compactor)
    :set-steering-mode (setting-handler client :set-steering-mode! :mode)
    :set-follow-up-mode (setting-handler client :set-follow-up-mode! :mode)
    :set-block-images (setting-handler client :set-block-images! :blocked?)

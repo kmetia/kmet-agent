@@ -331,6 +331,17 @@
     (reset! run-signal true)
     (t/is (true? @(deref captured)))))
 
+(t/deftest a-source-receives-the-live-session
+  (let [env (support/eval-ctx)
+        seen (atom nil)]
+    (register! env :probe
+               (fn [{:keys [session]}]
+                 (reset! seen session)
+                 {:ns {'ext.probe {'session? (fn [] (some? session))}}}))
+    (t/is (= "true" (:content (support/eval! env "(ext.probe/session?)"))))
+    (t/is (identical? (:session env) @seen)
+          "the source read for a call receives that call's session")))
+
 (t/deftest ^:slow eval-timeout-reaches-a-source-s-signal
   (let [env (support/eval-ctx)
         seen (atom nil)]

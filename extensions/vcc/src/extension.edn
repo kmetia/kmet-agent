@@ -1,0 +1,1 @@
+{:name "vcc", :plugin kmet.extensions.vcc.core/plugin, :loader [:sci :jolt]}
