@@ -6,6 +6,11 @@
 
 (def ^:private max-user-chars 300)
 
+(defn parse-digits
+  "Parse a string of decimal digits as a non-negative integer."
+  [s]
+  (reduce (fn [n c] (+ (* n 10) (- (int c) (int \0)))) 0 (str s)))
+
 ;; ─── Text ────────────────────────────────────────────────────────────────
 
 (defn text-of-content
@@ -54,11 +59,11 @@
   "One line, clipped head/tail to LIMIT characters."
   [s limit]
   (let [s (one-line s)
-        limit (clojure.core/max 1 (long limit))]
+        limit (max 1 (long limit))]
     (if (<= (count s) limit)
       s
-      (let [head (clojure.core/max 1 (- limit 20))
-            tail (clojure.core/max 0 (clojure.core/min 15 (- limit head 5)))]
+      (let [head (max 1 (- limit 20))
+            tail (max 0 (min 15 (- limit head 5)))]
         (if (pos? tail)
           (str (subs s 0 head) " ... " (subs s (- (count s) tail)))
           (subs s 0 limit))))))
@@ -205,9 +210,9 @@
                                               (range (inc i) close))))
                        line (if preview
                               (str (str/trim line) " "
-                                   (let [t (if (> (count preview) heredoc-body-cap)
-                                             (str (subs preview 0 (dec heredoc-body-cap)) "…")
-                                             preview)] t))
+                                   (if (> (count preview) heredoc-body-cap)
+                                     (str (subs preview 0 (dec heredoc-body-cap)) "…")
+                                     preview))
                               line)]
                    (recur (if close (inc close) (inc i))
                           (conj acc line)))))
@@ -426,9 +431,8 @@
   (let [bounds (cons 0 (map inc (unquoted-separators cmd)))]
     (vec (keep (fn [bound]
                  (let [pos (skip-to-command cmd bound)
-                       after (when (<= (+ pos (count name)) (count cmd))
-                               (nth cmd (+ pos (count name)) nil))]
-                   (when (and (str/starts-with? (subs cmd (min pos (count cmd))) name)
+                       after (nth cmd (+ pos (count name)) nil)]
+                   (when (and (str/starts-with? (subs cmd pos) name)
                               (or (nil? after)
                                   (contains? #{\space \tab \newline \return} after)))
                      bound)))
@@ -478,15 +482,18 @@
                            :let [cmd (tool-util/arg tc :command)]
                            :when (and (string? cmd) (seq cmd))]
                        cmd)
-            state (atom (zipmap names (repeat [])))]
+            state (atom (zipmap names (repeat [])))
+            record! (fn [name cmd start]
+                      (let [item (capture-entry (str/trim (subs cmd start)))]
+                        (when (seq item)
+                          (swap! state update name
+                                 (fn [entries]
+                                   (conj (vec (remove #(= % item) entries))
+                                         item))))))]
         (doseq [cmd commands
                 name names
                 start (find-top-level-invocations cmd name)]
-          (let [item (capture-entry (str/trim (subs cmd start)))]
-            (when (seq item)
-              (swap! state update name
-                     (fn [entries]
-                       (conj (vec (remove #(= % item) entries)) item))))))
+          (record! name cmd start))
         (when track-ssh?
           (doseq [cmd commands
                   bound (find-top-level-invocations cmd "ssh")]
@@ -498,12 +505,7 @@
                   (doseq [name names
                           :when (not= name "ssh")
                           start (find-top-level-invocations unquoted name)]
-                    (let [item (capture-entry (str/trim (subs unquoted start)))]
-                      (when (seq item)
-                        (swap! state update name
-                               (fn [entries]
-                                 (conj (vec (remove #(= % item) entries))
-                                       item)))))))))))
+                    (record! name unquoted start)))))))
         (->> names
              (keep (fn [name]
                      (let [entries (get @state name)]

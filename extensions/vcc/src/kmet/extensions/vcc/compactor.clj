@@ -19,11 +19,8 @@
             [kmet.app.session.context :as context]
             [kmet.app.session.core :as session]
             [kmet.app.tools.util :as tool-util]
-            [kmet.extensions.vcc.extract :refer [text-of-content content-summary sanitize clip clip-block truncate-tokens truncate-tokens-head-tail strip-self-talk compress-bash collapse-skill-text clean-user-text noise-user-text? user-line tool-call-line cap-items tracked-commands noise-tool-names read-tools edit-tools command-separator commands-per-name]]
+            [kmet.extensions.vcc.extract :refer [parse-digits text-of-content content-summary sanitize clip clip-block truncate-tokens truncate-tokens-head-tail strip-self-talk compress-bash collapse-skill-text clean-user-text noise-user-text? user-line tool-call-line cap-items tracked-commands noise-tool-names read-tools edit-tools command-separator commands-per-name]]
             [kmet.net.json :as json]))
-
-(defn- parse-digits [s]
-  (reduce (fn [n c] (+ (* n 10) (- (int c) (int \0)))) 0 (str s)))
 
 (def ^:private max-summary-chars 12000)
 (def ^:private max-early 3)
@@ -70,11 +67,11 @@
                   ref (when index-by-id (get index-by-id source-id))]
               (case (:role m)
                 :user
-                (let [raw (sanitize (content-summary (:content m)))]
-                  (if (or (noise-user-text? raw)
-                          (empty? (clean-user-text raw)))
+                (let [raw (sanitize (content-summary (:content m)))
+                      text (clean-user-text raw)]
+                  (if (or (noise-user-text? raw) (empty? text))
                     acc
-                    (conj acc {:role :user :text (clean-user-text raw)
+                    (conj acc {:role :user :text text
                                :source-index ref})))
 
                 :assistant
@@ -752,14 +749,12 @@
                         (:tool-calls b)))
 
               :bash
-              (if (:exclude-from-context? b)
-                sections
-                (push-line sections "[user]"
-                           (str "$ " (compress-bash (or (:text b) (:command b) ""))
-                                (when (and (some? (:exit-code b))
-                                           (not (zero? (:exit-code b))))
-                                  (str " (exit " (:exit-code b) ")"))
-                                (or (ref-suffix (:source-index b)) ""))))
+              (push-line sections "[user]"
+                         (str "$ " (compress-bash (or (:text b) (:command b) ""))
+                              (when (and (some? (:exit-code b))
+                                         (not (zero? (:exit-code b))))
+                                (str " (exit " (:exit-code b) ")"))
+                              (or (ref-suffix (:source-index b)) "")))
 
               :custom
               (push-line sections "[assistant]"
@@ -952,10 +947,11 @@
                (if long-result? -8 0))}))
 
 (defn- block-dedup-key [b]
-  (let [cmd (first (block-commands b))]
+  (let [cmd (first (block-commands b))
+        gh-poll (when cmd (re-find gh-pr-poll-pattern cmd))]
     (cond
-      (and cmd (re-find gh-pr-poll-pattern cmd))
-      (str "gh-pr-poll:" (second (re-find gh-pr-poll-pattern cmd)))
+      gh-poll
+      (str "gh-pr-poll:" (second gh-poll))
 
       cmd
       (let [normalized (str/trim (str/replace cmd #"\s+" " "))]
@@ -1136,13 +1132,6 @@
                               (when-let [previous (:previous merged)]
                                 [(tagged "previous-summary" previous)]))]))))
 
-(defn- format-summary [merged brief]
-  (let [body (render-sections merged)]
-    (str body
-         (when (seq brief)
-           (str (when (seq body) "\n\n---\n\n")
-                (str/join "\n" brief))))))
-
 (defn- wrap-long-lines
   "Wrap lines longer than WIDTH at word boundaries, keeping list indentation
    (pi-vcc: wrapLongLines)."
@@ -1177,7 +1166,10 @@
                       (str/split-lines (cap-brief-to-lines brief max-brief-lines))
                       [])
         fitted (if (seq brief-lines) (fit-brief brief-lines budget) [])
-        body (format-summary merged fitted)
+        body (str sections
+                  (when (seq fitted)
+                    (str (when (seq sections) "\n\n---\n\n")
+                         (str/join "\n" fitted))))
         body (if (seq (str/trim body))
                (str body "\n\n---\n\n" recall-note)
                body)

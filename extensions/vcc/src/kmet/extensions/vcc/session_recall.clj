@@ -9,10 +9,8 @@
             [kmet.app.session.core :as session]
             [kmet.app.tools.tool :as tool]
             [kmet.app.tools.util :as tool-util]
-            [kmet.app.libs.text :as text]))
-
-(defn- parse-digits [s]
-  (reduce (fn [n c] (+ (* n 10) (- (int c) (int \0)))) 0 (str s)))
+            [kmet.app.libs.text :as text]
+            [kmet.extensions.vcc.extract :refer [parse-digits text-of-content]]))
 
 (def ^:private search-page-size 5)
 (def ^:private range-page-size 20)
@@ -34,19 +32,6 @@
     "so" "than" "too" "very" "just" "about" "it" "its" "that"
     "this" "what" "which" "who" "whom" "these" "those"})
 
-(defn- text-of [content]
-  (cond
-    (string? content) content
-    (nil? content) ""
-    (vector? content) (str/join "\n"
-                                (keep (fn [b]
-                                        (case (:type b)
-                                          :text (:text b)
-                                          :tool_result (text-of (:content b))
-                                          nil))
-                                      content))
-    :else (str content)))
-
 (defn- clip [s n]
   (let [s (str s)]
     (if (<= (count s) n) s (str (subs s 0 (max 1 (- n 3))) "..."))))
@@ -63,11 +48,11 @@
 
 (defn- render-entry [entry index]
   (let [text (case (:role entry)
-               :user (text-of (:content entry))
-               :assistant (str (text-of (:content entry))
+               :user (text-of-content (:content entry))
+               :assistant (str (text-of-content (:content entry))
                                (when (seq (:tool-calls entry)) "\n")
                                (tool-calls-text entry true))
-               :tool (str "[" (:tool-name entry) "] " (text-of (:content entry)))
+               :tool (str "[" (:tool-name entry) "] " (text-of-content (:content entry)))
                :bash (str "$ " (:command entry) "\n" (:output entry))
                "")
         files (when (= :assistant (:role entry))
@@ -346,34 +331,31 @@
            (string? (:newText args)))))
 
 (defn- file-touches [entries]
-  (let [m (reduce (fn [m e]
-                    (let [raw (:raw e)
-                          tcs (when (= :assistant (:role raw)) (:tool-calls raw))]
-                      (reduce (fn [m tc]
-                                (let [args (tool-util/args-map tc)
-                                      paths (tool-util/tool-paths tc)
-                                      drillable (content-bearing? args)
-                                      code-paths (and (string? (:code args))
-                                                      (sequential? (:paths args)))]
-                                  (if (or drillable code-paths)
-                                    (reduce (fn [m p]
-                                              (if-let [i (first (keep-indexed
-                                                                 (fn [i pair]
-                                                                   (when (= (first pair) p) i))
-                                                                 m))]
-                                                (update-in m [i 1] conj
-                                                           {:index (:index e)
-                                                            :tool-name (:name tc)
-                                                            :drillable drillable})
-                                                (conj m [p [{:index (:index e)
-                                                             :tool-name (:name tc)
-                                                             :drillable drillable}]])))
-                                            m paths)
-                                    m)))
-                              m tcs)))
-                  []
-                  entries)]
-    m))
+  (reduce (fn [m e]
+            (let [raw (:raw e)
+                  tcs (when (= :assistant (:role raw)) (:tool-calls raw))]
+              (reduce (fn [m tc]
+                        (let [args (tool-util/args-map tc)
+                              paths (tool-util/tool-paths tc)
+                              drillable (content-bearing? args)
+                              code-paths (and (string? (:code args))
+                                              (sequential? (:paths args)))]
+                          (if (or drillable code-paths)
+                            (let [touch {:index (:index e)
+                                         :tool-name (:name tc)
+                                         :drillable drillable}]
+                              (reduce (fn [m p]
+                                        (if-let [i (first (keep-indexed
+                                                           (fn [i pair]
+                                                             (when (= (first pair) p) i))
+                                                           m))]
+                                          (update-in m [i 1] conj touch)
+                                          (conj m [p [touch]])))
+                                      m paths))
+                            m)))
+                      m tcs)))
+          []
+          entries))
 
 (defn- short-path [path cwd]
   (let [p (str/replace (str path) "\\" "/")
