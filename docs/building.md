@@ -95,10 +95,7 @@ target-architecture archives while compiling on another host.
 
 A dynamic build needs no C toolchain during packaging and loads the native
 libraries named in Jolt's build output at run time; the binary is not
-self-contained. To avoid a Jolt encoder error when `--dynamic` is used with
-optional natives, `jolt dist` uses a build-only `-Sdeps` overlay to disable
-the project's OpenSSL archive links instead of forwarding the flag. This
-leaves the runtime candidates and their optional status unchanged.
+self-contained.
 
 The dynamic smoke test keeps `PATH`, since those runtime libraries must be
 reachable. A Windows static smoke test instead limits `PATH` to `System32`,
