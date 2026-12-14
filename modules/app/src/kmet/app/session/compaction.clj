@@ -16,6 +16,7 @@
    deferred-completion rule has one copy."
   (:require [kmet.app.compaction :as agent-compact]
             [kmet.app.debug :as debug]
+            [kmet.app.extensions.core :as extensions]
             [kmet.app.session.runtime :as runtime]))
 
 (defn- run-manual-compaction!
@@ -27,28 +28,29 @@
    escaping the compaction reports through :on-error too (logged either
    way); one escaping a callback is contained so it cannot kill the drain."
   [engine {:keys [custom-instructions keep-user-turns on-complete on-error]}]
-  (let [outcome (try
-                  {:result (agent-compact/compact-context!
-                            (runtime/agent-state engine) custom-instructions :manual
-                            {:keep-user-turns keep-user-turns})}
-                  (catch Exception e
-                    ;; a future that swallows the exception hides real bugs,
-                    ;; so log it (pi: handleCompactCommand catches and ignores
-                    ;; — the events carry the failure)
-                    (debug/log-error "manual compaction failed: " e)
-                    {:error e}))]
-    (try
-      (if-let [e (:error outcome)]
-        (when on-error (on-error e))
-        (let [result (:result outcome)]
-          (if (= :failed result)
-            (when on-error
-              (on-error (ex-info (or (runtime/compaction-error engine)
-                                     "Compaction failed: Unknown error")
-                                 {:type :compaction-failed})))
-            (when on-complete (on-complete result)))))
-      (catch Exception e
-        (debug/log-error "compaction callback failed: " e)))))
+  (binding [extensions/*agent-context* (runtime/extension-agent-context engine)]
+    (let [outcome (try
+                    {:result (agent-compact/compact-context!
+                              (runtime/agent-state engine) custom-instructions :manual
+                              {:keep-user-turns keep-user-turns})}
+                    (catch Exception e
+                      ;; a future that swallows the exception hides real bugs,
+                      ;; so log it (pi: handleCompactCommand catches and ignores
+                      ;; — the events carry the failure)
+                      (debug/log-error "manual compaction failed: " e)
+                      {:error e}))]
+      (try
+        (if-let [e (:error outcome)]
+          (when on-error (on-error e))
+          (let [result (:result outcome)]
+            (if (= :failed result)
+              (when on-error
+                (on-error (ex-info (or (runtime/compaction-error engine)
+                                       "Compaction failed: Unknown error")
+                                   {:type :compaction-failed})))
+              (when on-complete (on-complete result)))))
+        (catch Exception e
+          (debug/log-error "compaction callback failed: " e))))))
 
 (defn start-pending-compactions!
   "Start the manual compactions queued in :pending-compaction — the deferred

@@ -357,6 +357,18 @@
                    (provider engine))
    :thinking-level (thinking-level engine)})
 
+(defn extension-agent-context
+  "The base `*agent-context*` binding value for ENGINE: the live session
+   thunk, runtime capabilities, live ExtensionContext keys, and published
+   front end. A prompt run adds its per-turn keys over this; an out-of-run
+   operation such as manual compaction binds it so extension event handlers
+   see the agent they act on instead of the process-wide install."
+  [engine]
+  {:session #(session engine)
+   :runtime (extension-runtime engine)
+   :context #(extension-context engine)
+   :front-end (some-> (:front-end engine) deref)})
+
 (defn compacting?
   "True while a compaction is in flight."
   [engine]

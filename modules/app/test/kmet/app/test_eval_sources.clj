@@ -342,6 +342,28 @@
     (t/is (identical? (:session env) @seen)
           "the source read for a call receives that call's session")))
 
+(t/deftest a-reused-environment-reads-sources-with-the-call-s-session
+  (let [env (support/eval-ctx)
+        old (:session env)
+        current (assoc old
+                       :entries (atom @(:entries old))
+                       :leaf-id (atom @(:leaf-id old)))
+        seen (atom nil)]
+    (register! env :probe
+               (fn [{:keys [session]}]
+                 (reset! seen session)
+                 {:ns {'ext.probe {'session? (fn [] (some? session))}}}))
+    (t/is (= "true" (:content (support/eval! env "(ext.probe/session?)"))))
+    (reset! seen nil)
+    (t/is (= "true" (:content (support/eval-in! (:service env) current (:cwd env)
+                                                "(ext.probe/session?)"))))
+    (t/is (identical? current @seen)
+          "the reused environment resolves sources with the call's session")
+    (reset! seen nil)
+    ((:reload! (:service env)) {:session current :cwd (:cwd env)})
+    (t/is (identical? current @seen)
+          "a reload resolves sources with the requesting session")))
+
 (t/deftest ^:slow eval-timeout-reaches-a-source-s-signal
   (let [env (support/eval-ctx)
         seen (atom nil)]

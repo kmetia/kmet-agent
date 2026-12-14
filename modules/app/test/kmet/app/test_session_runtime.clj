@@ -354,6 +354,27 @@
         (is (empty? (rt/pending-compaction handle))
             "a refused request is not queued")))))
 
+(deftest test-manual-compaction-binds-the-agents-extension-context
+  (with-handle
+    (fn [handle sess]
+      (let [seen (promise)
+            previous (extensions/get-session)]
+        (try
+          (extensions/install-session! :process-session)
+          (with-redefs [agent-compact/compact-context!
+                        (fn [& _]
+                          (deliver seen
+                                   {:session (extensions/get-session)
+                                    :model (:model (extensions/build-extension-context))})
+                          true)]
+            (is (= :started ((:request-compaction! handle) nil nil)))
+            (let [{:keys [session model]} (deref seen 2000 ::timeout)]
+              (is (identical? sess session)
+                  "manual compaction sees the agent's session, not the process install")
+              (is (= (rt/model-record handle) model))))
+          (finally
+            (extensions/install-session! previous)))))))
+
 (deftest test-request-compaction-defers-while-a-turn-runs
   (with-handle
     (fn [handle _]

@@ -380,11 +380,11 @@
    owns them), remember every key ever contributed as non-storable, and build
    the SCI namespace additions for a new call. Returns the namespaces, info,
    errors and commands."
-  [service env cwd signal]
+  [service env cwd signal session]
   (let [{:keys [ids values commands info errors]
          ;; the map's :keys set shadows clojure.core/keys if bound as `keys`
          source-keys :keys}
-        (resolve-sources service cwd signal (:session env))
+        (resolve-sources service cwd signal session)
         stale (remove source-keys @(:active-source-keys env))
         disabled (disabled-verbs service (keys values))
         info (filter-source-info service info)]
@@ -1496,7 +1496,6 @@
         disabled (eval-disabled-verbs service)
         env {:roots roots
              :cwd cwd
-             :session session
              :scope-key (session-store/encode-cwd cwd)
              :failures failures
              :library library
@@ -1549,7 +1548,7 @@
         env (assoc env :sci-ctx sci-ctx :interrupt interrupt
                    :surface (script/surface base))
         _ (reset! env-ref env)
-        sources (refresh-sources! service env cwd signal)
+        sources (refresh-sources! service env cwd signal session)
         deadline (+ (concurrent/monotonic-ms) build-budget-ms)]
     (binding [tool-util/*cwd* cwd
               bash-tool/*shell* bash-tool/*shell*
@@ -1597,7 +1596,7 @@
       env
 
       :else
-      (let [{:keys [env kept?]} (reload-environment! service env)]
+      (let [{:keys [env kept?]} (reload-environment! service env session)]
         (if kept?
           env
           (do
@@ -1627,8 +1626,8 @@
    or replay failure returns `{:env old :kept? true :failures [...]}`, so a
    broken file cannot empty a working session. The fresh environment's
    first-eval build report is cleared: the reload itself reports the outcome."
-  [service old]
-  (let [fresh (build-environment service (:cwd old) nil (:session old))
+  [service old session]
+  (let [fresh (build-environment service (:cwd old) nil session)
         build-failures (vec @(:failures fresh))]
     (if (seq build-failures)
       {:env old :kept? true :failures build-failures}
@@ -2001,8 +2000,7 @@
 
 (defn- eval!*
   [service env cwd
-   {:keys [code timeout limits signal source-signal abort on-update ctx drop scope
-           strings]}]
+   {:keys [code timeout limits signal source-signal abort on-update ctx drop scope session strings]}]
   (let [code (some-> code str)
         scope (normalize-scope scope)
         lock (:lock env)]
@@ -2025,7 +2023,7 @@
                                               (= @(:source-ids env)
                                                  (mapv :id (source-registrations service))))
                                        (current-source-seed env)
-                                       (refresh-sources! service env cwd source-signal))
+                                       (refresh-sources! service env cwd source-signal session))
                              [extra-details ids] (source-result-details env sources)
                              result (script/run {:tool "eval"
                                                  :code code
@@ -2138,7 +2136,7 @@
     (locking lock
       (if-let [old (get @(:envs service) (:id session))]
         (let [{:keys [env kept? failures replayed]}
-              (reload-environment! service old)]
+              (reload-environment! service old session)]
           (if kept?
             {:content (str/join
                        "\n"
@@ -2177,7 +2175,7 @@
        (let [env (get @(:envs service) (:id session))
              _ (when env
                  (refresh-sources! service env
-                                   (or cwd (tool-util/cwd)) nil)
+                                   (or cwd (tool-util/cwd)) nil session)
                  ;; the drop had no call signal; let the next eval call
                  ;; re-read sources with its own
                  (reset! (:fresh-sources? env) false))
@@ -2444,7 +2442,7 @@
                             {:type :eval/no-session})))
         cwd (or (:cwd opts) (get-in opts [:ctx :cwd]) (tool-util/cwd))
         scope (normalize-scope (:scope opts))
-        opts (assoc opts :scope scope)]
+        opts (assoc opts :scope scope :session session)]
     (if (str/blank? (str (:code opts)))
       (if (seq (:drop opts))
         (drop-request! service session (:drop opts) cwd scope)
