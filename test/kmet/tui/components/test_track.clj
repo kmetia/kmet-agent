@@ -20,7 +20,7 @@
   "The track! watch key COMPONENT's cache allocated, or nil before its first
    render."
   [component]
-  (:kmet.hikap.component/watch-key (meta (:cache component))))
+  (:kmet.hikap.component/watch-key (meta (:cache-atom component))))
 
 (t/deftest test-set!-auto-invalidates
   ;; text-set! no longer calls invalidate — the watch must do it
@@ -136,7 +136,7 @@
   (t/testing "the watch is installed at the read, so a mid-body write fires
             and the pass is not cached at all"
     (let [a (atom 1)
-          c {:cache (atom nil)}
+          c {:cache-atom (atom nil)}
           runs (atom 0)
           body (fn []
                  (let [v (reakt/tracked-deref a)]
@@ -145,7 +145,7 @@
                    v))]
       (t/is (= 1 (component/track-render c 10 body)) "the body returns what it read")
       (t/is (= 1 @runs))
-      (t/is (nil? @(:cache c))
+      (t/is (nil? @(:cache-atom c))
             "a write the old post-body install would have missed is observed")
       (t/is (= 2 (component/track-render c 10 (fn [] (swap! runs inc) (reakt/tracked-deref a))))
             "the next render re-reads the ref")
@@ -159,29 +159,29 @@
             would fire forever and invalidate a later pass that never read it"
     (let [a (atom 1)
           b (atom 2)
-          c {:cache (atom nil)}]
+          c {:cache-atom (atom nil)}]
       (t/is (thrown? Exception
                      (component/track-render c 10 (fn [] (reakt/tracked-deref a)
                                                     (throw (ex-info "boom" {}))))))
-      (t/is (nil? @(:cache c)) "no cache from a failed pass")
+      (t/is (nil? @(:cache-atom c)) "no cache from a failed pass")
       (t/is (not (component/tracked? c)) "no registry entry")
       (t/is (= 2 (component/track-render c 10 (fn [] (reakt/tracked-deref b)))))
-      (t/is (some? @(:cache c)))
+      (t/is (some? @(:cache-atom c)))
       (reset! a 99)
-      (t/is (some? @(:cache c)) "a ref only the failed pass read is not watched")
+      (t/is (some? @(:cache-atom c)) "a ref only the failed pass read is not watched")
       (reset! b 3)
-      (t/is (nil? @(:cache c)) "the ref the successful pass read is watched")
+      (t/is (nil? @(:cache-atom c)) "the ref the successful pass read is watched")
       (component/remove-track-watches! c)))
   (t/testing "the same when a previous pass's cache is present"
     (let [a (atom 1)
-          c {:cache (atom nil)}]
+          c {:cache-atom (atom nil)}]
       (component/track-render c 10 (fn [] (reakt/tracked-deref a)))
-      (t/is (some? @(:cache c)))
+      (t/is (some? @(:cache-atom c)))
       ;; width change forces the miss that then throws
       (t/is (thrown? Exception
                      (component/track-render c 11 (fn [] (reakt/tracked-deref a)
                                                     (throw (ex-info "boom" {}))))))
-      (t/is (nil? @(:cache c)) "the rejected cache is not left for the next hit")
+      (t/is (nil? @(:cache-atom c)) "the rejected cache is not left for the next hit")
       (t/is (not (component/tracked? c)))
       (reset! a 2)
       (t/is (= 2 (component/track-render c 11 (fn [] (reakt/tracked-deref a))))
@@ -191,7 +191,7 @@
 (t/deftest test-a-self-invalidating-body-is-not-cached
   (t/testing "a body that invalidates itself mid-run is not cached: its
             reset! destroys the pass's in-flight token, so the commit keeps nil"
-    (let [c {:cache (atom nil)}
+    (let [c {:cache-atom (atom nil)}
           runs (atom 0)]
       (t/is (= :v (component/track-render c 10
                                           (fn []
@@ -199,7 +199,7 @@
                                             (component/invalidate-cache c)
                                             :v))))
       (t/is (= 1 @runs))
-      (t/is (nil? @(:cache c)))
+      (t/is (nil? @(:cache-atom c)))
       (t/is (= :v (component/track-render c 10 (fn [] (swap! runs inc) :v))))
       (t/is (= 2 @runs) "the next render re-ran the body")
       (t/is (= :v (component/track-render c 10 (fn [] (throw (ex-info "hit must not run" {})))))
@@ -209,21 +209,21 @@
 (t/deftest test-a-pass-parks-a-non-cache-token
   (t/testing "the in-flight token, not nil: that is what lets the commit tell
             an invalidate apart from an empty cache (and only the atom does)"
-    (let [c {:cache (atom nil)}
+    (let [c {:cache-atom (atom nil)}
           during (atom ::unset)]
-      (component/track-render c 10 (fn [] (reset! during @(:cache c)) :v))
+      (component/track-render c 10 (fn [] (reset! during @(:cache-atom c)) :v))
       (t/is (map? @during) "the atom held a marker while the body ran")
       (t/is (not (contains? @during :atoms)) "and it is not a cache")
-      (t/is (some? @(:cache c)) "the commit replaced it")
-      (t/is (contains? @(:cache c) :atoms))
+      (t/is (some? @(:cache-atom c)) "the commit replaced it")
+      (t/is (contains? @(:cache-atom c) :atoms))
       (component/remove-track-watches! c))))
 
 (t/deftest test-any-write-to-the-cache-atom-destroys-the-pass
   (t/testing "the refusal signal is the cache atom itself, not invalidate-cache:
             a body that nils it directly is not cached either"
-    (let [c {:cache (atom nil)}]
-      (t/is (= :v (component/track-render c 10 (fn [] (reset! (:cache c) nil) :v))))
-      (t/is (nil? @(:cache c)))
+    (let [c {:cache-atom (atom nil)}]
+      (t/is (= :v (component/track-render c 10 (fn [] (reset! (:cache-atom c) nil) :v))))
+      (t/is (nil? @(:cache-atom c)))
       (component/remove-track-watches! c))))
 
 (t/deftest test-repeated-failed-passes-accumulate-nothing
@@ -231,7 +231,7 @@
             later pass is not invalidated by refs only the failed passes read"
     (let [a (atom 1)
           b (atom 2)
-          c {:cache (atom nil)}
+          c {:cache-atom (atom nil)}
           before (component/live-watch-count)]
       (dotimes [_ 2]
         (t/is (thrown? Exception
@@ -239,20 +239,20 @@
                                                (fn []
                                                  (reakt/tracked-deref a)
                                                  (throw (ex-info "boom" {})))))))
-      (t/is (nil? @(:cache c)) "no cache from a failed pass")
+      (t/is (nil? @(:cache-atom c)) "no cache from a failed pass")
       (t/is (not (component/tracked? c)) "no registry entry")
       (t/is (<= (component/live-watch-count) before) "no entry accumulated")
       (component/track-render c 10 (fn [] (reakt/tracked-deref b)))
       (reset! a 42)
-      (t/is (some? @(:cache c)) "a ref only the failed passes read is not watched")
+      (t/is (some? @(:cache-atom c)) "a ref only the failed passes read is not watched")
       (reset! b 3)
-      (t/is (nil? @(:cache c)) "the ref the successful pass read is watched")
+      (t/is (nil? @(:cache-atom c)) "the ref the successful pass read is watched")
       (component/remove-track-watches! c))))
 
 (t/deftest test-a-ref-read-twice-is-watched-once
   (t/testing "the payload's :watched is a set — re-reads add no second entry"
     (let [a (atom 1)
-          c {:cache (atom nil)}]
+          c {:cache-atom (atom nil)}]
       (component/track-render c 10 (fn [] (+ (reakt/tracked-deref a)
                                              (reakt/tracked-deref a)
                                              (reakt/tracked-deref a))))
@@ -264,18 +264,18 @@
     (let [a (atom 1)
           b (atom 10)
           branch (atom :a)
-          c {:cache (atom nil)}
+          c {:cache-atom (atom nil)}
           body (fn [] (if (= :a (reakt/tracked-deref branch))
                         (reakt/tracked-deref a)
                         (reakt/tracked-deref b)))]
       (t/is (= 1 (component/track-render c 10 body)))
       (reset! branch :b)                         ;; invalidates
       (t/is (= 10 (component/track-render c 10 body)))
-      (t/is (some? @(:cache c)) "the second pass cached")
+      (t/is (some? @(:cache-atom c)) "the second pass cached")
       (reset! a 2)                               ;; no longer read
-      (t/is (some? @(:cache c)) "a dropped ref keeps its old watch away")
+      (t/is (some? @(:cache-atom c)) "a dropped ref keeps its old watch away")
       (reset! b 11)                              ;; still read
-      (t/is (nil? @(:cache c)) "a ref this branch reads still invalidates")
+      (t/is (nil? @(:cache-atom c)) "a ref this branch reads still invalidates")
       (component/remove-track-watches! c))))
 
 ;; ─── weak registry ─────────────────────────────
@@ -415,9 +415,9 @@
             reaction can never validate a stale cache"
     (let [a (atom 1)
           rx (reakt/make-reaction (fn [] (reakt/tracked-deref a)))
-          c {:cache (atom nil)}]
+          c {:cache-atom (atom nil)}]
       (t/is (= 1 (component/track-render c 10 (fn [] (reakt/tracked-deref rx)))))
-      (let [entry (get (:rx @(:cache c)) (reakt/-cell rx))]
+      (let [entry (get (:rx @(:cache-atom c)) (reakt/-cell rx))]
         (t/is (vector? entry) "the entry holds [reaction value]")
         (t/is (identical? rx (first entry)) "the reaction is pinned")
         (t/is (= 1 (second entry)) "with the value as read"))
@@ -450,14 +450,14 @@
    reaction through GC, and clearing the cache releases it."
   []
   (let [a (atom 0)
-        c {:cache (atom nil)}]
+        c {:cache-atom (atom nil)}]
     (component/track-render c 5
                             (fn [] (reakt/tracked-deref
                                     (reakt/make-reaction
                                      (fn [] (reakt/tracked-deref a))))))
     (let [wref ((fn [] (java.lang.ref.WeakReference.
-                        (first (val (first (:rx @(:cache c))))))))
-          cache (:cache c)]
+                        (first (val (first (:rx @(:cache-atom c))))))))
+          cache (:cache-atom c)]
       ;; Unregister the component's weak entry: only the cache pins the
       ;; reaction now.
       (component/remove-track-watches! c)
