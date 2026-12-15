@@ -158,7 +158,7 @@
         fired (atom 0)]
     (ch/chat-history-start-streaming! ch)
     (core/render ch 40)
-    (component/set-frame-hook! #(swap! fired inc))
+    (component/register-frame-hook! ::test-hook #(swap! fired inc))
     (try
       (ch/chat-history-append-streaming-text! ch "Hello")
       (is (= 1 @fired) "first append scheduled exactly one frame")
@@ -166,7 +166,7 @@
       (is (= 2 @fired) "second append scheduled another frame")
       (is (= "Hello world" (ch/chat-history-get-streaming-text ch)))
       (finally
-        (component/set-frame-hook! nil)))))
+        (component/unregister-frame-hook! ::test-hook)))))
 
 (deftest test-finalize-streaming
   (testing "finalize streaming text into a message"

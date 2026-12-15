@@ -182,7 +182,7 @@
   (let [c (be/make-bash-execution :command "sleep 10")
         fired (atom 0)]
     (core/render c 40)
-    (component/set-frame-hook! #(swap! fired inc))
+    (component/register-frame-hook! ::test-hook #(swap! fired inc))
     (try
       (t/is (zero? @fired) "nothing fired before a pump")
       ;; open the quiet gate (a frame long ago), then wait out the driver's
@@ -197,7 +197,7 @@
         (timers/pump!)
         (t/is (= n @fired) "no frames scheduled after dispose"))
       (finally
-        (component/set-frame-hook! nil)))))
+        (component/unregister-frame-hook! ::test-hook)))))
 
 (t/deftest ^:slow test-frame-driver-quiet-gate
   ;; The driver consults the quiet gate: a frame painted within the last half
@@ -210,7 +210,7 @@
     (when-let [ticker @(:elapsed-ticker-id-atom c)]
       (timers/cancel! ticker)
       (reset! (:elapsed-ticker-id-atom c) nil))
-    (component/set-frame-hook! #(swap! fired inc))
+    (component/register-frame-hook! ::test-hook #(swap! fired inc))
     (try
       (Thread/sleep (+ 60 spinner/default-interval-ms))
       (timers/mark-frame!)                          ;; fresh frame: gate closed
@@ -221,7 +221,7 @@
       (timers/pump!)
       (t/is (pos? @fired) "an aged frame opens the gate")
       (finally
-        (component/set-frame-hook! nil)
+        (component/unregister-frame-hook! ::test-hook)
         (protocols/dispose c)))))
 
 (t/deftest test-append-output-schedules-frame
@@ -237,7 +237,7 @@
     (when-let [driver @(:ticker-id-atom c)]
       (timers/cancel! driver)
       (reset! (:ticker-id-atom c) nil))
-    (component/set-frame-hook! #(swap! fired inc))
+    (component/register-frame-hook! ::test-hook #(swap! fired inc))
     (try
       (be/bash-execution-append-output! c "hello\n")
       (t/is (= 1 @fired) "first chunk scheduled the frame")
@@ -247,6 +247,6 @@
         (t/is (some #(clojure.string/includes? % "hello") lines))
         (t/is (some #(clojure.string/includes? % "world") lines)))
       (finally
-        (component/set-frame-hook! nil)
+        (component/unregister-frame-hook! ::test-hook)
         (be/bash-execution-set-complete! c 0 false)
         (protocols/dispose c)))))
