@@ -32,8 +32,8 @@
        (mod (quot (max 0 elapsed) spinner/default-interval-ms)
             (count spinner/default-frames))))
 
-(defcomponent StatusIndicator nil [spinner active-atom border-color-fn
-                                   extension-atom]
+(defcomponent StatusIndicator [spinner active-atom border-color-fn
+                               extension-atom]
   (render [this width]
     (if @active-atom
       ;; The Spinner renders the pi Loader shape itself (leading blank +
@@ -184,8 +184,8 @@
 ;; Self-animating from elapsed time; colors read from the current theme at
 ;; render time (the interactive mode re-renders continuously while active).
 
-(defcomponent RetryStatusIndicator nil [start-atom attempt-atom max-attempts-atom
-                                        delay-ms-atom cancel-hint-atom cache-atom]
+(defcomponent RetryStatusIndicator [start-atom attempt-atom max-attempts-atom
+                                    delay-ms-atom cancel-hint-atom cache-atom]
   (render [_this width]
     (let [elapsed (- (System/currentTimeMillis) @start-atom)
           remaining (max 0 (long (Math/ceil (/ (- @delay-ms-atom elapsed) 1000.0))))
@@ -210,7 +210,7 @@
                               :cancel-hint-atom (atom cancel-hint)
                               :cache-atom (atom nil)}))
 
-(defcomponent CompactionStatusIndicator nil [start-atom message-atom cache-atom]
+(defcomponent CompactionStatusIndicator [start-atom message-atom cache-atom]
   (render [_this width]
     (let [elapsed (- (System/currentTimeMillis) @start-atom)
           th (theme/get-current-theme)
@@ -228,8 +228,8 @@
                                    :message-atom (atom message)
                                    :cache-atom (atom nil)}))
 
-(defcomponent BranchSummaryStatusIndicator nil [start-atom message-atom
-                                                cancel-hint-atom cache-atom]
+(defcomponent BranchSummaryStatusIndicator [start-atom message-atom
+                                            cancel-hint-atom cache-atom]
   (render [_this width]
     (let [elapsed (- (System/currentTimeMillis) @start-atom)
           th (theme/get-current-theme)

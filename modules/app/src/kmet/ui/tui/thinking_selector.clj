@@ -13,6 +13,7 @@
             [kmet.ui.tui.dock :as dock]
             [kmet.app.config :as cfg]
             [kmet.tui.components.filter-panel :as fp]
+            [kmet.tui.components.list :as list]
             [kmet.tui.fuzzy :as fuzzy]
             [kmet.tui.keybindings :as kb]
             [kmet.tui.theme :as theme]))
@@ -76,7 +77,7 @@
    :on-cancel."
   [levels current default & {:keys [on-select on-persist on-cancel]}]
   (let [levels (vec levels)
-        idx (fp/index-of #(= % current) levels)
+        idx (list/index-of #(= % current) levels)
         name-width (reduce (fn [w l] (max w (count (name l)))) 0 levels)
         render-row-fn (fn [th st level _ selected?]
                         [:text {:key level :padding-x 1 :padding-y 0
@@ -99,8 +100,8 @@
                        (when (kb/matches-key (kb/get-global-keybindings) data
                                              "app.thinking.save")
                          (let [st @state-atom]
-                           (when-let [level (fp/item-at (filtered-levels st)
-                                                        (:selected-idx st))]
+                           (when-let [level (list/item-at (filtered-levels st)
+                                                          (:selected-idx st))]
                              (when on-persist (on-persist level))))
                          true))]
     (fp/make-panel filtered-levels

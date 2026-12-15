@@ -12,7 +12,7 @@
             [kmet.hikap.component :refer [track!]]
             [kmet.tui.macros :refer [defcomponent]]))
 
-(defcomponent PendingMessages nil [steering-atom follow-up-atom hint-atom cache-atom]
+(defcomponent PendingMessages [steering-atom follow-up-atom hint-atom cache-atom]
   (render [this width]
     (track! this width
       (let [steering @steering-atom

@@ -447,7 +447,7 @@
 
 (def ^:private max-visible 12)
 
-(defcomponent McpPanel nil
+(defcomponent McpPanel
               [servers-atom cursor-atom name-query-atom desc-active-atom desc-query-atom
                dirty-atom confirming-atom discard-selected-atom auth-notice-atom
                auth-in-flight-atom visible-atom inactivity-timer-atom notice-lines-atom
@@ -753,7 +753,7 @@
 
 (def ^:private text-dialog-max-lines 12)
 
-(defcomponent TextDialog nil [title content-atom scroll-top-atom wrapped-atom close-fn]
+(defcomponent TextDialog [title content-atom scroll-top-atom wrapped-atom close-fn]
   (render [this width]
     (let [t panel-theme
           inner-w (max 1 (- width 2))

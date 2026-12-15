@@ -218,7 +218,7 @@
 
 ;; ─── ThemeSubmenu component ────────────────────────────────────────────────
 
-(defcomponent ThemeSubmenu nil [state-atom child-atom cache-atom]
+(defcomponent ThemeSubmenu [state-atom child-atom cache-atom]
   (render [_this width]
     (protocols/render (deref child-atom) width))
 

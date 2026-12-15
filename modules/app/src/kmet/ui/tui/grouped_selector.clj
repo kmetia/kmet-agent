@@ -386,7 +386,7 @@
 
 ;; ─── The component ────────────────────────────────────────────────────────
 
-(defcomponent GroupedSelector nil
+(defcomponent GroupedSelector
               [state-atom search-ref rows-count focused? spec root]
 
   (render [this width] (protocols/render (:root this) width))

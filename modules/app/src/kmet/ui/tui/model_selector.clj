@@ -14,6 +14,7 @@
             [kmet.ui.tui.footer-data-provider :as fdp]
             [kmet.ui.tui.model-catalog :as model-catalog]
             [kmet.tui.components.filter-panel :as fp]
+            [kmet.tui.components.list :as list]
             [kmet.tui.core :as tui]
             [kmet.tui.fuzzy :as fuzzy]
             [kmet.tui.keybindings :as kb]
@@ -125,7 +126,7 @@
   [models scoped-models current-model & {:keys [search on-select on-cancel]}]
   (let [sorted (vec (sort-models current-model models))
         active (if (seq scoped-models) (vec scoped-models) sorted)
-        idx (fp/index-of #(models-equal? current-model %) active)
+        idx (list/index-of #(models-equal? current-model %) active)
         selected-idx (if (seq search) 0 (or idx 0))
         render-row-fn (fn [th st item _ selected?]
                         (let [{:keys [model]} item
@@ -150,8 +151,8 @@
                                         [:text {:padding-x 1 :padding-y 0 :text (scope-text-str st)}])
                                       (when scoped?
                                         [:text {:padding-x 1 :padding-y 0 :text (scope-hint-str)}])])
-                       :footer (when-let [item (fp/item-at (filtered-items st)
-                                                           (:selected-idx st))]
+                       :footer (when-let [item (list/item-at (filtered-items st)
+                                                             (:selected-idx st))]
                                  (model-catalog/model-info-rows (:model item)))}))
         extra-key-fn (fn [state-atom data]
                        ;; Tab toggles the scope; consumed even when no scoped
@@ -164,8 +165,8 @@
                                    new-active (if (= :scoped new-scope)
                                                 (:scoped-models st)
                                                 (:all-models st))
-                                   idx (or (fp/index-of #(models-equal? (:current st) (:model %))
-                                                        new-active)
+                                   idx (or (list/index-of #(models-equal? (:current st) (:model %))
+                                                          new-active)
                                            0)]
                                (swap! state-atom assoc :scope new-scope :selected-idx idx))))
                          true))]

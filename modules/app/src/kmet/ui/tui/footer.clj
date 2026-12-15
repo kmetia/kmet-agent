@@ -62,8 +62,8 @@
       (str/replace #" +" " ")
       str/trim))
 
-(defcomponent FooterComponent nil [provider-atom theme-atom cache-atom
-                                   extension-statuses-atom auto-compact-atom]
+(defcomponent FooterComponent [provider-atom theme-atom cache-atom
+                               extension-statuses-atom auto-compact-atom]
   (render [this width]
     (track! this width
       (let [thm @theme-atom

@@ -139,7 +139,7 @@
 ;; data atoms (the incremental block caches included). Markdown rendering is
 ;; the pure render-lines walk, so no transient component is constructed per
 ;; reflow and no track! registry entry outlives the frame.
-(defcomponent AssistantMessageComponent :assistant
+(defcomponent AssistantMessageComponent
               [text-atom thinking-text-atom
                output-pad-atom thinking-mode-atom thinking-active-atom
                hidden-label-atom

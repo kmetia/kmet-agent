@@ -33,8 +33,8 @@
   [component]
   (protocols/dispose-component! component))
 
-(defcomponent CustomDialogAdapter nil [render-fn handle-input-fn
-                                       invalidate-fn dispose-fn]
+(defcomponent CustomDialogAdapter [render-fn handle-input-fn
+                                   invalidate-fn dispose-fn]
   (render [_this width]
     (when render-fn (render-fn width)))
   (handle-input [_this data]

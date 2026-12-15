@@ -30,7 +30,7 @@
             [kmet.tui.keys :as keys]
             [kmet.tui.keybindings :as tui-kb]
             [kmet.hikap.component :refer [track!]]
-            [kmet.tui.components.filter-panel :as fp]
+            [kmet.tui.components.list :as list]
             [kmet.tui.macros :refer [defcomponent]]
             [kmet.tui.protocols :as protocols]
             [kmet.tui.theme :as th]
@@ -779,7 +779,7 @@
   [tl]
   (rows-budget (some-> (:size-ref tl) deref) (:max-visible-lines tl)))
 
-(defcomponent TreeList nil
+(defcomponent TreeList
               [state-atom on-select-atom on-cancel-atom on-copy-atom
                on-label-edit-atom max-visible-lines size-ref focused? cache-atom]
 
@@ -814,13 +814,13 @@
                             (some-> (row-at st (:selected-idx st)) :node)))]
       (cond
         ;; up/down wrap at the ends (pi tui.select.up/down; the shared
-        ;; filter-panel step clamps a stale index and no-ops on an empty list)
+        ;; shared list step clamps a stale index and no-ops on an empty list)
         (or (match "tui.select.up") (match "tui.select.down"))
         (let [dir (if (match "tui.select.up") -1 1)]
           (swap! state-atom
                  (fn [{:keys [filtered selected-idx] :as st}]
                    (assoc st :selected-idx
-                          (fp/stepped-selected :wrap selected-idx dir (count filtered)))))
+                          (list/stepped-selected :wrap selected-idx dir (count filtered)))))
           nil)
 
         ;; folding / segment jumps (pi foldOrUp/unfoldOrDown)
@@ -962,7 +962,7 @@
 
 ;; ─── Inline label editor (pi: TreeSelectorComponent + LabelInput) ───────────
 
-(defcomponent TreeLabelArea nil [tree-list label-input-atom focused?]
+(defcomponent TreeLabelArea [tree-list label-input-atom focused?]
   (render [_this width]
     ;; No track! — the output is whatever the active child renders, and a
     ;; child's internal state is invisible to the deref tracker. The tree
@@ -1077,7 +1077,7 @@
 
 ;; ─── Chrome lines (pi: SearchLine / TreeHelp child components) ──────────────
 
-(defcomponent TreeSearchLine nil [state-atom cache-atom]
+(defcomponent TreeSearchLine [state-atom cache-atom]
   (render [this width]
     (track! this width
       (let [q (:query @state-atom)
@@ -1087,7 +1087,7 @@
                (when (seq q) (str " " (th/fg theme-current :accent q))))
           width)]))))
 
-(defcomponent TreeHelpLine nil [cache-atom]
+(defcomponent TreeHelpLine [cache-atom]
   (render [this width]
     (track! this width
       (let [theme-current (th/get-current-theme)]

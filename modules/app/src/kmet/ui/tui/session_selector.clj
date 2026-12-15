@@ -28,7 +28,7 @@
             [kmet.app.session.core :as session]
             [kmet.ui.tui.dock :as dock]
             [kmet.ui.tui.footer-data-provider :as fdp]
-            [kmet.tui.components.filter-panel :as fp]
+            [kmet.tui.components.list :as list]
             [kmet.ui.tui.subs :as s]
             [kmet.app.debug :as debug]
             [kmet.reakt.core :as r]
@@ -578,12 +578,12 @@
 
 (defn- move-selection!
   "Up/Down/PageUp/PageDown — clamp at the ends, no wrap (pi SessionList).
-   The shared filter-panel step clamps a stale index first, so a selection
+   The shared list step clamps a stale index first, so a selection
    left past a shrunk filter lands on the last row instead of sticking."
   [this delta]
   (let [n (count (:flat @(:state-atom this)))]
     (swap! (:state-atom this)
-           update :selected-idx #(fp/stepped-selected :clamp % delta n))
+           update :selected-idx #(list/stepped-selected :clamp % delta n))
     nil))
 
 (defn- forward-to-search!
@@ -745,7 +745,7 @@
                                 (u/truncate-to-width ind width ""))])]
         (into rows (or scroll []))))))
 
-(defcomponent SessionSelector nil
+(defcomponent SessionSelector
               [state-atom search-ref rename-ref loaders current-session-file
                rename-session-fn delete-session-fn request-render on-select-atom
                on-cancel-atom timer-atom seq-atom hide-fn-atom focused? cache-atom

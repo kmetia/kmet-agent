@@ -54,7 +54,7 @@
       (= icon "●") (theme/fg t :success line)
       :else (theme/fg t :dim line))))
 
-(defcomponent LspPanel nil [st close-fn handlers sel flash]
+(defcomponent LspPanel [st close-fn handlers sel flash]
   (render [_this width]
     ;; no track!: interactive dialog - the host re-renders on every
     ;; keypress, so state is read fresh per pass (McpPanel precedent)

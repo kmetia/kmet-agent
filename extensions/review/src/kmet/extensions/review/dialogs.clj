@@ -90,7 +90,7 @@
 
 ;; ─── Dialog components (IFocusable forwarding) ─────────────────────────
 
-(defcomponent ReviewSelectDialog nil [container select-list focused?-atom]
+(defcomponent ReviewSelectDialog [container select-list focused?-atom]
   (render [this width] (protocols/render (:container this) width))
   (handle-input [this data] (protocols/handle-input (:select-list this) data))
   (invalidate [this]
@@ -105,7 +105,7 @@
     (reset! (:focused?-atom this) val)
     (protocols/set-focused! (:select-list this) val)))
 
-(defcomponent ReviewInputDialog nil [container input-comp focused?-atom]
+(defcomponent ReviewInputDialog [container input-comp focused?-atom]
   (render [this width] (protocols/render (:container this) width))
   (handle-input [this data] (protocols/handle-input (:input-comp this) data))
   (invalidate [this]

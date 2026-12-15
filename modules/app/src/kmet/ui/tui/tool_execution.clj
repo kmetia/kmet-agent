@@ -149,7 +149,7 @@
   (binding [tool-util/*cwd* cwd]
     (or (tool-util/title-body title-fn args) (str name))))
 
-(defcomponent ToolExecutionComponent :tool
+(defcomponent ToolExecutionComponent
               [name-atom args-atom content-atom is-error-atom
                output-pad-atom expanded-atom
                tools-expanded-atom ;; chat-history-wide display-mode atom (:collapsed | :expanded | :quiet), or nil (unlinked)

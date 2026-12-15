@@ -39,7 +39,7 @@
 
 ;; ─── SubmenuPanel ──────────────────────────────────────────────────────────
 
-(defcomponent SubmenuPanel nil [root input-ref cache-atom]
+(defcomponent SubmenuPanel [root input-ref cache-atom]
   (render [this width] (protocols/render (:root this) width))
 
   (handle-input [this data]

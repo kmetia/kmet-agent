@@ -17,7 +17,7 @@
             [kmet.tui.hikap :as h]
             [kmet.tui.keybindings :as kb]
             [kmet.hikap.component :refer [track!]]
-            [kmet.tui.components.filter-panel :as fp]
+            [kmet.tui.components.list :as list]
             [kmet.tui.macros :refer [defcomponent]]
             [kmet.tui.protocols :as protocols]
             [kmet.tui.theme :as theme]
@@ -44,7 +44,7 @@
                    {:id (:id e) :text t}))))
        vec))
 
-(defcomponent ForkMessageList nil
+(defcomponent ForkMessageList
               [messages-atom selected-idx-atom on-select-atom on-cancel-atom cache-atom]
 
   (render [this width]
@@ -80,13 +80,13 @@
       (cond
         ;; Up — previous (older) message, wrapping to the newest at the top
         ;; (pi: UserMessageList.handleInput wraps both ends; the shared
-        ;; filter-panel step clamps a stale index first)
+        ;; shared list step clamps a stale index first)
         (kb/matches-key kmgr data "tui.select.up")
-        (fp/select-step! selected-idx-atom :wrap -1 n)
+        (list/select-step! selected-idx-atom :wrap -1 n)
 
         ;; Down — next (newer) message, wrapping to the oldest at the bottom
         (kb/matches-key kmgr data "tui.select.down")
-        (fp/select-step! selected-idx-atom :wrap 1 n)
+        (list/select-step! selected-idx-atom :wrap 1 n)
 
         (kb/matches-key kmgr data "tui.select.confirm")
         (do (when (pos? n)

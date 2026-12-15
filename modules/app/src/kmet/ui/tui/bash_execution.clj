@@ -182,7 +182,7 @@
 ;; copy-paste friendly (issue #6). The rules frame the running spinner;
 ;; they are not a pending/error background like tool calls have.
 
-(defcomponent BashExecutionComponent :bash
+(defcomponent BashExecutionComponent
               [state-atom
                now-atom
                expanded-atom tools-expanded-atom

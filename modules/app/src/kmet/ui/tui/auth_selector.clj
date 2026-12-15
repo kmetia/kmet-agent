@@ -10,6 +10,7 @@
             [kmet.ui.tui.subs :as s]
             [kmet.reakt.core :as r]
             [kmet.tui.components.filter-panel :as fp]
+            [kmet.tui.components.list :as list]
             [kmet.tui.hikap :as h]
             [kmet.tui.fuzzy :as fuzzy]
             [kmet.tui.keybindings :as kb]
@@ -133,7 +134,7 @@
          (hint (app-kb/key-text "tui.select.confirm") "select") "  "
          (hint (app-kb/key-text "tui.select.cancel") "cancel"))))
 
-(defcomponent AuthMethodSelector nil
+(defcomponent AuthMethodSelector
               [root options selected-idx-atom
                on-select-atom on-cancel-atom focused? cache-atom]
 
@@ -145,11 +146,11 @@
       (cond
         ;; Up/k — clamp at the top (pi ExtensionSelectorComponent)
         (or (kb/matches-key kmgr data "tui.select.up") (= data "k"))
-        (fp/select-step! selected-idx-atom :clamp -1 n)
+        (list/select-step! selected-idx-atom :clamp -1 n)
 
         ;; Down/j — clamp at the bottom
         (or (kb/matches-key kmgr data "tui.select.down") (= data "j"))
-        (fp/select-step! selected-idx-atom :clamp 1 n)
+        (list/select-step! selected-idx-atom :clamp 1 n)
 
         ;; Enter — select (pi tui.select.confirm / "\n"; pi guards on the
         ;; selected option's truthiness — nth on an empty/stale index must

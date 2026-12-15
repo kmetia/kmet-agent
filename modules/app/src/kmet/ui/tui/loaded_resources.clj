@@ -12,7 +12,7 @@
             [kmet.hikap.component :refer [track!]]
             [kmet.tui.macros :refer [defcomponent]]))
 
-(defcomponent LoadedResources nil [sections-atom expanded?-atom theme-atom cache-atom]
+(defcomponent LoadedResources [sections-atom expanded?-atom theme-atom cache-atom]
   (render [this width]
     (track! this width
       (let [th @theme-atom

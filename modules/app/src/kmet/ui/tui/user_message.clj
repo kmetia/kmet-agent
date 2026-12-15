@@ -22,7 +22,7 @@
 
 ;; ─── Record ────────────────────────────────────────────────────────────────
 
-(defcomponent UserMessageComponent :user
+(defcomponent UserMessageComponent
               [box             ;; Box wrapping the content
                content-atom    ;; Box child: the Markdown, or a Container of Markdown + image blocks
                markdown-comp   ;; Markdown child component

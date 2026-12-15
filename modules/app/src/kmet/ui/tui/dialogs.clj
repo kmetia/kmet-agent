@@ -64,7 +64,7 @@
 
 ;; ─── Selector (pi: ExtensionSelectorComponent) ─────────────────────────────
 
-(defcomponent SelectorDialog nil [container select-list focused?-atom]
+(defcomponent SelectorDialog [container select-list focused?-atom]
   (render [this width] (protocols/render (:container this) width))
   (handle-input [this data] (protocols/handle-input (:select-list this) data))
   (invalidate [this] (protocols/invalidate (:container this)))
@@ -103,7 +103,7 @@
 
 ;; ─── Input (pi: ExtensionInputComponent) ───────────────────────────────────
 
-(defcomponent InputDialog nil [container input-comp focused?-atom]
+(defcomponent InputDialog [container input-comp focused?-atom]
   (render [this width] (protocols/render (:container this) width))
   (handle-input [this data] (protocols/handle-input (:input-comp this) data))
   (invalidate [this] (protocols/invalidate (:container this)))

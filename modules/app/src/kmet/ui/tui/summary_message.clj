@@ -84,7 +84,7 @@
   [comp]
   @(:expanded-atom comp))
 
-(defcomponent SummaryMessage :summary
+(defcomponent SummaryMessage
               [tools-expanded-atom   ;; shared ctrl+o display-mode atom (:collapsed | :expanded | :quiet)
                variant               ;; :compaction | :branch
                tokens-before         ;; int or nil (legacy entries)

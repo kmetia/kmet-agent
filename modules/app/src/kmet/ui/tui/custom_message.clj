@@ -18,7 +18,7 @@
 
 ;; ─── Record ────────────────────────────────────────────────────────────────
 
-(defcomponent CustomMessageComponent :custom
+(defcomponent CustomMessageComponent
               [spacer          ;; Spacer(1) for top vertical gap (Pi-style)
                box             ;; Box wrapping the content
                inner-container  ;; Container holding label + content Text children

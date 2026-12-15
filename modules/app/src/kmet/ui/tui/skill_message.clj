@@ -79,7 +79,7 @@
   [comp]
   @(:expanded-atom comp))
 
-(defcomponent SkillInvocationMessage :skill
+(defcomponent SkillInvocationMessage
               [tools-expanded-atom   ;; shared ctrl+o display-mode atom (:collapsed | :expanded | :quiet)
                box                   ;; Box with the custom-message background
                inner-container       ;; label/line + body children

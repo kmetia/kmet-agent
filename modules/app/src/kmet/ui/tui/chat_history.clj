@@ -137,7 +137,7 @@
 ;; delegates to it.
 (declare chat-history-clear!)
 
-(defcomponent ChatHistoryComponent nil
+(defcomponent ChatHistoryComponent
               [messages-atom  ;; atom of vec of message maps, each with :component
                info-comp-atom  ;; atom of CustomMessageComponent or nil
                output-pad-atom
@@ -272,7 +272,7 @@
 ;; the styled string: show-status rewrites the trailing entry by reset!ting
 ;; it and the root body re-derives the tag (the in-place update the inner
 ;; Text's atom used to carry).
-(defcomponent StatusLine nil [text-atom root]
+(defcomponent StatusLine [text-atom root]
   (render [this width] (protocols/render (:root this) width))
   (invalidate [_this] (protocols/invalidate (:root _this)))
   (dispose [_this] (protocols/dispose (:root _this))))

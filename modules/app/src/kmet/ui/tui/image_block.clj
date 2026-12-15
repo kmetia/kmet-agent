@@ -55,7 +55,7 @@
 
 ;; ─── Record ────────────────────────────────────────────────────────────────
 
-(defcomponent ImageBlock nil
+(defcomponent ImageBlock
               [data mime-type filename dimensions fallback-style image-id-atom
                cache-atom]
   (render [this width]

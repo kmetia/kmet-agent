@@ -265,7 +265,7 @@
 
 ;; ─── Component ─────────────────────────────────────────────────────────────
 
-(defcomponent LoginDialog nil
+(defcomponent LoginDialog
               [root rows-atom input-ref tui input-resolver-atom
                input-rejecter-atom on-complete-atom focused? cache-atom]
 

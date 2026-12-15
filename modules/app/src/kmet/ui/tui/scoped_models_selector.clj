@@ -15,6 +15,7 @@
             [kmet.ui.tui.model-catalog :as model-catalog]
             [kmet.app.config :as cfg]
             [kmet.tui.components.filter-panel :as fp]
+            [kmet.tui.components.list :as list]
             [kmet.tui.core :as tui]
             [kmet.tui.fuzzy :as fuzzy]
             [kmet.tui.keybindings :as kb]
@@ -172,8 +173,8 @@
                           [:text {:key full-id :padding-x 1 :padding-y 0
                                   :text (str prefix id-text badge status)}]))
         chrome-fn (fn [th st]
-                    (let [info (when-let [item (fp/item-at (filtered-items st)
-                                                           (:selected-idx st))]
+                    (let [info (when-let [item (list/item-at (filtered-items st)
+                                                             (:selected-idx st))]
                                  (model-catalog/model-info-rows (:model item)))
                           footer-text [:text {:padding-x 1 :padding-y 0
                                               :text (footer-text-str st)}]]
@@ -190,7 +191,7 @@
                        (let [kmgr (kb/get-global-keybindings)
                              st @state-atom
                              filtered (filtered-items st)
-                             item (fp/item-at filtered (:selected-idx st))]
+                             item (list/item-at filtered (:selected-idx st))]
                          (cond
                              ;; Provider toggle FIRST: app.models.toggleProvider
                              ;; is ctrl+p (pi) and tui.select.up carries ctrl+p
