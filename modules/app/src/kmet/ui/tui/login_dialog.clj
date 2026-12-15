@@ -21,7 +21,7 @@
             [kmet.tui.keybindings :as kb]
             [kmet.tui.core :as tui]
             [kmet.hikap.core :as engine]
-            [kmet.tui.hikap :as hiccup]
+            [kmet.tui.hikap :as hikap]
             [kmet.tui.macros :refer [defcomponent]]
             [kmet.tui.protocols :as protocols]
             [kmet.reakt.core :as r]
@@ -267,7 +267,7 @@
 
 (defcomponent LoginDialog
               [root rows-atom input-ref tui input-resolver-atom
-               input-rejecter-atom on-complete-atom focused? cache-atom]
+               input-rejecter-atom on-complete-atom focused?]
 
   (render [this width] (protocols/render (:root this) width))
 
@@ -276,7 +276,7 @@
     ;; key, Escape (via :on-escape) and Enter (via :on-submit) included. In the
     ;; URL/device-code states pi mounts no Input at all, so the cancel key is
     ;; answered here: it is the only key those states respond to.
-    (if-let [i (hiccup/materialize-ref! this (:input-ref this))]
+    (if-let [i (hikap/materialize-ref! this (:input-ref this))]
       (do (protocols/handle-input i data)
           (mirror-input! this))
       (when (kb/matches-key (kb/get-global-keybindings) data "tui.select.cancel")
@@ -306,8 +306,7 @@
             :input-resolver-atom (atom nil)
             :input-rejecter-atom (atom nil)
             :on-complete-atom (atom on-complete)
-            :focused? (atom false)
-            :cache-atom (atom nil)})
+            :focused? (atom false)})
         ;; the whole dialog as one reactive tree: the row descriptors are
         ;; spliced as a seq (dsl.md §2.1). The two border elements share one
         ;; stable :color-fn (created here, not in the body) so their props
@@ -321,7 +320,7 @@
         title [:text {:text (theme/fg th :accent
                                       (theme/bold (str "Login to " provider-name)))
                       :padding-x 1 :padding-y 0}]
-        root (hiccup/root
+        root (hikap/root
               (fn [_props]
                 (let [focused? (r/tracked-deref (:focused? d))
                       on-submit #(resolve-input! d %)

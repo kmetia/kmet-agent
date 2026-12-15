@@ -12,7 +12,7 @@
   (:require [clojure.string :as str]
             [kmet.app.keybindings :as app-kb]
             [kmet.host.process :as process]
-            [kmet.tui.hikap :as hiccup]
+            [kmet.tui.hikap :as hikap]
             [kmet.tui.keybindings :as tui-kb]
             [kmet.tui.theme :as theme]))
 
@@ -167,4 +167,4 @@
    extension registering a shortcut re-renders a mounted view (the labels
    and definitions deref the live manager)."
   [wired?]
-  (hiccup/root (fn [_] (tree (sections wired?)))))
+  (hikap/root (fn [_] (tree (sections wired?)))))

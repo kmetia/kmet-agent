@@ -5,7 +5,7 @@
             [clojure.string :as str]
             [kmet.test-utils :as tu :refer [strip-ansi]]
             [kmet.tui.components.editor :as editor]
-            [kmet.tui.hikap :as hiccup]
+            [kmet.tui.hikap :as hikap]
             [kmet.hikap.component :as component]
             [kmet.tui.protocols :as protocols]
             [kmet.tui.core :as tui]
@@ -157,8 +157,8 @@
           below (atom {})
           mk (fn [label] ((var ui-registry/make-extension-widget-component) nil
                                                                             [:text {:padding-x 1 :padding-y 0} label]))
-          above-root (hiccup/root ((var ui-registry/make-widget-area-above) above))
-          below-root (hiccup/root ((var ui-registry/make-widget-area-below) below))]
+          above-root (hikap/root ((var ui-registry/make-widget-area-above) above))
+          below-root (hikap/root ((var ui-registry/make-widget-area-below) below))]
       (try
         (swap! above assoc :w1 (mk "widget one"))
         (let [lines (strip-ansi-lines (protocols/render above-root 40))]
@@ -241,7 +241,7 @@
       (t/is true "a map without :dispose does not propagate the dispatch error")
       (dispose! nil)
       (t/is true "nil is a no-op")
-      (let [c (hiccup/compile-tree [:container {} [:text {:padding-x 0 :padding-y 0} "x"]])]
+      (let [c (hikap/compile-tree [:container {} [:text {:padding-x 0 :padding-y 0} "x"]])]
         (dispose! c)
         (t/is true "records dispatch through the protocol")))))
 

@@ -7,7 +7,7 @@
             [kmet.app.debug :as debug]
             [kmet.app.config :as cfg]
             [kmet.tui.core :as tui]
-            [kmet.tui.hikap :as hiccup]
+            [kmet.tui.hikap :as hikap]
             [kmet.tui.protocols :as protocols]
             [kmet.tui.theme :as th]
             [kmet.tui.terminal :as term]
@@ -102,7 +102,7 @@
           :invalidate-fn (:invalidate c)
           :dispose-fn (:dispose c)})
         c))
-    (hiccup/compile-tree content)))
+    (hikap/compile-tree content)))
 
 (defn- normalize-custom-component
   "Accept an IComponent, a plain render map {:render :handle-input
@@ -126,12 +126,12 @@
       :invalidate-fn (:invalidate x)
       :dispose-fn (:dispose x)})
     (vector? x)
-    (let [comp (hiccup/compile-tree x)]
+    (let [comp (hikap/compile-tree x)]
       ;; static trees take no input; invalidate clears the compiled caches
       (cda/map->CustomDialogAdapter
        {:render-fn #(protocols/render comp %)
         :invalidate-fn #(protocols/invalidate comp)
-        :dispose-fn #(hiccup/dispose-tree! comp)}))
+        :dispose-fn #(hikap/dispose-tree! comp)}))
     ;; the protocol var, not kmet.tui.core's re-exported value: `extend`
     ;; (which is how SCI-backed extension components register their
     ;; implementations) rewrites the protocol var's root, so a re-export

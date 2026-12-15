@@ -218,7 +218,7 @@
 
 ;; ─── ThemeSubmenu component ────────────────────────────────────────────────
 
-(defcomponent ThemeSubmenu [state-atom child-atom cache-atom]
+(defcomponent ThemeSubmenu [child-atom]
   (render [_this width]
     (protocols/render (deref child-atom) width))
 
@@ -259,9 +259,7 @@
                                           terminal-theme)))
                                    "dark")
                     :original current-setting}))
-        ts (map->ThemeSubmenu {:state-atom st
-                               :child-atom (atom nil)
-                               :cache-atom (atom nil)})
+        ts (map->ThemeSubmenu {:child-atom (atom nil)})
         switch! (fn [child]
                   (let [old (deref (:child-atom ts))]
                     (reset! (:child-atom ts) child)

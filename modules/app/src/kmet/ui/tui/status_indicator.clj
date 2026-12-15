@@ -185,7 +185,7 @@
 ;; render time (the interactive mode re-renders continuously while active).
 
 (defcomponent RetryStatusIndicator [start-atom attempt-atom max-attempts-atom
-                                    delay-ms-atom cancel-hint-atom cache-atom]
+                                    delay-ms-atom cancel-hint-atom]
   (render [_this width]
     (let [elapsed (- (System/currentTimeMillis) @start-atom)
           remaining (max 0 (long (Math/ceil (/ (- @delay-ms-atom elapsed) 1000.0))))
@@ -194,8 +194,7 @@
           message (str "Retrying (" @attempt-atom "/" @max-attempts-atom ") in "
                        remaining "s (" @cancel-hint-atom " to cancel)")
           line (str (theme/fg th :warning frame) " " (theme/fg th :muted message))]
-      ["" (u/truncate-to-width line width)]))
-  (invalidate [this] (reset! (:cache-atom this) nil)))
+      ["" (u/truncate-to-width line width)])))
 
 (defn make-retry-status-indicator
   "Retry countdown indicator (pi: RetryStatusIndicator + CountdownTimer —
@@ -207,17 +206,15 @@
                               :attempt-atom (atom attempt)
                               :max-attempts-atom (atom max-attempts)
                               :delay-ms-atom (atom delay-ms)
-                              :cancel-hint-atom (atom cancel-hint)
-                              :cache-atom (atom nil)}))
+                              :cancel-hint-atom (atom cancel-hint)}))
 
-(defcomponent CompactionStatusIndicator [start-atom message-atom cache-atom]
+(defcomponent CompactionStatusIndicator [start-atom message-atom]
   (render [_this width]
     (let [elapsed (- (System/currentTimeMillis) @start-atom)
           th (theme/get-current-theme)
           frame (frame-at elapsed)
           line (str (theme/fg th :accent frame) " " (theme/fg th :muted @message-atom))]
-      ["" (u/truncate-to-width line width)]))
-  (invalidate [this] (reset! (:cache-atom this) nil)))
+      ["" (u/truncate-to-width line width)])))
 
 (defn make-compaction-status-indicator
   "Compaction progress indicator (pi: CompactionStatusIndicator). The
@@ -225,19 +222,17 @@
    it — escape aborts the compaction via the editor's interrupt action)."
   [& {:keys [message] :or {message "Compacting context"}}]
   (map->CompactionStatusIndicator {:start-atom (atom (System/currentTimeMillis))
-                                   :message-atom (atom message)
-                                   :cache-atom (atom nil)}))
+                                   :message-atom (atom message)}))
 
 (defcomponent BranchSummaryStatusIndicator [start-atom message-atom
-                                            cancel-hint-atom cache-atom]
+                                            cancel-hint-atom]
   (render [_this width]
     (let [elapsed (- (System/currentTimeMillis) @start-atom)
           th (theme/get-current-theme)
           frame (frame-at elapsed)
           message (str @message-atom " (" @cancel-hint-atom " to cancel)")
           line (str (theme/fg th :accent frame) " " (theme/fg th :muted message))]
-      ["" (u/truncate-to-width line width)]))
-  (invalidate [this] (reset! (:cache-atom this) nil)))
+      ["" (u/truncate-to-width line width)])))
 
 (defn make-branch-summary-status-indicator
   "Branch summarization progress indicator (pi: BranchSummaryStatusIndicator)
@@ -247,8 +242,7 @@
       :or {message "Summarizing branch" cancel-hint "Escape"}}]
   (map->BranchSummaryStatusIndicator {:start-atom (atom (System/currentTimeMillis))
                                       :message-atom (atom message)
-                                      :cancel-hint-atom (atom cancel-hint)
-                                      :cache-atom (atom nil)}))
+                                      :cancel-hint-atom (atom cancel-hint)}))
 
 ;; ─── Editor-border status (pi: StatusIndicator.renderInBorder) ─────────────
 ;; The default editor embeds the active status in its top border — the

@@ -11,7 +11,7 @@
    setInterval while output chunks stream through the reaction."
   (:require [kmet.reakt.core :as r]
             [kmet.tui.border :as border]
-            [kmet.tui.hikap :as hiccup]
+            [kmet.tui.hikap :as hikap]
             [kmet.hikap.component :as component]
             [kmet.tui.macros :refer [defcomponent]]
             [kmet.tui.protocols :as protocols]
@@ -162,7 +162,7 @@
           hidden-line-count (- (count display-lines) (count preview-lines))
           ;; *width* is always bound inside a ComponentFn render (tui.md
           ;; §2.5); the fallback only covers direct calls in tests.
-          width (or hiccup/*width* 80)]
+          width (or hikap/*width* 80)]
       [:container {}
        (header-tree t color-key command)
        (output-tree t display-lines preview-lines expanded? width)
@@ -262,8 +262,8 @@
             :spinner-color-fn (fn [x] (theme/fg (theme/get-current-theme) color-key x))
             :message-color-fn (fn [x] (theme/fg (theme/get-current-theme) :muted x)))
         now-atom (atom (System/currentTimeMillis))
-        root (hiccup/root (bash-body state-atom now-atom expanded-atom
-                                     tools-expanded-atom sp))
+        root (hikap/root (bash-body state-atom now-atom expanded-atom
+                                    tools-expanded-atom sp))
         done-atom (atom false)
         comp (map->BashExecutionComponent
               {:kind :bash

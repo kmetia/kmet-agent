@@ -110,7 +110,7 @@
 
 ;; ─── Status indicator swap model (pi: showStatusIndicator/clearStatusIndicator) ──
 ;; The status layer is a fn component (status-indicator/make-status-area) mounted via
-;; hiccup/root: it renders whichever indicator the :status-current atom
+;; hikap/root: it renders whichever indicator the :status-current atom
 ;; records ({:kind k :indicator c :driver f}), or the default working
 ;; StatusIndicator when nil — except while the active editor embeds the
 ;; status in its own top border (the default editor), when the layer renders

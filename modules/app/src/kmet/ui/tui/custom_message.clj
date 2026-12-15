@@ -41,11 +41,9 @@
             ;; no-ops when the value is unchanged)
             pad (deref output-pad-atom)
             _ (box/box-set-padding-x! b pad)
-            ;; Read these before apply-theme!/rebuild-content! and child
-            ;; render: helpers deref them normally, so install watches first.
-            _ (r/tracked-deref inner-container)
-            _ (r/tracked-deref label-atom)
-            _ (r/tracked-deref content-atom)
+            ;; Read the mutable inputs before apply-theme!/rebuild-content!
+            ;; and child render: helpers deref them normally, so install watches
+            ;; first (inner-container/label/content are fixed at construction).
             _ (r/tracked-deref expanded-atom)
             _ (r/tracked-deref collapsed-content-atom)
             _ (r/tracked-deref expanded-content-atom)

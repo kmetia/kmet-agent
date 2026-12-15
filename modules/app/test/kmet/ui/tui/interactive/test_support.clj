@@ -3,7 +3,7 @@
    command context, and the autocomplete provider normalizer."
   (:require
    [kmet.tui.components.editor :as editor]
-   [kmet.tui.hikap :as hiccup]
+   [kmet.tui.hikap :as hikap]
    [kmet.tui.protocols :as protocols]
    [kmet.ui.tui.interactive.test-handle-support :as hs]
    [kmet.ui.tui.interactive.ui-registry :as ui-registry]
@@ -36,7 +36,7 @@
 
 (defn test-status-cs
   "A CoreState for the status swap helpers over a real handle: the status
-   layer is a hiccup/root-mounted fn component over a :status-current atom
+   layer is a hikap/root-mounted fn component over a :status-current atom
    (dsl.md stage 4), so renders go through the root's reaction + reconcile.
    The editor atom holds no editor — a custom editor that cannot embed the
    status, so the standalone layer renders.
@@ -52,7 +52,7 @@
                     :status-indicator si
                     :status-current cur
                     :current-editor-atom ced
-                    :status-root (hiccup/root (status-indicator/make-status-area cur si ced))
+                    :status-root (hikap/root (status-indicator/make-status-area cur si ced))
                     :turn-running? true})))
 
 (defn status-lines [cs]
@@ -84,4 +84,4 @@
                     :current-editor-atom ced
                     :status-indicator si
                     :status-current cur
-                    :status-root (hiccup/root (status-indicator/make-status-area cur si ced))})))
+                    :status-root (hikap/root (status-indicator/make-status-area cur si ced))})))

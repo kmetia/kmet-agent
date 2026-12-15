@@ -37,7 +37,7 @@
             [kmet.tui.core :as tui]
             [kmet.tui.fuzzy :as fuzzy]
             [kmet.hikap.core :as engine]
-            [kmet.tui.hikap :as hiccup]
+            [kmet.tui.hikap :as hikap]
             [kmet.tui.keybindings :as kb]
             [kmet.tui.macros :refer [defcomponent]]
             [kmet.tui.protocols :as protocols]
@@ -593,7 +593,7 @@
    them back as :value/:cursor props, so a list⇄rename switch (which rebuilds
    the input) cannot lose either."
   [this data]
-  (let [i (hiccup/materialize-ref! this (:search-ref this))
+  (let [i (hikap/materialize-ref! this (:search-ref this))
         before (:query @(:state-atom this))]
     (protocols/handle-input i data)
     (let [value (input/input-get-value i)]
@@ -606,7 +606,7 @@
    rename input; text and caret are mirrored into state so leaving and
    re-entering the mode restores both."
   [this data]
-  (let [i (hiccup/materialize-ref! this (:rename-ref this))]
+  (let [i (hikap/materialize-ref! this (:rename-ref this))]
     (protocols/handle-input i data)
     (swap! (:state-atom this) assoc
            :rename-value (input/input-get-value i)
@@ -748,7 +748,7 @@
 (defcomponent SessionSelector
               [state-atom search-ref rename-ref loaders current-session-file
                rename-session-fn delete-session-fn request-render on-select-atom
-               on-cancel-atom timer-atom seq-atom hide-fn-atom focused? cache-atom
+               on-cancel-atom timer-atom seq-atom hide-fn-atom focused?
                root]
 
   (render [this width] (protocols/render (:root this) width))
@@ -917,8 +917,7 @@
               :timer-atom (atom nil)
               :seq-atom (atom {})
               :hide-fn-atom (atom nil)
-              :focused? (atom false)
-              :cache-atom (atom nil)})
+              :focused? (atom false)})
         ;; The panel frame as a mounted hiccup root (dsl.md): the border,
         ;; header and hint lines and the width-dependent rows re-derive from
         ;; the state atom and the render width. The search/rename inputs are
@@ -928,9 +927,9 @@
         ;; forwards). Blank lines are spacers — the DSL does not
         ;; full-width-pad blanks (only the bg'd selection row and the border
         ;; span the panel; :text and dynamic-border provide that).
-        root (hiccup/root
+        root (hikap/root
               (fn [_props]
-                (let [w hiccup/*width*
+                (let [w hikap/*width*
                       ;; tracked: a theme switch re-derives the panel
                       th (r/tracked-deref s/theme-sub)
                       st (r/tracked-deref (:state-atom sel))

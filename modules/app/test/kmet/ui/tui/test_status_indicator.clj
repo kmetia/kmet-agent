@@ -8,7 +8,7 @@
             [kmet.tui.components.editor :as editor]
             [kmet.tui.components.spinner :as spinner]
             [kmet.tui.core :as core]
-            [kmet.tui.hikap :as hiccup]
+            [kmet.tui.hikap :as hikap]
             [kmet.tui.protocols :as protocols]
             [kmet.tui.theme :as theme]
             [kmet.tui.utils :as u]
@@ -166,7 +166,7 @@
   (let [working (si/make-status-indicator :text "Working")
         cur (atom nil)
         ed (atom nil)
-        root (hiccup/root (si/make-status-area cur working ed))]
+        root (hikap/root (si/make-status-area cur working ed))]
     (testing "no embedding editor → the standalone layer renders"
       (si/status-indicator-start! working)
       (let [lines (protocols/render root 60)]

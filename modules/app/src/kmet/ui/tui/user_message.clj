@@ -25,9 +25,7 @@
 
 (defcomponent UserMessageComponent
               [box             ;; Box wrapping the content
-               content-atom    ;; Box child: the Markdown, or a Container of Markdown + image blocks
                markdown-comp   ;; Markdown child component
-               text-atom       ;; raw text (uncolored, for backward compat)
                applied-theme-atom  ;; scratch: theme the box/markdown were built with
                output-pad-atom
                cache-atom]
@@ -39,9 +37,8 @@
             ;; no-ops when the value is unchanged)
             pad (deref output-pad-atom)
             _ (box/box-set-padding-x! b pad)
-            ;; Read these before apply-theme!/child render: helpers and child
-            ;; caches consume them, so install watches first.
-            _ (r/tracked-deref text-atom)
+            ;; Read before apply-theme!/child render: helper/child caches consume
+            ;; the image settings, so install the watch first.
             _ (r/tracked-deref s/image-settings-sub)
             ;; tracked read: a palette switch re-applies once, then re-caches
             thm (deref s/theme-sub)
@@ -121,9 +118,7 @@
         b (box/make-box @pad-atom 1 nil)
         comp (map->UserMessageComponent {:kind :user
                                          :box (atom b)
-                                         :content-atom (atom content)
                                          :markdown-comp (atom m)
-                                         :text-atom (atom text)
                                          :applied-theme-atom (atom nil)
                                          :output-pad-atom pad-atom
                                          :cache-atom (atom nil)})]
@@ -131,7 +126,6 @@
     ;; Set initial text (content is fixed at construction — user messages
     ;; never mutate); theme applies on the first render from theme-sub
     ;; (apply-once pattern), seeded here so pre-render snapshots are styled
-    (reset! (:text-atom comp) text)
     (md/markdown-set-text! m text)
     (let [thm (theme/get-current-theme)]
       (reset! (:applied-theme-atom comp) thm)

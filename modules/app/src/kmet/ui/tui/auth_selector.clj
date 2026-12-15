@@ -136,7 +136,7 @@
 
 (defcomponent AuthMethodSelector
               [root options selected-idx-atom
-               on-select-atom on-cancel-atom focused? cache-atom]
+               on-select-atom on-cancel-atom focused?]
 
   (render [this width] (protocols/render (:root this) width))
 
@@ -219,8 +219,7 @@
               :selected-idx-atom (atom 0)
               :on-select-atom (atom on-select)
               :on-cancel-atom (atom on-cancel)
-              :focused? (atom false)
-              :cache-atom (atom nil)})]
+              :focused? (atom false)})]
     ;; rows are a tracked root body — no refresh call, the selection atom
     ;; alone re-derives
     (assoc sel :root

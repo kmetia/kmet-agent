@@ -9,7 +9,7 @@
             [kmet.app.config :as cfg]
             [kmet.app.program-resume :as program-resume]
             [kmet.tui.core :as tui]
-            [kmet.tui.hikap :as hiccup]
+            [kmet.tui.hikap :as hikap]
             [kmet.tui.theme :as th]
             [kmet.tui.terminal :as term]
             [kmet.tui.keybindings :as tui-kb]
@@ -1223,23 +1223,23 @@
           ;; renders nothing while the active editor embeds the status in
           ;; its top border (the default editor), and the standalone
           ;; indicator otherwise (custom editors).
-           status-root (hiccup/root (status-indicator/make-status-area (:status-current cs)
-                                                                       si
-                                                                       (:current-editor-atom cs)))
+           status-root (hikap/root (status-indicator/make-status-area (:status-current cs)
+                                                                      si
+                                                                      (:current-editor-atom cs)))
           ;; Widget areas as mounted DSL trees (dsl.md stage 4, pi:
           ;; renderWidgets): the widget maps are read tracked, so a
           ;; :set-widget swap re-derives exactly once; the leading spacer is
           ;; a tree element reused across passes via the equal-props
           ;; fast-path (the hand-built default Spacer retires).
-           widgets-above-root (hiccup/root
+           widgets-above-root (hikap/root
                                (ui-registry/make-widget-area-above widgets-above-atom))
-           widgets-below-root (hiccup/root
+           widgets-below-root (hikap/root
                                (ui-registry/make-widget-area-below widgets-below-atom))
           ;; The editor dock as a mounted DSL tree (dsl.md stage 4): the
           ;; root re-derives when :dock-stack or the active editor swaps —
           ;; selectors mount/unmount through pure atom writes.
-           dock-root (hiccup/root (dock/make-dock-area (:dock-stack cs)
-                                                       (:current-editor-atom cs)))
+           dock-root (hikap/root (dock/make-dock-area (:dock-stack cs)
+                                                      (:current-editor-atom cs)))
            cs (assoc cs :status-root status-root
                      :dock-root dock-root)]
 
