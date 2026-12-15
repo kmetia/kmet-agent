@@ -79,9 +79,20 @@
                        #(reset! (:output-pad-atom %) 3)
                        60))
 
+(defn- collapsible-custom-message []
+  (let [c (cm/make-custom-message :label "note" :content "a custom message body")]
+    (cm/custom-message-set-collapsible-content! c "collapsed body" "expanded body")
+    c))
+
+(deftest test-custom-message-collapsible-cache-matches-fresh
+  (cache-matches-fresh "custom message / collapsible"
+                       collapsible-custom-message
+                       #(cm/custom-message-set-expanded! % true)
+                       60))
+
 (deftest test-expandable-text-cache-matches-fresh
-  ;; the track-deps family: the body reads no atom whose value appears in the
-  ;; output, it declares the inner Text's text atom as its dependency
+  ;; explicit tracked read: the body delegates rendering to the inner Text but
+  ;; tracks its text atom itself so content switches invalidate the wrapper
   (cache-matches-fresh "expandable text"
                        #(et/make-expandable-text (constantly "collapsed")
                                                  (constantly "the expanded content"))

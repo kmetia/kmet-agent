@@ -560,6 +560,11 @@ reimplement.
                (u/truncate-to-width @message-atom width))]))
 ```
 
+A `track!` body's `@atom` rewrite is lexical: a plain deref inside a helper
+fn called from the body is untracked. Use `kmet.reakt.core/tracked-deref` at
+the helper's read site (or pass the value in); reserve `track-deps` for
+value-less dependencies.
+
 What is available: the core protocol records (`container`, `box`, `text`,
 `spacer`, `markdown`, `input`, `editor`, `editing`, `select-list`,
 `settings-list`, `filter-panel` (the filterable list panel the simple

@@ -19,7 +19,8 @@
             [kmet.tui.utils :as u]
             [kmet.tui.theme :as theme]
             [kmet.ui.tui.footer-data-provider :as fdp]
-            [kmet.hikap.component :refer [track! track-deps]]
+            [kmet.reakt.core :as r]
+            [kmet.hikap.component :refer [track!]]
             [kmet.tui.macros :refer [defcomponent]]))
 
 (defn format-tokens
@@ -68,31 +69,30 @@
     (track! this width
       (let [thm @theme-atom
             provider @provider-atom
-            session (fdp/fdp-get-session provider)
-            ;; The fdp getters below deref their atoms outside this body
-            ;; (plain derefs in helper fns are invisible to the lexical
-            ;; rewrite) — declare them as explicit deps so any change
-            ;; invalidates this cache (tui.md §4). Session ENTRIES mutate
-            ;; in place (Session carries an :entries atom), so the live
-            ;; entry vector is a dep too; the dep set re-diffuses each
-            ;; pass when the session record itself is replaced.
-            _ (track-deps @(:model-atom provider)
-                          @(:provider-atom provider)
-                          @(:thinking-atom provider)
-                          @(:reasoning-atom provider)
-                          @(:context-window-atom provider)
-                          @(:cwd-atom provider)
-                          @(:git-branch-atom provider)
-                          @(:session-atom provider)
-                          (when session @(:entries session)))
+            ;; Read the provider/session inputs explicitly: the fdp helpers
+            ;; below deref them through plain helper derefs, which the
+            ;; lexical track! rewrite cannot see. Session entries/leaf-id
+            ;; mutate in place and are read by the session helpers too.
+            session (r/tracked-deref (:session-atom provider))
+            model (r/tracked-deref (:model-atom provider))
+            provider-id (r/tracked-deref (:provider-atom provider))
+            thinking (r/tracked-deref (:thinking-atom provider))
+            reasoning (r/tracked-deref (:reasoning-atom provider))
+            context-window (r/tracked-deref (:context-window-atom provider))
+            cwd (r/tracked-deref (:cwd-atom provider))
+            branch (fdp/fdp-get-git-branch provider)
+            _ (r/tracked-deref (:git-branch-atom provider))
+            _ (when-let [entries (:entries session)]
+                (r/tracked-deref entries))
+            _ (when-let [leaf-id (:leaf-id session)]
+                (r/tracked-deref leaf-id))
             auto @auto-compact-atom
             usage (fdp/fdp-usage-totals provider)
             hit-rate (fdp/fdp-latest-cache-hit-rate provider)
             tokens (fdp/fdp-context-tokens provider)
-            window (fdp/fdp-get-context-window provider)
+            window context-window
             home (or (System/getenv "HOME") (System/getenv "USERPROFILE"))
-            branch (fdp/fdp-get-git-branch provider)
-            pwd (str (format-cwd-for-footer (fdp/fdp-get-cwd provider) home)
+            pwd (str (format-cwd-for-footer cwd home)
                      (when branch (str " (" branch ")"))
                      ;; pi: footer line 1 shows `pwd • sessionName` when set
                      (when-let [session-name (fdp/fdp-get-session-name provider)]
@@ -135,16 +135,16 @@
             stats-left (str/join " " (conj stats-parts ctx-colored))
             ;; ── Model (kmet: always provider/model, pi: (provider) model
             ;;    only with multiple providers) ────────────────────────────
-            model-name (or (fdp/fdp-get-model provider) "no-model")
-            provider-name (fdp/fdp-get-provider provider)
+            model-name (or model "no-model")
+            provider-name provider-id
             model-display (if (some? provider-name)
                             (str (name provider-name) "/" model-name)
                             model-name)
             ;; ── Thinking suffix, pi format: reasoning models show the
             ;;    level always — " • thinking off" when off, " • <level>"
             ;;    otherwise; non-reasoning models show none ───────────────
-            thinking-level (or (fdp/fdp-get-thinking provider) :off)
-            model-side (if (fdp/fdp-get-reasoning provider)
+            thinking-level (or thinking :off)
+            model-side (if reasoning
                          (if (= thinking-level :off)
                            (str model-display " • thinking off")
                            (str model-display " • " (name thinking-level)))

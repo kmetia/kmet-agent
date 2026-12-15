@@ -124,6 +124,27 @@
           (reset! subs/image-settings-atom prev-settings)
           (timg/set-capabilities! prev-caps))))))
 
+(deftest test-images-follow-settings-live
+  (testing "a show-images change re-renders mounted content images"
+    (let [prev-settings @subs/image-settings-atom
+          prev-caps (timg/get-capabilities)]
+      (try
+        (reset! subs/image-settings-atom {:show-images true :image-width-cells 20})
+        (timg/set-capabilities! {:images :kitty :true-color true :hyperlinks true})
+        (let [c (cm/make-custom-message :label "ext" :content "hi"
+                                        :images [{:data png :mime-type "image/png"}])
+              seq-line (fn [lines]
+                         (first (filter #(str/includes? % "\u001b_G") lines)))]
+          (is (= "20" (second (re-find #"c=(\d+)" (seq-line (core/render c 60))))))
+          (reset! subs/image-settings-atom {:show-images false :image-width-cells 20})
+          (let [lines (core/render c 60)]
+            (is (not-any? #(str/includes? % "\u001b_G") lines))
+            (is (some #(re-find #"\[Image: \[image/png\] 1x1\]" %)
+                      (mapv strip-ansi lines)))))
+        (finally
+          (reset! subs/image-settings-atom prev-settings)
+          (timg/set-capabilities! prev-caps))))))
+
 ;; ─── Rebuild disposal (zombie-watch guard) ─────────────────────────────────
 
 (deftest test-collapsible-rebuild-no-watch-leak

@@ -11,7 +11,8 @@
             [kmet.tui.components.markdown :as md]
             [kmet.tui.components.container :as container]
             [kmet.tui.components.spacer :as spacer]
-            [kmet.hikap.component :refer [track! track-deps]]
+            [kmet.reakt.core :as r]
+            [kmet.hikap.component :refer [track!]]
             [kmet.tui.macros :refer [defcomponent]]))
 
 (declare apply-theme!)
@@ -40,14 +41,20 @@
             ;; no-ops when the value is unchanged)
             pad (deref output-pad-atom)
             _ (box/box-set-padding-x! b pad)
+            ;; Read these before apply-theme!/rebuild-content! and child
+            ;; render: helpers deref them normally, so install watches first.
+            _ (r/tracked-deref inner-container)
+            _ (r/tracked-deref label-atom)
+            _ (r/tracked-deref content-atom)
+            _ (r/tracked-deref expanded-atom)
+            _ (r/tracked-deref collapsed-content-atom)
+            _ (r/tracked-deref expanded-content-atom)
+            _ (r/tracked-deref s/image-settings-sub)
             ;; tracked read: a palette switch re-applies once, then re-caches
             thm (deref s/theme-sub)
             _ (when-not (identical? thm @applied-theme-atom)
                 (reset! applied-theme-atom thm)
                 (apply-theme! this thm))]
-        (track-deps @inner-container @label-atom @content-atom
-                    @expanded-atom @collapsed-content-atom
-                    @expanded-content-atom @s/image-settings-sub)
         (into [] (concat (protocols/render s width)
                          (protocols/render b width))))))
   (invalidate [_this]

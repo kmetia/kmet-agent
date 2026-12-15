@@ -215,9 +215,9 @@
 
 (defn update-footer!
   "Sync the footer's session data source (cs → fdp bridge). No explicit
-   invalidation: the footer's track! pass declares the fdp atoms — and the
-   live session :entries vector, which mutates in place — as track-deps,
-   so every change here re-derives the footer and schedules the frame
+   invalidation: the footer's render body reads the fdp atoms and the live
+   session :entries/:leaf-id atoms explicitly through tracked-deref, so
+   every change here re-derives the footer and schedules the frame
    reactively (§3.4 hook)."
   [cs]
   (fdp/fdp-set-session! (:footer-provider cs) (runtime/session (:engine cs)))

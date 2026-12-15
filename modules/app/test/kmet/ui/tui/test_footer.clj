@@ -263,7 +263,7 @@
     (let [c (make-footer-with-session :model "gpt-4o" :provider :openai)]
       (is (some #(re-find #"openai/gpt-4o" %) (render-plain c 60)))
       ;; Bare fdp setter — no protocols/invalidate, no update-footer!:
-      ;; the footer's track-deps cover the fdp atoms, so the next render
+      ;; the footer's tracked reads cover the fdp atoms, so the next render
       ;; must reflect the change (regression guard for the removed
       ;; update-footer!/sync-footer-model! invalidation pushes).
       (fdp/fdp-set-model! @(:provider-atom c) "claude")
@@ -284,5 +284,64 @@
                                                :cache-read 0.0 :cache-write 0.0
                                                :total 0.006}}})
           (is (some #(re-find #"\$0\.006" %) (render-plain c 80))
-              "entries appended in place appear on the next render"))
+              "entries appended in place appear on the next render")
+          (let [before-leaf (render-plain c 80)]
+            (s/reset-leaf! sess)
+            (is (not= before-leaf (render-plain c 80))
+                "leaf-id changes re-render context aggregates")))
         (finally (fs/delete-tree dir))))))
+
+(deftest test-reactive-git-branch
+  (testing "git-branch atom changes re-derive the footer"
+    (with-redefs [fdp/fdp-get-git-branch (fn [p] @(:git-branch-atom p))]
+      (let [c (make-footer-with-session :cwd "/srv/workspace")
+            p @(:provider-atom c)]
+        (is (not-any? #(re-find #"feature" %)
+                      (mapv strip-ansi (core/render c 60))))
+        (reset! (:git-branch-atom p) "feature")
+        (is (some #(re-find #"/srv/workspace \(feature\)" %)
+                  (mapv strip-ansi (core/render c 60))))))))
+
+(deftest test-reactive-provider-and-session-inputs
+  (testing "provider model/provider/thinking/reasoning changes re-derive"
+    (let [c (make-footer-with-session :model "gpt-4o" :provider :openai)
+          p @(:provider-atom c)]
+      (is (some #(re-find #"openai/gpt-4o" %) (render-plain c 60)))
+      (fdp/fdp-set-provider! p :anthropic)
+      (is (some #(re-find #"anthropic/gpt-4o" %) (render-plain c 60)))
+      (is (not-any? #(re-find #"thinking" %) (render-plain c 60)))
+      (fdp/fdp-set-reasoning! p true)
+      (is (some #(re-find #"anthropic/gpt-4o • thinking off" %)
+                (render-plain c 60)))
+      (fdp/fdp-set-thinking! p :high)
+      (is (some #(re-find #"anthropic/gpt-4o • high" %)
+                (render-plain c 60)))
+      (fdp/fdp-set-model! p "claude")
+      (is (some #(re-find #"anthropic/claude • high" %)
+                (render-plain c 60)))
+      (fdp/fdp-set-reasoning! p false)
+      (is (not-any? #(re-find #"thinking|• high" %) (render-plain c 60)))))
+  (testing "cwd and context-window changes re-derive"
+    (let [c (make-footer-with-session :cwd "/srv/workspace")
+          p @(:provider-atom c)]
+      (is (some #(re-find #"/srv/workspace" %) (render-plain c 60)))
+      (fdp/fdp-set-cwd! p "/opt/other")
+      (let [plain (render-plain c 60)]
+        (is (some #(re-find #"/opt/other" %) plain))
+        (is (not-any? #(re-find #"/srv/workspace" %) plain)))
+      (fdp/fdp-set-context-window! p 200000)
+      (is (some #(re-find #"\?/200k" %) (render-plain c 60)))
+      (fdp/fdp-set-context-window! p 400000)
+      (is (some #(re-find #"\?/400k" %) (render-plain c 60)))))
+  (testing "session replacement re-derives"
+    (let [session (fn [name]
+                    {:entries (atom [{:role :session_info :name name}])
+                     :leaf-id (atom nil)})
+          c (make-footer-with-session :session (session "first")
+                                      :cwd "/srv/workspace")
+          p @(:provider-atom c)]
+      (is (some #(re-find #"first" %) (render-plain c 60)))
+      (fdp/fdp-set-session! p (session "second"))
+      (let [plain (render-plain c 60)]
+        (is (some #(re-find #"second" %) plain))
+        (is (not-any? #(re-find #"first" %) plain))))))

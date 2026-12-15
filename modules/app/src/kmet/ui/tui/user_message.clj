@@ -14,7 +14,8 @@
             [kmet.tui.components.markdown :as md]
             [kmet.tui.components.container :as container]
             [kmet.tui.components.spacer :as spacer]
-            [kmet.hikap.component :refer [track! track-deps]]
+            [kmet.reakt.core :as r]
+            [kmet.hikap.component :refer [track!]]
             [kmet.tui.macros :refer [defcomponent]]
             [kmet.app.extensions.core :as extensions]))
 
@@ -38,12 +39,15 @@
             ;; no-ops when the value is unchanged)
             pad (deref output-pad-atom)
             _ (box/box-set-padding-x! b pad)
+            ;; Read these before apply-theme!/child render: helpers and child
+            ;; caches consume them, so install watches first.
+            _ (r/tracked-deref text-atom)
+            _ (r/tracked-deref s/image-settings-sub)
             ;; tracked read: a palette switch re-applies once, then re-caches
             thm (deref s/theme-sub)
             _ (when-not (identical? thm @applied-theme-atom)
                 (reset! applied-theme-atom thm)
                 (apply-theme! this thm))]
-        (track-deps @text-atom @s/image-settings-sub)
         (protocols/render b width))))
   (invalidate [_this]
     (protocols/invalidate @box))

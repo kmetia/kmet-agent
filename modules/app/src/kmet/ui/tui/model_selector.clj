@@ -43,7 +43,7 @@
     (fdp/fdp-set-reasoning! fdp (boolean (:reasoning m)))
     (fdp/fdp-set-context-window! fdp window)
     (runtime/set-run-options! engine {:context-window window})
-    ;; No explicit footer invalidation: the footer's track-deps cover the
+    ;; No explicit footer invalidation: the footer's tracked reads cover the
     ;; fdp atoms — the setters above schedule the frame reactively.
     (tui/tui-request-render (:tui cs))
     nil))
