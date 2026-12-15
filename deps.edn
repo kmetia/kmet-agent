@@ -105,13 +105,13 @@
         kmet/loader {:git/url "https://github.com/kmetia/loader.git"
                      :git/sha "051a65af66a2657006730250417b78f55d9355ff"}
         kmet/reakt {:git/url "https://github.com/kmetia/reakt.git"
-                    :git/sha "e1e93d384906b208b40106f6035e6186d6ba843c"}
+                    :git/sha "9571711a2adf9e30223b1d03465f86f0d5e7dc79"}
         kmet/hikap {:git/url "https://github.com/kmetia/hikap.git"
-                    :git/sha "f9db3d61ae0d0bc9dbaee1d47158e56daecfb2c6"}
+                    :git/sha "963e3994adc2066984865d256ae57d7e7828dc55"}
         kmet/srce {:git/url "https://github.com/kmetia/srce.git"
                    :git/sha "eb1a43c276691a620bb6ddcc7646a5809215c966"}
         kmet/tui {:git/url "https://github.com/kmetia/tui.git"
-                  :git/sha "0568112d69bb21e0a24a00402ccc713de4ed9912"}
+                  :git/sha "06ad2da7a66aee11ce312ef3133a87d2da520d87"}
 
         ;; The app module root. babashka uses bb.edn's flat :paths; a JVM
         ;; classpath resolves the external projects through those coordinates.
@@ -250,7 +250,7 @@
   ;; clipboard backend). `bb start-jvm`, the JVM test tasks and the JVM
   ;; packager (which resolves its basis with this alias) opt in.
   :jvm {:extra-deps {kmet/tk {:git/url "https://github.com/kmetia/tk.git"
-                              :git/sha "f70782c15b1a6a7d48ce82a852b53192fe7e00b3"}
+                              :git/sha "20e582b666b2d7c95179d5b898e6b24b2748a09b"}
                      org.clojure/tools.deps {:mvn/version "0.33.1655"}
                      ;; The host FFI on the JVM: the Windows clipboard backend
                      ;; (kmet.tui.clipboard-win) and the Tk adapter
