@@ -548,18 +548,16 @@ reimplement.
 
 ```clojure
 (ns my.dialog
-  (:require [kmet.tui.protocols :as protocols]
-            [kmet.tui.components.container :as container]
-            [kmet.tui.components.text :as text]
+  (:require [kmet.hikap.component :refer [track!]]
+            [kmet.tui.macros :refer [defcomponent]]
             [kmet.tui.theme :as theme]
-            [kmet.hikap.component :refer [track!]]
-            [kmet.tui.macros :refer [defcomponent]]))
+            [kmet.tui.utils :as u]))
 
-(defcomponent MyDialog [this width]
-  (protocols/render [_ w]
-    (track! this w)
-    (container/->Container
-     {:child (text/->Text "Hello from an extension")})))
+(defcomponent MyDialog [message-atom]
+  (render [this width]
+    (track! this width)
+    [(theme/fg (theme/get-current-theme) :text
+               (u/truncate-to-width @message-atom width))]))
 ```
 
 What is available: the core protocol records (`container`, `box`, `text`,
