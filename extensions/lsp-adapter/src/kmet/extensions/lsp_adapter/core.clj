@@ -235,14 +235,15 @@ errors.")
 ;; ─── Reaper ───────────────────────────────────────────────────────────────
 
 (defn- start-reaper! [st]
-  (spawn
-   (fn []
-     (loop []
-       (Thread/sleep 30000)
-       (when-not @(:reaper-stop st)
-         (try (runtime/reap-tick! st) (catch Exception _ nil))
-         (update-status! st))
-       (recur)))))
+  (reset! (:reaper-thread st)
+          (spawn
+           (fn []
+             (loop []
+               (Thread/sleep 30000)
+               (when-not @(:reaper-stop st)
+                 (try (runtime/reap-tick! st) (catch Exception _ nil))
+                 (update-status! st)
+                 (recur)))))))
 
 ;; ─── Init / shutdown ──────────────────────────────────────────────────────
 
@@ -276,7 +277,10 @@ errors.")
 (defn shutdown [_api]
   (when-let [st @state-atom]
     (reset! (:reaper-stop st) true)
-    (runtime/shutdown-all! st))
+    (when-let [reaper @(:reaper-thread st)]
+      (.interrupt ^Thread reaper))
+    (runtime/shutdown-all! st)
+    (reset! state-atom nil))
   nil)
 
 ;; the plugin the loader mounts; its body is `init` above

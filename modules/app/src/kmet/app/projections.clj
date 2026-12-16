@@ -26,7 +26,8 @@
    (a branch switch, a fork arriving on another branch, a switch back past the
    cached length) starts over. The leaf id alone cannot be the key: every append
    moves it. `:extended` on the projection is how many entries this call folded,
-   so the cache's behaviour is observable rather than assumed.
+   so the cache's behaviour is observable rather than assumed. The cache keeps
+   a bounded number of sessions, oldest folds evicted as new ones arrive.
 
    **The queue-entry conventions are in this namespace, both directions.** An
    enqueue, a deliver and a drop are `:custom` entries with
@@ -201,6 +202,25 @@
     (and (<= n (count branch))
          (= (:leaf cached) (some-> (nth branch (dec n) nil) :id)))))
 
+(def ^:private max-cached-sessions
+  "How many session folds the cache retains. A server can load and visit
+   many sessions over its lifetime; the cache is derived state, so an old
+   entry is always safe to rebuild from the log."
+  64)
+
+(defn- remember-projection!
+  "Store SID's fold, evicting arbitrary other sessions when the cache is
+   full. The current session is always kept."
+  [cache sid value]
+  (swap! cache
+         (fn [entries]
+           (let [entries (assoc entries sid value)]
+             (if (<= (count entries) max-cached-sessions)
+               entries
+               (let [excess (- (count entries) max-cached-sessions)
+                     victims (take excess (remove #{sid} (keys entries)))]
+                 (apply dissoc entries victims)))))))
+
 (defn project
   "PROJECTION of SESSION, folded through CACHE (an atom keyed by session id).
 
@@ -220,9 +240,9 @@
     ;; the branch's own last entry, not the session's leaf atom: `prefix?`
     ;; compares against a position in the branch, so the cache's key has to be
     ;; the entry that position holds
-    (swap! cache assoc sid {:leaf (some-> branch last :id)
-                            :n (count branch)
-                            :state state})
+    (remember-projection! cache sid {:leaf (some-> branch last :id)
+                                     :n (count branch)
+                                     :state state})
     projection))
 
 ;; ── the service ───────────────────────────────────────────────────────────

@@ -186,9 +186,11 @@
 
 (defn service
   "The `:sessionRegistry` value serving SCOPE over the `:agents` registry and
-   the `:sessions` log. OPTS may carry `:max-records` (the replay ring size)."
+   the `:sessions` log. OPTS may carry `:max-records` (the replay ring size)
+   and `:projections` (the derived-state cache to forget on delete/rekey)."
   ([scope agents sessions] (service scope agents sessions {}))
-  ([scope agents sessions {:keys [max-records] :or {max-records default-max-records}}]
+  ([scope agents sessions {:keys [max-records projections]
+                           :or {max-records default-max-records}}]
    (when-not (and (fn? (:create! agents)) (fn? (:dispose! agents)))
      (throw (ex-info "a session registry needs the :agents service"
                      {:type :kmet.app/incomplete-service :missing :agents})))
@@ -197,6 +199,11 @@
                      {:type :kmet.app/incomplete-service :missing :sessions})))
    (let [entries (atom {})
          rekey-lock (Object.)
+         forget-projection! (fn [session]
+                              (when-let [forget (:forget! projections)]
+                                (try (forget session)
+                                     (catch Throwable t
+                                       (debug/log "session registry: projection forget failed: " t)))))
          add-entry (fn [session create-opts]
                      (locking rekey-lock
                        (create-entry! entries session create-opts)))
@@ -372,6 +379,8 @@
                                         [id nil]))))]
                           (when target-to-dispose
                             (dispose-handle! target-to-dispose))
+                          (when (not= old-id new-id)
+                            (forget-projection! {:id old-id}))
                           new-id))
          setting-dispatch (assoc (into {}
                                        (map (fn [op] [op (dispatch-op op true)]))
@@ -436,11 +445,12 @@
                                              :method :unlink
                                              :error "cannot delete a live or attached session"}
                                             (try
-                                              ((:delete! sessions)
-                                               (or (:session entry)
-                                                   ((:load sessions) path)))
-                                              (when entry
-                                                (swap! entries dissoc (:id entry)))
+                                              (let [sess (or (:session entry)
+                                                             ((:load sessions) path))]
+                                                ((:delete! sessions) sess)
+                                                (forget-projection! sess)
+                                                (when entry
+                                                  (swap! entries dissoc (:id entry))))
                                               {:ok true}
                                               (catch Throwable t
                                                 {:ok false
@@ -682,7 +692,8 @@
   (srce/provide! ctx :sessionRegistry
                  (service (:parent ctx)
                           (srce/get ctx :agents)
-                          (srce/get ctx :sessions))
+                          (srce/get ctx :sessions)
+                          {:projections (srce/get ctx :projections)})
                  {:in (:parent ctx)}))
 
 (srce/defplugin plugin

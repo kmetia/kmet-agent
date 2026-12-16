@@ -650,18 +650,29 @@
   (let [answer (promise)
         pending (promise)
         request {:kind :confirm :title "Continue?"}
+        sent (atom nil)
+        cancelled (atom nil)
         answered {:request! (fn [session req]
                               (is (= "s1" session))
-                              (is (= request req))
+                              (is (= request (dissoc req :id)))
                               (deliver answer {:confirmed true})
                               answer)}
-        unanswered {:request! (fn [_session _request] pending)}]
+        unanswered {:request! (fn [_session req]
+                                (reset! sent req)
+                                pending)
+                    :respond! (fn [record]
+                                (reset! cancelled record)
+                                true)}]
     (binding [extensions/*agent-context* {:session (fn [] {:id "s1"})}]
       (is (= {:confirmed true}
              (#'server-mode/ui-request! answered 1000 request))))
     (binding [extensions/*agent-context* {:session (fn [] {:id "s1"})}]
       (is (false? (#'server-mode/ui-request! unanswered 10 request))
-          "an unanswered dialog takes the ABI default"))
+          "an unanswered dialog takes the ABI default")
+      (is (= (:id @sent) (:id @cancelled))
+          "the timed-out request is cleared from the registry by its id")
+      (is (true? (get-in @cancelled [:data :cancelled])))
+      (is (nil? (get-in @cancelled [:data :value]))))
     (binding [extensions/*agent-context* nil]
       (is (false? (#'server-mode/ui-request! unanswered 10 request))
           "outside a run there is no session to ask"))))

@@ -34,6 +34,7 @@
    :broken (atom {})
    :locks (atom {})
    :reaper-stop (atom false)
+   :reaper-thread (atom nil)
    :on-change (atom nil)})
 
 (defn- notify-change! [st]

@@ -297,9 +297,9 @@
 (deftest test-extension-reset-closes-open-dialogs
   (testing "the registry :reset teardown closes an open ui-custom dialog
             through the ordered leave-then-dispose path on both surfaces:
-            the dialog is disposed, its surface empty, and no
-            disposed-while-mounted violation is logged (the follow-up had
-            no harness for this path)"
+            the dialog is disposed, its promise resolves nil, its surface is
+            empty, and no disposed-while-mounted violation is logged (the
+            follow-up had no harness for this path)"
     (let [ui (tui/create-tui nil)
           ed (editor/make-editor)
           cs (assoc (hs/core-state (hs/new-handle)
@@ -326,23 +326,24 @@
       (try
         (with-redefs [debug/log-error (fn [& args] (swap! logged conj args))]
           ;; dock surface: the path the release!-before-dispose fix covers
-          ((:custom registry) factory {})
-          (t/is (= 1 (count @(:dock-stack cs))) "the dialog docked")
-          ((:reset registry))
-          (t/is (= [:dialog] @disposed) "reset disposed the dock dialog")
-          (t/is (empty? @(:dock-stack cs)) "the dock is empty")
+          (let [p ((:custom registry) factory {})]
+            (t/is (= 1 (count @(:dock-stack cs))) "the dialog docked")
+            ((:reset registry))
+            (t/is (= [:dialog] @disposed) "reset disposed the dock dialog")
+            (t/is (nil? @p) "reset releases a caller waiting on the dialog")
+            (t/is (empty? @(:dock-stack cs)) "the dock is empty"))
           ;; overlay surface: the membership hide leaves before dispose
           (reset! disposed [])
-          ((:custom registry) factory {:overlay true
-                                       :overlay-options {:anchor :center}})
-          (t/is (true? (tui/tui-has-overlay? ui)) "the dialog floated")
-          ((:reset registry))
-          (t/is (= [:dialog] @disposed) "reset disposed the overlay dialog")
-          (t/is (false? (tui/tui-has-overlay? ui)) "the overlay stack is empty")
+          (let [p ((:custom registry) factory {:overlay true
+                                               :overlay-options {:anchor :center}})]
+            (t/is (true? (tui/tui-has-overlay? ui)) "the dialog floated")
+            ((:reset registry))
+            (t/is (= [:dialog] @disposed) "reset disposed the overlay dialog")
+            (t/is (nil? @p) "reset releases a caller waiting on the overlay")
+            (t/is (false? (tui/tui-has-overlay? ui)) "the overlay stack is empty"))
           (t/is (empty? @logged) "no disposed-while-mounted violation"))
         (finally
           (tu/clear-extension-wiring!))))))
-
 (defn- build-extension-registry
   "The /reload fixture both widget-reset tests drive: an extension UI
    registry over fresh above/below widget atoms and the given components."

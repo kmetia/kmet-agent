@@ -487,3 +487,23 @@
         ((:detach! registry) id "c1")
         (is (nil? ((:request! registry) id {:kind :confirm}))
             "no subscriber means no request to wait for")))))
+
+(deftest test-delete-forgets-the-projection-cache
+  (let [base (test-tmp/temp-dir! "registry-delete-proj")
+        cwd (test-tmp/temp-dir! "registry-delete-cwd")
+        log (sessions/service (backend/ednl))
+        forgotten (atom [])
+        registry (registry/service ::scope
+                                   (fake-agents (atom []) (atom []) (atom []))
+                                   log
+                                   {:projections
+                                    {:forget! (fn [s]
+                                                (swap! forgotten conj (:id s))
+                                                nil)}})
+        s ((:create! registry) {:dir base :cwd cwd})]
+    ((:append! log) s {:role :assistant
+                       :content [{:type :text :text "persisted"}]})
+    (let [result ((:delete-session! registry) (:file s) base)]
+      (is (true? (:ok result)) "the session file is deleted")
+      (is (= [(:id s)] @forgotten)
+          "deleting a session drops its projection cache"))))

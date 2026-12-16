@@ -166,13 +166,19 @@
         (swap! (:rows-atom d) assoc idx {:row :submitted :text (str "> " value)})))
     (resolve value)))
 
+(defn- settle-pending!
+  "Reject the dialog's current prompt promise, if one is waiting."
+  [d]
+  (when-let [reject @(:input-rejecter-atom d)]
+    (reset! (:input-resolver-atom d) nil)
+    (reset! (:input-rejecter-atom d) nil)
+    (reject (ex-info "Login cancelled" {:type :login-cancelled})))
+  nil)
+
 (defn login-dialog-cancel!
   "Abort the login flow: settle any pending prompt as cancelled, clean up
    the dialog's UI state (remove the input row and hint), and fire
-   on-complete (pi cancel). Does NOT clear input callbacks — those are
-   cleared in dispose when the dialog is truly removed. Clearing them here
-   would break Escape handling if the user presses Escape again before the
-   dialog is disposed."
+   on-complete (pi cancel)."
   [d]
   ;; Clean up the dialog UI: remove the :input row and its trailing hint line
   (swap! (:rows-atom d)
@@ -184,10 +190,8 @@
              (if input-idx
                (into (subvec rows 0 input-idx) (drop 2 rows))
                rows))))
-  (when-let [reject @(:input-rejecter-atom d)]
-    (reset! (:input-resolver-atom d) nil)
-    (reset! (:input-rejecter-atom d) nil)
-    (reject (ex-info "Login cancelled" {:type :login-cancelled})))
+  (settle-pending! d)
+  (reset! (:cancel-notified?-atom d) true)
   (when-let [cb @(:on-complete-atom d)]
     (cb false "Login cancelled"))
   (repaint! d)
@@ -267,7 +271,8 @@
 
 (defcomponent LoginDialog
               [root rows-atom input-ref tui input-resolver-atom
-               input-rejecter-atom on-complete-atom focused?]
+               input-rejecter-atom on-complete-atom cancel-notified?-atom
+               disposed?-atom focused?]
 
   (render [this width] (protocols/render (:root this) width))
 
@@ -283,6 +288,16 @@
         (login-dialog-cancel! this))))
 
   (dispose [this]
+    ;; A dialog removed without its own cancel path (mode teardown, dock clear)
+    ;; must still settle its pending prompt and abort the flow; otherwise the
+    ;; login future stays parked and retains the whole mode. A flow that
+    ;; already cancelled is not notified twice.
+    (when (compare-and-set! (:disposed?-atom this) false true)
+      (settle-pending! this)
+      (when-not @(:cancel-notified?-atom this)
+        (reset! (:cancel-notified?-atom this) true)
+        (when-let [cb @(:on-complete-atom this)]
+          (cb false "Login cancelled"))))
     ;; Unwind the content tree's reaction (watches on the rows atom) with the
     ;; dialog — the flow owners call this after dock restore. The prompt field
     ;; is tag-owned, so this cascades to it.
@@ -306,6 +321,8 @@
             :input-resolver-atom (atom nil)
             :input-rejecter-atom (atom nil)
             :on-complete-atom (atom on-complete)
+            :cancel-notified?-atom (atom false)
+            :disposed?-atom (atom false)
             :focused? (atom false)})
         ;; the whole dialog as one reactive tree: the row descriptors are
         ;; spliced as a seq (dsl.md §2.1). The two border elements share one

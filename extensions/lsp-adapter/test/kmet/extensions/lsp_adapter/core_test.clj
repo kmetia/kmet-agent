@@ -138,6 +138,19 @@
         (is (str/includes? (run-command state "nonsense")
                            "unknown /lsp subcommand: nonsense (status list restart refresh)"))))))
 
+(deftest shutdown-stops-the-reaper-thread
+  (let [{:keys [api]} (ext/create-nullable-api)
+        st (entry/init api)
+        reaper @(:reaper-thread st)
+        state-atom (ns-resolve 'kmet.extensions.lsp-adapter.core 'state-atom)]
+    (is (some? reaper))
+    (is (.isAlive ^Thread reaper))
+    (entry/shutdown api)
+    (.join ^Thread reaper 1000)
+    (is (not (.isAlive ^Thread reaper))
+        "shutdown interrupts and exits the reaper thread")
+    (is (nil? @(var-get state-atom)) "shutdown drops the extension state reference")))
+
 (deftest shutdown-stops-the-reaper-and-closes-conns
   (let [{:keys [api]} (ext/create-nullable-api)
         st (entry/init api)]

@@ -296,11 +296,30 @@
          (map vec)
          (into {}))))
 
+(def ^:private cache-size-limit
+  "How many path entries each process-wide parse cache keeps. A long-lived
+   extension can analyze files across many projects; paths that are no longer
+   touched must not grow the caches without bound."
+  512)
+
+(defn- remember-cache!
+  "Store PATH -> VALUE in CACHE, evicting other entries once full. The entry
+   just stored is always kept."
+  [cache path value]
+  (swap! cache
+         (fn [entries]
+           (let [entries (assoc entries path value)]
+             (if (<= (count entries) cache-size-limit)
+               entries
+               (let [excess (- (count entries) cache-size-limit)
+                     victims (take excess (remove #{path} (keys entries)))]
+                 (apply dissoc entries victims)))))))
+
 (def ^:private tree-cache
   "path-string -> [stamp tree] for trees parsed this process. Project-wide
    tools (find_callers/find_definition) re-scan the same files repeatedly
    in one session; the stamp (size+mtime) detects edits so the cache can
-   never serve stale trees."
+   never serve stale trees. Bounded by cache-size-limit."
   (atom {}))
 
 (defn- stamp
@@ -357,13 +376,14 @@
                                    {}))]
            (when cache?
              (doseq [[p tree] parsed]
-               (swap! tree-cache assoc p [(stamp p) tree])))
+               (remember-cache! tree-cache p [(stamp p) tree])))
            (merge cached parsed)))))))
 
 (def ^:private result-cache
   "path-string -> [stamp {:symbols [...] :calls [...]}] — the collect
    output per file, so repeated project-wide queries (find_callers /
-   find_definition in one session) don't re-walk every tree."
+   find_definition in one session) don't re-walk every tree. Bounded by
+   cache-size-limit."
   (atom {}))
 
 (defn file-symbols-and-calls
@@ -377,7 +397,7 @@
       (if fresh
         (let [res (collect tree src-lines (rules lang))]
           (when st
-            (swap! result-cache assoc path [st res]))
+            (remember-cache! result-cache path [st res]))
           res)
         res))))
 

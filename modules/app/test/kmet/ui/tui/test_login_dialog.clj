@@ -113,6 +113,18 @@
           (is (= [false "Login cancelled"] @completed) "on-complete fired"))
         (finally (protocols/dispose d))))))
 
+(deftest test-dispose-settles-pending-prompt
+  (testing "dispose settles an unanswered prompt and aborts the flow once"
+    (let [completed (atom 0)
+          d (ld/make-login-dialog nil "TestProv"
+                                  (fn [_ok _msg] (swap! completed inc)))
+          p (ld/login-dialog-show-prompt! d "Enter token" nil)]
+      (protocols/dispose d)
+      (is (instance? Exception @p) "pending prompt settled with ex-info")
+      (is (= 1 @completed) "on-complete fired once")
+      (protocols/dispose d)
+      (is (= 1 @completed) "a second dispose does not fire again"))))
+
 (deftest test-border-elements-are-reused-not-rebuilt
   (testing "the two border elements keep their instances across rows passes:
             the :color-fn is created once per dialog, so the props stay

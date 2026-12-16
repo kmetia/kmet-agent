@@ -182,12 +182,22 @@
 (defn- ui-request!
   "Ask the current run's session subscribers and wait for the dialog answer.
    The wait has a deadline and watches the run's cancel signal; an unanswered
-   request takes the ABI default instead of parking the run forever."
+   request takes the ABI default instead of parking the run forever and is
+   cleared from the registry's pending map so a cancelled or timed-out dialog
+   cannot retain its promise."
   [registry timeout-ms request]
   (let [session (current-session-id)
+        request-id (or (:id request) (str "ui-" (random-uuid)))
+        request (assoc request :id request-id)
         answer (when session ((:request! registry) session request))]
     (if answer
-      (await-ui-answer answer timeout-ms request)
+      (let [value (await-ui-answer answer timeout-ms request)]
+        (when-not (realized? answer)
+          (when-let [respond! (:respond! registry)]
+            (try (respond! {:id request-id
+                            :data {:cancelled true :value nil}})
+                 (catch Throwable _ nil))))
+        value)
       (extensions/ui-request-default (:kind request)))))
 
 (defn- serve-ui

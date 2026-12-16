@@ -188,6 +188,18 @@
         "a deleted session has nothing left to fold, so its cache goes with it")
     (is (nil? ((:forget! projections) session)) "and forgetting twice is harmless")))
 
+(deftest the-cache-keeps-a-bounded-number-of-sessions
+  (let [cache (atom {})
+        sessions (mapv (fn [i]
+                         {:id (str "s" i)
+                          :entries (atom [])
+                          :leaf-id (atom nil)})
+                       (range 70))]
+    (doseq [session sessions]
+      (projections/project cache session))
+    (is (<= (count @cache) 64) "old folds are evicted rather than retained")
+    (is (contains? @cache "s69") "the current session stays cached")))
+
 (deftest an-enqueue-needs-a-known-target-and-a-message
   (let [{:keys [log projections session]} (fixture)]
     (is (= :kmet.app/bad-queue-target

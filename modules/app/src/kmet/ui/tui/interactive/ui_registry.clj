@@ -216,7 +216,7 @@
   (let [t tui
         custom-footer-atom (atom nil)
         custom-header-atom (atom nil)
-        custom-dialog-comp (atom nil)
+        custom-dialog (atom nil) ; {:component c :close f}
         ;; the ACTIVE editor — the default or a swapped-in custom editor
         ;; (pi: this.editor is rebound by setCustomEditorComponent); the atom
         ;; lives on CoreState so action handlers outside this closure (e.g.
@@ -225,17 +225,29 @@
         editor-factory-atom (atom nil)
         extension-autocomplete-factories (atom [])
         terminal-input-unsubscribers (atom [])
+        remove-dialog! (fn [component]
+                         ;; the registry owns this dialog: leave whichever
+                         ;; surface holds it first (each leave no-ops on the
+                         ;; other), then dispose! checks the leave-first
+                         ;; order; the dock and overlay focus guards restore
+                         ;; input on removal.
+                         (when (identical? component (:component @custom-dialog))
+                           (reset! custom-dialog nil)
+                           (tui/tui-hide-overlay t component)
+                           (dock/close! cs component)
+                           (tui/tui-request-render t)))
         close-dialog! (fn []
-                        ;; the registry owns this dialog: leave whichever
-                        ;; surface holds it first (each leave no-ops on the
-                        ;; other), then dispose! checks the leave-first
-                        ;; order; the dock and overlay focus guards restore
-                        ;; input on removal.
-                        (when-let [component @custom-dialog-comp]
-                          (reset! custom-dialog-comp nil)
-                          (tui/tui-hide-overlay t component)
-                          (dock/close! cs component))
-                        (tui/tui-request-render t))
+                        ;; Dismiss through the open dialog's own close fn so a
+                        ;; waiting (:custom ...) caller is released instead of
+                        ;; retaining the dialog; fall back to removing a
+                        ;; component that never registered a close fn.
+                        (if-let [close (:close @custom-dialog)]
+                          (close nil)
+                          (when-let [component (:component @custom-dialog)]
+                            (reset! custom-dialog nil)
+                            (tui/tui-hide-overlay t component)
+                            (dock/close! cs component)
+                            (tui/tui-request-render t))))
         rebuild-autocomplete-provider! (fn []
                                          ;; pi: setupAutocompleteProvider — each
                                          ;; extension factory wraps the provider
@@ -281,10 +293,11 @@
                    (let [p (promise)
                          saved-content (tui/editor-get-content @current-editor-atom)
                          closed (atom false)
+                         component-ref (atom nil)
                          close (fn [result]
                                  (when-not @closed
                                    (reset! closed true)
-                                   (close-dialog!)
+                                   (remove-dialog! @component-ref)
                                    ;; the dock also restores the editor content
                                    ;; the dialog covered, paste bindings included
                                    (when-not overlay
@@ -306,9 +319,10 @@
                          (when-not @closed
                            ;; a previous live dialog (defensive — normal
                            ;; flow closes first) leaves before the new one
-                           ;; mounts; close-dialog! is inert with none
+                           ;; mounts and is released with nil
                            (close-dialog!)
-                           (reset! custom-dialog-comp component)
+                           (reset! component-ref component)
+                           (reset! custom-dialog {:component component :close close})
                            (if overlay
                              (let [opts (if (fn? overlay-options)
                                           (overlay-options)

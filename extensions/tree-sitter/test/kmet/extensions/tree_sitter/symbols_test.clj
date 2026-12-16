@@ -218,6 +218,14 @@
 
 ;; ─── integration against the real CLI (guarded, never downloads) ──────────
 
+(deftest cache-is-bounded-test
+  (let [remember! (ns-resolve 'kmet.extensions.tree-sitter.symbols 'remember-cache!)
+        cache (atom {})]
+    (dotimes [i 600]
+      (remember! cache (str "/fixture-" i ".clj") [nil i]))
+    (is (= 512 (count @cache)) "old parsed entries are evicted")
+    (is (contains? @cache "/fixture-599.clj") "the newest entry is kept")))
+
 (defn- cache-ready?
   []
   (and (fs/exists? (paths/bin-path nil))
