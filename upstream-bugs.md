@@ -3,21 +3,22 @@
 Upstream issues tracked by kmet: open.
 
 The latest tagged release is
-[Jolt v0.8.34](https://github.com/jolt-lang/jolt/releases/tag/v0.8.34)
-(2026-12-06). It adds the JSON string fast path and the zip filesystem; the
-unix-domain sockets and NIO socket channels arrived in v0.8.32 (#1911). The
-`:jolt/min-version` floor in [`deps.edn`](deps.edn) and
-[`jolt/deps.edn`](jolt/deps.edn) is `0.8.34`, so
+[Jolt v0.8.35](https://github.com/jolt-lang/jolt/releases/tag/v0.8.35)
+(2026-12-16). It adds `jolt script` with its on-demand analyzer, plus
+`ProcessHandle`, `HexFormat`, `Cleaner`, `PriorityBlockingQueue` and
+`ThreadLocalRandom`; the unix-domain sockets and NIO socket channels arrived
+in v0.8.32 (#1911). The `:jolt/min-version` floor in [`deps.edn`](deps.edn) and
+[`jolt/deps.edn`](jolt/deps.edn) is `0.8.35`, so
 `kmet.app.modes.server-unix/available?` passes on every supported Jolt and
 `open` binds a socket. The capability probe still covers babashka/JVM hosts.
 
 kmet pins `jolt-lang/http-client` at the
-[v0.1.13 tag](https://github.com/jolt-lang/http-client/releases/tag/v0.1.13)
-(`4763b46`, 2026-12-06), ten commits past v0.1.9: SSE (`:as :stream`,
-PR #50), the WebSocket UTF-8 split fix (PR #52), and the jolt-crypto bumps
-to 0.5.0 (v0.1.12, `d3572c3`) and 0.6.0 (v0.1.13; the zlib deflate fallback,
-so the native candidates are OpenSSL 3-only). v0.1.13 is a tag only; v0.1.12
-is the latest GitHub release. There are no open tickets.
+[v0.1.14 release](https://github.com/jolt-lang/http-client/releases/tag/v0.1.14)
+(`20b5d25`, 2026-12-18). v0.1.12 (`d3572c3`) moved to jolt-crypto 0.5.0;
+v0.1.13 (`4763b46`) moved to crypto 0.6.0 (the zlib deflate fallback, so the
+native candidates are OpenSSL 3-only); v0.1.14 retries a request on a fresh
+connection only when its method is idempotent and cascades crypto 0.7.0
+(`DigestOutputStream`/`DigestInputStream`). There are no open tickets.
 
 ## Live issues
 
@@ -25,7 +26,7 @@ is the latest GitHub release. There are no open tickets.
 
 Still blocked on [babashka/sci#1093](https://github.com/babashka/sci/pull/1093);
 [yogthos/sci#2](https://github.com/yogthos/sci/pull/2), the CI fix for that PR,
-is also open. Jolt v0.8.34, the installed build and upstream `main` all
+is also open. Jolt v0.8.35, the installed build and upstream `main` all
 vendor SCI at `32d62a5`.
 
 On the installed Jolt, a SCI `defrecord` implementing a copied host

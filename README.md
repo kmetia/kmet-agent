@@ -30,7 +30,7 @@ Run kmet from a checkout, or download a prebuilt archive for your host.
 
 ### From a checkout
 
-Install [Babashka](https://babashka.org/) 1.13.231 or newer, then:
+Install [Babashka](https://babashka.org/) 1.13.232 or newer, then:
 
 ```sh
 git clone https://github.com/kmetia/kmet-agent.git
@@ -78,7 +78,7 @@ On Termux, `bb kmet` also works from a checkout.
 ### Optional hosts
 
 ```sh
-jolt start          # native Jolt, needs Jolt v0.8.34 or newer
+jolt start          # native Jolt, needs Jolt v0.8.35 or newer
 bb start-jvm        # JVM Clojure, needs the Clojure CLI
 ```
 

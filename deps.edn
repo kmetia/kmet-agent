@@ -1,4 +1,4 @@
-{:jolt/min-version "0.8.34"
+{:jolt/min-version "0.8.35"
  ;; Jolt's floor is the LATEST tagged release — the host is young and moves
  ;; fast, so kmet targets the newest release rather than the oldest one a
  ;; feature needs (jolt/README.md § Bundled-extension loader floor).
@@ -130,7 +130,7 @@
 
         org.clojure/data.json {:mvn/version "2.5.2"}
         ;; ^ 2.5.2 on both hosts: babashka >= 1.13.224 bundles data.json
-        ;; (2.5.2 as of 1.13.231) and the built-in wins over any declared
+        ;; (2.5.2 as of 1.13.232) and the built-in wins over any declared
         ;; copy, so the pre-bundling concern (>= 2.5 uses definterface,
         ;; json.clj InternalPBR, which SCI would not analyze) is gone;
         ;; bb.edn pins the same version.
@@ -151,13 +151,15 @@
         ;; v0.0.20 (e8940a9) adds LocalDate/LocalTime ofInstant and honors
         ;; [...] optional sections in ofPattern, both formatting and parsing.
         ;; v0.0.21 (f5f94685) makes OffsetDateTime now/toString 3x faster and
-        ;; parsing 11x faster.
+        ;; parsing 11x faster. v0.0.22 adds the full DateTimeFormatterBuilder
+        ;; surface and requires Jolt v0.8.35; v0.0.23 adds localized zone names
+        ;; and SimpleDateFormat locale rules.
         io.github.jolt-lang/time {:git/url "https://github.com/jolt-lang/time.git"
-                                  :git/sha "f5f94685c510076594c17f39b8c51d652b0837d8"}
+                                  :git/sha "1b74f7794a5c25d678d40da0000f947ba7b61fdb"}
         ;; jolt-lang/jolt-crypto — the OpenSSL-backed java.security /
         ;; javax.crypto shims (MessageDigest, Mac, Cipher, SecureRandom, EC +
         ;; RSA, RFC 0014; inert on bb/JVM) — arrives through http-client
-        ;; below at v0.6.0; no direct pin. The project-level specs above
+        ;; below at v0.7.0; no direct pin. The project-level specs above
         ;; keep its OpenSSL 3 libcrypto/libssl candidates and add static
         ;; archives.
         ;; babashka.http-client on Jolt: the jolt-lang/http-client library's
@@ -166,9 +168,9 @@
         ;; Maven artifact unmodified. The mvn dep feeds the jolt classpath
         ;; (bb has http-client built in; plain JVM clojure gets it too).
         ;; kmet.net.http routes direct/http-proxy traffic through it on
-        ;; Jolt — curl stays only for SOCKS/https-scheme proxies. 0.4.26 is
-        ;; the copy bundled by the 1.13.231 min-bb floor.
-        org.babashka/http-client {:mvn/version "0.4.26"}
+        ;; Jolt — curl stays only for SOCKS/https-scheme proxies. 0.4.27 is
+        ;; the copy bundled by the 1.13.232 min-bb floor.
+        org.babashka/http-client {:mvn/version "0.4.27"}
         ;; The shims behind babashka.http-client on Jolt. PR #25 dropped
         ;; the libz shims and stale java.util.zip claims; PR #27 fixed body
         ;; timeouts; PR #29 added the Windows Winsock transport (http-client
@@ -198,10 +200,12 @@
         ;; character split across WebSocket text fragments intact (PR #52).
         ;; v0.1.12 (d3572c3) moves to jolt-crypto 0.5.0 and matches its
         ;; OpenSSL 3 candidates; v0.1.13 (4763b46) moves to crypto 0.6.0
-        ;; (zlib deflate fallback), so the native candidates above are 3-only.
+        ;; (zlib deflate fallback), so the native candidates above are 3-only;
+        ;; v0.1.14 (20b5d25) retries only idempotent requests and moves to
+        ;; crypto 0.7.0 (Digest streams).
         io.github.jolt-lang/http-client {:git/url "https://github.com/jolt-lang/http-client.git"
-                                         :git/tag "v0.1.13"
-                                         :git/sha "4763b4682002e9233822fccff74b8d295e3c3ad8"}
+                                         :git/tag "v0.1.14"
+                                         :git/sha "20b5d25c265094f380f31c32f8d69c742fe5cc46"}
         ;; cljfmt / spec.alpha / rewrite-clj serve the format tasks
         ;; (kmet.tasks.format — one code path on both hosts) AND the fixed
         ;; bundled extension set (kmet.app.extensions.libs, src/kmet/extension.md §
@@ -213,7 +217,7 @@
         ;; drops cljfmt's org.clojure/clojure dep (vendored core), and
         ;; cljfmt.config requires clojure.spec.alpha. rewrite-clj is pinned
         ;; to the version the supported babashka bundles — 1.3.58 as of the
-        ;; 1.13.231 min-bb floor (bb's built-in wins over cljfmt's transitive
+        ;; 1.13.232 min-bb floor (bb's built-in wins over cljfmt's transitive
         ;; 1.2.50 there, so bb formats with it) — to keep both hosts on the
         ;; same parser — no longer a workaround, just parity.
         dev.weavejester/cljfmt {:mvn/version "0.16.6"}
@@ -283,8 +287,8 @@
                         kmet/mcp {:local/root "../mcp"}
                         kmet/ai {:local/root "../ai"}
                         kmet/sklop {:local/root "../sklop"}}
-        :extra-deps {babashka/fs {:mvn/version "0.5.34"}
-                     babashka/process {:mvn/version "0.6.26"}}}
+        :extra-deps {babashka/fs {:mvn/version "0.5.35"}
+                     babashka/process {:mvn/version "0.6.27"}}}
   ;; The JVM nREPL server (`bb nrepl-jvm`). Dev-only like :build — the app
   ;; never loads nrepl — and dependency-free beyond the Clojure runtime, so it
   ;; adds nothing to the app classpath.
