@@ -105,7 +105,7 @@
         kmet/loader {:git/url "https://github.com/kmetia/loader.git"
                      :git/sha "051a65af66a2657006730250417b78f55d9355ff"}
         kmet/reakt {:git/url "https://github.com/kmetia/reakt.git"
-                    :git/sha "9571711a2adf9e30223b1d03465f86f0d5e7dc79"}
+                    :git/sha "451304f5bd377393d11fb45b9fb58e69ac3c3010"}
         kmet/hikap {:git/url "https://github.com/kmetia/hikap.git"
                     :git/sha "963e3994adc2066984865d256ae57d7e7828dc55"}
         kmet/srce {:git/url "https://github.com/kmetia/srce.git"
