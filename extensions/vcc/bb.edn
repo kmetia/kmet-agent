@@ -9,7 +9,6 @@
         kmet/reakt {:local/root "../../../reakt"}
         kmet/hikap {:local/root "../../../hikap"}
         kmet/srce {:local/root "../../../srce"}
-        kmet/tk {:local/root "../../../tk"}
         kmet/tui {:local/root "../../../tui"}
         org.clojure/data.json {:mvn/version "2.5.2"}
         metosin/malli {:mvn/version "0.20.4"}}

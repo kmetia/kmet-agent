@@ -147,13 +147,13 @@ tasks/          — development and packaging tasks
 scripts/        — repo tooling (git hooks, repros, capture and benchmark helpers)
 ```
 
-The app is the only workspace module. The loader, reakt, hikap, srce, tk, tui,
+The app is the only workspace module. The loader, reakt, hikap, srce, tui,
 host, net, mcp, ai and sklop (`kmet.loader.*`, `kmet.reakt.*`, `kmet.hikap.*`,
-`kmet.srce.*`, `kmet.tk.*`, `kmet.tui.*`, `kmet.host.*`, `kmet.net.*`,
-`kmet.mcp.*`, `kmet.ai.*`, `kmet.sklop.*`) are separate projects: `deps.edn`
-pins their commits (tk in the `:jvm` alias), and development uses the sibling
-`../loader`, `../reakt`, `../hikap`, `../srce`, `../tk`, `../tui`, `../host`,
-`../net`, `../mcp`, `../ai` and `../sklop` checkouts.
+`kmet.srce.*`, `kmet.tui.*`, `kmet.host.*`, `kmet.net.*`, `kmet.mcp.*`,
+`kmet.ai.*`, `kmet.sklop.*`) are separate projects: `deps.edn` pins their
+commits, and development uses the sibling `../loader`, `../reakt`, `../hikap`,
+`../srce`, `../tui`, `../host`, `../net`, `../mcp`, `../ai` and `../sklop`
+checkouts.
 
 Implementation and development references sit beside the source they describe
 — for example, the kernel design notes — and

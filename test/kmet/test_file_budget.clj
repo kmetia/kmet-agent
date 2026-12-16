@@ -8,6 +8,7 @@
    disappear once the file is within the general budget. The ceilings are a
    ratchet, not an exemption."
   (:require [babashka.fs :as fs]
+            [clojure.edn :as edn]
             [clojure.string :as str]
             [clojure.test :refer [deftest is]]
             [edamame.core :as e]
@@ -17,13 +18,14 @@
 (def ^:private max-defns 150)
 
 (defn- dependency-src-roots
-  "Every sibling dependency checkout's source tree under ../."
+  "The source trees of the sibling dependency checkouts listed in bb.edn."
   []
-  (->> (fs/list-dir "..")
-       (filter #(and (fs/directory? (fs/path % "src"))
-                     (or (fs/exists? (fs/path % "deps.edn"))
-                         (fs/exists? (fs/path % "bb.edn")))))
+  (->> (:deps (edn/read-string (slurp "bb.edn")))
+       vals
+       (keep :local/root)
+       (filter #(str/starts-with? (str %) "../"))
        (map #(str (fs/path % "src")))
+       (filter fs/directory?)
        sort))
 
 (defn- slash
@@ -90,7 +92,6 @@
   {"modules/app/src/kmet/app/eval.clj" {:loc 2740 :defns 179}
    "../ai/src/kmet/ai/model_gen.clj" {:loc 3079 :defns 117}
    "../tui/src/kmet/tui/core.clj" {:loc 2599 :defns 120}
-   "../tk/src/kmet/tk/dsl.clj" {:loc 1832 :defns 119}
    "modules/app/src/kmet/app/tools/script.cljc" {:loc 2335 :defns 127}
    "modules/app/src/kmet/app/extensions/core.cljc" {:loc 2035 :defns 148}
    "../tui/src/kmet/tui/components/editor.clj" {:loc 1811 :defns 94}

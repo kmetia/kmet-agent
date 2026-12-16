@@ -101,8 +101,8 @@ widget (the `:ui/…` widgets have their own guard, `bb test
 kmet.gui-sample.test-ui`):
 
 ```sh
-bb scripts/bench/tk_option_audit.clj          # declared vs. the live widget, per tag
-bb test kmet.tk.test-tcl               # the same claim in test form: every
+(cd ../tk && bb scripts/bench/tk_option_audit.clj)  # declared vs. the live widget, per tag
+(cd ../tk && bb test kmet.tk.test-tcl) # the same claim in test form: every
                                         # tag's options and callback options
                                         # checked, every tag mounted with all
                                         # its props set
@@ -127,7 +127,7 @@ against both interpreters on one machine (Tk 9.1.0 from the kmet bundle, Tk
 8.6.18 from the Git for Windows bundle):
 
 ```sh
-KMET_TCL_LIB=…/tcl86.dll KMET_TK_LIB=…/tk86.dll bb scripts/bench/tk_option_audit.clj
+(cd ../tk && KMET_TCL_LIB=…/tcl86.dll KMET_TK_LIB=…/tk86.dll bb scripts/bench/tk_option_audit.clj)
 ```
 
 ### Options Tk 9 added (they fail on 8.6)
@@ -259,17 +259,17 @@ Nothing here is a backend gap.
 
 ## How to keep this list honest
 
-- `bb scripts/bench/tk_option_audit.clj` — declared vs. live options per tag;
+- `(cd ../tk && bb scripts/bench/tk_option_audit.clj)` — declared vs. live options per tag;
   exits non-zero when a tag declares an option its widget lacks, and prints
   the widget classes without a tag (currently none).
-- `bb test kmet.tk.test-tcl` — the same check in test form plus a mount of
+- `(cd ../tk && bb test kmet.tk.test-tcl)` — the same check in test form plus a mount of
   every tag with every declared prop, a checkbutton/scale driven through
   Tk, and the dialogs answered by stand-in procs (their emitted option
   words asserted, no user); it skips where there is no display.
-- `bb test kmet.tk.test-tk` — the headless recording adapter: tag
+- `(cd ../tk && bb test kmet.tk.test-tk)` — the headless recording adapter: tag
   construction, patching, callbacks, the value slots and disposal.
 - `bb test kmet.gui-sample.test-ui` — the same for the sample's widget set (`:ui/…`),
   mounted through `kmet.gui-sample.ui/backend`.
-- `jolt test kmet.tk.test-ttk-style` under a display (on Termux, `xvfb-run
+- `(cd ../tk && jolt test kmet.tk.test-ttk-style)` under a display (on Termux, `xvfb-run
   -a`) — the ttk style database round-trips through a real Tk; the same
   tests record the scripts headlessly on babashka.

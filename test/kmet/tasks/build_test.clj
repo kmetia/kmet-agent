@@ -83,14 +83,14 @@
                      'dirty {:git/sha "333"}
                      'missing {:git/sha "444"}
                      'unverifiable {:git/sha "555"}}
-              :aliases {:jvm {:extra-deps {'tk {:git/sha "666"}}}
+              :aliases {:jvm {:extra-deps {'aliased {:git/sha "666"}}}
                         :dev {:override-deps {'ok {:local/root "../ok"}}}}}
         bb {:deps {'ok {:local/root "../ok"}
                    'moved {:local/root "../moved"}
                    'dirty {:local/root "../dirty"}
                    'missing {:local/root "../missing"}
                    'unverifiable {:local/root "../unverifiable"}
-                   'tk {:local/root "../tk"}
+                   'aliased {:local/root "../aliased"}
                    'unpinned {:local/root "../unpinned"}
                    'mvn {:mvn/version "1"}}}
         pins (#'build/dependency-pins deps bb)
@@ -101,8 +101,8 @@
                    'dirty {:sha "333" :dirty? true}
                    'missing {:missing? true}
                    'unverifiable {:unverifiable? true}
-                   'tk {:sha "666"}})]
-    (is (= #{'ok 'moved 'dirty 'missing 'unverifiable 'tk}
+                   'aliased {:sha "666"}})]
+    (is (= #{'ok 'moved 'dirty 'missing 'unverifiable 'aliased}
            (set (map :lib pins))))
     (is (= {'moved [:sha-mismatch]
             'dirty [:dirty]

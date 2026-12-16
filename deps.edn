@@ -249,12 +249,9 @@
   ;; kmet.app.extensions.context/jars-for) and babashka.ffi (the Windows
   ;; clipboard backend). `bb start-jvm`, the JVM test tasks and the JVM
   ;; packager (which resolves its basis with this alias) opt in.
-  :jvm {:extra-deps {kmet/tk {:git/url "https://github.com/kmetia/tk.git"
-                              :git/sha "20e582b666b2d7c95179d5b898e6b24b2748a09b"}
-                     org.clojure/tools.deps {:mvn/version "0.33.1655"}
+  :jvm {:extra-deps {org.clojure/tools.deps {:mvn/version "0.33.1655"}
                      ;; The host FFI on the JVM: the Windows clipboard backend
-                     ;; (kmet.tui.clipboard-win) and the Tk adapter
-                     ;; (kmet.tk.tcl) both call into it — babashka bundles
+                     ;; (kmet.tui.clipboard-win) calls into it — babashka bundles
                      ;; babashka.ffi and Jolt has jolt.ffi natively. It needs
                      ;; the Class-File/FFM API of JDK 22+; an older JVM falls
                      ;; back to the platform tools.
@@ -280,7 +277,6 @@
                         kmet/reakt {:local/root "../reakt"}
                         kmet/hikap {:local/root "../hikap"}
                         kmet/srce {:local/root "../srce"}
-                        kmet/tk {:local/root "../tk"}
                         kmet/tui {:local/root "../tui"}
                         kmet/host {:local/root "../host"}
                         kmet/net {:local/root "../net"}

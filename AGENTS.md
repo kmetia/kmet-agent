@@ -13,10 +13,10 @@ entry or a new global.**
 
 ## Topic map
 
-The `kmet.loader.*`, `kmet.reakt.*`, `kmet.hikap.*`, `kmet.srce.*`, `kmet.tk.*`,
+The `kmet.loader.*`, `kmet.reakt.*`, `kmet.hikap.*`, `kmet.srce.*`,
 `kmet.tui.*`, `kmet.host.*`, `kmet.net.*`, `kmet.mcp.*`, `kmet.ai.*` and
 `kmet.sklop.*` libraries are separate projects: `../<name>` checkouts in dev,
-pinned commits in `deps.edn` (tk in the `:jvm` alias).
+pinned commits in `deps.edn`.
 
 | Area | Owner |
 |---|---|

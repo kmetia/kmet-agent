@@ -13,7 +13,6 @@
         kmet/reakt {:local/root "../../../reakt"}
         kmet/hikap {:local/root "../../../hikap"}
         kmet/srce {:local/root "../../../srce"}
-        kmet/tk {:local/root "../../../tk"}
         kmet/tui {:local/root "../../../tui"}
         dev.weavejester/cljfmt {:mvn/version "0.16.6"
                                 :exclusions [rewrite-clj/rewrite-clj]}

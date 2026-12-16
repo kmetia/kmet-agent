@@ -105,7 +105,7 @@
 (def ^:private external-src-markers
   "Source files that identify the extracted libraries on the bb classpath."
   ["kmet/loader/core.clj" "kmet/reakt/core.clj" "kmet/hikap/core.clj"
-   "kmet/srce/core.clj" "kmet/tk/core.clj" "kmet/tui/core.clj"
+   "kmet/srce/core.clj" "kmet/tui/core.clj"
    "kmet/host/concurrent.clj"
    "kmet/net/http.cljc" "kmet/mcp/client.clj" "kmet/ai/llm.clj"
    "kmet/sklop/core.clj"])
@@ -141,8 +141,7 @@
 (defn- dependency-pins
   "The dependencies BB-EDN resolves as sibling checkouts that DEPS-EDN pins, as
    a deterministic [{:lib :root :sha}]. Alias :extra-deps entries count as
-   pins (kmet/tk is only there); :override-deps is the dev-local root view,
-   not a pin."
+   pins; :override-deps is the dev-local root view, not a pin."
   [deps-edn bb-edn]
   (let [pins (into (:deps deps-edn)
                    (mapcat (comp :extra-deps val) (:aliases deps-edn)))]

@@ -24,14 +24,13 @@ modules/
 
 `modules.edn` is the workspace manifest: it lists the app module and the
 extra source roots, and the tasks read it instead of repeating the paths
-(`kmet.tasks.modules`). The loader, reakt, hikap, srce, tk, tui, host, net, mcp,
+(`kmet.tasks.modules`). The loader, reakt, hikap, srce, tui, host, net, mcp,
 ai and sklop are the exceptions: `kmet.loader.*`, `kmet.reakt.*`, `kmet.hikap.*`,
-`kmet.srce.*`, `kmet.tk.*`, `kmet.tui.*`, `kmet.host.*`, `kmet.net.*`,
-`kmet.mcp.*`, `kmet.ai.*` and `kmet.sklop.*` are separate projects, pinned in
-`deps.edn` (host, net, ai and sklop through the app dependency; mcp as a root
-edge; tk in the `:jvm` alias) and checked out as `../loader`, `../reakt`,
-`../hikap`, `../srce`, `../tk`, `../tui`, `../host`, `../net`, `../mcp`, `../ai`
-and `../sklop` in dev.
+`kmet.srce.*`, `kmet.tui.*`, `kmet.host.*`, `kmet.net.*`, `kmet.mcp.*`,
+`kmet.ai.*` and `kmet.sklop.*` are separate projects, pinned in `deps.edn`
+(host, net, ai and sklop through the app dependency; mcp as a root edge) and
+checked out as `../loader`, `../reakt`, `../hikap`, `../srce`, `../tui`,
+`../host`, `../net`, `../mcp`, `../ai` and `../sklop` in dev.
 
 `app` is the one module with two prefixes: its business tree is `kmet.app.*`,
 and `kmet.ui.*` is the TUI front end that merged into it (it was the `ui`
