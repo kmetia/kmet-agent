@@ -28,6 +28,7 @@
 (llm/send-message
  {:provider provider
   :model model-id
+  :session-id (str (random-uuid))
   :messages [{:role :user :content [{:type :text :text "What is 17*23? Answer very briefly."}]}]
   :tools []
   :thinking :max
