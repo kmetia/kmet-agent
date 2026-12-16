@@ -11,7 +11,7 @@
 
 (defrecord ThemeController [ui config-atom show-error on-changed
                             terminal-theme-atom active-theme-name-atom
-                            auto-sync-enabled-atom])
+                            auto-sync-enabled-atom color-unsub-atom])
 
 (defn- notify-changed!
   "Re-theme the app: invalidate every component, then tell the owner.
@@ -120,24 +120,30 @@
                :on-changed on-changed
                :terminal-theme-atom (atom terminal-theme)
                :active-theme-name-atom (atom active)
-               :auto-sync-enabled-atom (atom false)})]
+               :auto-sync-enabled-atom (atom false)
+               :color-unsub-atom (atom nil)})]
     (theme/set-custom-themes-dir! (str (fs/path agent-dir "themes")))
     (theme/init-theme! active true)
     ;; pi: onThemeChange — the theme file watcher's reloads notify through
     ;; this callback so the UI re-themes on live file edits too
     (theme/on-theme-change #(notify-changed! ctrl))
-    (tui/tui-on-terminal-color-scheme-change ui #(apply-terminal-theme! ctrl %))
+    (reset! (:color-unsub-atom ctrl)
+            (tui/tui-on-terminal-color-scheme-change ui #(apply-terminal-theme! ctrl %)))
     ctrl))
 
 (defn shutdown!
-  "Teardown-only: detach the theme-change callback and stop the theme-file
-   watcher, so a stopped mode is not reachable through the theme registry
-   and no 1s poller outlives it. Idempotent; the controller argument is
-   accepted for symmetry with the other teardown steps and may be nil (a
-   stub CoreState in tests)."
-  [_ctrl]
+  "Teardown-only: detach the theme-change callback, the TUI color-scheme
+   listener and the theme-file watcher, so a stopped mode is not reachable
+   through the theme registry or the TUI listener set and no 1s poller
+   outlives it. Idempotent; the controller argument may be nil (a stub
+   CoreState in tests)."
+  [ctrl]
   (theme/on-theme-change nil)
   (theme/stop-theme-watcher!)
+  (when-some [unsub-atom (:color-unsub-atom ctrl)]
+    (when-some [unsub @unsub-atom]
+      (reset! unsub-atom nil)
+      (try (unsub) (catch Throwable _))))
   nil)
 
 ;; ─── Public API (pi: InteractiveThemeController methods) ──────────────────

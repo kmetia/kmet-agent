@@ -3,6 +3,7 @@
             [clojure.string :as str]
             [kmet.tui.core :as core]
             [kmet.tui.components.editor :as editor]
+            [kmet.tui.components.editing :as editing]
             [kmet.tui.autocomplete :as ac]
             [kmet.tui.components.select-list :as select-list]
             [kmet.hikap.component :as component]
@@ -141,6 +142,14 @@
     (t/is (= "" (editor/editor-get-text e)))
     (core/handle-input e (ctrl 26))  ;; ctrl+z = redo
     (t/is (= "hello" (editor/editor-get-text e)))))
+
+(t/deftest test-editor-undo-stack-bounded
+  (let [e (editor/make-editor)
+        stack (:undo-stack e)]
+    (dotimes [i 1200]
+      (editor/editor-set-text! e (str "v" i)))
+    (t/is (= editing/undo-stack-limit (count @stack)))
+    (t/is (= ["v199"] (:lines (first @stack))) "oldest snapshots dropped")))
 
 ;; ─── Line editing ─────────────────────────────────────────────────────────
 

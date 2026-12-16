@@ -48,16 +48,30 @@
    overlays, then the TUI's direct children (document container, screen
    fill, pending messages, status, widget strips, footer) via tui-clear; the
    chat-history cascade runs through ChatHistoryComponent.dispose. Each step
-   is isolated and idempotent."
+   is isolated and idempotent. Session-scoped TUI registrations are cleared
+   after the tree so a retained TUI cannot root the mode."
   [cs]
-  (try (bash-execution/dispose-pending-bash! @(:pending-bash-components cs))
-       (catch Throwable _))
-  (try (reset! (:pending-bash-components cs) []) (catch Throwable _))
-  (try (dock/clear! cs) (catch Throwable _))
-  (try (doseq [ov @(:overlays (:tui cs))]
-         (protocols/dispose-component! (:component ov)))
-       (catch Throwable _))
-  (try (tui/tui-clear (:tui cs)) (catch Throwable _))
+  (let [tui* (:tui cs)]
+    (try (bash-execution/dispose-pending-bash! @(:pending-bash-components cs))
+         (catch Throwable _))
+    (try (reset! (:pending-bash-components cs) []) (catch Throwable _))
+    (try (dock/clear! cs) (catch Throwable _))
+    (try (when-some [home (:focus-home tui*)] (reset! home nil))
+         (catch Throwable _))
+    (try (when-some [overlays (:overlays tui*)]
+           (doseq [ov @overlays]
+             (protocols/dispose-component! (:component ov)))
+           (reset! overlays []))
+         (catch Throwable _))
+    (try (tui/tui-clear tui*) (catch Throwable _))
+    (try (when-some [focused (:focused-component tui*)]
+           (reset! focused nil))
+         (catch Throwable _))
+    (try (when-some [listeners (:input-listeners tui*)] (reset! listeners []))
+         (catch Throwable _))
+    (try (when-some [listeners (:color-scheme-listeners tui*)]
+           (reset! listeners #{}))
+         (catch Throwable _)))
   nil)
 
 (defn teardown-mode!

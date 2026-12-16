@@ -1432,6 +1432,26 @@
       (is (empty? (chat-history/chat-history-get-messages ch))
           "the chat history cascaded into its messages"))))
 
+(deftest teardown-mode!-clears-session-registrations
+  (testing "a retained TUI cannot root the stopped mode through listeners,
+            focus home, or overlay entries"
+    (let [ui (tui/create-tui nil)
+          cs (assoc (hs/core-state (hs/new-handle) {:tui ui})
+                    :dock-stack (atom []))]
+      (tui/tui-add-input-listener ui (fn [_] nil))
+      (tui/tui-on-terminal-color-scheme-change ui (fn [_] nil))
+      (tui/tui-set-focus-home! ui (fn [] nil))
+      (reset! (:focused-component ui) ::stub)
+      (inter/teardown-mode! cs)
+      (is (empty? @(:input-listeners ui)))
+      (is (empty? @(:color-scheme-listeners ui)))
+      (is (nil? @(:focus-home ui)))
+      (is (nil? @(:focused-component ui)))))
+  (testing "overlay entries are cleared after disposal"
+    (let [overlays (atom [{:component nil}])]
+      (inter/teardown-mode! {:tui {:overlays overlays}})
+      (is (empty? @overlays)))))
+
 (deftest branch-summary-render-driver-stops-with-the-tui
   (testing "finding 8: the branch-summary frame driver exits when the TUI
             stops or the summary promise lands — a mode stop must not leave

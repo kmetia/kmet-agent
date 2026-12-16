@@ -429,6 +429,60 @@
         (theme/set-theme-instance! orig-theme)
         (theme/init-theme! orig-name)))))
 
+(t/deftest test-theme-watcher-stops-on-switch
+  (let [tmp-dir (test-tmp/temp-dir! "test-theme-watch-")
+        orig-name (theme/get-current-theme-name)
+        orig-theme (theme/get-current-theme)
+        orig-dir @(deref #'theme/custom-themes-dir)]
+    (try
+      (io/make-parents (str tmp-dir "/watch.edn"))
+      (spit (str tmp-dir "/watch.edn") (pr-str (complete-theme-edn "watch")))
+      (theme/set-custom-themes-dir! tmp-dir)
+      (theme/load-theme-file! (str tmp-dir "/watch.edn"))
+      (theme/set-theme! "watch" true)
+      (let [watcher @(deref #'theme/theme-watcher)]
+        (t/is (some? watcher))
+        (theme/set-theme! "dark")
+        (t/is (nil? @(deref #'theme/theme-watcher)) "switch drops the watcher")
+        (t/is (try (nil? (deref watcher 1000 ::timeout))
+                   (catch java.util.concurrent.CancellationException _ true))
+              "old watcher exits"))
+      (finally
+        (theme/stop-theme-watcher!)
+        (theme/unregister-theme! "watch")
+        (theme/set-custom-themes-dir! orig-dir)
+        (theme/set-theme-instance! orig-theme)
+        (theme/init-theme! orig-name)
+        (fs/delete-tree tmp-dir)))))
+
+(t/deftest test-theme-watcher-exits-after-file-removal
+  (let [tmp-dir (test-tmp/temp-dir! "test-theme-watch-missing-")
+        orig-name (theme/get-current-theme-name)
+        orig-theme (theme/get-current-theme)
+        orig-dir @(deref #'theme/custom-themes-dir)]
+    (try
+      (io/make-parents (str tmp-dir "/watch.edn"))
+      (spit (str tmp-dir "/watch.edn") (pr-str (complete-theme-edn "watch")))
+      (theme/set-custom-themes-dir! tmp-dir)
+      (theme/load-theme-file! (str tmp-dir "/watch.edn"))
+      (with-redefs-fn {#'theme/theme-watch-poll-ms 5
+                       #'theme/theme-watch-missing-polls 3}
+        (fn []
+          (theme/set-theme! "watch" true)
+          (let [watcher @(deref #'theme/theme-watcher)]
+            (t/is (some? watcher))
+            (fs/delete (str tmp-dir "/watch.edn"))
+            (t/is (nil? (deref watcher 1000 ::timeout))
+                  "watcher exits after repeated missing polls")
+            (t/is (nil? @(deref #'theme/theme-watcher))))))
+      (finally
+        (theme/stop-theme-watcher!)
+        (theme/unregister-theme! "watch")
+        (theme/set-custom-themes-dir! orig-dir)
+        (theme/set-theme-instance! orig-theme)
+        (theme/init-theme! orig-name)
+        (fs/delete-tree tmp-dir)))))
+
 (t/deftest test-unregister-theme
   (let [t (theme/make-theme {:name "tmp-ext-theme" :accent "#ffffff"})]
     (theme/register-theme! t)

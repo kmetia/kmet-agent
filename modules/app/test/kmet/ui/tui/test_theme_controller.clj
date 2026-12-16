@@ -228,3 +228,10 @@
   (t/is (nil? @(deref #'theme/theme-watcher)) "no watcher survives")
   (t/is (nil? (tc/shutdown! nil)) "nil-safe"))
 
+(t/deftest shutdown-removes-color-scheme-listener
+  (let [{:keys [tui ctrl]} (make-ctrl {:theme "dark"})]
+    (t/is (= 1 (count @(:color-scheme-listeners tui))))
+    (tc/shutdown! ctrl)
+    (t/is (empty? @(:color-scheme-listeners tui))
+          "the color-scheme listener is detached with the controller")))
+
