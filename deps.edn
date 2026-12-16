@@ -83,19 +83,19 @@
         ;; mcp-adapter extension; app's own src does not require it, so the
         ;; module is a root edge rather than an app dependency.
         kmet/mcp {:git/url "https://github.com/kmetia/mcp.git"
-                  :git/sha "69d171aae0d29815ec3315e3a0b7b348d974e586"}
+                  :git/sha "eed13b593303ed98392473a27b5295a7467d56c4"}
         ;; The app's module edges are pinned here too, so the packager's
         ;; sibling-checkout check covers every extracted project; the app
         ;; dependency carries the same coordinates for consumers outside this
         ;; repository.
         kmet/host {:git/url "https://github.com/kmetia/host.git"
-                   :git/sha "60fe289c5a8323ad82bebd0581d713b4e56f0dcb"}
+                   :git/sha "b6316ee7253e11d2f6132beb7d884d93491977f2"}
         kmet/net {:git/url "https://github.com/kmetia/net.git"
-                  :git/sha "0add4ca3f8e245376167d0df3d18a086d3be062f"}
+                  :git/sha "79efd39715c5491eb1e01594c310e0f8d7f94309"}
         kmet/ai {:git/url "https://github.com/kmetia/ai.git"
-                 :git/sha "f87ac0ab4164d59177e60a8700a9e499ade632b7"}
+                 :git/sha "9c75b4b4382c453a6e162d40bcc712acdbea02b6"}
         kmet/sklop {:git/url "https://github.com/kmetia/sklop.git"
-                    :git/sha "83aa45fcdae75b2b6546878aaf2e2bbeb55a554c"}
+                    :git/sha "d65775f81d678cc55e11b0284439d1473e5dfb24"}
 
         ;; kmet.loader, kmet.reakt, kmet.hikap, kmet.srce and kmet.tui are
         ;; their own projects, pinned here for JVM and packaged classpaths; the
@@ -109,9 +109,9 @@
         kmet/hikap {:git/url "https://github.com/kmetia/hikap.git"
                     :git/sha "7f348fdbe63bcee1d0df721b4887d560d25f97cd"}
         kmet/srce {:git/url "https://github.com/kmetia/srce.git"
-                   :git/sha "eb1a43c276691a620bb6ddcc7646a5809215c966"}
+                   :git/sha "09b069321aaabe1907cae4be3fdd30aa35126a6d"}
         kmet/tui {:git/url "https://github.com/kmetia/tui.git"
-                  :git/sha "bf0491f2b3a6552f18f677f89d437d7ffac588b0"}
+                  :git/sha "53d19e805387b55523cf521af02f2252b90d4b98"}
 
         ;; The app module root. babashka uses bb.edn's flat :paths; a JVM
         ;; classpath resolves the external projects through those coordinates.
