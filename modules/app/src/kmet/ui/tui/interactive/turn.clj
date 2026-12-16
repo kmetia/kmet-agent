@@ -443,7 +443,12 @@
    front-end kind, and :remote the client operations a remote handle answers
    without a local agent."
   [cs]
-  (let [engine (:engine cs)]
+  (let [engine (:engine cs)
+        engine (if (and (runtime/client-attached? engine)
+                        (not (runtime/remote? engine)))
+                 (assoc engine :request-compaction!
+                        #(runtime/request-compaction! engine %1 %2))
+                 engine)]
     {:runtime engine
      :ui (interactive-command-ui cs)
      :frontend :interactive

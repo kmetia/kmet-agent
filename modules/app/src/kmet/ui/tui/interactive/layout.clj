@@ -575,6 +575,7 @@
               (chat-history/chat-history-show-status! chat-history err)))
           ;; the compaction stage flushes after this event reaches listeners;
           ;; only refresh what the front end displays here.
+          (state/update-footer! cs)
           (status/update-pending-messages! cs))
         (tui/tui-request-render tui))
 

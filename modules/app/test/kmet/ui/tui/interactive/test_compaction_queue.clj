@@ -2,6 +2,7 @@
   "The compaction queue: messages queued while compaction runs, their flush into the
    next prompt, and the status the footer shows meanwhile."
   (:require [clojure.test :as t :refer [deftest testing]]
+            [babashka.fs :as fs]
             [kmet.test-utils :as tu]
             [clojure.string :as str]
             [kmet.app.debug :as debug]
@@ -19,7 +20,11 @@
             [kmet.app.loop.state :as loop-state]
             [kmet.app.loop :as agent]
             [kmet.app.session.compaction :as manual]
+            [kmet.app.session.core :as session]
             [kmet.app.session.runtime :as runtime]
+            [kmet.host.concurrent :as concurrent]
+            [kmet.test-tmp :as test-tmp]
+            [kmet.ui.client :as ui-client]
             [kmet.ui.tui.footer-data-provider :as fdp]
             [kmet.app.config :as cfg]
             [kmet.ui.tui.interactive.test-handle-support :as hs]
@@ -360,3 +365,93 @@
       (t/is (empty? (runtime/compaction-queued (:engine cs))) "not queued")
       (commands/clear-commands!))))
 
+(deftest test-manual-compact-posts-the-reply-and-refreshes-the-footer
+  (testing "a successful /compact posts its completion message after the
+            transcript rebuild and refreshes the footer's cached session view
+            (regression: the async client stream erased the reply and left the
+            footer on the pre-compaction entries)"
+    (let [boot (hs/current)
+          config cfg/default-config
+          dir (test-tmp/temp-dir! "compact-chat")
+          sess (session/create-session dir)
+          conn (layout/connect-session! (:ctx boot) sess config nil)
+          engine (:engine conn)
+          ch (chat-history/make-chat-history :tool-fn (constantly nil))
+          cs (hs/core-state engine {:chat-history ch
+                                    :tui {:render-requested? (atom false)}
+                                    :config config})
+          handler ((var layout/make-agent-event-handler)
+                   {:chat-history ch
+                    :tui {:render-requested? (atom false)}
+                    :cs-ref (atom cs)
+                    :pending-tool-comps (atom {})})]
+      (try
+        (session/append-entry sess {:role :user
+                                    :content [{:type :text :text "hello"}]})
+        (session/append-entry sess
+                              {:role :assistant
+                               :content [{:type :text :text "hi"}]
+                               :usage {:prompt_tokens 100 :completion_tokens 10}})
+        ;; Refresh the attached client's cached session view over the two
+        ;; entries just written.
+        (ui-client/invalidate-session! engine)
+        (state/update-footer! cs)
+        (t/is (= 110 (fdp/fdp-context-tokens (:footer-provider cs))))
+        (commands/clear-commands!)
+        ((var builtins/register-builtin-commands!) config)
+        (ui-client/subscribe! (:tui-client engine) "tui" handler)
+        (with-redefs [agent-compact/compact-context!
+                      (fn [agent _ _ _]
+                        (let [sess (:session agent)
+                              entry (session/compact-with-summary!
+                                     sess "SUMMARY" nil {:tokens-before 100})]
+                          (loop-state/refresh-context-from-session! agent)
+                          (loop-state/emit
+                           agent
+                           {:type :context-replaced
+                            :messages @(:messages agent)})
+                          (loop-state/emit
+                           agent
+                           {:type :session-compact
+                            :compaction-entry entry
+                            :from-extension false
+                            :reason :manual
+                            :will-retry false})
+                          (loop-state/emit
+                           agent
+                           {:type :compaction-end
+                            :reason :manual
+                            :from-extension false
+                            :aborted false
+                            :result {:summary "SUMMARY"}
+                            :error-message nil
+                            :will-retry false})
+                          true))]
+          ((:handler (commands/find-command "compact"))
+           (turn/command-context cs) "")
+          (let [deadline (+ (concurrent/monotonic-ms) 3000)]
+            (loop []
+              (cond
+                (and (some #(= "Session compacted." (:content %))
+                           @(:messages-atom ch))
+                     (nil? (fdp/fdp-context-tokens (:footer-provider cs))))
+                true
+                (< (concurrent/monotonic-ms) deadline)
+                (do (Thread/sleep 10) (recur))
+                :else false))))
+        (t/is (= [:compaction :info]
+                 (mapv :role @(:messages-atom ch)))
+              "the compaction summary and /compact's reply both remain")
+        (t/is (= "Session compacted."
+                 (:content (last @(:messages-atom ch))))
+              "the completion reply is posted after the transcript rebuild")
+        (t/is (= 3 (count @(:entries (fdp/fdp-get-session
+                                      (:footer-provider cs)))))
+              "the footer's session view refetches the compaction entry")
+        (t/is (nil? (fdp/fdp-context-tokens (:footer-provider cs)))
+              "context tokens reset to unknown after compaction")
+        (t/is (= 3 (count @(:entries sess))))
+        (finally
+          (commands/clear-commands!)
+          (ui-client/close! (:tui-client engine))
+          (fs/delete-tree dir {:missing-ok true}))))))

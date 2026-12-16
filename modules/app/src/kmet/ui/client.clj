@@ -400,11 +400,12 @@
           (finish! #(when on-complete (on-complete false))))))))
 
 (defn request-compaction!
-  "Request a compaction. The in-process path calls the engine directly; a
-   remote path sends the serializable request and bridges the completion
-   callbacks from the session's `:compaction-end` record."
+  "Request a compaction. With an attached client the request travels the
+   client and the completion callbacks are bridged from the session's
+   `:compaction-end` record, after any `:context-replaced` rebuild; without a
+   client the engine is called directly."
   [engine custom-instructions opts]
-  (if (remote? engine)
+  (if (client-conn engine)
     (let [conn (client-conn engine)
           callbacks? (or (:on-complete opts) (:on-error opts))
           listener-id (str "compact-" (random-uuid))

@@ -318,6 +318,43 @@
 (deftest test-local-session-loaders-keep-the-local-default
   (is (nil? (ui-client/session-loaders {} "/p"))))
 
+(deftest test-attached-client-compaction-bridges-completion-callbacks
+  (testing "a non-remote engine with an attached client also bridges
+            compaction callbacks from the session stream, so the reply is
+            ordered after the context rebuild"
+    (let [listener-id (atom nil)
+          listener (atom nil)
+          unsubscribed (atom nil)
+          completed (atom nil)
+          commands (atom [])
+          conn {:send! (fn [command]
+                         (swap! commands conj command)
+                         {:type :response :command :compact :success true
+                          :data {:value :started}})
+                :subscribe! (fn [id f]
+                              (reset! listener-id id)
+                              (reset! listener f))
+                :unsubscribe! (fn [id] (reset! unsubscribed id))}
+          engine {:tui-client conn
+                  :tui-state (atom nil)
+                  :tui-session (atom nil)}
+          callback #(reset! completed %)]
+      (is (= :started (ui-client/request-compaction!
+                       engine "focus"
+                       {:keep-user-turns 2 :on-complete callback})))
+      (is (= [{:type :compact :custom-instructions "focus"
+               :keep-user-turns 2}]
+             @commands))
+      (is (fn? @listener) "the completion listener is subscribed")
+      (@listener {:type :context-replaced :messages []})
+      (is (nil? @completed)
+          "the context rebuild alone does not complete the request")
+      (@listener {:type :compaction-end :reason :manual
+                  :result {:summary "s"}})
+      (is (true? @completed))
+      (is (= @listener-id @unsubscribed)
+          "the one-shot listener removes itself after reporting"))))
+
 (deftest test-local-compaction-keeps-its-callbacks
   (let [seen (atom nil)
         engine {:request-compaction! (fn [instructions opts]
