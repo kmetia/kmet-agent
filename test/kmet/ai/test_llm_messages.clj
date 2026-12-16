@@ -540,6 +540,13 @@
           merged (@#'shared/request-headers {"Authorization" "Bearer k"} model provider "k" "sess-42")]
       (t/is (= "sess-42" (get merged "x-opencode-session")))
       (t/is (= "kmet" (get merged "x-opencode-client")))))
+  (t/testing "CommandCode session header flows through request-headers"
+    (let [model {:provider :commandcode :id "deepseek/deepseek-v4-flash"
+                 :base-url "https://api.commandcode.ai/provider/v1"}
+          provider {:id :commandcode}
+          merged (@#'shared/request-headers {"Authorization" "Bearer k"}
+                                            model provider "k" "sess-42")]
+      (t/is (= "sess-42" (get merged "CommandCode-Session-Id")))))
   (t/testing "no session id → no session headers"
     (let [model {:provider :opencode :id "qwen3.6-plus"}
           provider {:id :opencode}

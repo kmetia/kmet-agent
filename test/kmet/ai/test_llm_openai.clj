@@ -1022,6 +1022,24 @@
                (@#'responses/responses-tool-result-output
                 model {:content [{:type :tool-result :tool_use_id "t" :content "out"}]}))))))
 
+(t/deftest test-llm-commandcode-session-header
+  ;; CommandCode requires one stable CommandCode-Session-Id per
+  ;; conversation on every request, including :none (compaction).
+  (let [model {:id "deepseek/deepseek-v4-flash" :provider :commandcode
+               :api :openai-completions
+               :base-url "https://api.commandcode.ai/provider/v1"}
+        provider {:id :commandcode :name "Command Code"}]
+    (t/testing "openai-completions sends CommandCode-Session-Id with :none"
+      (let [h (@#'completions/openai-request-headers
+               model provider "sk-test" "sess-1" :none [])]
+        (t/is (= "sess-1" (get h "CommandCode-Session-Id")))))
+    (t/testing "anthropic-messages sends CommandCode-Session-Id with :none"
+      (let [m (assoc model :id "claude-sonnet-4.6" :api :anthropic-messages
+                     :base-url "https://api.commandcode.ai/provider")
+            h (@#'anthropic/anthropic-request-headers
+               m provider "sk-test" "sess-1" [] :none)]
+        (t/is (= "sess-1" (get h "CommandCode-Session-Id")))))))
+
 (t/deftest test-llm-responses-request-headers
   ;; the affinity headers are gated on caching (pi cacheSessionId): :none
   ;; sends neither the key nor the affinity headers

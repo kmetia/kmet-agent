@@ -453,7 +453,9 @@ and OpenRouter's anthropic-format models, `prompt_cache_retention: "24h"` on
 twice the base input rate. `none` turns caching off — no markers, no cache
 key, no session-affinity headers (an explicit-mode model still sends its
 `{mode "explicit"}` option). Compaction summaries always ask for `none`: they
-are read once.
+are read once. Providers that require a session identifier still get it under
+`none`: CommandCode requests always carry `CommandCode-Session-Id` from the
+session id.
 
 The cache half of the accounting was already there — `cache_read` and
 `cache_write` tokens and their cost — so `/cost`, the footer and the
