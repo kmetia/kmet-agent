@@ -38,42 +38,20 @@ and `kmet.ui.*` is the TUI front end that merged into it (it was the `ui`
 module). The external projects own one prefix each (`kmet.host.*`, `kmet.net.*`,
 `kmet.mcp.*`, `kmet.ai.*`, `kmet.sklop.*`).
 
-Ranks are the manifest's layering guard (`kmet.test-module-deps`):
-`app` is the only workspace module (rank 4), and a *namespace* may require only
-a file in a strictly lower-ranked module. The external `kmet.loader.*`,
-`kmet.reakt.*`, `kmet.hikap.*`, `kmet.srce.*`, `kmet.tk.*`, `kmet.tui.*`,
-`kmet.host.*`, `kmet.net.*`, `kmet.mcp.*`, `kmet.ai.*` and `kmet.sklop.*`
-libraries are pinned below it. A leaf that both the app's business code and the
-components read therefore lives in `host` (or `net` when it is a wire/auth
-boundary), never in either of them. The exception is `kmet.app.libs.*`:
-app-domain helpers that extensions also need and that stay app-ranked for the
-guard (§ Layer boundaries). Extensions load it on demand through their own ns
-forms (all loaded `kmet.*` namespaces are reachable by reference; see
-`extension.md` § allowed namespaces).
-Themes are the TUI's now: `kmet.tui.theme` is loaded by the TUI row and read by
-the widgets and extensions, while app business code no longer reaches it.
+Ranks are the manifest's layering guard (`kmet.test-module-deps`): `app`
+is the only workspace module (rank 4), and a namespace may require only a
+strictly lower-ranked module. The external libraries are pinned below it; a
+leaf both the app and its components read lives in `host` (or `net` for a
+wire/auth boundary). The exception is `kmet.app.libs.*`, app-ranked helpers
+extensions may require (§ Layer boundaries). Themes belong to `kmet.tui.theme`;
+app business code no longer reaches them.
 
-The guard holds the declaration in both directions: every module its `src`
-requires must be in the module's `deps.edn`, and nothing may be there that
-`src` does not use — a module's `:deps` is its src edge list, module edges and
-third-party libraries alike. A table (`lib-namespaces`) maps each library to
-the namespaces it provides, so a library required without a declaration and a
-declaration nothing requires both fail; two are host-provided and exempt from
-the floor — `org.babashka/ffi` (the JVM's standalone FFI, added by the `:jvm`
-alias; babashka and Jolt supply their own) and `org.babashka/sci` (the
-loader's caller-supplied backend artifact, loader.md §6.5). A library pinned
-in more than one manifest must carry the same coordinate everywhere, which
-keeps the repeated pins from drifting. The app's external module edges
-(`kmet/host`, `kmet/net`, `kmet/ai`, `kmet/sklop`) are checked in the same
-table, so a require without a declaration and a declaration nothing requires
-both fail. Test-only libraries belong to the test
-project (`deps.edn`'s `:dev` alias; babashka bundles the ones the suites use
-and Jolt vendors them): a module `deps.edn` is a `:local/root` dependency, and
-tools.deps never applies a dependency's aliases, so a test alias there could
-not reach a test classpath. Test trees are still cross-cutting (the app's
-tests require `tui` and the external libraries) and often point upward; the
-classpath is their union, so they use libraries no module `deps.edn` declares.
-The guard reads both hosts' reader branches, so a `#?(:jolt …)` require counts.
+The guard checks `deps.edn` in both directions: every dependency is required by
+`src` and every required library is declared, through one `lib-namespaces`
+table so repeated pins cannot drift. Host-provided `org.babashka/ffi` and
+`org.babashka/sci` are exempt; test-only libraries live in the root `:dev`
+alias, since tools.deps does not apply a dependency's aliases. Both hosts'
+reader branches count.
 
 The extension contract sits above the app tree, beside it:
 `modules/app/src/kmet/extension.clj` (`kmet.extension`) is the contract
@@ -212,71 +190,26 @@ root `AGENTS.md` topic map.
 
 ## Composition
 
-The app is assembled from EDN composition data, not code. `kmet/app/profiles.edn`
-is the built-in table of **bundles** (reusable rows plus patches) and
-**profiles** (the app entry: bundles stacked in order, then its own rows and
-patches); `kmet.sklop.core` owns the row language and the mount primitives —
-the language is data only, it never loads a plugin or reads a process value;
-`kmet.app.profiles` owns the committed table, `kmet.app.catalog` the app's
-source policy for cards, and `kmet.app.runtime` mounts the composed result and
-owns boot/teardown; `kmet.app.core` is the entry. The generated catalog of
-what the shipped profiles mount, rows and model-facing tool text included, is
-[`composition.md`](composition.md) (`bb generate-catalog` / `bb check-catalog`;
-`bb test-changed` runs the check, so a stale page cannot pass).
+The app is assembled from EDN data: `kmet/app/profiles.edn` holds the built-in
+**bundles** and **profiles**, `kmet.sklop.core` owns the row language and mount
+primitives (data only — it never loads a plugin or reads a process value),
+`kmet.app.profiles` reads the table, `kmet.app.catalog` describes rows for
+`--dump-config`, and `kmet.app.runtime` / `kmet.app.core` boot and tear down.
+[`profiles.md`](profiles.md) owns the layer and patch rules;
+[`composition.md`](composition.md) is the generated catalog of what the shipped
+profiles mount (`bb generate-catalog` / `bb check-catalog`, also run by
+`bb test-changed`).
 
-- A **row** names a plugin **source** — a var (`kmet.app.tools.bash/plugin`) for
-  a built-in, or `:ext/<name>` for an installed extension, resolved by
-  `kmet.app.extensions.rows` before composition — plus its config:
-  `{:id :tool/bash :plugin kmet.app.tools.bash/plugin :config {}}`. `:id` is the
-  identity a patch targets and `--dump-config` prints; it defaults to the
-  plugin's `:name`. A built-in tool is a row, so the model's table is what the
-  composition mounted and `{:id :tool/bash :remove true}` is how a profile (or a
-  preset) runs without bash.
-- A **patch** targets one row: `{:id … :config {…}}` deep-merges the row's
-  config, `{:id … :remove true}` drops it, and an unknown `:id` that carries a
-  `:plugin` inserts a row (positioned by `:after`/`:before`, else appended). A
-  patch that names an unknown row without a plugin is an error, and so is a
-  duplicate id across stacked layers — except in the two ambient layers, which
-  compose leniently and drop such a patch with a warning. Configuration
-  *values* deep-merge; composition does not.
-- Layers apply in order: the built-in table < `~/.kmet/agent/patch.edn` <
-  `.kmet/patch.edn` < `--patch FILE` (repeatable). `--dump-default-config`
-  prints the built-in table alone, and `kmet plugins` edits the two ambient
-  layers through `kmet.app.extensions.layers`. Before the composition is
-  described, the entry drops from the two ambient layers any row or patch
-  insert naming an `:ext/<id>` no installed extension answers to, and the
-  remove or config patches that only targeted those rows — with a warning,
-  saving the file — so a retired extension's row heals instead of failing the
-  boot. A patch naming, or anchoring on, a row the composition does not have is
-  dropped for that run with a warning and the file is left alone — the id may
-  be a typo or a row from another version — but a `kmet plugins` save drops the
-  remove and config patches among them, and a `--patch` file keeps failing,
-  since it is not kmet's to edit. A profile still comes only from the
-  built-in table: there is no named home
-  profile and no project-shipped profile table. (dsh applies its home-level patch *after* the profile's own
-  rows and has no project layer; kmet puts both ambient layers before the
-  profile's own rows and the `--patch` files, the usual project-over-user
-  order.)
-- Four row keys are not composition data. `:mode true` marks the row the entry
-  runs; `:prompt true` makes the command line's remaining arguments the mode's
-  input (an empty one is a usage error); `:session-lifecycle true` says the mode
-  resolves `-c`/`-r`/`--session` itself; `:defer true` says a generic boot must
-  not mount the row. `:defer` exists for rows only the entry can mount: the
-  process world is the one today, so `runtime/boot` returns it in `:deferred`,
-  `run-mode` mounts it with the invocation before the mode, and `--dump-state`
-  reports `deferred: :world` instead of reading the machine's settings.
-- A **preset** mounts a bundle under one agent's child ctx.
-  `:agents/create!`'s `:setup` seam is the mount point, a mode row names its
-  presets in `:config` (`{:presets [:bundle/gated]}`, `:profile tui-ask`), and
-  the rows must be active when the mount settles: a preset that composes but
-  does not mount throws before the agent exists and unwinds what did mount.
-- Extensions are composition-only: a run loads exactly the `:ext/<id>` rows its
-  composition names (`kmet.app.world` loads none from settings), the row's
-  config arrives as `(:config api)`, and `/reload` unmounts and remounts each
-  mounted row's extension with the same config without re-reading the
-  composition. An extension's own `:rows` mount as children of its fiber, so
-  they provide into that ctx only; a preset refuses an `:ext/…` row, which is
-  why an `:ext/…` row belongs to a root profile rather than an agent preset.
+In brief: a **row** names a plugin var or `:ext/<id>` plus `:config`; a **patch**
+merges config, removes a row, or inserts a row by `:id`. Layers apply built-in
+< `~/.kmet/agent/patch.edn` < `.kmet/patch.edn` < `--patch FILE`; the ambient
+layers compose leniently and heal retired extension rows, while explicit
+`--patch` files stay strict. Four non-composition row keys are read by the
+entry: `:mode`, `:prompt`, `:session-lifecycle` and `:defer`. A **preset** mounts
+a bundle under one agent's child ctx via the `:agents` factory's `:setup` seam.
+Extensions are composition-only: only `:ext/<id>` rows load, `/reload` remounts
+them with the same config, and an extension's own `:rows` provide only into its
+fiber.
 
 ## Service catalog
 
@@ -362,46 +295,11 @@ switches) and the session lifecycle (`new-session!`, `resume-session!`,
 `:cwd`, `:turn-running?`, the queue atoms); every mutator is a registry op, so
 a front end never reaches the driver.
 
-The **server** is the session runtime over a socket: accepting a connection
-creates a protocol client over `:sessionRegistry`, not an agent. Its commands
-are `kmet.app.protocol/client-commands` — the same table the in-process TUI
-client uses — and its records are the registry's stamped stream plus
-connection-scoped responses, so a remote client speaks one protocol. A
-connection authenticates before it gets a client and brings its session
-creation defaults (`:cwd`, `:config`, the run's overrides). Its writes are a
-bounded per-connection lane that drops the **oldest** record and emits
-`{:type :stream-gap :dropped n}`, so a client resyncs with `:get-state` instead
-of silently losing a message. Closing a socket detaches the client; the run
-stays alive, exactly as the registry's attach/detach rule says. Extension
-dialogs route to the run's session with a deadline; output-only extension
-channels stay headless. [`serve.md`](serve.md) is the connection rules.
+The **server** is this runtime over a socket (`kmet.app.modes.server`): a connection becomes a protocol client over `:sessionRegistry`, with `kmet.app.protocol/client-commands` as its command table. Connection rules — token, world, lane/gap, approvals, dialogs, limits — live in [`serve.md`](serve.md).
 
-The **session-keyed runtime** (`kmet.app.session.registry`, `:sessionRegistry`)
-lets a session own its live agent, its `:seq` event stream, its approval
-questions and its extension UI requests. A session move that lands on an
-already-registered id merges into that entry and disposes its previous agent,
-so one session keeps at most one live agent. Creating or loading a session does
-not create an agent; the first send, submit or steer does, and `attach` only
-subscribes and replays. Detaching leaves the run alive, and the reaper disposes
-an idle unattached agent without touching the log. The runtime mounts in the
-TUI and server profiles: the TUI adopts its resolved session through it, and
-the server serves the same registry connection by connection. The socket row
-serves this session transport; web and tk clients are the next renderers.
+The **session-keyed runtime** (`:sessionRegistry`) lets a session own its live agent, `:seq` stream, pending questions and UI requests. Creating or loading a session does not create an agent; the first send/submit/steer does, `attach` subscribes and replays, `detach` leaves the run alive, and the reaper disposes an idle unattached agent without touching the log. A move onto an already-registered id merges entries and disposes the previous agent, so one session keeps at most one live agent; the TUI and server profiles both mount this runtime.
 
-The TUI's attached client carries the session-state projection (`get-state`)
-and the settings commands. Stable fields are cached on the engine handle and
-invalidated by the records that can change them (`:model-select`,
-`:thinking-level-select`, `:session-start`, `:stream-gap`) or by the mutation
-that changes them, so a frame's repeated reads cost one request per change.
-Session moves (new, fork, clone, resume/switch and branch), imports and the
-system-prompt rebuild are protocol commands; the session reads that replay a
-move are commands too. Extension dialogs use the client's `:ui-request`/
-`:respond` pair. The in-process extension host (its context and runtime
-functions) stays local-only by design: it is not EDN, and a remote client's
-extension commands run in the engine with data records as their output. Live
-state, prompt submission, event emission, extension-command execution,
-context/bash appends, resource refresh/selection, active-tool prompt data,
-session reads and entry labels are protocol commands.
+The TUI's attached client carries the session-state projection (`get-state`) and settings commands. Stable fields are cached on the engine handle and invalidated by the records that can change them (`:model-select`, `:thinking-level-select`, `:session-start`, `:stream-gap`) or by the mutation, so repeated frame reads cost one request per change. Session moves, imports, prompt rebuilds, and live reads/mutations are protocol commands; the in-process extension host stays local-only (services and callables, not EDN).
 
 ## The event bus
 
@@ -718,330 +616,126 @@ probe and no real use, and is gone;
   values, the images and the result map.
 
 **`eval`** (`kmet.app.eval.tool`, mounted by the `kmet.app.eval.plugin` row)
-is the persistent counterpart. It shares `kmet.app.tools.script` — capability namespaces, capture,
-deadline/abort and result assembly — but not the tools bridge, and the state
-belongs to the session, not the call: `kmet.app.eval/value` owns one SCI
-context per session (built lazily on the first call), its interrupt holder,
-per-call namespace and call lock. `seed!` installs the call's namespaces into
-that context each time, while definitions stay. The sandbox has no `tools`
-namespace, so an eval call cannot invoke a tool.
-A definition from one call is visible to the next in the same session. Every
-call starts in `user`; a namespace a call enters holds only for that call, so
-the next call starts in `user` again. Because a call that defines a verb — persisted or live-only — makes
-later calls order-dependent, the loop examines each eval call's code before
-execution and runs a batch containing a top-level definition in source order
-instead of letting the call futures race for the session's call lock;
-definition-free eval calls keep the default parallel batch, where the eval
-tool's `:serial-group` queues its own calls in source order. A queued eval is
-not prepared until the previous one finished, so its transcript clock does not
-run while it waits for the session lock. Eval creates verbs:
-a successful top-level definition with a non-blank docstring is written
-immediately to one of two durable layers: the global
-`<agent-dir>/eval/<ns>/<name>.clj`, or the session cwd's
-`<agent-dir>/eval-scopes/<shared-cwd-key>/<ns>/<name>.clj` (one verbatim
-source slice per generated definition; a hand-written file can hold several;
-`kmet.app.eval.files`). A new definition without a docstring stays live in
-the session and is not written; the prompt manifest lists it as
-session-only and `(help 'name)` describes it. A written definition's result
-line names its name and scope only; `(help 'name :file)` names its file. A `defmethod` is written
-with its loaded multimethod, since a method has no docstring slot. Existing
-`<agent-dir>/eval` files are the global layer; nothing is moved
-automatically. The key is the
-shared injective session-dir encoder, pinned when the environment is built: a
-later
-call's `:cwd` still resolves file verbs and sources, but never moves the
-library root. Global loads first, then cwd; a name's stack is `[global cwd]`
-and the last record is live, so cwd shadows global. New names default to cwd;
-redefining an active name keeps its layer and its file. New names default to
-cwd; `(move 'name :global|:cwd)` moves a saved definition between the
-layers. The model-facing eval tool has no `:scope` or `:drop` parameters; the
-sandbox verbs and `/eval` carry those operations. A session's first eval scans and evaluates both layers; a
-new session or a restarted process loads them, while an already-built
-environment is a runtime cache that refreshes only on an explicit
-`/eval reload`. The reload builds a fresh sandbox, replays the session-only
-definitions, and keeps the old environment when a file fails to load. A file
-that parses but fails to evaluate is still indexed under its parsed addresses
-as a failed record in its layer; its error is reported on the first eval, the
-prompt and help show `N saved (L loaded, K failed)`, and redefining one of its
-names rewrites that file and clears the failure. Sessions
-share the files but not the environment. `(forget 'name)` and `/eval
-drop` target the active record by default; a scoped drop targets either layer.
-Drop/forget resolve an unqualified name in the namespace the call ends in.
-Dropping a record deletes its actual `:file`, unbinds the live name, and
-re-evaluates the next record
-(restoring a shadowed global); dropping a non-active record deletes only its
-file and leaves the live definition. All targets resolve before anything is
-deleted, and a file that also defines other addresses must be requested with
-all of them (a partial file is refused). A mounted source's shadow is
-reported as `restored`, not `forgot`. A rejected drop leaves the call's
-definitions live but unwritten, like any other change failure. A code-less
-`/eval drop` needs no environment: it reads the disk index and resolves cwd
-first, or an explicit scope.
-`(move 'name :global|:cwd)` and `/eval move <name> global|cwd` move an
-active definition without
-re-evaluating; they refuse collisions with a loaded target, same-scope moves,
-and source-provided or unwritten targets, replace a failed target, take both
-root locks in the fixed global-then-cwd order,
-and roll back the target if the source delete fails. The `:tool/eval` row
-registers the eval tool and `/eval` (`list`, `index`, `describe`, `drop`,
-`move`, `reload`, `sources`, `help`, plus verbs an eval source contributes)
-as its two effects, so removing the row removes both. The verb spellings,
-arguments and summaries live in one table (`kmet.app.eval.command-verbs`);
-dispatch, help, the argument hint, completion and the source reserved-name
-guard read it. An unknown `/eval` verb names the nearest spelling before the
-unknown-verb hint. The command keeps no
-front-end tag and stays engine-portable. `/eval help` and `/eval index` need
-a live environment; `list`, `describe`, `sources`, `drop` and `move` also work
-from disk and prefix `Eval inactive` to their output. An unknown leading
-name that resolves to a definition or source verb is a `describe` shorthand;
-an unresolvable one keeps the unknown-verb hint. The system already provides
-`read`, `write`, `edit`, `bash`, `glob` and `grep` (also `core/...`); the row
-does not mount a separate eval source for the verbs, and there is no `tools`
-namespace. The built-in help index is generated from the verb vars' docstrings
-and arglists, so `(help)` follows the call surface instead of a separate table.
-The bundled VCC extension's `:vcc` eval source contributes
-`(vcc/session-recall ...)`, which shares `run-recall` with the `session_recall`
-tool. `bash` is the plain-output shell
-verb: its result carries the command output and a status footer, and a nonzero
-exit is a normal result. Its options add `:cwd`, `:timeout`, `:max-lines`,
-`:max-bytes` and `:as :map` (exit code, shown output, truncation and spill
-path; failures also return the map). The namespaced `babashka.process/sh`
-remains for callers that need the process map (`:out`, `:err`, `:exit`).
-Coerce fs paths with `(str ...)` before emitting.
-`help` and `describe` are installed in
-`clojure.core`, so they resolve unqualified and a model definition can shadow
-them. The alias prelude refers the core verbs unqualified, so `(read ...)` and
-`(core/read ...)` are one call. `read` accepts `:offset`/`:limit` or
-`:start`/`:end` (inclusive, 1-indexed), `:tail`, and `:as :lines`, returning
-`{:path :start :end :total-lines :lines [{:n :text}] :truncated?}`; a bounded
-read omits the continuation footer by default and `:as :lines` pages at 400.
-The options are verb-only — the `read` tool keeps pi's raw-text contract.
-`glob` and `grep` are the file-search verbs. `glob` lists files and
-directories matching a glob pattern; directory paths end with `/`, and a
-directory is listed when it contains a visible file at any depth (empty or
-ignored-only directories are omitted). `grep` searches file contents and
-returns
+is the persistent counterpart: one SCI context per session (built lazily on the
+first call), its interrupt holder, per-call namespaces and a call lock, sharing
+`kmet.app.tools.script`'s capability surface, capture, deadline/abort and
+result assembly but not the tools bridge (there is no `tools` namespace).
+Definitions persist across calls in the session; every call starts in `user`,
+and a call-local `in-ns` does not carry over. Because a defined verb makes
+later calls order-dependent, the loop runs a batch containing a top-level
+definition in source order, while definition-free evals keep the parallel
+batch (`:serial-group` queues a session's evals; a queued eval's clock starts
+when it runs). `/eval` verbs (`list`, `index`, `describe`, `drop`, `move`,
+`reload`, `sources`, `help`, plus source-contributed verbs) and the tool are
+the row's two effects; their spellings and arguments live in
+`kmet.app.eval.command-verbs`. `list`, `describe`, `sources`, `drop` and `move`
+work from disk and prefix `Eval inactive` when the session has no environment;
+an unknown leading name that resolves to a definition or source verb is a
+`describe` shorthand. The row mounts no separate eval source for the core
+verbs, and there is no `tools` namespace.
+
+**Persistence.** Two durable layers: global `<agent-dir>/eval/<ns>/<name>.clj`
+and the session cwd's `<agent-dir>/eval-scopes/<shared-cwd-key>/<ns>/<name>.clj`,
+both using the shared injective session-dir encoder. Global loads before cwd;
+a name's stack is `[global cwd]` with live shadowing global, and new names
+default to cwd. A successful top-level definition with a non-blank docstring is
+written immediately (a `defmethod` is written with its loaded multimethod); a
+definition without a docstring stays session-only, its result says `live only,
+not saved`, the manifest lists it as session-only and `(help 'name)` shows no
+docstring. Redefining a saved name with a docstring rewrites its existing file
+and keeps its layer; without one, the live redefinition is not written.
+`(save 'name "doc")` saves a live-only definition without re-evaluating,
+inserting the docstring and writing the record; it refuses an already-saved,
+source-provided or extension name, an unsaved multimethod's method, and kinds
+without a docstring slot (`declare`, `defonce`). `(move 'name :global|:cwd)`
+moves a saved definition without re-evaluating and refuses collisions,
+same-scope moves and source or unwritten targets. `drop`/`(forget 'name)` target
+the active record by default (scoped drops pick a layer), delete its actual
+file, unbind the live name and re-evaluate the next record; dropping a
+non-active record deletes only its file. All targets resolve first, partial
+multi-address files are refused, and a mounted source shadow is reported as
+`restored`.
+
+**Loading and lifecycle.** The first eval scans and evaluates both layers; a new
+session or restarted process loads them, while an already-built environment
+refreshes only on `/eval reload` (which builds a fresh sandbox, replays
+session-only definitions, and keeps the old environment on failure). A file
+that parses but fails to evaluate stays indexed as a failed record and is
+reported on the first eval; redefining one of its names rewrites the file and
+clears the failure. Build failures are reported once on the next result and
+remain visible in `/eval list`. Files load sorted by path within a layer; a
+global definition cannot depend on a cwd one, and interdependent files can load
+out of order. A definition file is the defining form only — `(ns …)` requires
+are not stored, so the standard aliases and core refers replay and anything
+else must be self-contained; a generated `(ns …)` form runs before the
+aliases. A timed-out or aborted call is not tracked because its interpreter may
+still run; a failed write/delete/unbind is reported and leaves the old file or
+live definition until restart. A session environment and its lock are retained
+until the agent is disposed; sessions in one home share files, not live state.
+A cwd scope is one layer per normalized cwd (worktrees and subdirectories are
+separate; the key is normalized, not realpath). Interpreted build code has a
+per-file deadline and overall budget; host-blocked top-level code keeps the
+sandbox's interrupt-grace limitation, and source functions are synchronous
+extension code (not interrupted — keep them fast). Definition report lines go
+after the script's output budget.
+
+**Output, results and help.** Like codemode, eval evaluates top-level forms in
+order: earlier non-definition values print one bounded line each, the last in
+full, emitted text interleaves, and an error names the failing form and what
+already ran. `(result)` lists a bounded per-session ring of recent call
+outputs/errors newest first; `(result :last)` reads the newest, `(result ID)`
+the first 6,000 characters and `(result ID :offset N :limit M)` a slice. A call
+using `result` is not stored back, outputs keep their tail when truncated, and
+an errored result carries its id; `(help 'result)` states the contract.
+`(help)` is the one-call discovery path (enabled built-in verbs with arglists
+and one-line summaries, mounted source count/entry-point lines, library counts
+and failures, and the `(help :surface)` pointer); `(help :source-id)` expands a
+source's description and verb catalog; `(help 'name)` reads the exact docstring
+(and following `;;` prose), `(help 'name :source)` its defining form and
+`:file`; a string ranks names, summaries, doc lines and arglists and returns
+the top five. `(help :surface)` renders the aliases, copied namespaces,
+bundled roots, class surface, limits and moved core prose recorded when the
+environment was built, while `(all-ns)`/`(ns-interns 'ns)` stay the live
+authority; a require boundary error names the same categories. Unknown help
+returns the nearest spelling and one usage line.
+
+**Library records and manifest.** Every library record carries `:doc` and
+`:arglists` parsed from the defining form without evaluation; `/eval list` and
+the prompt manifest show them. The service `:describe` reader resolves a
+library definition, a source-provided key or an unwritten live definition as
+`{:name :kind :doc :arglists :file :scope :source}`; `:source` is the stored
+defining form (no generated `(ns …)` header) or retained in-memory form, and
+`:file` is nil for source and unwritten entries. Source verbs carry the same
+keys as `:meta` on their values (`(meta #'license/add!)`), validated by
+`normalize-source`. Prompt start appends one hidden `:eval-library` custom
+message (`sync-eval-library-listing!`) only when its text changed, while
+`eval` is selected: mounted source ids as one compact line, then definitions
+with one line each (failed first, then loaded, then session-only; whole lines
+drop behind `… N more; (help "query")`, failed lines stay ahead of loaded ones
+under a 4,096-char hard budget). `:details :loaded` reports a bounded preview
+with `:loaded-count`, `:failures` carries every failure, and a previously
+listed set that empties gets one correction; none of it rebuilds the system
+prompt.
+
+The sandbox's source helpers live in `kmet.app.eval.{definitions,library,results,persistence,seed,env}`.
+`read` accepts `:offset`/`:limit` or `:start`/`:end` (inclusive, 1-indexed),
+`:tail`, and `:as :lines` returning
+`{:path :start :end :total-lines :lines [{:n :text}] :truncated?}` (verb-only;
+the read tool keeps pi's raw-text contract). `glob` lists files and directories
+matching a glob (directories end with `/` and appear when they contain a
+visible file at any depth); `grep` returns
 `{:matches [{:path :line :text}] :skipped :skipped-count :truncated? :files}`.
-Inside a git work tree both use git's file list, so `.gitignore` is
-honored (an explicitly named ignored directory is still searched); outside
-git they use the shared safe traversal. `grep` skips binary and oversized
-files instead of decoding them, and both accept `:exclude` globs. Patterns
-and excludes are compiled by `kmet.app.tools.glob`; it matches `/`-separated paths,
-with `*` within a segment and `**` across segments. The verbs validate patterns
-as text, never as filesystem paths (Windows rejects glob metacharacters in a
-path), and normalize native separators before matching; `/` works on every
-platform and Windows also accepts `\`. Patterns, `:glob` filters and excludes
-must be relative: rooted, drive-qualified, UNC and `~/...` forms belong in
-`:path`, not a pattern. Result paths use `/` on every platform.
-The same prelude refers the eval verbs (`library`, `sources`, `index`, `save`,
-`forget`, `move`, `result`), so the sandbox has one
-unqualified call surface. A mounted source whose values live under
-`ext.<id>` is called as `<id>/verb` (`mcp/search`) while its values keep their
-internal `ext.<id>` home. The clojure extension's tools wrap the shared
-`kmet.app.libs.clj-edit` engine, and its `:clj` eval source contributes the
-`clj` namespace: `clj/edit-form`, `clj/replace-sexp`, `clj/paren-repair` and
-`clj/nrepl-eval` exist in an eval call only while the extension is mounted.
-The `clojure_eval` tool shares `kmet.app.libs.clj-eval` with
-`clj/nrepl-eval`. The eval tool's description and `(help)` name the shared
-script surface (aliases, require-able namespaces and bundled libs) without
-depending on `codemode`, since either row can be selected alone. The
-host-specific half is
-`(help :surface)`: the environment records the base namespace map and the
-host's class-table shape when it builds, and that text renders the aliases,
-every copied `clojure.*`/`babashka.*` namespace, the bundled roots, the
-class surface, the limits and the moved core prose (read ranges, shell
-batching, ownership) from that record — so the
-manual names what the sandbox actually copied, not what the host claims, and
-`(all-ns)`/`(ns-interns 'ns)` stay the live authority. The require boundary error names the same
-categories (kmet-owned, not loaded at build, outside the roots), so a failed
-`require` is a discovery step. Host-specific sandbox differences stay in the
-manual, not in the model-facing text. A mounted eval
-source's id is a help keyword — `(help :license)` lists that source's
-description and verbs, while `(help)` gives it one count/entry-point line. A
-keyword that names no mounted source falls back to the same ranked search, so
-`(help :core)` still finds core verbs and `(help :clj)` finds the Clojure
-extension's source when mounted.
-`/eval list` reads the disk index
-across both roots (the built environment's pinned roots when the session has
-one, else the command cwd), so it shows the library rather than one session's
-cache and marks each entry `(cwd)` or `(global)` and shadowed. `/eval index`
-searches the live environment and reports `Eval inactive` when the session has
-none; the model-facing search is `(help "query")`. `list` then appends the session's live-only definitions after the saved
-entries, in the order global, cwd, live, when that session already has a built
-environment. `drop` deletes the files directly
-and unbinds the live name only when that session already has an environment,
-so a drop never builds one. The environment build
-seeds the call vocabulary and the standard aliases and core refers before
-evaluating the library, and each definition's per-call primitives (`emit`, `cwd`, the process
-wrappers and the tool bridge) read the current call's state rather than the
-call that compiled them. Parallel calls serialize on a per-session lock, the
-deadline starts after it is taken, and `:dispose!` clears every environment;
-the tool's `:prompt-guidelines` therefore steer a multi-step task into one
-call — one call per phase, many forms per call. A broken library file is
-reported under `:failures` and skipped. The pure parse and address rules
-live in `kmet.app.eval.definitions`, the library listing in
-`kmet.app.eval.library`, the result ring in `kmet.app.eval.results`, the
-write/save path in `kmet.app.eval.persistence`, the source seeding in
-`kmet.app.eval.seed`, and the record/scope model in `kmet.app.eval.env`.
+Both honor git's file list in a work tree, share safe traversal outside it, skip
+binary/oversized files, accept `:exclude` globs, and validate relative
+`/`-separated patterns as text. `bash` is the plain-output shell verb (`:cwd`,
+`:timeout`, `:max-lines`, `:max-bytes`, `:as :map`; a nonzero exit is normal);
+namespaced `babashka.process/sh` keeps the process map. `help` and `describe`
+are installed in `clojure.core` and shadowable; the alias prelude refers core
+verbs unqualified.
 
-Eval keeps each call's output/error body in a bounded per-session ring,
-newest first. `(result)` lists the recent ids with status, size and a
-clipped head; `(result :last)` reads the newest, `(result ID)`
-reads the first 6,000 characters and `(result ID :offset N :limit M)`
-reads a slice. A call using `result` is not stored back, so slicing a
-large result cannot evict it. The ring holds the script body, not the final
-`[eval: …]` change report or error status. A truncated result keeps its tail
-and names the read form in its notice; an errored result carries its id
-after the error. Like codemode, eval evaluates a call's top-level forms one
-at a time, so an error begins `ERROR` (after the values of earlier forms) and,
-with several forms, names the failing form and what already ran; a successful
-multi-form call interleaves emitted text and values: earlier non-definition
-values one line each and the last value in full; an error is reported at its
-event. The result ring is eval-specific, since it is read
-back with the sandbox's `result` verb.
-`(help 'result)` states the emission, cap, truncation and error
-contract. `(help)` is the one-call discovery path: every enabled built-in
-verb with its arglists and one-line summary, one count/entry-point line per
-mounted source, the library counts and failures, and the `(help :surface)`
-pointer. A source's full description and verb catalog stay in
-`(help :source-id)`, so the first `(help)` stays bounded. A symbol names an
-exact contract (`(help 'name)`), whose whole docstring and any `;;` prose
-immediately after it are its help text; a string resolves an exact canonical
-or displayed name first, then ranks names, summaries, doc lines and arglists
-and returns the top five. `(help 'name :source)` reads the defining form and
-`:file` names its file. Raw source text is neither searched nor dumped by the
-default help view. A keyword that is not `:surface` and not a mounted
-source id falls back to the same ranked search, so `(help :core)` still
-finds core verbs; the clojure extension's mounted `:clj` source expands with
-`(help :clj)`. Unknown help returns the nearest spelling and one usage
-line, never the index.
-
-Every library record carries its model-visible interface, parsed from the
-defining form without evaluation: `:doc` (the docstring, else an attr-map or
-symbol `:doc`) and `:arglists` (for `defn`/`defn-`/`defmacro`, and the
-parameter vector of a `defmethod`). `/eval list` and the prompt manifest show
-them, so an existing file gains its interface when its source has one. The
-service `:describe` reader resolves a library definition, a source-provided
-key, or a live definition that was never written (a failed write or an
-errored call) and returns `{:name :kind :doc :arglists :file :scope :source}`;
-`/eval describe` renders it. `(help 'name)` exposes the same resolution to the
-model, including the full docstring and a source inspect hint. `:source` is
-the stored defining form for a written definition (no generated `(ns …)`
-header) or the retained in-memory form for an unwritten one, and a source
-verb's `:source` metadata when the source supplies it. `:file` is nil for
-source-provided and unwritten entries; a written definition reports `:scope
-:global` or `:cwd`, and a shadowed global record is visible in the disk
-listings with `:active false`. Load, write and unbind failures carry `:scope`
-too. Source verbs carry the same keys as
-metadata on their values (`with-meta`), which `normalize-source` validates and
-`source-var` puts on the SCI var, so `(meta #'license/add!)` works; the service
-`:sources` reader backs `/eval sources` and includes each verb's doc and
-arglists, while the model sees one line per source in `(help)` and the full
-catalog in `(help :source-id)`. A non-blank docstring is the save contract: an undocumented new
-definition stays live for the session and is not written; its result line
-says `live only, not saved`, the prompt manifest lists it as session-only,
-and `(help 'name)` shows no docstring. A
-redefinition of a saved name without a docstring is not written; the saved
-file keeps its documented version. A redefinition of a saved definition with
-a docstring is written automatically to the file that defines it, keeping
-that file's layer; a failed file is still the file for its names, so
-redefining repairs it.
-`(save ...)` is only for a live-only definition. A `defmethod` is covered
-by its multimethod.
-`(save 'name "doc")` saves a live-only definition without
-re-evaluating or resending it: it inserts the docstring into the retained
-source, writes the record, and the next prompt manifest shows it saved. A
-`defmethod` is saved with its already-saved multimethod. It refuses an already
-saved name, a source-provided or extension definition, a method whose
-multimethod is not saved, and a kind without a docstring slot (`declare` or
-`defonce`).
-
-Prompt discovery. Prompt start appends one hidden `:eval-library` custom
-message (`kmet.app.session.context/eval-library-listing`,
-`kmet.app.loop.state/sync-eval-library-listing!`) only when its text changed
-since the branch's last one and only while the `eval` tool is selected. The
-message is a bounded, deterministic preview. Mounted source ids share one
-compact `Sources: N mounted (:id, …) — (help :source-id) expands one` line;
-the sync reads registrations only, never builds an environment or invokes a
-source, so announcing the ids costs no source call. The definition section
-lists failed saved definitions first, then loaded saved definitions and
-session-only definitions, each as
-`name [arglists] (scope[, shadowed|failed]) — first doc line` (or
-`(no docstring)` for a legacy entry).
-Whole definition lines drop from the end behind `… N more; (help "query")`; failed lines stay
-first and are never dropped in favor of loaded lines, though the 4,096-char
-hard budget wins when failures alone overflow. Never a source dump and
-never a system-prompt rebuild, so listing a definition costs no prefix miss.
-Loaded is not saved: a session with a built environment lists its loaded
-records with scope and active state, while one without lists the disk index
-as saved and says it loads on the first eval.
-Source verbs stay out of the manifest; `(help :source-id)` and `(help "query")` remain the
-detailed discovery paths. The
-first call that builds an environment reports a non-empty loaded set and
-every load failure in its result: `:details :loaded` is a bounded preview with
-the full `:loaded-count`, `:failures` carries every failure, and the result
-lines bound long lists, correcting any drift. A library that has always been
-empty and has no mounted source appends nothing. When a previously listed set
-empties, the next prompt gets one correction.
-
-Limits: a definition file is the defining form only — its `(ns …)` requires are
-not stored, so the standard aliases and core refers are replayed and anything
-else must be self-contained. A file's generated `(ns …)` form runs before the aliases.
-Files load sorted by path within each layer, global before cwd; a `defmethod`
-file needs its `defmulti` file, and interdependent files can load out of
-order. A global definition cannot depend on a cwd definition (the cwd layer
-loads later), a shadowed global still runs its top-level side effects, and
-moving a global definition to cwd can break other global files. Dropping a
-shadowed `defmulti` re-evaluates the next record for that address, but
-methods from the other layer may need a rebuild. A move updates the file and
-the record only; it never re-evaluates. Dropping a `defmethod` address
-deletes its actual file and removes only that method; the multimethod and its
-other methods stay live. A multi-name `declare` writes its whole source under
-each name; dropping or moving one is refused unless every address that file
-defines is in the request. A hand-written file with several top-level
-definitions behaves the same way: dropping or moving one address refuses
-until all of them are requested, and a redefinition edits the named form in
-place so the siblings survive. Distinct addresses never share a file: a
-spelling that the readable sanitizer would collapse (`a?`/`a!`) gains a short
-address digest. A source-provided key may be redefined live but is never
-written. A definition without a docstring is live-only: it has no library
-file, so move refuses it, and drop/forget unbinds it as
-unwritten. A
-call that ends in a normal error writes nothing; definitions it evaluated
-before the error stay live and are forgettable. To edit a saved definition,
-redefine it: a documented redefinition (or any redefinition of a defmethod)
-re-evaluates the form and writes its existing file, keeping the definition's
-layer. An undocumented redefinition stays live-only and leaves the saved
-file unchanged; `(save 'name "doc")` then writes the live form. A timed-out
-or aborted call is not tracked, because its interpreter
-may still be running. A failed write is
-reported and the live definition remains until the process ends, with the old
-file authoritative for the next build. A failed delete or unbind is reported;
-a failed unbind leaves the live definition until a restart. An `/eval reload`
-builds a fresh sandbox: file side effects run again, ad-hoc namespace state
-(extra requires, aliases, `in-ns`) is lost, and only files plus session-only
-definitions carry over (replayed in name order; source-key shadows are not
-replayed). A build failure keeps the old sandbox. A session environment and
-its lock are retained until the agent is disposed; deleting a session does not
-release them, and two sessions in one home share the files but not the live
-environment.
-A cwd scope is one layer per normalized cwd, shared by sessions with that
-cwd; worktrees and subdirectories are separate scopes by design, and
-symlinks are separate because the key uses the normalized path, not
-`realpath`. `/eval list`
-shows every record the current environment loaded, active and shadowed.
-Build failures are reported once, on the next result, and then cleared;
-`/eval list` still shows them from the disk index.
-Interpreted build code is bounded by a per-file deadline and one overall
-build budget; host-blocked top-level code still has the sandbox's
-interrupt-grace limitation. Source functions are synchronous extension code
-and are not interrupted—keep them fast. Definition report lines are appended
-after the script's output budget, not counted inside it.
-
-The bridge pool is process-wide **by decision**: it is a bound, not a setting,
-and everything per-run travels in the submission's `:bindings`, so two agents
-share the pool and still run in their own cwd and shell. The cell is in
-`kmet.app.test-process-state`'s ledger with that reason.
+The bridge pool is process-wide **by decision** (a bound, not a setting):
+per-run state travels in `:bindings`, and the cell is in
+`kmet.app.test-process-state`'s ledger.
 
 ## Pluggable UI
 
@@ -1244,68 +938,46 @@ pins its exact public surface. Two consequences for tests and REPL work:
 
 ### Portable host rules
 
-- Prefer `babashka.fs`, `babashka.process`, `clojure.string` and
-  `clojure.java.io`; avoid `java.io.*`/`java.nio.file.*` imports and Java type
-  hints. All outbound HTTP goes through `kmet.net.http`.
-- Durations and deadlines use `kmet.host.concurrent/monotonic-ms` (timeouts,
-  sleep slices, backoff, idle reaping, elapsed counters) — never
-  `System/currentTimeMillis`, which steps. The wall clock is only for absolute
-  values and comparisons with externally-produced wall-clock data (token/JWT
-  expiry, epoch ids, file mtimes, persisted cross-process TTLs).
-- Host reader features are `:bb` and `:jolt`, never `:clj`. For a portable
-  host carve-out use `#?(:jolt X :default Y)`.
-- `kmet.app.core/-main` ends with `System/exit` on the entry's exit code: Jolt
-  waits for non-daemon threads before exiting, as the JVM does, so the agent
-  pool behind `future` would otherwise hold the process open after `/quit`;
-  the explicit exit also covers any thread stuck outside that pool. bb exits
-  on its own and the call is harmless there.
+The per-change rules (fs/process/string/io only, the `kmet.net.http` boundary,
+`:bb`/`:jolt` reader conditionals, no Java type hints) are in root `AGENTS.md`
+§ Portable Clojure. The architecture-specific consequences:
+
+- Durations and deadlines use `kmet.host.concurrent/monotonic-ms`, never
+  `System/currentTimeMillis`; the wall clock is only for absolute values and
+  externally-produced wall-clock data.
+- `kmet.app.core/-main` ends with `System/exit`: Jolt waits for non-daemon
+  threads before exiting, so the explicit exit covers the agent pool and any
+  thread stuck outside it.
 - `babashka.fs` and `babashka.process` are built into babashka and vendored by
-  Jolt, so only the JVM resolves the Maven copies. Dependency and test-classpath
-  rules are in § Project structure.
+  Jolt; only the JVM resolves the Maven copies.
 - On Termux use `$TMPDIR` or another explicit writable directory rather than
-  `/tmp`; `java.io.tmpdir` is unreliable there. Normalize zip entry
-  separators before containment checks and normalize `fs/relativize` results
-  with `fs/normalize` before comparing or using them as path segments.
+  `/tmp`. Normalize zip entry separators and `fs/relativize` results before
+  containment checks or path segment use.
 - The shell setting resolves a custom path first, then `/bin/bash`, `which
   bash`, and `sh`; Windows uses Git Bash and WSL uses the WSL shell.
 
 ## Development workflow
 
-The task implementation lives in `tasks/kmet/tasks/`; packaging and
-cross-host build details are covered in the user-facing
-[`docs/building.md`](building.md) guide.
+The task implementation lives in `tasks/kmet/tasks/`; packaging is in
+[`docs/building.md`](building.md). `bb tasks` and `bb <task> --help` are
+authoritative. Use the changed-file loop (`bb test-changed`,
+`bb test-ext-changed`, `bb lint-changed`, `bb format-check-changed`) while
+iterating; the full gates (`bb test`, `bb test-ext`, `bb lint`,
+`bb format-check`, `bb check`, `bb check-catalog`, `bb check-model-data`,
+`bb check-bundled-extensions`) run in the nightly workflow and before release,
+with lint requiring zero findings. The nightly workflow also runs the JVM twin
+suites after checking out pinned siblings via `scripts/ci/checkout_siblings.clj`;
+the only per-push/PR check is attribution. `jolt metrics [dir] [out]` is a
+Jolt-only report, not a gate.
 
-`bb tasks` prints one-line summaries and `bb <task> --help` (the same task works
-under `jolt`) prints full usage. Start with `bb start` (or `jolt start`); the
-normal iteration loop is the changed-file set: `bb changed` lists changed files;
-`bb test-changed` runs the changed test namespaces and the test namespaces paired
-with changed source namespaces; `bb test-ext-changed` runs only the slow ones;
-`bb lint-changed` follows the require graph to dependents;
-`bb format-check-changed` verifies formatting (`bb format-changed` writes the
-fix). `jolt metrics [dir] [out] [options]` runs jolt-metrics' code-health
-report (complexity, maintainability, coupling, churn, duplicates,
-abstractions) over the tree; it is Jolt-only and report-only, not a gate.
-
-The full gates — `bb test` (fast suites, excluding `^:slow`), `bb test-ext`
-(only `^:slow`), `bb lint` (0 findings required), `bb format-check`, `bb check`,
-`bb check-catalog`, `bb check-model-data` and `bb check-bundled-extensions` —
-are slow. Use the changed-file tasks while iterating and run the full gates
-when requested or before release. Lint must have zero errors, warnings and informational
-findings. The nightly workflow (`.github/workflows/nightly.yml`) runs them,
-plus the JVM twin suites, on a schedule and on manual dispatch; it checks out
-the pinned siblings from `deps.edn` with `scripts/ci/checkout_siblings.clj`
-first. There is no push/PR gate beyond attribution.
-
-The dev host uses the sibling checkouts described in § Project structure; the
-default coordinates stay pinned, so a fresh checkout builds without them.
-`jolt` invocations that read `deps.edn` take `-A:dev`.
+The dev host uses the sibling checkouts from § Project structure; default
+coordinates stay pinned, so a fresh checkout builds without them. `jolt`
+invocations that read `deps.edn` take `-A:dev`.
 
 nREPL: `bb nrepl` (7801, no port file), `bb nrepl-jvm [port]` (7803) and
 `jolt -A:dev nrepl-server 7802`; JVM and Jolt share `.nrepl-port`, so pass a
-port when both run. The running host's nREPL is the inner loop for edits and
-reloads; restart after protocol, record or macro redefinitions. The TUI cannot
-be driven from a REPL — use print mode or the capture scripts under
-`scripts/capture/` for real terminal behavior.
+port when both run. Restart after protocol, record or macro redefinitions. The
+TUI cannot be driven from a REPL — use print mode or `scripts/capture/`.
 
 ### Guards
 

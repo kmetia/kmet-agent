@@ -37,8 +37,10 @@
    already at it is removed before binding: a socket left behind by a crashed
    server must not make the next one refuse to start. A *regular* file at the
    path is refused by name instead — `--socket` must never delete somebody's
-   file because they named it. `:socket` is the path it bound (the `:listening`
-   record announces it), and `:port` is absent — there is no port to announce."
+   file because they named it. While the listener is open an accept failure
+   throws; after close, accept answers nil. `:socket` is the path it bound
+   (the `:listening` record announces it), and `:port` is absent — there is no
+   port to announce."
   [path]
   (let [path (str (fs/absolutize path))
         _ (when-let [parent (fs/parent path)] (fs/create-dirs parent))
@@ -46,15 +48,21 @@
             (throw (ex-info (str "refusing to replace a regular file with a unix socket: " path)
                             {:type :kmet.app/socket-path-occupied :path path})))
         _ (fs/delete-if-exists path)
-        server (ServerSocketChannel/open StandardProtocolFamily/UNIX)]
+        server (ServerSocketChannel/open StandardProtocolFamily/UNIX)
+        closed? (atom false)]
     (.bind server (UnixDomainSocketAddress/of path))
     {:kind :unix
      :socket path
+     :closed? (fn [] @closed?)
      :accept (fn []
-               (when-let [peer (try (.accept server) (catch Throwable _ nil))]
-                 {:in (io/reader (Channels/newInputStream peer))
-                  :out (io/writer (Channels/newOutputStream peer))
-                  :close! (fn [] (try (.close peer) (catch Throwable _)))}))
+               (try
+                 (when-let [peer (.accept server)]
+                   {:in (io/reader (Channels/newInputStream peer))
+                    :out (io/writer (Channels/newOutputStream peer))
+                    :close! (fn [] (try (.close peer) (catch Exception _)))})
+                 (catch Exception e
+                   (if @closed? nil (throw e)))))
      :close! (fn []
-               (try (.close server) (catch Throwable _))
+               (reset! closed? true)
+               (try (.close server) (catch Exception _))
                (fs/delete-if-exists path))}))

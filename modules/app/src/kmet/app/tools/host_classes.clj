@@ -2,7 +2,8 @@
   "The host class table the script sandbox resolves: babashka's whole table,
    Jolt's modeled classes, and the JVM's explicit java.lang/java.io/java.util
    subset."
-  (:require [kmet.app.libs.host :as host]))
+  (:require [kmet.app.debug :as debug]
+            [kmet.app.libs.host :as host]))
 
 (def ^:private sandbox-class-names
   "The JVM sandbox's explicit class surface: the java.lang core a script
@@ -33,7 +34,9 @@
   (try
     [[(symbol (.getName c)) c]
      [(symbol (.getSimpleName c)) c]]
-    (catch Throwable _ nil)))
+    (catch Throwable t
+      (debug/log "host class table: cannot name " c ": " t)
+      nil)))
 
 (defn host-class-map
   "symbol → Class under both its full and simple name, so
@@ -49,7 +52,9 @@
                   :else (try
                           (let [all-classes (deref (requiring-resolve 'babashka.classes/all-classes))]
                             (all-classes))
-                          (catch Throwable _ nil))))))
+                          (catch Throwable t
+                            (debug/log "host class table unavailable: " t)
+                            nil))))))
 
 (defn class-surface
   "How much of the host's Java class table the sandbox resolves: :full

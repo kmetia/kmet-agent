@@ -24,6 +24,7 @@
   (:require [babashka.fs :as fs]
             [clojure.string :as str]
             [kmet.app.agents :as agent-registry]
+            [kmet.app.debug :as debug]
             [kmet.app.events :as events]
             [kmet.app.permissions :as permissions]
             [kmet.app.protocol :as protocol]
@@ -90,13 +91,15 @@
                       {:type :kmet.app/bad-session-subscriber}))))
 
 (defn- broadcast!
-  "Send RECORD to every subscriber. A failing subscriber is dropped; one dead
-   wire must not stop the session's other clients or the run."
+  "Send RECORD to every subscriber. A failing subscriber is logged and
+   dropped; one dead wire must not stop the session's other clients or the
+   run."
   [entry record]
   (doseq [[id subscriber] @(:subscribers entry)]
     (try
       ((:send! subscriber) record)
-      (catch Throwable _
+      (catch Throwable t
+        (debug/log "session registry: subscriber send failed (dropping " id "): " t)
         (swap! (:subscribers entry) dissoc id))))
   record)
 
@@ -203,7 +206,9 @@
          stop-listener! (fn [entry]
                           (when-let [dispose @(:listener entry)]
                             (reset! (:listener entry) nil)
-                            (try (dispose) (catch Throwable _ nil))))
+                            (try (dispose)
+                                 (catch Throwable t
+                                   (debug/log "session registry: listener dispose failed: " t)))))
          detach-handle! (fn [entry]
                           (when-let [handle @(:handle entry)]
                             (stop-listener! entry)
@@ -590,14 +595,21 @@
                        signal (:signal request)
                        asked? (locked (:lock entry)
                                       (fn []
-                                        (let [subscribers (vals @(:subscribers entry))]
+                                        (let [subscribers @(:subscribers entry)]
                                           (when (seq subscribers)
                                             (swap! (:pending entry) assoc id {:answer answer})
-                                            (doseq [subscriber subscribers]
-                                              (try
-                                                ((:send! subscriber) record)
-                                                (catch Throwable _ nil)))
-                                            true))))]
+                                            (let [delivered? (atom false)]
+                                              (doseq [[sub-id subscriber] subscribers]
+                                                (try
+                                                  ((:send! subscriber) record)
+                                                  (reset! delivered? true)
+                                                  (catch Throwable t
+                                                    (debug/log "session registry: ask send failed (dropping " sub-id "): " t)
+                                                    (swap! (:subscribers entry) dissoc sub-id))))
+                                              (if @delivered?
+                                                true
+                                                (do (swap! (:pending entry) dissoc id)
+                                                    false)))))))]
                    (if asked?
                      (let [verdict (loop []
                                      (cond
@@ -632,7 +644,8 @@
                            (try
                              ((:send! subscriber) record)
                              (reset! delivered? true)
-                             (catch Throwable _
+                             (catch Throwable t
+                               (debug/log "session registry: UI send failed (dropping " (:id subscriber) "): " t)
                                (swap! (:subscribers entry) dissoc (:id subscriber)))))
                          (if @delivered?
                            answer

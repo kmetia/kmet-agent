@@ -25,7 +25,10 @@ only: phase 1 is one host and one principal — many clients, one identity — a
 there is no flag that exposes the socket on an interface. `--socket` needs a
 host with unix-domain sockets (the babashka and JVM builds have them, and Jolt
 from 0.8.32); where there is none (Jolt before 0.8.32) the server says so on
-stderr and falls back to TCP loopback.
+stderr and falls back to TCP loopback. While the listener is open, a transient
+accept failure is logged and retried with bounded backoff instead of ending the
+accept loop; a fatal failure logs and closes the server queue and listener,
+while closing the listener normally ends the loop quietly.
 
 ## Connecting
 
@@ -171,7 +174,8 @@ process's, by the phase-1 single-principal decision.
 
 Durations are measured on the monotonic clock
 (`kmet.host.concurrent/monotonic-ms`), and a run in flight is never reaped:
-only a quiet, idle connection is. Releasing a connection detaches its client;
+only a quiet, idle connection is, and an unreadable session state is treated as
+busy rather than reaped. Releasing a connection detaches its client;
 the registry's reaper then disposes an idle unattached agent without touching
 the session log, and drops an idle session that never wrote a log file (an
 empty created/`--resume` landing session) since there is nothing to reattach

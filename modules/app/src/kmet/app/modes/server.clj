@@ -50,14 +50,40 @@
    :depth (max 1 (long (or queue-depth default-queue-depth)))
    :idle-ms (long (* 1000 (max 0 (long (or idle-timeout default-idle-timeout)))))})
 
+(def ^:private accept-retry-initial-ms
+  "How long the accept loop waits after the first transient accept failure."
+  100)
+
+(def ^:private accept-retry-max-ms
+  "The accept loop's backoff cap between transient accept failures."
+  5000)
+
 ;; ── the wire ──────────────────────────────────────────────────────────────
+
+(defn- log-conn!
+  "Log through CONN's server log sink, when it has one."
+  [conn level message t]
+  (when-let [log! (:log! conn)]
+    (log! level message t)))
+
+(defn- session-lookup
+  "CONN's attached session id as `{:ok? true :session id}` (id is nil when
+   detached), or `{:ok? false}` when the lookup throws."
+  [conn]
+  (if-let [client @(:client conn)]
+    (try
+      {:ok? true :session ((:session client))}
+      (catch Throwable t
+        (log-conn! conn :warn "server: session lookup failed" t)
+        {:ok? false}))
+    {:ok? true :session nil}))
 
 (defn- current-session
   "CONN's attached session id, or nil. The client value is set at
    authentication; the writer thread and the reader thread share this atom."
   [conn]
-  (when-let [client @(:client conn)]
-    (try ((:session client)) (catch Throwable _ nil))))
+  (let [{:keys [ok? session]} (session-lookup conn)]
+    (when ok? session)))
 
 (defn- send!
   "RECORD on CONN's wire. The write is an **offer**, never a write: the lane is
@@ -75,8 +101,9 @@
   (try
     (out/record! (:out conn) record)
     true
-    (catch Throwable _
+    (catch Throwable t
       (reset! (:dead? conn) true)
+      (log-conn! conn :debug "server: connection write failed" t)
       false)))
 
 (defn- write-gap!
@@ -97,7 +124,10 @@
   (loop []
     (let [{:keys [value dropped]} (concurrent/take-dropped! (:outq conn))]
       (if (= concurrent/closed value)
-        (do (try ((:close! conn)) (catch Throwable _)) nil)
+        (do (try ((:close! conn))
+                 (catch Throwable t
+                   (log-conn! conn :debug "server: connection close failed" t)))
+            nil)
         (when (and (write-gap! conn dropped)
                    (write-record! conn value))
           (recur))))))
@@ -175,7 +205,9 @@
                   (fn [record]
                     (when-let [session (current-session-id)]
                       (try ((:ui! registry) session record)
-                           (catch Throwable _ nil)))))]
+                           (catch Throwable t
+                             (srce/log! ctx :warn
+                                        "server: extension UI record not published" t))))))]
       (ui/provide! ctx :server
                    (assoc output
                           :kind :server
@@ -206,18 +238,26 @@
 
 (defn- tcp-transport
   "A listener on TCP loopback — phase 1's remote scope is one host, so the
-   socket is bound to `127.0.0.1` and never to every interface."
+   socket is bound to `127.0.0.1` and never to every interface. While the
+   listener is open an accept failure throws; after close, accept answers nil."
   [port]
-  (let [socket (java.net.ServerSocket.)]
+  (let [socket (java.net.ServerSocket.)
+        closed? (atom false)]
     (.bind socket (java.net.InetSocketAddress. "127.0.0.1" (int (or port 0))) 50)
     {:kind :tcp
      :port (.getLocalPort socket)
+     :closed? (fn [] @closed?)
      :accept (fn []
-               (when-let [client (try (.accept socket) (catch Throwable _ nil))]
-                 {:in (io/reader (.getInputStream client))
-                  :out (io/writer (.getOutputStream client))
-                  :close! (fn [] (try (.close client) (catch Throwable _)))}))
-     :close! (fn [] (try (.close socket) (catch Throwable _)))}))
+               (try
+                 (when-let [client (.accept socket)]
+                   {:in (io/reader (.getInputStream client))
+                    :out (io/writer (.getOutputStream client))
+                    :close! (fn [] (try (.close client) (catch Exception _)))})
+                 (catch Exception e
+                   (if @closed? nil (throw e)))))
+     :close! (fn []
+               (reset! closed? true)
+               (try (.close socket) (catch Exception _)))}))
 
 (defn unix-sockets?
   "Can this host open a unix-domain socket? The check *is* the load of the
@@ -255,7 +295,8 @@
         (when-let [line (.readLine rdr)]
           (when (concurrent/put! q {:op :line :conn conn :line line})
             (recur)))))
-    (catch Throwable _))
+    (catch Throwable t
+      (log-conn! conn :warn "server: connection read failed" t)))
   (concurrent/put! q {:op :close :conn conn})
   nil)
 
@@ -265,9 +306,10 @@
    The client value comes at authentication; the writer and the event listener
    hold this map from before it exists, so the value is shared through an
    atom."
-  [accepted depth]
+  [accepted depth log!]
   (let [conn (assoc accepted
                     :id (str (random-uuid))
+                    :log! log!
                     :dead? (atom false)
                     :released? (atom false)
                     :client (atom nil)
@@ -366,7 +408,9 @@
     (concurrent/close! (:outq conn))
     ;; the lane's writer closes the socket when it drains, but a writer parked in
     ;; a write to a client that stopped reading would never get there
-    (try ((:close! conn)) (catch Throwable _)))
+    (try ((:close! conn))
+         (catch Throwable t
+           (log-conn! conn :debug "server: connection close failed" t))))
   nil)
 
 (defn- execute-command!
@@ -470,17 +514,31 @@
 
 ;; ── the reaper ────────────────────────────────────────────────────────────
 
+(defn- session-busy?
+  "True when SESSION's registry state says a run or compaction is active. A
+   state lookup that throws counts as busy, so the reaper does not drop a
+   connection whose work it could not check."
+  [server session]
+  (try
+    (let [state ((:state (:registry server)) session)]
+      (boolean (or (:turn-running? state) (:compacting? state))))
+    (catch Throwable t
+      (srce/log! (:scope server) :warn
+                 "server: session state lookup failed during idle reap" t)
+      true)))
+
 (defn- idle?
   "Has CONN been silent past the idle timeout, with no work of its own that a
-   human is waiting on? A run or a compaction keeps its connection alive."
+   human is waiting on? A run or a compaction keeps its connection alive, and a
+   failed session or state lookup is treated as busy rather than reaped."
   [server conn now]
   (and (pos? (:idle-timeout-ms server))
        (>= (- now @(:last-seen conn)) (:idle-timeout-ms server))
-       (let [session (current-session conn)
-             state (when session
-                     (try ((:state (:registry server)) session)
-                          (catch Throwable _ nil)))]
-         (not (or (:turn-running? state) (:compacting? state))))))
+       (let [{:keys [ok? session]} (session-lookup conn)]
+         (cond
+           (not ok?) false
+           (nil? session) true
+           :else (not (session-busy? server session))))))
 
 (defn- reap-idle!
   "Close every connection that has been silent past the timeout, then let the
@@ -542,16 +600,43 @@
 ;; ── the accept loop ───────────────────────────────────────────────────────
 
 (defn- accept-connections!
-  "Accept until the socket closes. Each connection is announced to the server
-   thread and given a writer and a reader thread of its own."
-  [transport q depth]
-  (loop []
-    (when-let [accepted (try ((:accept transport)) (catch Throwable _ nil))]
-      (let [conn (connection accepted depth)]
-        (if (concurrent/put! q {:op :open :conn conn})
-          (do (concurrent/spawn (fn [] (read-lines! q conn)))
-              (recur))
-          (try ((:close! conn)) (catch Throwable _)))))))
+  "Accept until the listener closes. A transient accept failure is logged and
+   retried with backoff, so a momentary OS error does not leave a running
+   server without a listener. A fatal failure is logged and closes the queue
+   and listener. Each connection is announced to the server thread and given a
+   writer and a reader thread of its own."
+  [transport q depth log!]
+  (loop [retry-ms accept-retry-initial-ms]
+    (let [outcome (try
+                    {:accepted ((:accept transport))}
+                    (catch Exception e {:error e})
+                    (catch Throwable t {:fatal t}))]
+      (cond
+        (:fatal outcome)
+        (do (log! :error "server: accept failed; stopping the listener" (:fatal outcome))
+            (concurrent/close! q)
+            (when-let [close! (:close! transport)]
+              (try (close!) (catch Exception _ nil)))
+            nil)
+
+        (:error outcome)
+        (if (and (:closed? transport) ((:closed? transport)))
+          nil
+          (do (log! :error "server: accept failed; retrying" (:error outcome))
+              (try (Thread/sleep (long retry-ms))
+                   (catch InterruptedException _ nil))
+              (recur (min accept-retry-max-ms (* 2 retry-ms)))))
+
+        (nil? (:accepted outcome)) nil
+
+        :else
+        (let [conn (connection (:accepted outcome) depth log!)]
+          (if (concurrent/put! q {:op :open :conn conn})
+            (do (concurrent/spawn (fn [] (read-lines! q conn)))
+                (recur accept-retry-initial-ms))
+            (do (concurrent/close! (:commands conn))
+                (concurrent/close! (:outq conn))
+                (try ((:close! conn)) (catch Throwable _ nil)))))))))
 
 ;; ── supervision ───────────────────────────────────────────────────────────
 
@@ -589,6 +674,8 @@
             {:keys [cap depth idle-ms]} (limits config)
             transport (open-transport {:socket socket :port port})
             q (concurrent/queue)
+            log! (fn [level message t]
+                   (srce/log! scope level message t))
             server {:q q
                     :registry registry
                     :scope scope
@@ -610,7 +697,7 @@
                              generated-token (assoc :token token)
                              (:port transport) (assoc :port (:port transport))
                              (:socket transport) (assoc :socket (:socket transport))))
-        (concurrent/spawn (fn [] (accept-connections! transport q depth)))
+        (concurrent/spawn (fn [] (accept-connections! transport q depth log!)))
         (when (pos? idle-ms)
           (concurrent/spawn (fn [] (reap-idle-connections! q idle-ms))))
         (future

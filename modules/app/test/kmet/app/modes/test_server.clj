@@ -1007,3 +1007,71 @@
   (let [{:keys [code err]} (support/run-main ["--profile" "server" "--max-sessions" "many"])]
     (is (= 1 code))
     (is (str/includes? err "--max-sessions needs a number"))))
+
+(deftest an-accept-failure-does-not-end-the-accept-loop
+  (let [attempts (atom 0)
+        logs (atom [])
+        transport {:accept (fn []
+                             (if (< (swap! attempts inc) 3)
+                               (throw (java.io.IOException. "transient accept failure"))
+                               nil))
+                   :closed? (fn [] false)}]
+    (#'server-mode/accept-connections!
+     transport (concurrent/queue) 1
+     (fn [level message t] (swap! logs conj [level message (ex-message t)])))
+    (is (= 3 @attempts) "the loop retried after two transient failures")
+    (is (= 2 (count @logs)))
+    (is (every? #(= :error (first %)) @logs))))
+
+(deftest a-closed-listener-ends-the-accept-loop-quietly
+  (let [attempts (atom 0)
+        logs (atom [])
+        transport {:accept (fn []
+                             (swap! attempts inc)
+                             (throw (java.io.IOException. "listener closed")))
+                   :closed? (fn [] true)}]
+    (#'server-mode/accept-connections!
+     transport (concurrent/queue) 1
+     (fn [level message t] (swap! logs conj [level message (ex-message t)])))
+    (is (= 1 @attempts))
+    (is (empty? @logs) "closing the listener is not an error")))
+
+(deftest a-closed-tcp-listener-accepts-nil
+  (let [transport (#'server-mode/tcp-transport 0)]
+    (is (pos? (:port transport)))
+    ((:close! transport))
+    (is (nil? ((:accept transport))))))
+
+(deftest an-idle-check-with-a-failing-session-lookup-is-not-idle
+  (let [server {:idle-timeout-ms 1}
+        conn {:client (atom {:session (fn [] (throw (ex-info "boom" {})))})
+              :last-seen (atom 0)
+              :log! (fn [& _])}]
+    (is (false? (#'server-mode/idle? server conn 100))
+        "a failed session lookup keeps the connection rather than reaping it")))
+
+(deftest a-fatal-accept-failure-stops-the-listener
+  (let [closed? (atom false)
+        logs (atom [])
+        q (concurrent/queue)
+        transport {:accept (fn [] (throw (AssertionError. "fatal accept")))
+                   :closed? (fn [] @closed?)
+                   :close! (fn [] (reset! closed? true))}]
+    (#'server-mode/accept-connections!
+     transport q 1
+     (fn [level message _t] (swap! logs conj [level message])))
+    (is (true? @closed?) "the listener is closed")
+    (is (false? (concurrent/put! q {:op :test})) "the server queue is closed")
+    (is (= [[:error "server: accept failed; stopping the listener"]] @logs))))
+
+(deftest an-open-rejected-by-a-closed-server-is-closed
+  (let [closed? (atom false)
+        q (concurrent/queue)
+        _ (concurrent/close! q)
+        accepted {:in (io/reader (java.io.StringReader. ""))
+                  :out (io/writer (java.io.StringWriter.))
+                  :close! (fn [] (reset! closed? true))}
+        transport {:accept (fn [] accepted)
+                   :closed? (fn [] false)}]
+    (#'server-mode/accept-connections! transport q 1 (fn [& _]))
+    (is (true? @closed?) "a rejected open still closes the socket")))

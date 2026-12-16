@@ -2,6 +2,7 @@
   "Host-bundled libraries the script sandbox copies when the host can require
    them, plus the host requires that must run before the sandbox base is built."
   (:require [clojure.string :as str]
+            [kmet.app.debug :as debug]
             [kmet.app.libs.host :as host]))
 
 (def roots
@@ -34,5 +35,7 @@
   (require 'kmet.app.extensions.libs)
   (require 'clojure.data.json)
   (doseq [n '[clojure.core.reducers cheshire.core jsonista.core]]
-    (try (require n) (catch Throwable _ nil)))
+    (try (require n)
+         (catch Throwable t
+           (debug/log "host library not available: " n " (" (ex-message t) ")"))))
   nil)

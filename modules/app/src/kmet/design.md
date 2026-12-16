@@ -1,141 +1,101 @@
 # kmet design record: open seams, limits, declined options
 
-**The record of what did not ship.** The app replaced the registration model it
-started with — a process-global store node, sixteen mutable process globals and
-a per-extension capability map — with one Cordis-style context: services keyed
-by name, dependencies declared with `inject`, registrations reversible by
-construction, and plugins as the only unit of assembly. That architecture is
+This is the record of what did not ship and why. The current architecture is
 [`docs/architecture.md`](../../../../docs/architecture.md), the kernel
-[`srce.md`](https://github.com/kmetia/srce/blob/master/src/kmet/srce/srce.md) and the extension
-contract [`extension.md`](extension.md). What follows is the part that is still
-open and the decisions behind what was deliberately not built.
+[`srce.md`](https://github.com/kmetia/srce/blob/master/src/kmet/srce/srce.md)
+and the extension contract [`extension.md`](extension.md).
 
 ## Prior art: DSH
 
-DeepSeek Harness (`dsh`, MIT) is the reference harness built on Cordis, and five
-of its decisions are folded into the app: the `:agents`/`:sessions` split (live
-handles vs the append-only log), the loop-as-driver that provides `:agentLoop` so
-modes wait for it, a `--dump-config` that composes the row tree with the same
-patch algorithm the boot uses (no boot, no plugin state) rather than a flat list,
-`setup(child-ctx, agent)` composing an agent's scoped world before it is
-published, and the **profile/bundle/patch** composition model — ordered rows,
-patches by row id, explicit plugin sources — with vars and extension ids in
-place of npm package names.
-
-What is not taken: web-first (the TUI is the front end; a second toolkit
-provider is separate development and the web comes later), npm as the plugin
-boundary (kmet's isolated SCI contexts with a per-extension `deps.edn` are the
-stronger isolation story), and dsh's `plugin_manager`-style live
-recomposition — the composition tool is open (§ Open at HEAD 1).
+DeepSeek Harness (MIT) informed five app decisions: the `:agents`/`:sessions`
+split (live handles vs append-only log), the loop-as-driver that provides
+`:agentLoop` so modes wait for it, `--dump-config` composing the row tree with
+the boot's patch algorithm, `setup(child-ctx, agent)` composing an agent's
+scoped world before publication, and the **profile/bundle/patch** composition
+model with vars and extension ids in place of npm package names. Not taken:
+web-first, npm as the plugin boundary (kmet's isolated SCI contexts with a
+per-extension `deps.edn` are stronger), and dsh's `plugin_manager`-style live
+recomposition (open below).
 
 ## Decisions that still constrain a change
 
-These are load-bearing and not obvious from the code:
-
 - **`:per-agent true` is declined, not deferred.** A preset composes a
-  per-agent world, `setup` shadows a service, `isolate` names a realm. A row
-  flag nobody reads is exactly what the kernel refuses to ship for `:inject`.
+  per-agent world, `setup` shadows a service, `isolate` names a realm; a row
+  flag nobody reads is what the kernel refuses to ship for `:inject`.
 - **The compaction queue records at submit and folds at flush.** A durable
-  (`:record?`) submission accepted while a compaction runs appends its enqueue
-  fact immediately; the compaction stage flushes after `:compaction-end` is
-  dispatched and appends one delivery fact after the whole queue is delivered,
-  and a session or branch
-  move (or the editor restore) appends a drop. Because the engine owns the
-  flush, a headless mode flushes too; the fact left by a crash during
-  compaction is the
-  inbox's normal pending entry, not a phantom.
-- **The code tools are opt-in.** pi's `defaultToolNames` ships every built-in
-  on. kmet marks `codemode` and `eval` `:default-enabled? false`: both stay
-  mounted rows (`/config` and `/tools` enable them live), but an unset or
-  modifier-only `:resources` list never turns them on — only a plain or
-  `+name` entry does. The departure is deliberate: they are the two tools that
-  execute model-written code in the agent's context (one per call, one
-  persistent), and kmet has no project-trust gate, so the baseline cannot
-  depend on where a settings file came from. The runtime reads the resources
-  selection; `:default-tools` and `:enabled-tools` are retired.
+  `:record?` submission accepted during compaction appends its enqueue fact
+  immediately; the compaction stage flushes after `:compaction-end` and
+  appends one delivery fact after the whole queue is delivered, and a session
+  or branch move (or editor restore) appends a drop. The engine owns the flush,
+  so headless modes flush too; a crash during compaction leaves the inbox's
+  normal pending entry.
+- **The code tools are opt-in.** pi ships every built-in on; kmet marks
+  `codemode` and `eval` `:default-enabled? false`. Both stay mounted rows
+  (`/config` and `/tools` enable them live), but an unset or modifier-only
+  `:resources` list never turns them on — only a plain or `+name` entry does.
+  They execute model-written code in the agent's context and kmet has no
+  project-trust gate, so the baseline cannot depend on the settings source.
+  `:default-tools` and `:enabled-tools` are retired.
 - **`resume!`'s record is the session header.** The log is the durable record;
-  an agent store would be a second one, and the server's own rule is "sessions
-  are already EDN files; the server adds no new store".
+  an agent store would be a second one.
 - **`:auth` is process-wide by decision** (phase 1 is one principal). A
   connection brings `:cwd` and its full loaded `:config`, not credentials;
-  multi-tenancy later is `token → principal → child ctx`, one level above
-  agents.
-- **A teardown and a setup may both hand work back; the kernel still never
-  waits.** A disposer that cannot finish inline returns an undelivered promise
-  and `dispose!` answers it as `:undoing [{:label :handle}]`, so the lifetime's
-  owner awaits — `shutdown!` at exit, the extension host for an async `shutdown`
-  (only its code release is deferred; registrations and the record still go
-  immediately), a reload before it remounts. A body that cannot finish inline
-  answers `{:srce/setup p}` and the fiber is `:starting` until the pass settles
-  it (`srce.md` §4). What stays declined is the state machine behind
-  `:loading`/`:unloading`, `fiber.await` and a kernel-owned drain — they need a
-  resume path the app already implements once, as its submission queue
-  (`srce.md` §8, §10).
+  multi-tenancy later is `token → principal → child ctx`, above agents.
+- **A teardown and a setup may both hand work back; the kernel never waits.**
+  A disposer that cannot finish inline returns an undelivered promise and
+  `dispose!` reports `:undoing [{:label :handle}]` for the lifetime owner to
+  await: `shutdown!` at exit, the extension host for an async `shutdown` (only
+  code release is deferred), and a reload before remount. A body that cannot
+  finish inline answers `{:srce/setup p}` and stays `:starting` until the pass
+  settles it (`srce.md` §4). Declined are the `:loading`/`:unloading` state
+  machine, `fiber.await` and a kernel-owned drain: they need the submission
+  queue's resume path (`srce.md` §8, §10).
 
 ## Open at HEAD
 
 ### 1. The composition tool, and the vocabulary to report it
 
-Composition is edited by humans — `kmet plugins` and the patch files — and has no
-model-facing surface. The **catalog guard landed**: `docs/composition.md` is
-generated by `kmet.app.composition-gen`, `bb generate-catalog` /
-`bb check-catalog` write and verify it, and `bb test-changed` runs the same
-check so a stale page cannot pass.
-
-What is open is the tool: a `:tool/kmet_manage`-shaped row over the writers that
-already exist (`kmet.app.extensions.layers`, `kmet.app.packages-cli`),
-returning `:applied` / `:restart-required` with the
-reason, permission-classed like dsh's `plugin_manager` (danger-full-access, or
-an approval per call).
-
-It inherits an undecided question: **live recomposition**. Diffing a new row
-list against mounted fibers and mounting/disposing the delta is dsh's HMR path,
-not a flag — kernel-shaped, and worth scoping first to leaf rows (`:ext/*`,
-`:tool/*`) whose disposal no dependent re-resolves. Without it the tool answers
-`:restart-required` on every enable, which is dsh's no-HMR behavior and an
-honest place to stop.
+Composition is edited by humans (`kmet plugins` and patch files) and has no
+model-facing surface. What is open is a `:tool/kmet_manage`-shaped row over the
+existing writers (`kmet.app.extensions.layers`,
+`kmet.app.packages-cli`), returning `:applied` / `:restart-required` with the
+reason, permission-classed like dsh's `plugin_manager` (danger-full-access or
+an approval per call). It inherits the undecided question of **live
+recomposition**: diffing a new row list against mounted fibers and
+mounting/disposing the delta is kernel-shaped, worth scoping first to leaf rows
+(`:ext/*`, `:tool/*`) whose disposal no dependent re-resolves. Without it the
+tool answers `:restart-required` on every enable.
 
 ### 2. The tool gate is a call site, not a row
 
-The policy check runs as the tool point's innermost `next`
-(`kmet.app.tools.invoke/tool-point` calling
-`kmet.app.permissions/check`), not as a hook a row installs, so a profile cannot
-replace the gate's *shape* the way it replaces `:retry-policy` or `:loop-guard`.
-The policy and the approvals seam are services; the gate's placement is not
-yet.
+The policy check is the tool point's innermost `next`
+(`kmet.app.tools.invoke/tool-point` calling `kmet.app.permissions/check`), not
+a hook a row installs, so a profile cannot replace the gate's *shape* as it
+replaces `:retry-policy` or `:loop-guard`. The policy and approvals seam are
+services; the gate's placement is not yet.
 
 ### 3. No per-connection extension UI output channels
 
-The server routes blocking extension dialogs per run: the `:server-ui`
-provider reads the run's session from `*agent-context*`, sends a
-`:ui-request`, and waits with a deadline for the session's subscribers. What
-remains open is the output-only surface (notify, status, widgets, titles): the
-headless provider's optional channels do not carry a ctx, and the host's
-single process front-end binding does not give them one. Those stay local-only
-until a per-agent front-end binding exists.
+The server routes blocking extension dialogs per run: `:server-ui` reads the
+run's session from `*agent-context*`, sends `:ui-request`, and waits with a
+deadline. Output-only channels (notify, status, widgets, titles) remain
+open: the headless provider's optional channels carry no ctx, and the host's
+single process front-end binding gives none, so they stay local-only until a
+per-agent front-end binding exists.
 
 ### 4. The script sandbox's evaluator, and process isolation
 
-`codemode` evaluates on SCI on every host (`docs/architecture.md` § Tools and
-the script sandbox). On Jolt, the native loader's `eval-in` (landed upstream)
-makes a native evaluator constructible — per-call context, require gate,
-bridge, capture and an engine-timer abort — but adopting it trades the
+`codemode` evaluates on SCI on every host. On Jolt, the native loader's
+`eval-in` makes a native evaluator constructible — per-call context, require
+gate, bridge, capture and engine-timer abort — but adopting it trades the
 capability restriction for native fidelity, speed and stronger abort coverage:
 class resolution becomes the host's, the require gate is advisory for fully
-qualified references, and a host var mutation becomes global. That is a
-contract decision, not an engineering blocker, and the measurement does not
-force it (context economics are identical); SCI stays the default until it is
-taken.
-
-With `:eval`'s persistent context, a native Jolt evaluator becomes more
-attractive later, but the decision is unchanged; its cwd/global library
-scopes layer files, not evaluators. The hard-isolation tier is a
-separate process — a lean `kmet --script` mode or an RPC-shaped script mode —
-which is the only way to make a runaway script killable. It waits on a measured
-need (boot cost per call) or a second consumer
-(a subagent tool, an editor embedding), not on token savings. A native
-per-call context would also retain one loader per call until the upstream
-eviction fix lands.
+qualified references, and host var mutation becomes global. SCI stays the
+default until that contract decision is taken. The hard-isolation tier is a
+separate process (a lean `kmet --script` or RPC-shaped script mode), the only
+way to kill a runaway script; it waits on a measured need or a second consumer
+(a subagent tool, an editor embedding). A native per-call context would retain
+one loader per call until the upstream eviction fix lands.
 
 ### 5. A limit that is part of the design
 
@@ -146,60 +106,43 @@ the process install — which is why a connection must not take the slot.
 
 ### 6. A permanent provider removal has no restart vocabulary
 
-The kernel re-evaluates a provider's dependents when the provider set changes.
-A required dependent whose name is gone goes `:pending` and stays there — the
-same state a failed provider leaves. A reload that provides the name again
-satisfies it, but a permanent removal (an extension unload that provided into
-the app root, or a composition edit that deletes the row) has no answer beyond
+A required dependent whose provider is permanently gone goes `:pending` and
+stays there, the same state a failed provider leaves. A reload that provides
+the name again satisfies it, but a permanent removal (an extension unload that
+provided into the app root, or deleting a composition row) has no answer beyond
 "restart the process". Decide whether the composition tool (§1) reports
-`:restart-required` for that case or leaves the dependent pending for a later
-reload, and test both the reload and the permanent-removal path; do not leave
-an unbounded wait.
+`:restart-required` or leaves the dependent pending, and test both paths; do
+not leave an unbounded wait.
 
 ## Not doing
 
-- Forking the repo, or rewriting `kmet.host.*` / `kmet.net.*` / `kmet.ai.*` / `kmet.tui.*` /
-  `kmet.tk.*` / `kmet.loader.*`.
-- Multi-user accounts, quotas or an ACL model in phase 1 (one principal, a
-  documented decision).
+- Forking the repo, or rewriting `kmet.host.*` / `kmet.net.*` / `kmet.ai.*` /
+  `kmet.tui.*` / `kmet.tk.*` / `kmet.loader.*`.
+- Multi-user accounts, quotas or an ACL model in phase 1 (one principal).
 - `:ui/web` before a second toolkit provider proves the capability contract;
   `ui-tk` is its own development.
-- Binding the server beyond loopback before a process-isolation tier: phase 1
-  is one host and one principal, with a token.
-- Per-capability extension rows in v1: an extension is one lifecycle row; a
-  capability that needs independent patchability is promoted in a later
-  composition change.
+- Binding the server beyond loopback before a process-isolation tier.
+- Per-capability extension rows in v1: an extension is one lifecycle row.
 - The pi-alignment deferred families: session-format migration, browser
   transport, telemetry.
 - Rewriting the TUI as view-model + renderer — the front end's work was file
   moves and two seams, not a restructure.
 - A row flag or service key with no reader, and a second registry beside the
   services (`:registries`, `:modes`, a per-process tool table).
-- A `:bundle/ptc` / a second `:toolExecutor`: the bridge serves 2% of `codemode`
-  calls and no batching, so a second presentation mode has no consumer
-  (`docs/architecture.md` § Tools and the script sandbox).
-- A `reachesTools`-style declaration on the discovery tool. pi needs it because
-  its `tool_search` is an extension that must opt in, and because a permission
-  layer has to be told that a declared tool widened the set
-  (`mcp/index.ts:509-520`). kmet states the same fact where it already keeps
-  one — `:exposure` on the tool definition — with two consequences: the
-  widening is derived from the selection over the table and the contributed
-  catalog rather than declared, so it cannot go stale, and the case the
-  declaration exists for has no reader here, because an
-  extension contributes findable tools as a `:deferred` source (never a second
-  searcher) and a promoted tool's own calls are policy-checked by name
-  (`permissions/check`), so no policy sees a widened set it did not judge. If a
-  second discovery tool ever exists, the port is a `:reaches` key read by
-  `loop.state/declared-record`'s existing case — internal, not an ABI addition.
-- The kernel's own exclusions (JS syntax, the loader/HMR/console packages, the
-  plugin market, async stack splicing) are listed in
+- A `:bundle/ptc` / second `:toolExecutor`: the bridge serves 2% of `codemode`
+  calls and no batching, so a second presentation mode has no consumer.
+- A `reachesTools`-style declaration on the discovery tool: kmet states the
+  fact where it keeps one — `:exposure` on the tool definition — and derives
+  widening from the selection over the table and contributed catalog, which
+  cannot go stale. A promoted tool's calls are policy-checked by name. If a
+  second discovery tool ever exists, the port is an internal `:reaches` key.
+- The kernel's own exclusions (JS syntax, loader/HMR/console packages, the
+  plugin market, async stack splicing) are in
   [`srce.md`](https://github.com/kmetia/srce/blob/master/src/kmet/srce/srce.md).
 - A second resource-selection surface: `:resources` (global list plus project
   delta) is the only persisted selection, `/tools` is the session override and
-  `kmet plugins` is composition. Individual eval verbs are selectable there
-  (`:verbs`, built-in and source-contributed); per-command, whole-eval-source
-  and per-theme selection, project-scope absolute lists, live composition
-  recomposition and a generic extension API for persisted selection stay
-  unbuilt; there is no offline selection (an unavailable stored entry can be
-  forgotten, not edited), and MCP tools are `:sandbox` sources, not `/config`
-  rows (an MCP eval source's verbs are).
+  `kmet plugins` is composition. Per-command, whole-eval-source and per-theme
+  selection, project-scope absolute lists, live recomposition and a generic
+  extension API for persisted selection stay unbuilt; there is no offline
+  selection (an unavailable entry can be forgotten, not edited), and MCP tools
+  are `:sandbox` sources, not `/config` rows (their eval verbs are).

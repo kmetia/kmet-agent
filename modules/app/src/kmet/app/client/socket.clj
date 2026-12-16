@@ -27,6 +27,7 @@
             [clojure.edn :as edn]
             [clojure.java.io :as io]
             [kmet.app.client.stream :as stream]
+            [kmet.app.debug :as debug]
             [kmet.app.invocation :as invocation]
             [kmet.app.protocol :as protocol]
             [kmet.host.concurrent :as concurrent]
@@ -105,13 +106,17 @@
       (loop []
         (when-let [line (.readLine rdr)]
           (let [record (try (edn/read-string line)
-                            (catch Throwable _ ::parse-error))]
+                            (catch Throwable t
+                              (debug/log "socket client parse failed: " t)
+                              ::parse-error))]
             (if (= ::parse-error record)
               (throw (ex-info "the server wrote a non-EDN line"
                               {:type :kmet.app/socket-bad-record}))
               (handle-record! state record)))
           (recur))))
-    (catch Throwable _))
+    (catch Throwable t
+      (when-not @(:closed? @state)
+        (debug/log "socket client read failed: " t))))
   (close-after-read! state))
 
 (defn- write-record!

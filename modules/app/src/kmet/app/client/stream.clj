@@ -9,7 +9,8 @@
    how a record arrives (`deliver!` callers) and what a command does; the shape
    here is the same whether the records came from the in-process registry or
    from a socket."
-  (:require [kmet.host.concurrent :as concurrent]))
+  (:require [kmet.app.debug :as debug]
+            [kmet.host.concurrent :as concurrent]))
 
 (def max-records
   "How many received records a client keeps. A long-lived client is a transport
@@ -51,13 +52,16 @@
                records)))))
 
 (defn- notify-one!
-  [listener record]
-  (try (listener record) (catch Throwable _ nil)))
+  [id listener record]
+  (try (listener record)
+       (catch Throwable t
+         (debug/log "client stream listener " id " failed for record " (:type record) ": " t)
+         nil)))
 
 (defn- notify-listeners!
   [state record]
-  (doseq [[_ listener] (:listeners @state)]
-    (notify-one! listener record)))
+  (doseq [[id listener] (:listeners @state)]
+    (notify-one! id listener record)))
 
 (defn- in-snapshot?
   "Whether RECORD is one of SNAPSHOT's objects, compared by identity: a
@@ -113,16 +117,16 @@
                                        (do (swap! buffer conj record) false)
                                        :else true))]
                        (when direct?
-                         (notify-one! listener record))))
+                         (notify-one! id listener record))))
            records (let [lock (:stream-lock @state)]
                      (locking lock
                        (let [records (:records @state)]
                          (vreset! snapshot records)
                          (swap! state assoc-in [:listeners id] wrapped)
                          records)))]
-       (doseq [record records] (notify-one! listener record))
+       (doseq [record records] (notify-one! id listener record))
        (locking lock
-         (doseq [record @buffer] (notify-one! listener record))
+         (doseq [record @buffer] (notify-one! id listener record))
          (reset! replaying? false))))))
 
 (defn unsubscribe!

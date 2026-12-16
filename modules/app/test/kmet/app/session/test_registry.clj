@@ -305,6 +305,19 @@
         (is (= :deny (:decision verdict)))
         (is (string? (:reason verdict)))))))
 
+(deftest test-a-failing-subscriber-is-dropped-and-the-ask-denies
+  (with-registry
+    (fn [{:keys [registry created]}]
+      (let [s ((:create! registry) {:dir "dir" :cwd "/tmp/project"})
+            _ ((:ensure! registry) (:id s))
+            ctx (:ctx (:handle (first @created)))
+            broken {:id "bad" :send! (fn [_] (throw (ex-info "closed" {})))}]
+        ((:attach! registry) (:id s) broken {:since 0})
+        (let [verdict ((:ask! registry) ctx {:tool-name "bash" :args {}})]
+          (is (= :deny (:decision verdict))
+              "with no reachable subscriber the question cannot wait for an answer")
+          (is (string? (:reason verdict))))))))
+
 (deftest test-state-and-command-projections-are-edn
   (with-registry
     (fn [{:keys [registry]}]

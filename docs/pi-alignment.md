@@ -1,56 +1,40 @@
 # kmet ↔ pi alignment: feature gap analysis
 
 Reference: `~/src/cvstree/pi/` at **v1.8.0 + Unreleased** (`902cd683f`,
-2026-12-08) — `packages/coding-agent` (the app),
-`packages/ai`, `packages/tui`, `packages/agent` (pi-agent-core), plus the newer
-frontier packages `packages/chord`, `packages/durable`, `packages/env`,
-`packages/codemode`, `packages/mcp`, `packages/telemetry`, `packages/evals`.
+2026-12-08) — `packages/coding-agent` (the app), `packages/ai`,
+`packages/tui`, `packages/agent` (pi-agent-core), plus the frontier packages
+`chord`, `durable`, `env`, `codemode`, `mcp`, `telemetry` and `evals`.
 
-> The paths and namespace names below are as of the landing that wrote them:
-> kmet1's module (`modules/agent`, `kmet.agent.*`) has since been retired, and
-> the trees it names live under `app/` and `ui/` with `kmet.app.*` /
-> `kmet.ui.*` names. [`architecture.md`](architecture.md) is the current map;
-> this document is the gap analysis, not a path index.
+Kmet side: `kmet.app.*`/`kmet.ui.*` in the app module, with the separate
+`kmet.ai`, `host`, `net`, `mcp`, `sklop`, `loader`, `reakt`, `hikap`, `srce`,
+`tk` and `tui` libraries. Paths in historical notes have been renamed from the
+retired `modules/agent`/`kmet.agent.*` tree; [`architecture.md`](architecture.md)
+is the current map.
 
-Kmet side: the app module (`kmet.app.*`, `kmet.ui.*`); ai
-(`kmet.ai.*`), host (`kmet.host.*`), net (`kmet.net.*`), mcp (`kmet.mcp.*`),
-sklop (`kmet.sklop.*`), loader (`kmet.loader.*`), reakt (`kmet.reakt.*`),
-hikap (`kmet.hikap.*`), srce (`kmet.srce.*`), tk (`kmet.tk.*`) and tui
-(`kmet.tui.*`) are separate projects.
-
-Goal: enumerate what pi exposes that kmet does not, so a "full alignment" pass has a
-concrete work list. "Aligned" means the behavior exists in kmet with equivalent
-semantics (EDN/Clojure adaptation); gaps are pi features with no kmet counterpart.
-
-Revision note: this pass refreshes the analysis against pi **v1.8.0 +
-Unreleased** (`902cd683f`, 2026-12-08); the previous snapshot was v1.3.0
-(2026-10-15), and ~0.87 before that. The v1.3.0 audit and the historical
-decisions below still stand. The new v1.4–v1.8 surface is recorded in
-[pi 1.4–1.8 audit](#pi-1418-audit-2026-12-08), with explicit **take / defer /
-evaluate** decisions; the frontier packages keep `decision: open` unless that
-section says otherwise.
+Goal: enumerate what pi exposes that kmet does not, so a "full alignment" pass
+has a concrete work list. "Aligned" means the behavior exists in kmet with
+equivalent semantics (EDN/Clojure adaptation); gaps are pi features with no
+kmet counterpart. This pass refreshes the analysis against pi v1.8.0 +
+Unreleased (2026-12-08); the older audit and historical decisions still stand,
+and the v1.4–1.8 surface is recorded in
+[pi 1.4–1.8 audit](#pi-1418-audit-2026-12-08) with explicit take / defer /
+evaluate decisions. Frontier packages keep `decision: open` unless that section
+says otherwise.
 
 ## Summary
 
-kmet is a close port of pi's *stable* interactive TUI + agent core: the
-component/TUI framework, agent loop, tools, provider/auth subsystem (kmet.ai),
-sessions (EDNL), compaction, skills, prompt templates, themes, and the
-extension API (hooks, events, commands, tools, flags, renderers, agent
-control, tool hooks) are functionally aligned. The 0.87.0 session-context wave
-is fully landed — see §7 — and since the last revision kmet also landed
-`--mode rpc` (`docs/rpc.md` + `kmet.agent.modes.rpc-client`), the builtin
-`codemode` sandbox, `kmet.mcp` + the `mcp-adapter` extension, the loader
-module, and the Tk GUI.
+kmet closely ports pi's stable interactive TUI and agent core: the component/TUI
+framework, agent loop, tools, provider/auth subsystem, EDNL sessions,
+compaction, skills, prompt templates, themes and the extension API are
+functionally aligned. The 0.87 session-context wave is landed (§7), and since
+then kmet also ships `--mode rpc`, the builtin `codemode` sandbox, `kmet.mcp`
+with the `mcp-adapter` extension, the loader module and the Tk GUI.
 
 The remaining stable-line gaps cluster in the CLI surface (§1), rendering
-(mermaid/latex/search/images and the terminal-override settings — §2), the
-settings surface (§4), and custom-provider streaming (pi's
-`registerNativeProvider` and virtual models — §5). Separately, pi 1.8.0 ships
-a frontier of packages kmet has no counterpart for — chord, durable, env,
-codemode, mcp, telemetry, evals — analysed below. The v1.4–v1.8 audit adds no
-new architectural direction: it deepens provider efficiency, tool discovery,
-durable recovery, and extension/session UX; the concrete borrowings are in
-[pi 1.4–1.8 audit](#pi-1418-audit-2026-12-08).
+(§2), settings (§4) and custom-provider streaming (§5). The pi 1.8 frontier
+packages — chord, durable, env, telemetry, evals — are analysed below as open
+decisions; the v1.4–1.8 audit deepens provider efficiency, tool discovery,
+durable recovery and extension/session UX.
 
 ## Historical decisions (recorded before the pi 1.3.0 audit)
 
@@ -133,67 +117,25 @@ only the new surface and kmet's decision.
 | 12 | Small QoL: fork when source folder is gone, extension changelogs, `blocked`/`blockedKind`, TUI fixes (`--agent-dir` and OSC 7577 landed) | 1.5–1.8 | **Done, one caveat** — fork when the source folder is gone landed for resume/import/startup (extension `ctx.switchSession` still continues, since its sync API cannot await the prompt); five TUI fixes landed, including terminal restore on exit; extension changelogs and `blocked`/`blockedKind` declined (no changelog/version surface; OSC 7501 program status is separate), and wheel-under-overlay is not applicable (no mouse-wheel dispatch) |
 
 Already landed outside this audit: `../mcp` speaks MCP 2026-07-28
-(`5e23665..ee0fb2f`), the `Mcp-Param-*` headers included. The alignment
-doc's older “MCP 2026-07-28 missing” row is stale.
+(`5e23665..ee0fb2f`), the `Mcp-Param-*` headers included.
 
 ### Reasoning-drop diagnostics (item 10) — landed
 
-pi stores provider `input_transformations` on the assistant message as a
-redacted diagnostic:
+`kmet.ai` parses the provider `input_transformations` payloads (dropping the
+OpenAI `turn_boundary` noise), persists the diagnostic on the assistant entry,
+and the TUI shows a live-only notice when the dropped-block count rises while
+`:show-reasoning-drop-notices` is enabled (default false). The provider
+converters keep diagnostics off the wire; aborted/errored attempts carry none.
 
-- OpenAI Responses, Azure Responses, and Codex: `response.input_transformations`;
-  keep `type: "reasoning"`, `action: "removed"`, and drop
-  `reason: "turn_boundary"` (models before GPT-5.6 report every earlier turn
-  that way, which would grow the session quadratically). The diagnostic is
-  `{type: "openai_input_transformations", timestamp, details: {transformations: [...]}}`.
-- Anthropic: `message.input_transformations`; store `{type, path, reason}` as
-  `anthropic_input_transformations`.
+### Codemode `api()` and namespaces (item 9) — examined, not scheduled
 
-pi's UI reads the latest assistant message's diagnostic, counts the dropped
-blocks, and compares with the previous assistant entry on the branch. It
-shows a warning only when the count rose:
-`OpenAI dropped 2 reasoning items: prefix_mismatch (details in session)`.
-pi 1.6.1 gates it through `notices.reasoningDrops` (separate from
-`cacheMisses`).
-
-Landed in the 1.6 alignment wave: `kmet.ai` parses the two payloads (the
-OpenAI helper filters `turn_boundary`), `kmet.app.loop.completion/call-llm`
-carries the diagnostic vector to `add-assistant-message!`, and the assistant
-session entry persists it. `layout/maybe-show-reasoning-drop-notice!` reads
-the last two assistant entries on the branch at `:message-end` and adds the
-notice when the count rises or the previous response has no diagnostic of
-the same kind. The notice is live-only; the entry's `:diagnostics` is its
-durable record. It is gated by `:show-reasoning-drop-notices` (default
-false, a separate `/settings` row; pi splits `reasoningDrops` from
-`cacheMisses`). kmet omits the `(details in session)` suffix because no
-viewer expands the diagnostic. Aborted/errored attempts carry no
-diagnostics (pi parity). The provider converters read known fields, so the
-diagnostic never reaches the wire; both converters have a regression test.
-
-### Codemode `api()` and namespaces (item 9) — examined, for evaluation
-
-pi's `api()` is a TypeScript-signature view over a discovery catalog:
-namespaces, tools by loose name (`notes.list`, `mcp__notes__list`, `list`),
-a search form, a token-budgeted `codemodeSection`, and
-`describeToolOutput`. It exists because pi's code mode exposes many
-deferred/MCP tools whose full TS declarations would flood the prompt.
-
-kmet's codemode is Clojure/SCI: tool names are flat; MCP arrives through the
-`mcp` proxy tool or, when a server is configured with `:direct-tools`, as
-prefixed `mcp__<server>__<tool>` names. `tools/list` and `tools/describe`
-already read the active surface, and the codemode description does not list
-every tool. There is no explicit namespace metadata to render (the MCP prefix
-is a naming convention, not a catalog), and a TypeScript signature renderer is
-the wrong shape for SCI forms. The useful parts are covered: `tool_search` loads
-deferred tools, and item 2 keeps search/declaration text accurate. Porting
-`api()` would add a second discovery surface and a large renderer for little
-prompt-budget gain.
-
-This is parked for evaluation, not discarded: the full port is not
-scheduled. Revisit if kmet exposes MCP tools individually or gives codemode a
-namespace/macro model. A smaller follow-up, if prompt budget becomes a
-problem, is a `(tools/signatures)` helper that renders compact Clojure
-arglists from the existing declarations; do not port the TypeScript view.
+pi's `api()` is a TypeScript-signature view over a discovery catalog built for
+its many deferred/MCP tools. kmet's codemode is Clojure/SCI with flat tool
+names, `tools/list` and `tools/describe` already reading the active surface,
+and `tool_search` loading deferred tools; porting the renderer would add a
+second discovery surface for little prompt gain. Revisit only if kmet exposes
+MCP tools individually or adds codemode namespaces; a smaller future helper
+would render compact Clojure arglists from existing declarations.
 
 ## Session storage and alignment
 
