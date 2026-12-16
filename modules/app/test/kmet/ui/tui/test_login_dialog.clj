@@ -152,14 +152,17 @@
         (finally (protocols/dispose d)
                  (engine/reset-counters!))))))
 
-(deftest test-dispose-unwinds-reaction  (testing "dispose disposes the root: its reaction dies and later row swaps
-            no longer re-derive (the watcher is gone)"
-                                          (let [d (make-dialog)]
+(deftest test-dispose-unwinds-reaction
+  (testing "dispose disposes the root reaction and releases the reference"
+    (let [d (make-dialog)
+          root (:root d)]
       ;; first render births the wrapper's reaction
-                                            (render-plain d 50)
-                                            (protocols/dispose d)
-                                            (is (= :disposed (:state (r/reaction-state @(:rx (:root d)))))
-                                                "content reaction disposed with the dialog"))))
+      (render-plain d 50)
+      (let [rx @(:rx root)]
+        (protocols/dispose d)
+        (is (= :disposed (:state (r/reaction-state rx)))
+            "content reaction disposed with the dialog")
+        (is (nil? @(:rx root)) "disposed component releases its reaction")))))
 
 (deftest test-prompt-field-emphasis-is-data
   (testing "the [:input] emphasis is the dialog's focus flag; a re-prompt that
