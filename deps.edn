@@ -105,13 +105,13 @@
         kmet/loader {:git/url "https://github.com/kmetia/loader.git"
                      :git/sha "051a65af66a2657006730250417b78f55d9355ff"}
         kmet/reakt {:git/url "https://github.com/kmetia/reakt.git"
-                    :git/sha "451304f5bd377393d11fb45b9fb58e69ac3c3010"}
+                    :git/sha "eae03894ccf0858a317d983add88ad8adf83145d"}
         kmet/hikap {:git/url "https://github.com/kmetia/hikap.git"
-                    :git/sha "0181f54c646a1b6429c7a0991217b34bef6a060c"}
+                    :git/sha "b06efc50b332f0f75a3aff5df5317a59a0f4e433"}
         kmet/srce {:git/url "https://github.com/kmetia/srce.git"
                    :git/sha "eb1a43c276691a620bb6ddcc7646a5809215c966"}
         kmet/tui {:git/url "https://github.com/kmetia/tui.git"
-                  :git/sha "1f519f525ba03f55a2cf435f7c011b7c604f7c20"}
+                  :git/sha "3c93987592e4645b703aed2054ad6abffbb41158"}
 
         ;; The app module root. babashka uses bb.edn's flat :paths; a JVM
         ;; classpath resolves the external projects through those coordinates.
