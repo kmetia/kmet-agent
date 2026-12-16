@@ -294,17 +294,44 @@
 
 ;; ── a connection ──────────────────────────────────────────────────────────
 
+(defn- release-inbound!
+  "Release one slot of CONN's inbound command budget."
+  [conn]
+  (swap! (:in-flight conn) (fn [n] (max 0 (dec n))))
+  nil)
+
+(defn- acquire-inbound!
+  "Take one slot of CONN's inbound budget, waiting while the connection is
+   at its limit. Stops when the connection was released, so a closed socket
+   never leaves its reader parked."
+  [conn]
+  (let [in-flight (:in-flight conn)
+        limit (:inbound-limit conn)]
+    (loop []
+      (let [n @in-flight]
+        (cond
+          @(:released? conn) false
+          (< n limit) (if (compare-and-set! in-flight n (inc n))
+                        true
+                        (recur))
+          :else (do (Thread/sleep 5) (recur)))))))
+
 (defn- read-lines!
   "Hand CONN's lines to the server's queue until the socket closes. This is the
    thread the queue exists for: it parks in `readLine` and never touches the
-   kernel."
+   kernel. The inbound budget pauses it when the connection already has
+   LIMIT lines/commands outstanding, applying backpressure instead of growing
+   the queue without bound."
   [q conn]
   (try
     (with-open [rdr (:in conn)]
       (loop []
         (when-let [line (.readLine rdr)]
-          (when (concurrent/put! q {:op :line :conn conn :line line})
-            (recur)))))
+          (when (acquire-inbound! conn)
+            (if (concurrent/put! q {:op :line :conn conn :line line})
+              (recur)
+              (do (release-inbound! conn)
+                  nil))))))
     (catch Throwable t
       (log-conn! conn :warn "server: connection read failed" t)))
   (concurrent/put! q {:op :close :conn conn})
@@ -326,6 +353,8 @@
                     :world (atom nil)
                     :commands (concurrent/queue)
                     :outq (concurrent/bounded-queue depth)
+                    :inbound-limit (max 1 (long depth))
+                    :in-flight (atom 0)
                     :last-seen (atom (concurrent/monotonic-ms)))]
     (concurrent/spawn (fn [] (write-records! conn)))
     conn))
@@ -440,6 +469,7 @@
       (if (or (= concurrent/closed item) (= :close item))
         (release-connection! server conn)
         (do (execute-command! server conn item)
+            (release-inbound! conn)
             (recur))))))
 
 (defn- authenticate!
@@ -497,15 +527,20 @@
 
 (defn- serve-line!
   "One line from a known connection. Before `:ready` only an `:auth` is
-   served; after it every record is one of the protocol clients' commands."
+   served; after it every record is one of the protocol clients' commands.
+   A line not turned into a queued command releases its inbound slot here;
+   `run-commands!` releases it after a queued command finishes."
   [server conn line]
   (let [{:keys [command error]} (protocol/parse-line line)]
     (cond
-      error (send! conn (protocol/parse-failure error))
+      error (do (send! conn (protocol/parse-failure error))
+                (release-inbound! conn))
 
-      (nil? @(:client conn)) (authenticate! server conn command)
+      (nil? @(:client conn)) (do (authenticate! server conn command)
+                                 (release-inbound! conn))
 
-      :else (concurrent/put! (:commands conn) command)))
+      (concurrent/put! (:commands conn) command) nil
+      :else (release-inbound! conn)))
   nil)
 
 (defn- close-connection!
@@ -584,9 +619,10 @@
       :open (open-connection! server conn)
 
       ;; a line from a connection the server already released is dropped
-      :line (when known
-              (reset! (:last-seen known) (concurrent/monotonic-ms))
-              (serve-line! server known line))
+      :line (if known
+              (do (reset! (:last-seen known) (concurrent/monotonic-ms))
+                  (serve-line! server known line))
+              (release-inbound! conn))
 
       :close (when known (close-connection! known server))
 

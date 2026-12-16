@@ -63,6 +63,7 @@
   [sess create-opts]
   {:id (:id sess)
    :session sess
+   :session-file (:file sess)
    :create-opts create-opts
    :handle (atom nil)
    :listener (atom nil)
@@ -150,6 +151,44 @@
       (throw (ex-info (str "unknown session: " (pr-str id))
                       {:type :kmet.app/unknown-session :session id}))))
 
+(defn- entry-file
+  "The stored file for ENTRY, even after its live session value was released."
+  [entry]
+  (or (:session-file entry)
+      (some-> (:session entry) :file)))
+
+(defn- unknown-session!
+  [id]
+  (throw (ex-info (str "unknown session: " (pr-str id))
+                  {:type :kmet.app/unknown-session :session id})))
+
+(defn- session-of!
+  "ENTRY's session, reloading a persisted one that was released from memory.
+   The reload is serialized by the entry's lock and tracks the session in the
+   log index again."
+  [entries sessions entry]
+  (or (:session entry)
+      (locked (:lock entry)
+              (fn []
+                (let [id (:id entry)]
+                  (or (:session (get @entries id))
+                      (let [file (entry-file entry)
+                            _ (when-not file (unknown-session! id))
+                            sess (or ((:get sessions) id)
+                                     ((:load sessions) file))]
+                        (when-not sess (unknown-session! id))
+                        (swap! entries
+                               (fn [m]
+                                 (if-let [e (get m id)]
+                                   (assoc m id
+                                          (if (:session e)
+                                            e
+                                            (assoc e
+                                                   :session sess
+                                                   :session-file (or (:file sess) file))))
+                                   m)))
+                        (or (:session (get @entries id)) sess))))))))
+
 (defn- canonical-file
   [path]
   (try (str (fs/canonicalize path))
@@ -161,7 +200,7 @@
   [entries path]
   (let [path (canonical-file path)]
     (some (fn [[_ entry]]
-            (when (= path (canonical-file (:file (:session entry))))
+            (when (= path (canonical-file (entry-file entry)))
               entry))
           @entries)))
 
@@ -233,7 +272,8 @@
                                        (or @(:handle entry)
                                            (let [opts (-> (:create-opts entry)
                                                           (dissoc :resume :cwd :session)
-                                                          (assoc :session (:session entry)))
+                                                          (assoc :session
+                                                                 (session-of! entries sessions entry)))
                                                  handle ((:create! agents) scope opts)]
                                              (reset! (:handle entry) handle)
                                              (reset! (:listener entry)
@@ -244,12 +284,40 @@
                                 (catch Throwable t
                                   (srce/log! scope :error
                                              "session agent teardown failed" t))))
+         release-session! (fn [entry]
+                            (when-let [sess (:session entry)]
+                              (let [file (or (:file sess) (:session-file entry))]
+                                (when (and file
+                                           (fs/exists? file)
+                                           (empty? @(:subscribers entry))
+                                           (nil? @(:handle entry)))
+                                  (let [released? (atom false)]
+                                    (swap! entries
+                                           (fn [m]
+                                             (if-let [e (get m (:id entry))]
+                                               (if (identical? (:session e) sess)
+                                                 (do (reset! released? true)
+                                                     (assoc m (:id entry)
+                                                            (-> e
+                                                                (assoc :session nil
+                                                                       :session-file file
+                                                                       :records []
+                                                                       :seqs {}
+                                                                       :listener nil
+                                                                       :pending {}))))
+                                                 m)
+                                               m)))
+                                    (when @released?
+                                      (forget-projection! sess)
+                                      (when-let [forget (:forget! sessions)]
+                                        (forget sess))))))))
          dispose-entry! (fn [entry]
                           (locked (:lock entry)
                                   (fn []
                                     (when-let [handle (detach-handle! entry)]
                                       (dispose-handle! handle))
-                                    (deny-pending! entry))))
+                                    (deny-pending! entry)
+                                    (release-session! entry))))
          dispatch-op (fn [op ensure?]
                        (fn [id & args]
                          (let [entry (find-entry entries id)]
@@ -265,7 +333,8 @@
                     (let [handle @(:handle entry)
                           status (when (and handle (:status agents))
                                    ((:status agents) handle))]
-                      (views/state (views/session-info (:session entry))
+                      (views/state (views/session-info
+                                    (session-of! entries sessions entry))
                                    handle
                                    (count @(:subscribers entry))
                                    status
@@ -289,18 +358,24 @@
          ;; both subscriber sets.
          same-id-rekey! (fn [old-id session]
                           (if-let [entry (get @entries old-id)]
-                            (swap! entries assoc-in [old-id :session]
-                                   (stamp-create-opts session (:create-opts entry)))
+                            (let [updated (stamp-create-opts session (:create-opts entry))]
+                              (swap! entries update old-id assoc
+                                     :session updated
+                                     :session-file (or (:file updated)
+                                                       (:session-file entry))))
                             (add-entry session {}))
                           old-id)
          moved-entry (fn [base new-id session subscribers]
-                       (cond-> (assoc base
-                                      :id new-id
-                                      :session (stamp-create-opts session (:create-opts base))
-                                      :records (atom [])
-                                      :seqs (atom {}))
-                         (some? subscribers)
-                         (assoc :subscribers (atom subscribers))))
+                       (let [sess (stamp-create-opts session (:create-opts base))]
+                         (cond-> (assoc base
+                                        :id new-id
+                                        :session sess
+                                        :session-file (or (:file sess)
+                                                          (:session-file base))
+                                        :records (atom [])
+                                        :seqs (atom {}))
+                           (some? subscribers)
+                           (assoc :subscribers (atom subscribers)))))
          ;; a move replaces the stream; an attached client's cursor belongs
          ;; to the old one, so tell it to resync instead of mistaking the new
          ;; stream's first seq for a replay
@@ -364,6 +439,7 @@
                                                 [new-id target-to-dispose])))))))
          rekey-entry! (fn [old-id session]
                         (let [id (:id session)
+                              old-session (some-> (get @entries old-id) :session)
                               [new-id target-to-dispose]
                               (locking rekey-lock
                                 (let [entry (get @entries old-id)]
@@ -380,7 +456,9 @@
                           (when target-to-dispose
                             (dispose-handle! target-to-dispose))
                           (when (not= old-id new-id)
-                            (forget-projection! {:id old-id}))
+                            (forget-projection! {:id old-id})
+                            (when-let [forget (:forget! sessions)]
+                              (when old-session (forget old-session))))
                           new-id))
          setting-dispatch (assoc (into {}
                                        (map (fn [op] [op (dispatch-op op true)]))
@@ -401,7 +479,9 @@
                   (add-entry session (or (:create-opts (:header session)) {}))
                   session))
        :resolve! (fn [id-or-path base-dir]
-                   (let [session (or (some-> (get @entries id-or-path) :session)
+                   (let [entry (get @entries id-or-path)
+                         session (or (when entry
+                                       (session-of! entries sessions entry))
                                      ((:get sessions) id-or-path)
                                      (when-let [path (session/resolve-session-path
                                                       id-or-path base-dir)]
@@ -420,8 +500,9 @@
                                                 (session/sanitize-session-name name)]
                                             (if-let [handle (some-> entry :handle deref)]
                                               (runtime/set-session-name! handle sanitized)
-                                              (let [sess (or (:session entry)
-                                                             ((:load sessions) path))]
+                                              (let [sess (if entry
+                                                           (session-of! entries sessions entry)
+                                                           ((:load sessions) path))]
                                                 (session/append-session-info! sess sanitized)
                                                 (when entry
                                                   (publish!
@@ -445,8 +526,9 @@
                                              :method :unlink
                                              :error "cannot delete a live or attached session"}
                                             (try
-                                              (let [sess (or (:session entry)
-                                                             ((:load sessions) path))]
+                                              (let [sess (if entry
+                                                           (session-of! entries sessions entry)
+                                                           ((:load sessions) path))]
                                                 ((:delete! sessions) sess)
                                                 (forget-projection! sess)
                                                 (when entry
@@ -461,7 +543,7 @@
                               (delete!))))
        :export! (fn [id {:keys [format path]}]
                   (let [entry (find-entry entries id)
-                        sess (:session entry)
+                        sess (session-of! entries sessions entry)
                         handle @(:handle entry)]
                     (if (= :ednl format)
                       (do
@@ -491,10 +573,12 @@
                            entry (assoc :live? (some? @(:handle entry))
                                         :attached (count @(:subscribers entry))))))
                      (session/list-sessions-info base-dir)))
-       :session (fn [id] (:session (find-entry entries id)))
+       :session (fn [id]
+                  (session-of! entries sessions (find-entry entries id)))
        :entries (fn [id]
                   (let [entry (find-entry entries id)]
-                    ((:entries sessions) (:session entry))))
+                    ((:entries sessions)
+                     (session-of! entries sessions entry))))
        :handle (fn [id] @(:handle (find-entry entries id)))
        :state (fn [id]
                 (snapshot (find-entry entries id)))
@@ -526,7 +610,8 @@
                            (runtime/set-active-tools! (ensured id) names)
                            nil)
        :tree (fn [id]
-               (views/tree-view (:session (find-entry entries id))))
+               (views/tree-view
+                (session-of! entries sessions (find-entry entries id))))
        :ensure! (fn [id]
                   (let [entry (find-entry entries id)]
                     (ensure-agent! entry)))
@@ -543,7 +628,8 @@
                                 (reset! (:last-active entry) (now-ms))
                                 (doseq [record replay]
                                   ((:send! subscriber) record))
-                                {:session (views/session-info (:session entry))
+                                {:session (views/session-info
+                                           (session-of! entries sessions entry))
                                  :seq (get @(:seqs entry) (:id entry) 0)
                                  :first-seq first-seq
                                  :replayed (count replay)
@@ -585,9 +671,10 @@
                                                   id)
                                                 ;; An empty session that never reached
                                                 ;; the log has nothing to reattach to.
-                                                (when-not (fs/exists? (:file (:session entry)))
-                                                  (swap! entries dissoc id)
-                                                  id)))))))
+                                                (let [file (entry-file entry)]
+                                                  (when-not (and file (fs/exists? file))
+                                                    (swap! entries dissoc id)
+                                                    id))))))))
                           @entries))))
        :ask! (fn [ctx request]
                (if-let [entry (entry-by-ctx entries ctx)]

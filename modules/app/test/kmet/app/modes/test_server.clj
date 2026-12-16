@@ -1086,3 +1086,26 @@
                    :closed? (fn [] false)}]
     (#'server-mode/accept-connections! transport q 1 (fn [& _]))
     (is (true? @closed?) "a rejected open still closes the socket")))
+
+(deftest inbound-budget-applies-backpressure
+  (let [conn {:inbound-limit 1
+              :in-flight (atom 0)
+              :released? (atom false)}
+        acquire! (ns-resolve 'kmet.app.modes.server 'acquire-inbound!)
+        release! (ns-resolve 'kmet.app.modes.server 'release-inbound!)
+        started (promise)]
+    (is (true? (acquire! conn)))
+    (let [waiting (future
+                    (deliver started true)
+                    (acquire! conn))]
+      (is (= true (deref started 1000 ::timeout)))
+      (Thread/sleep 30)
+      (is (not (future-done? waiting))
+          "a connection at its inbound limit stops reading")
+      (release! conn)
+      (is (= true (deref waiting 1000 ::timeout))
+          "a completed command frees a slot for the next line")
+      (release! conn)
+      (reset! (:released? conn) true)
+      (is (false? (acquire! conn))
+          "a released connection never admits another inbound line"))))

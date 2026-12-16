@@ -86,8 +86,10 @@
 
 (defn service
   "A `:sessions` value over BACKEND: the contract ops plus the id index
-   (`get`). Each service value owns its own index, so composing twice yields
-   two logs, and a disposed composition takes its index with it."
+   (`get`) and `:forget!`, which drops a session from that index without
+   touching its stored log. Each service value owns its own index, so
+   composing twice yields two logs, and a disposed composition takes its
+   index with it."
   [backend]
   (let [backend (check-backend backend)
         header (:header backend)
@@ -100,6 +102,12 @@
     {:create! (fn [opts] (track ((:create! backend) opts)))
      :load (fn [path] (some-> ((:load backend) path) track))
      :get (fn [id] (get @by-id id))
+     :forget! (fn [session]
+                (when-let [id (if (string? session)
+                                session
+                                (session-id session))]
+                  (swap! by-id dissoc id))
+                nil)
      :paths (:paths backend)
      :append! (:append! backend)
      :entries (:entries backend)

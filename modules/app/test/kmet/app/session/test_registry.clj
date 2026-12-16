@@ -55,11 +55,11 @@
          disposed (atom [])
          sent (atom [])
          listeners (atom {})
-         log (sessions/service (sessions/memory-backend))
+         log (or (:log opts) (sessions/service (sessions/memory-backend)))
          service (registry/service ::scope
                                    (fake-agents created disposed sent)
                                    log
-                                   opts)]
+                                   (dissoc opts :log))]
      (with-redefs [events/on-every (fn [ctx listener]
                                      (swap! listeners assoc ctx listener)
                                      (fn []))
@@ -487,6 +487,39 @@
         ((:detach! registry) id "c1")
         (is (nil? ((:request! registry) id {:kind :confirm}))
             "no subscriber means no request to wait for")))))
+
+(deftest test-reap-releases-a-persisted-session-and-reloads-it
+  (let [base (test-tmp/temp-dir! "registry-release")
+        cwd (test-tmp/temp-dir! "registry-release-cwd")
+        now (atom 0)
+        forgotten (atom [])
+        log (sessions/service (backend/ednl))]
+    (with-redefs [concurrent/monotonic-ms (fn [] @now)]
+      (with-registry
+        {:log log
+         :projections {:forget! (fn [s]
+                                  (swap! forgotten conj (:id s))
+                                  nil)}}
+        (fn [{:keys [registry]}]
+          (let [s ((:create! registry) {:dir base :cwd cwd})
+                id (:id s)]
+            ((:append! log) s {:role :assistant
+                               :content [{:type :text :text "persisted"}]})
+            ((:ensure! registry) id)
+            (is (identical? s ((:get log) id)))
+            (reset! now 5000)
+            (is (= [id] ((:reap! registry) 1000)))
+            (is (nil? ((:handle registry) id)))
+            (is (nil? ((:get log) id))
+                "a reaped persisted session leaves the in-memory index")
+            (is (= [id] @forgotten)
+                "and its projection cache is dropped")
+            (let [reloaded ((:session registry) id)]
+              (is (= id (:id reloaded)))
+              (is (= 1 (count @(:entries reloaded)))
+                  "the next access reloads the persisted log")
+              (is (identical? reloaded ((:get log) id))
+                  "and tracks it in the log index again"))))))))
 
 (deftest test-delete-forgets-the-projection-cache
   (let [base (test-tmp/temp-dir! "registry-delete-proj")

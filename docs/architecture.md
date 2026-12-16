@@ -297,7 +297,7 @@ a front end never reaches the driver.
 
 The **server** is this runtime over a socket (`kmet.app.modes.server`): a connection becomes a protocol client over `:sessionRegistry`, with `kmet.app.protocol/client-commands` as its command table. Connection rules — token, world, lane/gap, approvals, dialogs, limits — live in [`serve.md`](serve.md).
 
-The **session-keyed runtime** (`:sessionRegistry`) lets a session own its live agent, `:seq` stream, pending questions and UI requests. Creating or loading a session does not create an agent; the first send/submit/steer does, `attach` subscribes and replays, `detach` leaves the run alive, and the reaper disposes an idle unattached agent without touching the log. A move onto an already-registered id merges entries and disposes the previous agent, so one session keeps at most one live agent; the TUI and server profiles both mount this runtime.
+The **session-keyed runtime** (`:sessionRegistry`) lets a session own its live agent, `:seq` stream, pending questions and UI requests. Creating or loading a session does not create an agent; the first send/submit/steer does, `attach` subscribes and replays, `detach` leaves the run alive, and the reaper disposes an idle unattached agent without touching the log; a persisted session released from memory is reloaded on the next access, and its projection cache is dropped. A move onto an already-registered id merges entries and disposes the previous agent, so one session keeps at most one live agent; the TUI and server profiles both mount this runtime.
 
 The TUI's attached client carries the session-state projection (`get-state`) and settings commands. Stable fields are cached on the engine handle and invalidated by the records that can change them (`:model-select`, `:thinking-level-select`, `:session-start`, `:stream-gap`) or by the mutation, so repeated frame reads cost one request per change. Session moves, imports, prompt rebuilds, and live reads/mutations are protocol commands; the in-process extension host stays local-only (services and callables, not EDN).
 
@@ -890,7 +890,8 @@ instead.
 The session-keyed runtime (`kmet.app.session.registry`, `:sessionRegistry`) is
 the one live-agent owner. The first send, submit or steer creates the agent;
 `attach` subscribes and replays its `:seq` stream; `detach` leaves the run
-alive; the reaper disposes an idle unattached agent without touching the log.
+alive; the reaper disposes an idle unattached agent without touching the log
+and releases a reaped persisted session's in-memory copy for reload.
 The server serves the same registry connection by connection. The TUI
 adopts its resolved session through the in-process client; its `tui-remote`
 profile mounts the socket client instead and opens/attaches the session

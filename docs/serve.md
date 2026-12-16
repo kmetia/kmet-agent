@@ -169,7 +169,7 @@ process's, by the phase-1 single-principal decision.
 | Flag | Default | Meaning |
 |---|---|---|
 | `--max-sessions <n>` | 8 | connections served at once; `0` is no cap. A connection past the cap is answered with an error and closed. |
-| `--queue-depth <n>` | 256 | records buffered per connection. |
+| `--queue-depth <n>` | 256 | records buffered per connection; also bounds unexecuted inbound commands (the reader pauses at the limit). |
 | `--idle-timeout <s>` | 1800 | a connection silent this long, with no run or compaction in flight, is released; `0` never reaps. |
 
 Durations are measured on the monotonic clock
@@ -177,9 +177,10 @@ Durations are measured on the monotonic clock
 only a quiet, idle connection is, and an unreadable session state is treated as
 busy rather than reaped. Releasing a connection detaches its client;
 the registry's reaper then disposes an idle unattached agent without touching
-the session log, and drops an idle session that never wrote a log file (an
-empty created/`--resume` landing session) since there is nothing to reattach
-to.
+the session log, releases a persisted session's in-memory log and cache (the
+next access reloads it from disk), and drops an idle session that never wrote
+a log file (an empty created/`--resume` landing session) since there is nothing
+to reattach to.
 
 ## A slow client, and the gap
 
@@ -274,8 +275,10 @@ the same connection shape as the in-process client and advertises
 
 Closing a connection detaches its client; it does not dispose the session.
 The session and its live agent stay alive until the registry reaps an idle
-unattached agent. The session log is EDN on disk, so a client that wants a
-session to outlive its socket keeps the session id and reattaches later.
+unattached agent. A reaped persisted session is released from memory and
+reloaded on the next access. The session log is EDN on disk, so a client that
+wants a session to outlive its socket keeps the session id and reattaches
+later.
 
 The server serves until its stdin closes — how a parent process stops one —
 then releases the connections it still holds and exits 0.
