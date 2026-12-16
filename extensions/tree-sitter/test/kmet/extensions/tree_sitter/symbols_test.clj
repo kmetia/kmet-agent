@@ -218,7 +218,7 @@
 
 ;; ─── integration against the real CLI (guarded, never downloads) ──────────
 
-(deftest cache-is-bounded-test
+(deftest ^:bb-only cache-is-bounded-test
   (let [remember! (ns-resolve 'kmet.extensions.tree-sitter.symbols 'remember-cache!)
         cache (atom {})]
     (dotimes [i 600]
