@@ -7,7 +7,8 @@
             [clojure.test :as t]
             [kmet.ai.models :as models]
             [kmet.app.maintenance :as maintenance]
-            [kmet.app.version :as version]))
+            [kmet.app.version :as version]
+            [kmet.test-utils :as tu]))
 
 (t/deftest test-format-token-count
   (t/is (= "200K" (@#'maintenance/format-token-count 200000)))
@@ -70,6 +71,16 @@
                 (maintenance/list-models "ALPHA Z")))]
     (t/is (str/includes? out "alpha     zeta"))
     (t/is (not (str/includes? out "beta-1")))))
+
+(t/deftest test-list-models-prints-config-warnings
+  (let [[_ err] (tu/captured-err
+                 #(with-out-str
+                    (with-redefs [models/get-model-config-error (fn [] nil)
+                                  models/get-model-config-warnings
+                                  (fn [] ["unknown key :models at root — models belong under :providers <id> :models [...]."])
+                                  models/get-available (fn [] [])]
+                      (maintenance/list-models nil))))]
+    (t/is (str/includes? err "Warning: models.edn: unknown key :models at root"))))
 
 (t/deftest test-list-models-no-available
   (let [out (with-out-str

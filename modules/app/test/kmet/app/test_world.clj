@@ -1,14 +1,16 @@
 (ns kmet.app.test-world
   "The process world loads once, in order, and publishes an entry's
    composition as the process root."
-  (:require [clojure.test :as t]
+  (:require [clojure.string :as str]
+            [clojure.test :as t]
             [kmet.app.config :as cfg]
             [kmet.app.extensions.core :as extensions]
             [kmet.ai.image-models :as image-models]
             [kmet.ai.models :as models]
             [kmet.app.root :as root]
             [kmet.app.world :as world]
-            [kmet.srce.core :as srce]))
+            [kmet.srce.core :as srce]
+            [kmet.test-utils :as tu]))
 
 (t/deftest the-world-loads-in-order-and-publishes-its-root
   (let [calls (atom [])
@@ -95,6 +97,22 @@
           (t/is (nil? (srce/get ctx :world)) "nothing was provided")
           (finally (srce/dispose-subtree! ctx))))
       (finally (root/restore-root! prev)))))
+
+(t/deftest the-world-prints-models-config-warnings
+  (let [prev (root/reset-root!)]
+    (try
+      (with-redefs [models/load-catalogs! (constantly nil)
+                    image-models/load-image-catalogs! (constantly nil)
+                    models/load-models-config! (constantly nil)
+                    models/get-model-config-error (constantly nil)
+                    models/get-model-config-warnings
+                    (constantly ["unknown key :models at root — models belong under :providers <id> :models [...]."])
+                    cfg/init! (constantly {})
+                    extensions/set-cli-flags! (constantly nil)]
+        (let [[_ err] (tu/captured-err #(world/load! {}))]
+          (t/is (str/includes? err "Warning: models.edn: unknown key :models at root"))))
+      (finally
+        (root/restore-root! prev)))))
 
 (t/deftest the-first-published-root-wins
   (let [prev (root/reset-root!)

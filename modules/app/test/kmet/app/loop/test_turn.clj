@@ -85,6 +85,22 @@
               "the outcome is recorded: a state reader (get-state, a client's
                wait-idle) sees the failure, not the initial :completed")))))
 
+(t/deftest test-loop-run-agent-turn-no-api-key-names-agent-dir
+  (support/with-no-credentials
+    (fn []
+      (cfg/set-agent-dir-override! "/custom/agent")
+      (try
+        (let [errors (atom [])
+              agent (support/make-agent-state)
+              done (promise)]
+          (loop/run-agent-turn agent
+                               {:message "hello"
+                                :on-error (fn [e] (swap! errors conj e) (deliver done true))})
+          (t/is (true? (deref done 2000 :timeout)))
+          (t/is (str/includes? (first @errors) "/custom/agent/auth.edn"))
+          (t/is (str/includes? (first @errors) "appropriate environment variable")))
+        (finally (cfg/set-agent-dir-override! nil))))))
+
 (t/deftest test-loop-run-agent-turn-ambient-auth
   ;; google-vertex (ADC) and amazon-bedrock (AWS credentials) resolve no
   ;; api-key — the run guard must accept them as configured (the request

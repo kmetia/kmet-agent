@@ -49,6 +49,9 @@
    (when-let [err (models/get-model-config-error)]
      (binding [*out* *err*]
        (println "Warning: models.edn:" err)))
+   (doseq [warning (models/get-model-config-warnings)]
+     (binding [*out* *err*]
+       (println "Warning: models.edn:" warning)))
    ;; Config before the flags, and before the model resolution
    ;; `run-mode` does afterwards.
    (let [config (cfg/init!)]

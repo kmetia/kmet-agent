@@ -356,7 +356,11 @@
   (testing "api-key shapes"
     (t/is (true? (auth/valid-credential? {:key "sk-123"})))
     (t/is (true? (auth/valid-credential? {}))
-          "key is optional (pi ApiKeyCredential.key optional)"))
+          "key is optional (pi ApiKeyCredential.key optional)")
+    (t/is (false? (auth/valid-credential? {:type :api-key :key "sk-123"}))
+          "a :type marker must be :oauth")
+    (t/is (false? (auth/valid-credential? {:api-key "sk-123"}))
+          ":api-key is not the stored shape — entries are {:key \"...\"}"))
   (testing "oauth shapes"
     (t/is (true? (auth/valid-credential? {:type :oauth :access "a" :refresh "r"
                                           :expires 1234567890123})))
@@ -428,6 +432,30 @@
         (t/is (thrown-with-msg? Exception #"Invalid OAuth credential"
                                 (auth/set-oauth-credential! :github-copilot
                                                             {:type :oauth :access "a"})))))))
+
+(t/deftest test-load-auth-warns-and-drops-invalid-entries
+  (with-auth-file
+    (fn [path]
+      (spit path (pr-str {:mistral {:type :api-key :key "dummy"}
+                          :other {:api-key "dummy"}
+                          :good {:key "ok"}}))
+      (let [err (java.io.StringWriter.)
+            loaded (binding [*err* err] (auth/load-auth! (str (fs/parent path))))
+            warning (str err)]
+        (t/is (= {:good {:key "ok"}} loaded))
+        (t/is (str/includes? warning "Warning: auth.edn: ignoring :mistral"))
+        (t/is (str/includes? warning "Warning: auth.edn: ignoring :other"))
+        (t/is (not (str/includes? warning "dummy"))
+              "the warning never echoes credential values")))))
+
+(t/deftest test-load-auth-warns-on-malformed-file
+  (with-auth-file
+    (fn [path]
+      (spit path "{:mistral {:key")
+      (let [err (java.io.StringWriter.)
+            loaded (binding [*err* err] (auth/load-auth! (str (fs/parent path))))]
+        (t/is (= {} loaded))
+        (t/is (str/includes? (str err) "Warning: auth.edn: ignoring "))))))
 
 (t/deftest test-oauth-credential-persistence
   (with-auth-file

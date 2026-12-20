@@ -88,6 +88,9 @@
   (when-let [err (models/get-model-config-error)]
     (binding [*out* *err*]
       (println "Warning: errors loading models.edn:" err)))
+  (doseq [warning (models/get-model-config-warnings)]
+    (binding [*out* *err*]
+      (println "Warning: models.edn:" warning)))
   (let [available (models/get-available)]
     (if (empty? available)
       (println "No models available. Use /login to configure a provider.")

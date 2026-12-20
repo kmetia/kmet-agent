@@ -98,6 +98,31 @@ wire compatibility (thinking format, max-tokens field, reasoning
 round-trip) auto-detects from the provider id and base URL; explicit
 `:compat` entries in models.edn override the detected defaults.
 
+### Custom providers and models
+
+Declare a custom provider under `:providers` in `models.edn`, with its models
+in that provider's `:models` vector (there is no top-level `:models` map):
+
+```clojure
+;; ~/.kmet/agent/models.edn
+{:providers {:myllm {:base-url "https://api.example.com/v1"
+                     :api :openai-completions
+                     :api-key "$MYLLM_API_KEY"
+                     :models [{:id "my-model"
+                               :name "My Model"
+                               :input [:text]
+                               :context-window 128000
+                               :max-tokens 16384}]}}}
+```
+
+`:api` names the wire protocol (for example `:openai-completions` or
+`:anthropic-messages`). The credential can be supplied by `:api-key` (a
+literal, `"$ENV_VAR"`, or `"!command"`), by `auth.edn` under the same
+provider id (`{:myllm {:key "..."}}`), or by the provider's environment
+variable. Unknown top-level keys, including a misplaced `:models` map, are
+reported as warnings. See [Providers and authentication](providers.md) for
+the stored credential shapes.
+
 ### Accounts
 
 `models.edn` can declare account aliases under `:accounts` so a provider is

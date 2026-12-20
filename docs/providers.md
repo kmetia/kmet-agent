@@ -20,6 +20,16 @@ Credentials entered with `/login` are stored in
 `--agent-dir` or `KMET_CODING_AGENT_DIR`). Environment variables are never written to the
 settings file. `/logout [provider]` removes a stored credential.
 
+`auth.edn` maps each provider id (or account alias) to its stored credential:
+
+```clojure
+{:mistral {:key "your-api-key"}}
+```
+
+An API-key entry has the shape `{:key "..."}`. OAuth logins write entries
+with `:type :oauth`. Other shapes (for example `{:type :api-key :key "..."}`
+or `{:api-key "..."}`) are ignored with a warning naming the provider.
+
 ## API-key environment variables
 
 Set the variable required by the provider you choose. The commonly used names

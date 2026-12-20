@@ -71,6 +71,7 @@
    image_url / Anthropic image blocks. The wire filter that honors
    :block-images lives in kmet.app.loop.message."
   (:require [kmet.app.permissions :as permissions]
+            [kmet.app.config :as cfg]
             [kmet.app.projections :as projections]
             [kmet.app.compaction :as compact]
             [kmet.app.loop.completion :as completion]
@@ -1126,7 +1127,8 @@
             (state/emit agent {:type :message-start
                                :message (message/user-message message images)}))
           (let [reason (str "No API key for " (name provider)
-                            ". Set the key in ~/.kmet/agent/auth.edn or the appropriate environment variable.")]
+                            ". Set the key in " (auth/auth-file-path (cfg/get-agent-dir))
+                            " or the appropriate environment variable.")]
             (when on-error (on-error reason))
             ;; The prompt cannot start, but a streaming consumer waits for
             ;; :agent-settled — settle it like any other failed prompt. Record

@@ -719,6 +719,9 @@
                                                      :content (str "Reloaded keybindings, extensions, skills, prompts, themes, context files, and models.edn."
                                                                    (when-let [err (models/get-model-config-error)]
                                                                      (str " [models.edn: " err "]"))
+                                                                   (when-let [warnings (seq (models/get-model-config-warnings))]
+                                                                     (str " [models.edn warnings: "
+                                                                          (str/join "; " warnings) "]"))
                                                                    (when-let [failures (seq (filter :error ext-results))]
                                                                      (str "\n\nFailed to load extension"
                                                                           (when (< 1 (count failures)) "s")
