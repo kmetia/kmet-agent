@@ -715,11 +715,14 @@ defining form (no generated `(ns …)` header) or retained in-memory form, and
 keys as `:meta` on their values (`(meta #'license/add!)`), validated by
 `normalize-source`. Prompt start appends one hidden `:eval-library` custom
 message (`sync-eval-library-listing!`) only when its text changed, while
-`eval` is selected: mounted source ids as one compact line, then definitions
-with one line each (failed first, then loaded, then session-only; whole lines
-drop behind `… N more; (help "query")`, failed lines stay ahead of loaded ones
-under a 4,096-char hard budget). `:details :loaded` reports a bounded preview
-with `:loaded-count`, `:failures` carries every failure, and a previously
+`eval` is selected: mounted sources list bounded verb names from `:verb-names`
+registration metadata (250 chars per source, 2,048 chars for the section;
+arglists and docs stay behind `(help :source-id)`), then definitions with one
+line each (failed first, then loaded, then session-only; whole lines drop
+behind `… N more; (help "query")`, failed lines stay ahead of loaded ones
+under a 4,096-char hard budget). The manifest never invokes a source; a
+dynamic catalog supplies a 0-arg `:verb-names` fn. `:details :loaded` reports a bounded
+preview with `:loaded-count`, `:failures` carries every failure, and a previously
 listed set that empties gets one correction; none of it rebuilds the system
 prompt.
 

@@ -156,6 +156,16 @@
   "Characters of one definition's first doc line in the manifest."
   160)
 
+(def ^:private max-source-verbs-chars
+  "Characters of one source's verb-name line in the eval manifest, including
+   its prefix and truncation suffix."
+  250)
+
+(def ^:private max-source-listing-chars
+  "Characters of the whole eval-manifest source section, leaving room for
+   definitions under `max-listing-chars` when a large source set overflows."
+  2048)
+
 (defn- eval-listing-line
   "One manifest line: `- name [arglists] (scope[, shadowed]) — first doc
    line`, or `(no docstring)` for a legacy undocumented entry."
@@ -175,32 +185,82 @@
   [entries]
   (sort-by (fn [entry] (if (= :failed (:load-status entry)) 0 1)) entries))
 
+(defn- source-verb-line
+  "One bounded manifest line for SOURCE `{:id :verbs}`: its help keyword, verb
+   count and comma-separated display names, or the help fallback when
+   registration metadata carried no names."
+  [{:keys [id verbs]}]
+  (let [id (str id)
+        n (count verbs)
+        prefix (str "- " id " (" n "): ")]
+    (cond
+      (nil? verbs) (str "- " id " — (help " id ")")
+      (zero? n) (str prefix "(none)")
+      :else
+      (let [render (fn [kept]
+                     (str prefix
+                          (when (pos? kept)
+                            (str (str/join ", " (take kept verbs))
+                                 (when (< kept n) ", ")))
+                          (when (< kept n)
+                            (str "… " (- n kept) " more — (help " id ")"))))]
+        (or (some (fn [kept]
+                    (let [line (render kept)]
+                      (when (<= (count line) max-source-verbs-chars) line)))
+                  (range n 0 -1))
+            (render 0))))))
+
+(defn- bounded-lines
+  "INTRO followed by LINES, dropping whole lines from the end until the text
+   fits LIMIT; OMITTED-OF maps the dropped count to its pointer line.
+   Deterministic: the same input renders the same bytes."
+  [intro lines limit omitted-of]
+  (let [total (count lines)]
+    (loop [kept total]
+      (let [omitted (- total kept)
+            shown (str/join "\n" (take kept lines))
+            text (str intro
+                      (when (seq shown) shown)
+                      (when (and (pos? omitted) (seq shown)) "\n")
+                      (when (pos? omitted) (omitted-of omitted)))]
+        (if (or (<= (count text) limit) (zero? kept))
+          text
+          (recur (dec kept)))))))
+
+(defn- sources-listing
+  "The eval manifest's mounted-source section for SOURCES, bounded to
+   `max-source-listing-chars`: one `source-verb-line` per source, dropping
+   trailing sources behind a count when the section would overflow. Returns
+   nil for no sources."
+  [sources]
+  (when (seq sources)
+    (let [header (str "Sources: " (count sources)
+                      " mounted (names only; (help :source-id) expands arglists/docs):\n")
+          lines (mapv source-verb-line sources)]
+      (str (bounded-lines header lines (dec max-source-listing-chars)
+                          #(str "… " % " more source"
+                                (when (not= 1 %) "s")
+                                "; (help :source-id)"))
+           "\n"))))
+
 (defn- eval-listing-text
   "INTRO plus LINES, dropping whole lines from the end until the text fits
    `max-listing-chars`; a dropped count points to `(help \"query\")` so the
    omitted lines can be found. Deterministic: the same entries render the
    same bytes."
   [intro lines]
-  (let [total (count lines)]
-    (loop [kept total]
-      (let [omitted (- total kept)
-            text (str intro
-                      (let [shown (str/join "\n" (take kept lines))]
-                        (when (seq shown)
-                          (str shown (when (pos? omitted) "\n"))))
-                      (when (pos? omitted)
-                        (str "… " omitted " more; (help \"query\")")))]
-        (if (or (<= (count text) max-listing-chars) (zero? kept))
-          (str/trimr text)
-          (recur (dec kept)))))))
+  (str/trimr
+   (bounded-lines intro lines max-listing-chars
+                  #(str "… " % " more; (help \"query\")"))))
 
 (defn eval-library-listing
   "The `:eval-library` manifest text for MANIFEST (`{:loaded? :entries
    :session-only :sources}`): failed saved definitions first, then loaded
    saved definitions and session-only definitions, one line each with name,
-   arglists, scope and doc line; mounted source ids share one compact
-   help-entry line. LOADED? distinguishes this session's built environment
-   from the files a first eval will load. Bounded and deterministic, so
+   arglists, scope and doc line; mounted sources list bounded verb names from
+   registration metadata, with arglists and docs behind `(help :source-id)`.
+   LOADED? distinguishes this session's built environment from the files a
+   first eval will load. Bounded and deterministic, so
    `sync-eval-library-listing!` can compare it with the branch's previous
    manifest byte for byte."
   [{:keys [loaded? entries session-only sources]}]
@@ -212,10 +272,7 @@
         loaded (- n failed)
         live (count session-only)
         live-text (when (pos? live) (str ", " live " session-only"))
-        sources-text (when (seq sources)
-                       (str "Sources: " (count sources) " mounted ("
-                            (str/join ", " sources)
-                            ") — (help :source-id) expands one.\n"))
+        sources-text (sources-listing sources)
         intro (str (cond
                      (and (empty? entries) (zero? live))
                      "Library: empty.\n"

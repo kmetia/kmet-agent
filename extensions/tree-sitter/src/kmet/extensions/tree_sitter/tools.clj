@@ -385,3 +385,9 @@
                 (map (fn [tool]
                        [(symbol (:name tool)) (eval-verb cwd tool)]))
                 (tool-defs))}}))
+
+(defn source-verb-names
+  "The canonical eval verb names the :tree-sitter source contributes, for the
+   prompt manifest."
+  []
+  (mapv #(str "ext.tree-sitter/" (:name %)) (tool-defs)))

@@ -145,7 +145,8 @@
   (let [tool (make-tool api)]
     (ext/register-tool! api tool)
     (ext/register-eval-source! api :powershell
-                               (fn [_] (eval-source (:execute tool))))))
+                               (fn [_] (eval-source (:execute tool)))
+                               {:verb-names ["ext.powershell/run"]})))
 
 ;; the plugin the loader mounts; its body is `init` above
 (srce/defplugin plugin

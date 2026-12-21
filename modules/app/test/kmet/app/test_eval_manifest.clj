@@ -107,28 +107,67 @@
     (t/is (str/includes? text "more; (help \"query\")"))
     (t/is (not (str/includes? text "user/definition-399"))))
   (let [text (session/eval-library-listing
-              {:loaded? true :entries [] :sources [:mcp]})]
+              {:loaded? true :entries []
+               :sources [{:id :mcp :verbs ["mcp/call" "mcp/search"]}]})]
     (t/is (str/includes? text "Library: empty."))
     (t/is (str/includes? text "Sources: 1 mounted"))
-    (t/is (str/includes? text "(help :source-id) expands one"))
-    (t/is (str/includes? text "Sources: 1 mounted (:mcp)")))
-  (let [sources (mapv #(keyword (str "source-" %)) (range 20))
+    (t/is (str/includes? text "(help :source-id) expands arglists/docs"))
+    (t/is (str/includes? text "- :mcp (2): mcp/call, mcp/search")))
+  (let [sources (mapv (fn [i] {:id (keyword (str "source-" i)) :verbs []}) (range 20))
         text (session/eval-library-listing
               {:loaded? true :entries [] :sources sources})]
     (t/is (<= (count text) 4096))
     (t/is (str/includes? text "Sources: 20 mounted"))
-    (t/is (str/includes? text "Sources: 20 mounted (:source-0, :source-1"))
-    (t/is (not (str/includes? text "\n- :source-")))))
+    (t/is (str/includes? text "\n- :source-1 (0): (none)"))
+    (t/is (str/includes? text "\n- :source-0 (0): (none)"))))
+
+(t/deftest source-verb-lines-are-bounded-and-selection-aware
+  (let [verbs (mapv #(str "source/tool-" %) (range 60))
+        text (session/eval-library-listing
+              {:loaded? true :entries []
+               :sources [{:id :source :verbs verbs}]})
+        line (first (filter #(str/starts-with? % "- :source")
+                            (str/split-lines text)))]
+    (t/is (<= (count line) 250))
+    (t/is (str/includes? line "more — (help :source)")))
+  (let [many (mapv (fn [i]
+                     {:id (keyword (str "source-" i))
+                      :verbs (mapv #(str "s/tool-" %) (range 60))})
+                   (range 20))
+        text (session/eval-library-listing
+              {:loaded? true :entries [] :sources many})]
+    (t/is (<= (count text) 4096))
+    (t/is (str/includes? text "more sources; (help :source-id)"))))
+
+(t/deftest mounted-source-names-follow-verb-selection
+  (let [disabled (atom #{"ext.counted/hidden"})
+        env (support/eval-ctx
+             {:resources {:selected-names
+                          (fn [_ names]
+                            (into #{} (remove #(contains? @disabled %)) names))}})]
+    (try
+      (tools/register-eval-source! (:tools env) :counted (fn [_] {})
+                                   {:owner [:test]
+                                    :verb-names ["ext.counted/keep"
+                                                 "ext.counted/hidden"]})
+      (let [manifest ((:manifest (:service env))
+                      {:session (:session env) :cwd (:cwd env)})
+            text (session/eval-library-listing manifest)]
+        (t/is (str/includes? text "- :counted (1): counted/keep"))
+        (t/is (not (str/includes? text "counted/hidden"))))
+      (finally
+        (tools/unregister-eval-source! (:tools env) :counted)))))
 
 (t/deftest a-string-source-id-becomes-a-help-keyword
   (let [env (support/eval-ctx)]
     (try
       (tools/register-eval-source! (:tools env) "mcp" (fn [_] {})
-                                   {:owner [:test]})
+                                   {:owner [:test]
+                                    :verb-names ["ext.mcp/call"]})
       (let [manifest ((:manifest (:service env))
                       {:session (:session env) :cwd (:cwd env)})
             text (session/eval-library-listing manifest)]
-        (t/is (str/includes? text "Sources: 1 mounted (:mcp)")))
+        (t/is (str/includes? text "- :mcp (1): mcp/call")))
       (finally
         (tools/unregister-eval-source! (:tools env) "mcp")))))
 
@@ -349,7 +388,8 @@
                                        (fn [_]
                                          (swap! calls inc)
                                          {})
-                                       {:description "Counted source."})]
+                                       {:description "Counted source."
+                                        :verb-names (fn [] ["ext.counted/run"])})]
     (try
       ;; the build itself reads sources; the manifest must not
       (support/eval! env "(+ 1 2)")
@@ -357,8 +397,8 @@
       (let [agent (agent-for env)
             message (without-building #(state/sync-eval-library-listing! agent))]
         (t/is (some? message) "the mounted source is announced")
-        (t/is (str/includes? (:content message) "Sources: 1 mounted (:counted)"))
-        (t/is (zero? @calls) "the registration description needs no source call"))
+        (t/is (str/includes? (:content message) "- :counted (1): counted/run"))
+        (t/is (zero? @calls) "the registration verb names need no source call"))
       (let [other (session/create-session (test-tmp/temp-dir! "eval-manifest-")
                                           {:cwd (:cwd env)})
             other-agent (loop-support/make-agent-state
@@ -369,7 +409,7 @@
         (let [message (without-building #(state/sync-eval-library-listing! other-agent))]
           (t/is (some? message) "the saved view reads the disk index")
           (t/is (str/includes? (text-of (:content message)) "- saved ([])"))
-          (t/is (str/includes? (:content message) "Sources: 1 mounted (:counted)")))
+          (t/is (str/includes? (:content message) "- :counted (1): counted/run")))
         (t/is (zero? @calls)
               "the saved view never invokes a source"))
       (finally
@@ -380,10 +420,11 @@
         agent (agent-for env)]
     (tools/register-eval-source! (:tools env) :counted
                                  (fn [_] {})
-                                 {:description "Counted source."})
+                                 {:description "Counted source."
+                                  :verb-names (fn [] ["ext.counted/run"])})
     (let [listed (state/sync-eval-library-listing! agent)]
       (t/is (str/includes? (:content listed) "Sources: 1 mounted"))
-      (t/is (str/includes? (:content listed) "Sources: 1 mounted (:counted)")))
+      (t/is (str/includes? (:content listed) "- :counted (1): counted/run")))
     (tools/unregister-eval-source! (:tools env) :counted)
     (let [corrected (state/sync-eval-library-listing! agent)]
       (t/is (some? corrected))

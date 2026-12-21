@@ -306,9 +306,10 @@
    settings/manifest reads); a throwing source or a bad shape contributes
    nothing and is reported. OPTS may carry `:owner` — an extension passes its own owner path
    so unload disposes the source and `/config` groups the source's verbs by
-   that extension — and `:description`, a one-line registration summary. The
-   eval manifest names the source by id and points at `(help :source-id)`.
-   Returns the deregister fn."
+   that extension — `:description`, a one-line registration summary, and
+   `:verb-names`, the canonical eval verb names for the prompt manifest (a
+   collection or a 0-arg fn for a dynamic catalog). The manifest reads
+   `:verb-names` and never invokes the source. Returns the deregister fn."
   ([reg id sources-fn] (register-eval-source! reg id sources-fn nil))
   ([reg id sources-fn opts]
    (when-not (fn? sources-fn)
@@ -318,7 +319,9 @@
      (registry/register! reg :kmet/eval-source id
                          (cond-> {:id id :sources-fn sources-fn :owner owner}
                            (some? (:description opts))
-                           (assoc :description (:description opts)))
+                           (assoc :description (:description opts))
+                           (contains? opts :verb-names)
+                           (assoc :verb-names (:verb-names opts)))
                          owner))))
 
 (defn unregister-eval-source!
@@ -331,8 +334,8 @@
 
 (defn get-eval-sources
   "Every eval source registered in REGISTRY, in display order, as
-   `[{:id :sources-fn :description :owner}]`. The service reads this per
-   call; a source's current values are the ones its fn returns then."
+   `[{:id :sources-fn :description :verb-names :owner}]`. The service reads
+   this per call; a source's current values are the ones its fn returns then."
   [reg]
   (registered-eval-sources reg))
 

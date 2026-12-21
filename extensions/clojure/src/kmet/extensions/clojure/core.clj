@@ -42,7 +42,8 @@
          "delimiters after a broken edit), clojure_eval (evaluate in a running "
          "nREPL)")})
   (ext/register-eval-source! api :clj eval-source/source
-                             {:description eval-source/description})
+                             {:description eval-source/description
+                              :verb-names eval-source/verb-names})
   ;; the paren-check hooks: write (pre, reject) + edit (post, warn)
   (ext/on-tool api paren-repair/on-tool)
   ;; contribute the editing-guidelines skill (self-registered content —

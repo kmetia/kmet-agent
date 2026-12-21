@@ -43,7 +43,8 @@
     (str "Symbol graph refinements — get_symbol_body (one definition's source), "
          "find_callers (who calls it), find_callees (what it calls)")})
   (ext/register-eval-source! api :tree-sitter tools/eval-source
-                             {:description tools/source-description})
+                             {:description tools/source-description
+                              :verb-names (tools/source-verb-names)})
   (ext/on-tool api hooks/on-tool))
 
 ;; unload unregisters everything this extension added (tools + hooks)

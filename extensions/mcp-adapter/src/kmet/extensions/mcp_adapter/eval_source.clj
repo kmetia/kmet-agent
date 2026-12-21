@@ -98,28 +98,57 @@
   [spec]
   (or (:resource-uri spec) (:resource-template spec)))
 
+(defn- exposed-symbol
+  "The readable non-gateway symbol NAME is exposed under, or nil."
+  [name]
+  (let [name (str name)
+        sym (verb-symbol name)]
+    (when (and sym (not (contains? gateway-names name)))
+      sym)))
+
 (defn- verb-map
   "Convert [NAME VALUE] entries into readable non-gateway verb symbols via
    WRAP."
   [wrap entries]
   (into {}
         (keep (fn [[name value]]
-                (let [name (str name)
-                      sym (verb-symbol name)]
-                  (when (and sym (not (contains? gateway-names name)))
-                    [sym (wrap value)]))))
+                (when-let [sym (exposed-symbol name)]
+                  [sym (wrap value)])))
         entries))
+
+(defn- tool-entries
+  "The cached MCP tool entries for STATE's enabled, configured servers."
+  [state]
+  (proxy/script-tool-records @state))
+
+(defn- resource-entries
+  "The direct resource entries for STATE."
+  [state]
+  (for [spec (surface/direct-tools-specs state)
+        :when (resource-spec? spec)]
+    [(:prefixed spec) spec]))
 
 (defn- tool-verbs
   [state signal]
-  (verb-map #(tool-verb signal %) (proxy/script-tool-records @state)))
+  (verb-map #(tool-verb signal %) (tool-entries state)))
 
 (defn- resource-verbs
   [state signal]
-  (verb-map #(resource-verb state signal %)
-            (for [spec (surface/direct-tools-specs state)
-                  :when (resource-spec? spec)]
-              [(:prefixed spec) spec])))
+  (verb-map #(resource-verb state signal %) (resource-entries state)))
+
+(defn verb-names
+  "The canonical verb names the :mcp source exposes for STATE: the gateway
+   helpers plus each readable cached tool and direct resource. Reads the
+   cached catalog only and never connects."
+  [state]
+  (let [names (->> (concat (map first (tool-entries state))
+                           (map first (resource-entries state)))
+                   (keep exposed-symbol)
+                   distinct
+                   sort)]
+    (into ["ext.mcp/call" "ext.mcp/describe" "ext.mcp/search"]
+          (map #(str "ext.mcp/" %))
+          names)))
 
 (defn- gateway-verbs
   [state signal]
@@ -155,5 +184,6 @@
     (ext/register-eval-source! api :mcp
                                (fn [ctx]
                                  (source state (:signal ctx)))
-                               {:description source-description})
+                               {:description source-description
+                                :verb-names (fn [] (verb-names state))})
     (ext/unregister-eval-source! api :mcp)))

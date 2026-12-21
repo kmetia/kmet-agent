@@ -17,7 +17,8 @@
   "Register the local gate eval source."
   [api]
   (ext/register-eval-source! api :local eval-source
-                             {:description source-description})
+                             {:description source-description
+                              :verb-names ["ext.local/gate"]})
   nil)
 
 (srce/defplugin plugin

@@ -508,10 +508,11 @@ Be precise and concise in your responses."}}]
    built environment the text lists its saved and session-only records with
    scope and active state; without one it lists the disk index as saved,
    loaded on the first eval. Never builds an environment and never invokes a
-   source: mounted eval sources are named by id with their help entry point,
-   so the model learns `ext.mcp` and its peers exist. Selection-aware: appended
-   only while the eval tool is selected. Returns the message, or nil when
-   there was nothing new to say."
+   source: mounted eval sources list bounded verb names from registration
+   metadata, with arglists and docs behind `(help :source-id)`, so the model
+   sees the call surface without a source call. Selection-aware: appended only
+   while the eval tool is selected. Returns the message, or nil when there was
+   nothing new to say."
   [agent]
   (when-let [sess (:session agent)]
     (let [selected (tools/select-tools (tool-table agent) (tool-selection agent))

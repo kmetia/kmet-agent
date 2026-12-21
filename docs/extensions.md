@@ -626,12 +626,14 @@ calls, so it can expose current state instead of a snapshot:
 ```
 
 The optional third argument is registration metadata:
-`{:description "License helpers: license/add!."}`. The eval manifest never
-invokes the source; it names each mounted source id with its
-`(help :license)` entry point. The source id is the public call alias
-(`license/add!`); put verbs meant as `<id>/verb` under `ext.<id>`, and keep the
-source fast — it runs synchronously and is read on every eval call. The model
-discovers the source with `(help)` and its catalog with `(help :license)`.
+`{:description "License helpers: license/add!." :verb-names ["ext.license/add!"]}`.
+The eval manifest never invokes the source; it lists each mounted source's
+bounded verb names from `:verb-names` (a collection, or a 0-arg fn for a
+dynamic catalog), with arglists and docs behind `(help :source-id)`. The source
+id is the public call alias (`license/add!`); put verbs meant as `<id>/verb`
+under `ext.<id>`, and keep the source fast — it runs synchronously and is read
+on every eval call. The model discovers the source with `(help)` and its
+catalog with `(help :license)`.
 
 The full shape, the `:verbs`/context keys, metadata fields, `/config`
 selection, reserved names and failure rules are in the contract reference's

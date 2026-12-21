@@ -257,7 +257,8 @@ errors.")
     (ext/register-eval-source! api :lsp
                                (fn [{:keys [cwd signal]}]
                                  (eval-source/source st cwd signal))
-                               {:description eval-source/source-description})
+                               {:description eval-source/source-description
+                                :verb-names (eval-source/source-verb-names)})
     (ext/register-command! api
                            {:name "lsp"
                             :description

@@ -164,8 +164,10 @@
    eval library; a model redefinition shadows it live and a drop restores the
    source value while the source is mounted. `:commands` adds `/eval` verbs;
    the built-in verb names are reserved. OPTS may carry `:description`, one
-   line the eval manifest shows without invoking the source. Removed
-   automatically when the extension unloads. Returns the deregister fn."
+   line summary, and `:verb-names`, the canonical eval verb names for the
+   prompt manifest (a collection or a 0-arg fn for a dynamic catalog), so the
+   manifest never invokes the source. Removed automatically when the extension
+   unloads. Returns the deregister fn."
   ([api id sources-fn] ((:register-eval-source! api) id sources-fn))
   ([api id sources-fn opts]
    ((:register-eval-source! api) id sources-fn opts)))

@@ -43,7 +43,9 @@
         (testing "every cached MCP tool becomes a verb, direct or not"
           (doseq [verb ['fs_read_file 'fs_hidden 'web_web_only]]
             (is (contains? ns-map verb))
-            (is (contains? names (str "ext.mcp/" verb)))))))))
+            (is (contains? names (str "ext.mcp/" verb)))))
+        (testing "the registration metadata names the same verbs"
+          (is (= names (set (eval-source/verb-names st)))))))))
 
 (deftest cached-tool-verbs-use-the-codemode-record-path
   (tu/with-agent-dir

@@ -430,10 +430,14 @@ source with that call's signal.
 ```
 
 The optional third argument is registration metadata:
-`{:description "License helpers: license/add!."}`. The eval manifest never
-invokes the source; it names the mounted source ids in one compact line
-with the `(help :source-id)` entry point. Keep `:description` a summary, not a catalog; `(help :license)`
-lists the source's verbs and `(help)` keeps one line per source. Eval calls run in `user`; the source is called as `<id>/verb`
+`{:description "License helpers: license/add!." :verb-names ["ext.license/add!"]}`.
+`:verb-names` supplies the source's canonical eval verb names for the prompt
+manifest — a collection, or a 0-arg fn when the catalog is dynamic (the MCP
+source returns its current cached tool names). The manifest never invokes the
+source; it lists each mounted source's bounded verb names with arglists and
+docs behind `(help :source-id)`. Keep `:description` a summary, not a catalog;
+`(help :license)` lists the source's verbs and `(help)` keeps one line per
+source. Eval calls run in `user`; the source is called as `<id>/verb`
 (`license/add!`) while the values keep the internal `ext.<id>` home. The
 alias points at `ext.<id>`, so put verbs meant as `<id>/verb` there; a verb in
 a subnamespace keeps its dotted path (`license.internal/verb`). The bundled
@@ -447,7 +451,7 @@ source, labelled with the eval call surface (`verb/license/add!` under the
 extension's `ext/<name>` group); the persisted `:resources :verbs` entry uses
 the canonical source key `ext.license/add!`. A disabled verb stays bound
 as an error stub (so aliases still require and stored definitions still
-compile), is omitted from `(help)` and its source catalog, is reported as
+compile), is omitted from `(help)`, its source catalog and the prompt manifest, is reported as
 disabled by `(help 'name)`, and fails with
 `verb <name> is disabled; enable it in /config`. Only verbs are
 selectable: `/eval` commands from `:commands` are not, and a source's values
@@ -496,10 +500,11 @@ do not become `/config` rows for the user library.
   when the extension unloads.
 - There is no system-prompt section for eval sources (it would vary inside the
   cached prefix). The eval manifest is appended whenever its text changes
-  while the eval tool is selected: mounted source ids share one compact
-  `Sources: N mounted (:id, …) — (help :source-id) expands one` line, so the
-  model learns the source ids without a source call; the manifest never invokes
-  the source. For a fuller
+  while the eval tool is selected: each mounted source gets one line naming
+  its bounded verb names from `:verb-names` registration metadata (`- :id (n):
+  verb, …`; 250 characters per line, 2,048 for the section, overflow
+  `… N more — (help :id)`), so the model sees the call surface without a source
+  call; the manifest never invokes the source. For a fuller
   manual unprompted, register a skill. Discovery is `(help)` for the index,
   `(help "query")` for a ranked search over names, summaries, doc lines and
   arglists, `(help 'name)` for one full contract, `(help 'name :file|:source)`

@@ -22,6 +22,14 @@
    'outgoing-calls "outgoingCalls"
    'diagnostics "diagnostics"})
 
+(defn source-verb-names
+  "The canonical eval verb names the :lsp source contributes, for the prompt
+   manifest."
+  []
+  (into ["ext.lsp/request"]
+        (map #(str "ext.lsp/" (name %)))
+        (keys operation-verbs)))
+
 (def ^:private request-doc
   (str "Run one LSP request with an args map "
        "{:operation \"definition\" :path \"...\" :line 1 :character 1}. "

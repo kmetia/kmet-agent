@@ -761,6 +761,35 @@
   (let [topic (eval-sources/source-id-name id)]
     (when-not (str/blank? topic) (keyword topic))))
 
+(defn- source-verb-names
+  "REGISTRATION's canonical source verb names from its `:verb-names` metadata,
+   or nil when none was supplied. A function supplies a dynamic catalog; a
+   throwing metadata reader yields nil so the manifest cannot fail a prompt."
+  [registration]
+  (when-let [value (:verb-names registration)]
+    (try
+      (let [names (if (fn? value) (value) value)]
+        (when (coll? names)
+          (mapv str names)))
+      (catch Throwable _ nil))))
+
+(defn- manifest-source
+  "One prompt-manifest source entry: SOURCE's help keyword and its selected
+   verb display names from registration metadata, or `:verbs nil` when the
+   registration supplied no names. Reads metadata only, never the source."
+  [service registration]
+  (when-let [topic (source-topic registration)]
+    (let [names (source-verb-names registration)
+          selected (when names (selected-verb-names service names))
+          display (when names
+                    (->> names
+                         (filter #(contains? selected %))
+                         (map eval-format/display-name)
+                         distinct
+                         sort
+                         vec))]
+      {:id topic :verbs display})))
+
 (defn- source-summary-line
   "One index line for SOURCE: its id, enabled verb count and the help keyword
    that expands its catalog, or its error."
@@ -2336,13 +2365,15 @@
   "The prompt manifest for SESSION: the built environment's loaded records when
    it has one, else the disk index described as saved. Never builds an
    environment and never invokes a source; mounted sources contribute their
-   canonical help keywords, so the manifest can name each help entry point.
-   The disk view is cached per cwd until the files' paths, sizes or
-   modification times change."
+   help keywords and selected verb names from `:verb-names` registration
+   metadata, so the manifest can name each source's call surface. The disk
+   view is cached per cwd until the files' paths, sizes or modification times
+   change."
   [service {:keys [session cwd]}]
   (let [session (or session (extensions/get-session))
         env (when session (get @(:envs service) (:id session)))
-        sources (into [] (keep source-topic) (source-registrations service))]
+        sources (into [] (keep #(manifest-source service %))
+                      (source-registrations service))]
     (if env
       {:loaded? true
        :entries (library-entries env)

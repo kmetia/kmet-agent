@@ -9,6 +9,11 @@
   "Direct Clojure editing and nREPL verbs (clj/edit-form, clj/replace-sexp,
    clj/paren-repair, clj/nrepl-eval).")
 
+(def verb-names
+  "The canonical eval verb names the :clj source contributes, for the prompt
+   manifest."
+  ["clj/edit-form" "clj/nrepl-eval" "clj/paren-repair" "clj/replace-sexp"])
+
 (defn- documented
   "F with the eval help's doc and arglists metadata."
   [f doc arglists]

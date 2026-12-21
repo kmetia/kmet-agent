@@ -28,7 +28,8 @@
         :ns {'ext.vcc
              {'session-recall (session-recall/make-eval-recall! session)}}
         :macros {}})
-     {:description "Session history recall: vcc/session-recall."})
+     {:description "Session history recall: vcc/session-recall."
+      :verb-names ["ext.vcc/session-recall"]})
     ;; A compaction's summary names session_recall; promote the deferred tool so
     ;; the next request declares it without a tool_search round trip.
     (let [session-api (ext/session api)]
