@@ -43,6 +43,9 @@
           :direct (do (is (re-find #"^https://" (:url entry)) lang)
                       (is (re-matches #"\d+\.\d+\.\d+" (:version entry)) lang)))))))
 
+(deftest ^:bb-only languages-memoized-test
+  (is (identical? (g/languages) (g/languages))))
+
 (deftest ^:bb-only resolve-lang-test
   (testing "manifest-backed routing"
     (are [ext lang] (= lang (g/resolve-lang ext))

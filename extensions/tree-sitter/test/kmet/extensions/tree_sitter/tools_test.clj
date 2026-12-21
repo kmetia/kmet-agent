@@ -53,6 +53,28 @@
         (is (:is-error r))
         (is (re-find #"tree-sitter: boom" (:content r)))))))
 
+(deftest ^:bb-only project-symbol-prefilter-test
+  (let [dir (tu/temp-dir! "ts-tools-prefilter")
+        hit (str (fs/path dir "hit.clj"))
+        miss (str (fs/path dir "miss.clj"))
+        seen (atom {})]
+    (try
+      (spit hit "(ns hit)\n(defn target [] 1)\n")
+      (spit miss "(ns miss)\n(defn other [] 2)\n")
+      (with-redefs [symbols/analyze-paths!
+                    (fn [paths _lang opts]
+                      (reset! seen {:paths (vec paths) :opts opts})
+                      {hit {:symbols [{:name "target"
+                                       :kind "function"
+                                       :line 2}]
+                            :calls []}})]
+        (let [r (tools/find-definition* {:symbol "target" :root dir})]
+          (is (not (:is-error r)))
+          (is (= "target" (:contains (:opts @seen))))
+          (is (= 2 (count (:paths @seen))))
+          (is (re-find #"hit\.clj:2 — function target" (:content r)))))
+      (finally (fs/delete-tree dir)))))
+
 ;; ─── integration against the real CLI (guarded, never downloads) ──────────
 
 (defn- cache-ready? []

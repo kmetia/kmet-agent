@@ -296,36 +296,44 @@
          (map vec)
          (into {}))))
 
-(def ^:private cache-size-limit
-  "How many path entries each process-wide parse cache keeps. A long-lived
-   extension can analyze files across many projects; paths that are no longer
-   touched must not grow the caches without bound."
+(def ^:private tree-cache-limit
+  "How many parsed trees stay cached per process. Trees are much larger
+   than extracted results, so keep a smaller window; repeated project-wide
+   queries hit result-cache first."
   512)
 
+(def ^:private result-cache-limit
+  "How many per-file analyses stay cached per process. Large enough for a
+   typical project scan to stay warm between repeated queries."
+  4096)
+
 (defn- remember-cache!
-  "Store PATH -> VALUE in CACHE, evicting other entries once full. The entry
-   just stored is always kept."
-  [cache path value]
+  "Store PATH -> VALUE in CACHE, evicting other entries once LIMIT is full.
+   The entry just stored is always kept."
+  [cache path value limit]
   (swap! cache
          (fn [entries]
            (let [entries (assoc entries path value)]
-             (if (<= (count entries) cache-size-limit)
+             (if (<= (count entries) limit)
                entries
-               (let [excess (- (count entries) cache-size-limit)
+               (let [excess (- (count entries) limit)
                      victims (take excess (remove #{path} (keys entries)))]
                  (apply dissoc entries victims)))))))
 
 (def ^:private tree-cache
-  "path-string -> [stamp tree] for trees parsed this process. Project-wide
-   tools (find_callers/find_definition) re-scan the same files repeatedly
-   in one session; the stamp (size+mtime) detects edits so the cache can
-   never serve stale trees. Bounded by cache-size-limit."
+  "path-string -> [stamp tree] for trees parsed this process. Kept for
+   repeated parse-files! calls; tools use result-cache first. Entries are
+   validated against the current file stamp, not a clock. Bounded by
+   tree-cache-limit."
   (atom {}))
 
 (defn- stamp
+  "Cheap file-change stamp [size mtime] with full filesystem mtime
+   precision. Detects ordinary edits/deletes but is not a content hash: a
+   same-size rewrite that also preserves mtime is indistinguishable."
   [path]
   (when (fs/regular-file? path)
-    [(fs/size path) (.toMillis (fs/last-modified-time path))]))
+    [(fs/size path) (fs/last-modified-time path)]))
 
 (defn parse-files!
   "Parse paths (all of one language — the CLI discovers language per file
@@ -338,11 +346,13 @@
   ([paths _lang {:keys [base parse-runner cache] :as _opts}]
    (let [cache? (not (false? cache))
          paths (mapv str paths)
+         stamps (when cache?
+                  (into {} (map (fn [p] [p (stamp p)])) paths))
          cached (when cache?
                   (into {}
                         (keep (fn [p]
                                 (when-let [[st tree] (get @tree-cache p)]
-                                  (when (and st (= st (stamp p)))
+                                  (when (and st (= st (get stamps p)))
                                     [p tree]))))
                         paths))
          fresh (vec (remove cached paths))]
@@ -375,43 +385,111 @@
                                      (assoc m p (sexp/parse-tree tree-str)))
                                    {}))]
            (when cache?
-             (doseq [[p tree] parsed]
-               (remember-cache! tree-cache p [(stamp p) tree])))
+             (doseq [[p tree] parsed
+                     :let [st (get stamps p)]
+                     :when (and st (= st (stamp p)))]
+               (remember-cache! tree-cache p [st tree] tree-cache-limit)))
            (merge cached parsed)))))))
 
 (def ^:private result-cache
   "path-string -> [stamp {:symbols [...] :calls [...]}] — the collect
    output per file, so repeated project-wide queries (find_callers /
    find_definition in one session) don't re-walk every tree. Bounded by
-   cache-size-limit."
+   result-cache-limit."
   (atom {}))
 
-(defn file-symbols-and-calls
-  "Symbols + calls for one already-parsed tree (cached per file stamp)."
-  [tree src-lines lang path]
-  (if-not path
-    (collect tree src-lines (rules lang))
-    (let [st (stamp path)
-          [cst res] (get @result-cache path)
-          fresh (or (not st) (not= cst st))]
-      (if fresh
-        (let [res (collect tree src-lines (rules lang))]
-          (when st
-            (remember-cache! result-cache path [st res]))
-          res)
-        res))))
+(defn- cached-analysis
+  "Cached {:symbols [...] :calls [...]} for PATH when its file stamp still
+   matches, else nil."
+  [path]
+  (let [path (str path)
+        st (stamp path)]
+    (when st
+      (when-let [[cst res] (get @result-cache path)]
+        (when (= cst st)
+          res)))))
+
+(defn- file-contains?
+  "True when PATH's text contains NEEDLE. Unreadable files are false."
+  [path needle]
+  (try
+    (str/includes? (slurp path) needle)
+    (catch Exception _ false)))
+
+(defn- analyze-parsed!
+  "Collect and cache symbols/calls for parsed TREES covering CHUNK.
+   BEFORE-STAMPS maps path -> stamp captured before parsing; a file whose
+   stamp moved while parsing/reading is omitted instead of returning or
+   caching a mismatched tree/source pair."
+  [trees chunk lang cache? before-stamps]
+  (reduce
+   (fn [m p]
+     (if-let [tree (get trees p)]
+       (let [src (try (slurp p) (catch Exception _ nil))
+             st (get before-stamps p)]
+         (if (and (some? src)
+                  (or (not cache?)
+                      (and st (= st (stamp p)))))
+           (let [res (collect tree (str/split-lines src) (rules lang))]
+             (when (and cache? st)
+               (remember-cache! result-cache p [st res] result-cache-limit))
+             (assoc m p res))
+           m))
+       m))
+   {} chunk))
+
+(defn analyze-paths!
+  "Analyze PATHS (all one language) and return {path-string {:symbols :calls}}.
+   Reuses per-stamp cached results and parses only misses, batching by
+   batch-size. Optional :contains restricts newly parsed files to those
+   whose text contains that string (cached entries are reused as-is).
+   Unreadable files, files with no parse tree, and files whose stamp changes
+   mid-analysis are omitted. Opts: same as parse-files!; :cache false
+   disables both caches."
+  ([paths lang] (analyze-paths! paths lang nil))
+  ([paths lang {:keys [cache] :as opts}]
+   (let [cache? (not (false? cache))
+         paths (mapv str paths)
+         cached (if cache?
+                  (reduce (fn [m p]
+                            (if-let [res (cached-analysis p)]
+                              (assoc m p res)
+                              m))
+                          {} paths)
+                  {})
+         fresh (remove #(contains? cached %) paths)
+         needle (:contains opts)
+         candidates (vec (cond->> fresh
+                           needle (filter #(file-contains? % needle))))]
+     (reduce (fn [m chunk]
+               (let [before (when cache?
+                              (into {} (map (fn [p] [p (stamp p)])) chunk))
+                     trees (parse-files! chunk lang opts)]
+                 (merge m (analyze-parsed! trees chunk lang cache? before))))
+             cached
+             (partition-all batch-size candidates)))))
 
 (defn analyze-file!
-  "Parse one file and return its symbols+calls map.
+  "Parse one file and return its symbols+calls map. Retries when the file
+   stamp moves between reading source and analysis so the returned lines and
+   symbols describe the same version.
    Opts: {:base dir :parse-runner fn}."
   ([path lang] (analyze-file! path lang nil))
   ([path lang opts]
-   (let [src-text (slurp (str path))
-         src-lines (str/split-lines src-text)
-         path-str (str path)
-         tree (get (parse-files! [path-str] lang opts) path-str)]
-     (if tree
-       (assoc (file-symbols-and-calls tree src-lines lang path-str)
-              :src-lines src-lines)
-       (throw (ex-info (str "parser returned no tree for " path-str)
-                       {:type ::no-tree :path path-str}))))))
+   (let [path-str (str path)]
+     (loop [attempt 0]
+       (let [st (stamp path-str)
+             src-text (slurp path-str)
+             analysis (get (analyze-paths! [path-str] lang opts) path-str)
+             stable? (= st (stamp path-str))]
+         (cond
+           (and stable? analysis)
+           (assoc analysis :src-lines (str/split-lines src-text))
+
+           (and stable? (not analysis))
+           (throw (ex-info (str "parser returned no tree for " path-str)
+                           {:type ::no-tree :path path-str}))
+
+           (< attempt 2) (recur (inc attempt))
+           :else (throw (ex-info (str "file changed during analysis: " path-str)
+                                 {:type ::unstable :path path-str}))))))))

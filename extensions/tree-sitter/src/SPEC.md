@@ -24,7 +24,7 @@ embeds wasmtime, loads `.wasm` grammars from `TREE_SITTER_LIBDIR`) +
 **grammar `.wasm` files fetched from Zed's public extension registry**
 (wasi-format modules — the format the CLI accepts).
 
-Empirical facts the implementation depends on (verified against CLI 0.26.13 and 0.27.2):
+Empirical facts the implementation depends on (verified against CLI 0.26.13, 0.27.2 and 0.27.3):
 
 1. Grammar discovery needs, per language, a scaffold dir under a configured
    `parser-directories` entry:
@@ -62,7 +62,7 @@ Empirical facts the implementation depends on (verified against CLI 0.26.13 and 
    straight from the official grammar repos' GitHub releases
    (`tree-sitter/tree-sitter-python` v0.25.0,
    `tree-sitter/tree-sitter-typescript` v0.23.2 — both verified loading in
-   CLI 0.26.13 and 0.27.2).
+   CLI 0.26.13, 0.27.2 and 0.27.3).
 6. On Termux the released `tree-sitter-cli-linux-arm64` binary needs the
    glibc loader: `<prefix>/glibc/lib/ld-linux-aarch64.so.1 --library-path …`
    — same launcher pattern `kmet.tasks.build` already emits for babashka itself.
@@ -181,8 +181,23 @@ positions are BYTE offsets, so names are recovered by slicing source at
 byte ranges with an ASCII fast path). Symbols/calls are extracted by a
 per-language rule walk over the tree; every call records its nearest
 enclosing def, which is what makes find_callers/find_callees work.
-Per-process caches keyed by file size+mtime make repeated project-wide
-queries near-instant.
+Per-process caches keyed by file size+full-precision mtime keep repeated
+project-wide queries fast: extracted analyses (bounded at 4096 paths) are
+checked before parsing, while parsed trees (512 paths) serve repeated
+`parse-files!` calls. `find_definition` / `find_callers` reuse cached
+analyses directly and, for uncached files, text-prefilter on the queried
+symbol before parsing — any structural def/call name must occur literally
+in its source.
+
+Scan caches have no clock-based expiry: entries live for the process and are
+evicted only by count. Every lookup revalidates the file stamp, and cache
+writes verify the stamp did not move while a file was parsed/read (a moving
+file is omitted for that call rather than cached with mismatched tree/source;
+single-file `analyze-file!` retries to return matching symbols and lines).
+Deletes/ordinary edits invalidate immediately; a same-size rewrite that also
+preserves mtime is explicitly not detected (the stamp is a cheap change
+detector, not a content hash). The memoized language manifest is static per
+loaded extension artifact.
 
 | Tool | Implementation |
 |---|---|

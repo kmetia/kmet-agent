@@ -13,12 +13,20 @@
             [kmet.extensions.tree-sitter.fetch :as fetch]
             [kmet.extensions.tree-sitter.paths :as paths]))
 
+(def ^:private languages-cache
+  "Parsed bundled manifest; resource reads are cheap but this is on every
+   path routing hot path in project scans."
+  (atom nil))
+
 (defn languages
   "Pinned language table: {lang {:source :id/:url :version :sha256
    :file-types [...] :probe string}}."
   []
-  (let [r (paths/bundled-resource "kmet/extensions/tree_sitter/libs_manifest.edn")]
-    (edn/read-string (slurp r))))
+  (or @languages-cache
+      (let [r (paths/bundled-resource "kmet/extensions/tree_sitter/libs_manifest.edn")
+            parsed (edn/read-string (slurp r))]
+        (reset! languages-cache parsed)
+        parsed)))
 
 (defn- normalize-ext
   [ext]

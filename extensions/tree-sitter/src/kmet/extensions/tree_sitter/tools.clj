@@ -84,20 +84,18 @@
     (when (seq files)
       (group-by (fn [f] (grammars/resolve-lang (ext-of f))) files))))
 
-(defn- analyze-chunks
-  "Run symbols/file-symbols-and-calls over every file in paths, batching
-   parses. Yields [path tree src-lines lang] tuples; unreadable files are
-   skipped rather than failing the whole batch."
-  [paths lang opts]
-  (for [chunk (partition-all symbols/batch-size paths)
-        :let [trees (symbols/parse-files! chunk lang opts)]
-        p chunk
-        :let [tree (get trees p)
-              lines (when tree
-                      (try (str/split-lines (slurp p))
-                           (catch Exception _ ::unreadable)))]
-        :when (and tree (not= ::unreadable lines))]
-    [p tree lines lang]))
+(defn- analyze-project
+  "Analyze tracked project files under ROOT for SYMBOL. Cached per-file
+   results are reused directly; uncached files are prefiltered by SYMBOL in
+   symbols/analyze-paths!. Returns path -> {:symbols :calls}, or nil when
+   ROOT has no supported files."
+  [root symbol opts]
+  (when-some [by-lang (project-files root)]
+    (reduce-kv (fn [acc lang paths]
+                 (merge acc
+                        (symbols/analyze-paths!
+                         paths lang (assoc opts :contains symbol))))
+               {} by-lang)))
 
 ;; ─── formatting ───────────────────────────────────────────────────────────
 
@@ -145,12 +143,10 @@
   ([args opts]
    (if-some [symbol (param args :symbol)]
      (let [root (or (param args :root) ".")]
-       (if-some [by-lang (project-files root)]
-         (let [hits (->> by-lang
-                         (mapcat (fn [[lang paths]]
-                                   (for [[p tree lines] (analyze-chunks paths lang opts)
-                                         sym (:symbols (symbols/file-symbols-and-calls
-                                                        tree lines lang p))
+       (if-some [analyses (analyze-project root symbol opts)]
+         (let [hits (->> analyses
+                         (mapcat (fn [[p {:keys [symbols]}]]
+                                   (for [sym symbols
                                          :when (= symbol (:name sym))]
                                      (fmt-hit p sym))))
                          vec)]
@@ -190,12 +186,10 @@
   ([args opts]
    (if-some [symbol (param args :symbol)]
      (let [root (or (param args :root) ".")]
-       (if-some [by-lang (project-files root)]
-         (let [sites (->> by-lang
-                          (mapcat (fn [[lang paths]]
-                                    (for [[p tree lines] (analyze-chunks paths lang opts)
-                                          c (:calls (symbols/file-symbols-and-calls
-                                                     tree lines lang p))
+       (if-some [analyses (analyze-project root symbol opts)]
+         (let [sites (->> analyses
+                          (mapcat (fn [[p {:keys [calls]}]]
+                                    (for [c calls
                                           :when (= symbol (:name c))]
                                       {:file p :name (:name c)
                                        :enclosing (:enclosing c)

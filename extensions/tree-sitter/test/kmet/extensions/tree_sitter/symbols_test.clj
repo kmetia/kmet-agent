@@ -69,6 +69,10 @@
 (defn- parse-el [s]
   (sexp/parse-tree s))
 
+(defn- bump-mtime!
+  [f]
+  (fs/set-last-modified-time f (+ 1000 (.toMillis (fs/last-modified-time f)))))
+
 (deftest ^:bb-only collect-clojure-test
   (let [el (parse-el clj-sexp)
         {:keys [symbols calls]} (symbols/collect el clj-src (symbols/rules "clojure"))]
@@ -216,13 +220,138 @@
   ;; memoization returns identical table
   (is (identical? (symbols/rules "python") (symbols/rules "python"))))
 
+(deftest ^:bb-only analyze-paths-cache-test
+  (let [dir (tu/temp-dir! "ts-sym-cache")
+        f (str (fs/path dir "fixture.clj"))]
+    (try
+      (spit f "(defn target [x]\n  (inc x))\n")
+      (let [tree (parse-el "(source [0, 0] - [1, 0]
+  (list_lit [0, 0] - [0, 14]
+    value: (sym_lit [0, 1] - [0, 5])
+    value: (sym_lit [0, 6] - [0, 12])))")
+            calls (atom 0)]
+        (with-redefs [symbols/parse-files!
+                      (fn [paths _lang _opts]
+                        (swap! calls inc)
+                        (into {} (map (fn [p] [p tree])) paths))]
+          (let [r1 (symbols/analyze-paths! [f] "clojure")
+                r2 (symbols/analyze-paths! [f] "clojure")]
+            (is (= 1 @calls) "second call reuses cached analysis")
+            (is (= [["target" "function"]]
+                   (mapv (juxt :name :kind) (get-in r1 [f :symbols]))))
+            (is (= r1 r2)))))
+      (finally (fs/delete-tree dir)))))
+
+(deftest ^:bb-only analyze-paths-contains-prefilter-test
+  (let [dir (tu/temp-dir! "ts-sym-contains")
+        hit (str (fs/path dir "hit.clj"))
+        miss (str (fs/path dir "miss.clj"))
+        seen (atom [])]
+    (try
+      (spit hit "(defn target [] 1)\n")
+      (spit miss "(defn other [] 2)\n")
+      (with-redefs [symbols/parse-files!
+                    (fn [paths _lang _opts]
+                      (swap! seen into paths)
+                      {})]
+        (is (= {} (symbols/analyze-paths! [hit miss] "clojure"
+                                          {:contains "target"})))
+        (is (= ["hit.clj"] (mapv (comp str fs/file-name) @seen))
+            "only files whose text contains the symbol are parsed"))
+      (finally (fs/delete-tree dir)))))
+
+(deftest ^:bb-only parse-files-cache-skips-moving-file-test
+  (let [dir (tu/temp-dir! "ts-sym-tree")
+        f (str (fs/path dir "fixture.clj"))
+        out "(module [0, 0] - [0, 0])"
+        calls (atom 0)]
+    (try
+      (spit f "(defn a [x] x)\n")
+      (let [runner (fn [_ _]
+                     (swap! calls inc)
+                     (when (= 1 @calls)
+                       (spit f "(defn b [x] x)\n")
+                       (bump-mtime! f))
+                     {:exit 0 :out out})]
+        (symbols/parse-files! [f] "clojure" {:parse-runner runner})
+        (symbols/parse-files! [f] "clojure" {:parse-runner runner})
+        (is (= 2 @calls) "tree parsed while the file changed is not cached"))
+      (finally (fs/delete-tree dir)))))
+
+(deftest ^:bb-only analyze-paths-invalidates-on-change-test
+  (let [dir (tu/temp-dir! "ts-sym-invalidate")
+        f (str (fs/path dir "fixture.clj"))
+        tree (parse-el "(source [0, 0] - [0, 14]
+  (list_lit [0, 0] - [0, 14]
+    value: (sym_lit [0, 1] - [0, 5])
+    value: (sym_lit [0, 6] - [0, 9])))")
+        calls (atom 0)]
+    (try
+      (spit f "(defn aaa [x] x)\n")
+      (with-redefs [symbols/parse-files!
+                    (fn [paths _lang _opts]
+                      (swap! calls inc)
+                      (into {} (map (fn [p] [p tree])) paths))]
+        (let [first (symbols/analyze-paths! [f] "clojure")]
+          (is (= ["aaa"] (mapv :name (get-in first [f :symbols]))))
+          (spit f "(defn bbb [x] x)\n")
+          (bump-mtime! f)
+          (is (nil? (#'symbols/cached-analysis f))
+              "same-size edit with new mtime invalidates the result")
+          (let [second (symbols/analyze-paths! [f] "clojure")]
+            (is (= 2 @calls) "changed file is reparsed")
+            (is (= ["bbb"] (mapv :name (get-in second [f :symbols])))))))
+      (finally (fs/delete-tree dir)))))
+
+(deftest ^:bb-only analyze-paths-skips-unstable-file-test
+  (let [dir (tu/temp-dir! "ts-sym-unstable")
+        f (str (fs/path dir "fixture.clj"))
+        tree (parse-el "(source [0, 0] - [0, 14]
+  (list_lit [0, 0] - [0, 14]
+    value: (sym_lit [0, 1] - [0, 5])
+    value: (sym_lit [0, 6] - [0, 9])))")]
+    (try
+      (spit f "(defn aaa [x] x)\n")
+      (with-redefs [symbols/parse-files!
+                    (fn [paths _lang _opts]
+                      (spit f "(defn bbb [x] x)\n")
+                      (bump-mtime! f)
+                      (into {} (map (fn [p] [p tree])) paths))]
+        (is (= {} (symbols/analyze-paths! [f] "clojure"))
+            "mid-analysis edit is omitted")
+        (is (nil? (#'symbols/cached-analysis f))
+            "mid-analysis edit is not cached"))
+      (finally (fs/delete-tree dir)))))
+
+(deftest ^:bb-only analyze-file-retries-stable-read-test
+  (let [dir (tu/temp-dir! "ts-sym-retry")
+        f (str (fs/path dir "fixture.clj"))
+        tree (parse-el "(source [0, 0] - [0, 14]
+  (list_lit [0, 0] - [0, 14]
+    value: (sym_lit [0, 1] - [0, 5])
+    value: (sym_lit [0, 6] - [0, 9])))")
+        calls (atom 0)]
+    (try
+      (spit f "(defn aaa [x] x)\n")
+      (with-redefs [symbols/parse-files!
+                    (fn [paths _lang _opts]
+                      (when (= 1 (swap! calls inc))
+                        (spit f "(defn bbb [x] x)\n")
+                        (bump-mtime! f))
+                      (into {} (map (fn [p] [p tree])) paths))]
+        (let [{:keys [symbols src-lines]} (symbols/analyze-file! f "clojure")]
+          (is (= 2 @calls) "unstable first snapshot is retried")
+          (is (= ["bbb"] (mapv :name symbols)))
+          (is (= "(defn bbb [x] x)" (first src-lines)))))
+      (finally (fs/delete-tree dir)))))
+
 ;; ─── integration against the real CLI (guarded, never downloads) ──────────
 
 (deftest ^:bb-only cache-is-bounded-test
   (let [remember! (ns-resolve 'kmet.extensions.tree-sitter.symbols 'remember-cache!)
         cache (atom {})]
     (dotimes [i 600]
-      (remember! cache (str "/fixture-" i ".clj") [nil i]))
+      (remember! cache (str "/fixture-" i ".clj") [nil i] 512))
     (is (= 512 (count @cache)) "old parsed entries are evicted")
     (is (contains? @cache "/fixture-599.clj") "the newest entry is kept")))
 
