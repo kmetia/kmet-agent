@@ -52,6 +52,7 @@
    :dynamic
    #{"kmet.app.extensions.core/*agent-context*"
      "kmet.app.libs.clj-edit/*match-clean*"
+     "kmet.app.libs.clj-edit/*on-mutation*"
      "kmet.app.loop.state/*run-token*"
      "kmet.app.tools.bash/*cancel-signal*"
      "kmet.app.tools.bash/*session-env-fn*"
