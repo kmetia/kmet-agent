@@ -114,6 +114,14 @@
                                                        :location "skills/deploy/SKILL.md"}])]
       (t/is (str/includes? result "<available_skills>"))
       (t/is (str/includes? result "Use bash to load a skill's file"))))
+  (t/testing "eval is a skill reader through its read verb"
+    (let [result (skills/build-system-prompt :cwd "/tmp"
+                                             :tools [(tool/make-tool :name "eval" :description "d"
+                                                                     :prompt-snippet "Persistent REPL")]
+                                             :skills [{:name "deploy" :description "Ship it"
+                                                       :location "skills/deploy/SKILL.md"}])]
+      (t/is (str/includes? result "<available_skills>"))
+      (t/is (str/includes? result "Use the eval tool's (read ...) verb to load a skill's file"))))
   (t/testing "skills block is omitted without a reader (pi)"
     (let [result (skills/build-system-prompt :cwd "/tmp"
                                              :tools [(tool/make-tool :name "write" :description "d"

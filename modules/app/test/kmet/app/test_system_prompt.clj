@@ -23,12 +23,16 @@
     ctx))
 
 (def ^:private read-tool
-  "The prompt carries skills when a reader tool is in the table: read or bash
-   loads the skill file (pi: skillFileReadTool)."
+  "The prompt carries skills when a reader tool is in the table: read, bash,
+   or eval (through its read verb) loads the skill file (pi:
+   skillFileReadTool)."
   {:name "read"})
 
 (def ^:private bash-tool
   {:name "bash"})
+
+(def ^:private eval-tool
+  {:name "eval"})
 
 (defn- register-skill!
   ([ctx name] (register-skill! ctx name nil))
@@ -65,6 +69,10 @@
       (let [prompt (builder :cwd "/work" :tools [bash-tool])]
         (is (str/includes? prompt "<available_skills>"))
         (is (str/includes? prompt "Use bash to load a skill's file"))))
+    (testing "eval is a reader through its read verb"
+      (let [prompt (builder :cwd "/work" :tools [eval-tool])]
+        (is (str/includes? prompt "<available_skills>"))
+        (is (str/includes? prompt "Use the eval tool's (read ...) verb to load a skill's file"))))
     (testing "and no reader means none"
       (is (not (str/includes? (builder :cwd "/work" :tools []) "<available_skills>"))))
     (testing "the list is read per call, not captured at mount"
@@ -157,6 +165,7 @@
                 {:name "secret" :description "Hidden" :disable-model-invocation true}]
         with-read (prompt :tools [(tool "read" "Read a file")] :skills skills)
         with-bash (prompt :tools [(tool "bash" "Run a command")] :skills skills)
+        with-eval (prompt :tools [(tool "eval" "Eval")] :skills skills)
         without-reader (prompt :tools [(tool "write" "Write a file")] :skills skills)]
     (is (str/includes? with-read "<available_skills>"))
     (is (str/includes? with-read "<name>deploy</name>"))
@@ -165,8 +174,10 @@
         "disable-model-invocation skills are never listed")
     (is (str/includes? with-bash "<available_skills>"))
     (is (str/includes? with-bash "Use bash to load a skill's file"))
+    (is (str/includes? with-eval "<available_skills>"))
+    (is (str/includes? with-eval "Use the eval tool's (read ...) verb to load a skill's file"))
     (is (not (str/includes? without-reader "<available_skills>"))
-        "skills load through read or bash, so no reader means no block")))
+        "skills load through read, bash, or eval, so no reader means no block")))
 
 (deftest the-date-line-ends-the-prompt
   (testing "the builder's default is the local date"

@@ -49,8 +49,8 @@
    standard (pi: formatSkillsForPrompt). Skills with
    disable-model-invocation=true are excluded — they can only be invoked
    explicitly. FILE-READ-TOOL names the tool the model uses to load a skill
-   (\"read\", \"bash\", or \"indirect\" when the reader is hidden); it
-   selects the hint line. Returns \"\" when no visible skills."
+   (\"read\", \"bash\", \"eval\", or \"indirect\" when the reader is hidden);
+   it selects the hint line. Returns \"\" when no visible skills."
   ([skill-list] (format-skills-for-prompt skill-list "read"))
   ([skill-list file-read-tool]
    (let [visible (remove :disable-model-invocation skill-list)]
@@ -60,6 +60,7 @@
             (case file-read-tool
               "read" "Use the read tool to load a skill's file when the task matches its description."
               "bash" "Use bash to load a skill's file when the task matches its description."
+              "eval" "Use the eval tool's (read ...) verb to load a skill's file when the task matches its description."
               "Load a skill's file when the task matches its description.")
             "\nResolve relative paths against the skill's directory (parent of SKILL.md). Use absolute paths in tool calls.\n"
             "\n<available_skills>\n"
@@ -144,15 +145,16 @@
    The sections are pi's — preamble, <tools>, <rules>, addendum,
    <project_context>, <skills>, <cwd> — with two differences: pi's <docs>
    section is omitted, and the prompt ends with a `Current date` line. The
-   skills section is emitted when a reader is selected: read or bash loads the
-   skill file (pi: skillFileReadTool), so bash-only sessions see skills too."
+   skills section is emitted when a reader is selected: read, bash, or eval
+   (through its read verb) loads the skill file (pi: skillFileReadTool), so
+   bash-only sessions see skills too."
   [& {:keys [custom-prompt append-prompt cwd context-files tools
              prompt-guidelines skills date]
       :or {cwd (str (fs/cwd))
            date (str (java.time.LocalDate/now))}}]
   (let [selected-tools (mapv :name tools)
         tool-set (set selected-tools)
-        file-read-tool (some tool-set ["read" "bash"])
+        file-read-tool (some tool-set ["read" "bash" "eval"])
         snippets (into {} (keep (fn [t]
                                   (when (seq (:prompt-snippet t))
                                     [(:name t) (:prompt-snippet t)])))

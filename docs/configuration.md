@@ -163,7 +163,8 @@ base, `<tools>` with one-line snippets, `<rules>` (the active tools' guidelines,
 `~/.kmet/agent` and the cwd's ancestors) as `<project_context>`, the
 `<skills>` block, and `<cwd>`. Pi's `<docs>` section is omitted; kmet appends a
 `Current date` line after `<cwd>`. Skills are listed when a reader is active —
-`read` or `bash` — and `disable-model-invocation` skills are excluded.
+`read`, `bash`, or `eval` (through its `(read ...)` verb) — and
+`disable-model-invocation` skills are excluded.
 Pass `-nc`/`--no-context-files` to skip project-context discovery for one run.
 
 Like pi, prompt files are discovered when the config keys are unset:
