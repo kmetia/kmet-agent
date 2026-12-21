@@ -115,3 +115,28 @@
               "query (string, required) — Search text"]
              (schema/param-lines schema {:enum? false})))
     (t/is (= [] (schema/param-lines {})))))
+
+(t/deftest test-param-lines-mixed-key-ref-override
+  (let [schema {"type" "object"
+                "properties" {"options" {"$ref" "#/$defs/options"
+                                         "description" "override"}}
+                "$defs" {"options" {:type "object"
+                                    :description "target"}}}]
+    (t/is (= ["options (object, optional) — override"]
+             (schema/param-lines schema)))))
+
+(t/deftest test-param-lines-reads-string-keyed-schemas
+  (let [schema {"type" "object"
+                "properties" {"query" {"type" "string"
+                                       "description" "Search text"}
+                              "limit" {"type" "integer" "default" 10}
+                              "flag" {"default" false}
+                              "empty" {"default" nil}
+                              "mode" {"enum" ["fast" "slow"]}}
+                "required" ["query"]}]
+    (t/is (= ["empty (any, optional, default: nil)"
+              "flag (any, optional, default: false)"
+              "limit (integer, optional, default: 10)"
+              "mode (any, optional, enum: [\"fast\" \"slow\"])"
+              "query (string, required) — Search text"]
+             (schema/param-lines schema)))))

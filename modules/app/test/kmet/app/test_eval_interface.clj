@@ -504,3 +504,19 @@
           "help search reads parameter names and descriptions")
     (t/is (str/includes? (eval-text env "(help \"capture\")") "mcp/run_tool")
           "help search reads source keywords")))
+
+(t/deftest test-string-keyed-source-parameters-render
+  (let [env (support/eval-ctx)]
+    (register! env :mcp
+               (fn [_]
+                 {:ns {'ext.mcp {'query_tool
+                                 (with-meta
+                                   (fn [_] :ok)
+                                   {:doc "Query a remote tool."
+                                    :arglists '([args])
+                                    :parameters {"type" "object"
+                                                 "properties" {"query" {"type" "string"
+                                                                        "description" "Search term"}}
+                                                 "required" ["query"]}})}}}))
+    (let [help (eval-text env "(help 'mcp/query_tool)")]
+      (t/is (str/includes? help "query (string, required) — Search term")))))

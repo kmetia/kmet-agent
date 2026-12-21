@@ -12,11 +12,18 @@
   (:require [clojure.string :as str]
             [kmet.app.libs.text :as text]))
 
+(defn- schema-entry
+  "K's [key value] entry in schema map NODE, accepting keyword and string
+   keys, or nil when NODE is not a map or K is absent."
+  [node k]
+  (when (map? node)
+    (or (find node k) (find node (name k)))))
+
 (defn- schema-value
   "K's value in the schema NODE, accepting keyword and string keys: MCP
    schemas are keywordized, hand-written ones often are not."
   [node k]
-  (some-> (or (find node k) (find node (name k))) val))
+  (some-> (schema-entry node k) val))
 
 (defn- ref-of
   "The string `$ref` NODE holds, or nil."
@@ -102,6 +109,16 @@
   [k v]
   (and (= "$ref" (key-name k)) (string? v)))
 
+(defn- merge-ref-siblings
+  "Merge expanded TARGET with SIBLINGS so a sibling wins even when the target
+   and sibling spell the same key as keyword and string."
+  [target siblings]
+  (if (empty? siblings)
+    target
+    (let [names (set (map key-name (keys siblings)))]
+      (merge (into {} (remove (fn [[k _]] (contains? names (key-name k))) target))
+             siblings))))
+
 (defn- expand*
   [node root resolving budget]
   (cond
@@ -122,7 +139,7 @@
                    (resolve-ref ref root))]
       (if (map? target)
         (do (vswap! budget dec)
-            (merge (expand* target root (conj resolving ref) budget) siblings))
+            (merge-ref-siblings (expand* target root (conj resolving ref) budget) siblings))
         (cond-> siblings
           ref (assoc (if (contains? node :$ref) :$ref "$ref") ref))))))
 
@@ -151,7 +168,7 @@
 
 (defn- schema-type
   [spec]
-  (let [t (:type spec)]
+  (let [t (schema-value spec :type)]
     (cond
       (string? t) t
       (keyword? t) (name t)
@@ -168,19 +185,24 @@
   ([schema] (param-lines schema nil))
   ([schema {:keys [truncate enum?] :or {enum? true}}]
    (let [schema (if (map? schema) (expand-local-refs schema) {})
-         properties (:properties schema)
-         required (set (map #(if (keyword? %) (name %) (str %)) (:required schema)))]
+         properties (schema-value schema :properties)
+         properties (if (map? properties) properties {})
+         required (schema-value schema :required)
+         required (set (map #(if (keyword? %) (name %) (str %))
+                            (if (sequential? required) required [])))]
      (mapv (fn [[pname spec]]
-             (let [spec (or spec {})
+             (let [spec (if (map? spec) spec {})
                    pname-str (if (keyword? pname) (name pname) (str pname))
+                   default-entry (schema-entry spec :default)
+                   enum (schema-value spec :enum)
                    parts (remove nil?
                                  [(schema-type spec)
                                   (if (contains? required pname-str) "required" "optional")
-                                  (when (contains? spec :default)
-                                    (str "default: " (pr-str (:default spec))))
-                                  (when (and enum? (seq (:enum spec)))
-                                    (str "enum: " (pr-str (:enum spec))))])
-                   description (str/trim (str (or (:description spec) "")))
+                                  (when default-entry
+                                    (str "default: " (pr-str (val default-entry))))
+                                  (when (and enum? (seq enum))
+                                    (str "enum: " (pr-str enum)))])
+                   description (str/trim (str (or (schema-value spec :description) "")))
                    description (cond-> description
                                  truncate (text/truncate-at-word truncate))]
                (str pname-str " (" (str/join ", " parts) ")"

@@ -55,6 +55,30 @@
           (let [r (run {:tool {"name" "echo"}})]
             (is (true? (:is-error r)))
             (is (str/includes? (:content r) "expected a string"))))
+        (testing "removed proxy modes are rejected with discovery guidance"
+          (let [r (run {:search "echo"})]
+            (is (true? (:is-error r)))
+            (is (str/includes? (:content r) "mcp({ search: ... }) is no longer supported"))
+            (is (str/includes? (:content r) "mcp({ server"))))
+        (testing "unknown params are rejected without dispatch"
+          (let [r (run {:tool "read_file" :foo "x"})]
+            (is (true? (:is-error r)))
+            (is (str/includes? (:content r) "unknown parameter; expected"))
+            (is (not (str/includes? (:content r) "not connected")))))
+        (testing "removed and unknown params are rejected even when nil"
+          (is (true? (:is-error (run {:search nil}))))
+          (is (true? (:is-error (run {:foo nil}))))
+          (is (true? (:is-error (run {"search" "echo"}))))
+          (is (true? (:is-error (run {:includeSchemas true})))))
+        (testing "the eval surface rejects removed modes in eval syntax"
+          (let [r (proxy/execute st {:search "x"} nil {:surface :eval})]
+            (is (true? (:is-error r)))
+            (is (str/includes? (:content r) "(mcp/call) — search is no longer supported"))
+            (is (str/includes? (:content r) "help :mcp"))))
+        (testing "the eval surface rejects proxy-only keys as unknown"
+          (let [r (proxy/execute st {:connect "fs"} nil {:surface :eval})]
+            (is (true? (:is-error r)))
+            (is (str/includes? (:content r) "unknown parameter"))))
         (testing "the eval surface renders an invalid param in eval syntax"
           (is (str/includes?
                (:content (proxy/execute st {:server 1} nil {:surface :eval}))
@@ -93,7 +117,7 @@
   (tu/with-agent-dir
     (fn [_]
       (let [st (state-atom config cached)]
-        (testing "an unknown tool names the search mode"
+        (testing "an unknown tool names tool_search"
           (is (= {:content "Tool \"nope\" not found. Use tool_search to find tools."
                   :is-error true}
                  (proxy/execute st {:tool "nope"}))))

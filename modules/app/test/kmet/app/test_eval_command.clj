@@ -175,10 +175,10 @@
                                          (fn [_] :added)
                                          {:doc "Add a header."
                                           :arglists '([path])
-                                          :parameters {:type "object"
-                                                       :properties {"path" {:type "string"
-                                                                            :description "File path"}}
-                                                       :required ["path"]}
+                                          :parameters {"type" "object"
+                                                       "properties" {"path" {"type" "string"
+                                                                             "description" "File path"}}
+                                                       "required" ["path"]}
                                           :source "(fn [path] ...)"})}}}))
         _ (support/eval! env "(core/emit :built)")
         engine {:agent-state (atom {:ctx (:ctx env)})

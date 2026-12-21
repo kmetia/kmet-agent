@@ -30,20 +30,59 @@
     (= "false" v) false
     :else v))
 
+(defn- param-name
+  [k]
+  (if (keyword? k) (name k) (str k)))
+
+(defn- surface-syntax
+  [surface k value]
+  (if (= :eval surface)
+    (str "(mcp/call) — invalid " (pr-str {k value}))
+    (str "mcp({ " (param-name k) ": " (pr-str value) " })")))
+
+(def ^:private proxy-param-keys
+  "Accepted top-level parameter keys of the proxy tool."
+  #{:tool :args :server :connect :disconnect :list})
+
+(def ^:private eval-param-keys
+  "Accepted top-level parameters via the eval source's `mcp/call` helper."
+  #{:tool :args :server})
+
+(def ^:private removed-param-names
+  "Removed proxy mode keys; rejected with a directed discovery message."
+  #{"search" "describe" "regex" "includeSchemas" "include-schemas"
+    "limit" "offset"})
+
 (defn- validate-params
-  "nil when every present param is a string, else an error result naming the
-   offending param in SURFACE's syntax. The model can put anything in the JSON
-   args, and a non-string in a string param would surface as a raw
-   ClassCastException from str/lower-case & co — rejected here with a readable
-   message the model can act on."
+  "nil when PARAMS carries only accepted keys with valid string values, else
+   an error result naming the offending parameter in SURFACE's syntax. Removed
+   proxy modes get a directed discovery message; other unknown keys name the
+   accepted set."
   [params surface]
-  (when-let [k (first (filter #(let [v (get params %)]
-                                 (and (some? v) (not (string? v))))
-                              [:tool :server :connect :disconnect :list]))]
-    (let [shown (if (= :eval surface)
-                  (str "(mcp/call) — invalid " (pr-str {k (get params k)}))
-                  (str "mcp({ " (name k) ": " (pr-str (get params k)) " })"))]
-      (catalog/return-error (str shown " — expected a string")))))
+  (let [eval? (= :eval surface)
+        param-keys (sort-by param-name (keys params))
+        allowed (if eval? eval-param-keys proxy-param-keys)]
+    (or
+     (when-let [k (first (filter #(contains? removed-param-names (param-name %))
+                                 param-keys))]
+       (catalog/return-error
+        (if eval?
+          (str "(mcp/call) — " (param-name k)
+               " is no longer supported; use (help :mcp) to find cached tools.")
+          (str "mcp({ " (param-name k) ": ... }) is no longer supported; "
+               "use mcp({ server: \"name\" }) to list cached tools."))))
+     (when-let [k (first (remove #(contains? allowed %) param-keys))]
+       (catalog/return-error
+        (str (surface-syntax surface k (get params k))
+             " — unknown parameter; expected "
+             (str/join ", " (map name (sort-by name allowed))) ".")))
+     (when-let [k (some (fn [k]
+                          (let [v (get params k)]
+                            (when (and (some? v) (not (string? v))) k)))
+                        [:tool :server :connect :disconnect :list])]
+       (catalog/return-error
+        (str (surface-syntax surface k (get params k))
+             " — expected a string"))))))
 
 (defn- normalize-args
   "§9.2/§10.4: args is a JSON object; a JSON string is also accepted —

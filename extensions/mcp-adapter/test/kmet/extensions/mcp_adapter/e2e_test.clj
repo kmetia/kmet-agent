@@ -47,8 +47,11 @@
             (let [cmd (get-in @state [:commands "mcp"])
                   out (with-out-str ((:handler cmd) {:has-ui false} "status"))]
               (is (str/includes? out "e2e"))))
-          (testing "unknown params fall back to status"
-            (is (str/includes? (:content (s {:search "echo"})) "e2e")))
+          (testing "removed search params are rejected"
+            (let [r (s {:search "echo"})]
+              (is (true? (:is-error r)))
+              (is (str/includes? (:content r) "no longer supported"))
+              (is (str/includes? (:content r) "mcp({ server"))))
           (testing "connect lists the server's tools"
             (let [r (s {:connect "e2e"})]
               (is (false? (:is-error r)))
