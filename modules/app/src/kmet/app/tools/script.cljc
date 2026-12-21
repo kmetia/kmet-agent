@@ -37,6 +37,7 @@
             [kmet.app.tools.write :as write-tool]
             [kmet.app.child-env :as child-env]
             [kmet.host.concurrent :as concurrent]
+            [kmet.app.libs.clj-edit :as clj-edit]
             [kmet.app.libs.host :as host]
             [kmet.net.http :as http]
             [kmet.host.process :as kprocess]
@@ -931,11 +932,23 @@
       (= :lines (:as opts)) result
       :else content)))
 
+(defn record-mutation!
+  "Record a successful file mutation on the current call's trace: KIND,
+   PATH and its :diff or :content. No-op outside a script call."
+  [mutation]
+  (when-let [mutations (:mutations *call-state*)]
+    (swap! mutations conj mutation))
+  nil)
+
 (defn write-result
   "Write CONTENT to PATH through the write tool's implementation; returns the
-   character count the write tool reports as bytes."
+   character count the write tool reports as bytes. Records the write for the
+   call's transcript preview."
   [path content signal]
-  (write-tool/write-file path (str content) signal))
+  (let [text (str content)
+        characters (write-tool/write-file path text signal)]
+    (record-mutation! {:path (str path) :content text})
+    characters))
 
 (defn- edit-pair->map
   "Normalize one multi-edit entry: a {:old-text ... :new-text ...} map or an
@@ -960,7 +973,8 @@
 (defn edit-result
   "Replace OLD-TEXT with NEW-TEXT in PATH through the edit tool's
    implementation, or apply a collection of EDITS against the original text
-   in one write; returns {:edits N :diff ...}."
+   in one write; returns {:edits N :diff ...} and records a visible diff for
+   the call's transcript preview."
   ([path old-text new-text signal]
    (edit-result path [{:old-text (str old-text)
                        :new-text (str new-text)}] signal))
@@ -968,8 +982,11 @@
    (let [edits (cond
                  (and (map? edits) (contains? edits :edits)) (:edits edits)
                  (map? edits) [edits]
-                 :else edits)]
-     (edit-tool/edit-file path (mapv edit-pair->map edits) signal))))
+                 :else edits)
+         result (edit-tool/edit-file path (mapv edit-pair->map edits) signal)]
+     (when-not (str/blank? (:diff result))
+       (record-mutation! {:path (str path) :diff (:diff result)}))
+     result)))
 
 (defn write-text
   "Write CONTENT to PATH and return the write tool's success message; throws
@@ -1879,7 +1896,8 @@
                                                     bash-tool/*cancel-signal* (:cancelled state)
                                                     bash-tool/*shell* (get-in state [:bridge :shell])
                                                     bash-tool/*session-env-fn* (get-in state [:bridge :session-env-fn])
-                                                    read-tool/*skill-resolver* (get-in state [:bridge :skill-resolver])]
+                                                    read-tool/*skill-resolver* (get-in state [:bridge :skill-resolver])
+                                                    clj-edit/*on-mutation* record-mutation!]
                                             (eval-with-io (:out-w capture) (:err-w capture)
                                                           (fn []
                                                             (when prelude
@@ -1958,7 +1976,7 @@
    measured wall clock. An error is reported at its event sequence.
    RESULT-STORE, when given, keeps the full body and returns the id the
    truncation notice, TUI warning and error tail name."
-  [{:keys [tool res emit-events event-seq images timeout-ms trace abort-reason
+  [{:keys [tool res emit-events event-seq images timeout-ms trace mutations abort-reason
            elapsed-ms output-bytes output-lines capture-bytes extra-details
            result-store]}]
   (let [status (or abort-reason (:status res))
@@ -2025,6 +2043,7 @@
              :details (merge extra-details
                              (cond-> {:timeout (some-> timeout-ms ms->sec)
                                       :elapsed-ms elapsed-ms}
+                               (seq mutations) (assoc :mutations mutations)
                                (not= :ok status) (assoc :error status)
                                (seq calls) (assoc :calls calls)
                                (seq images) (assoc :images (count images))
@@ -2066,6 +2085,7 @@
         emitted-bytes (atom 0)
         images (atom [])
         trace (atom [])
+        mutations (atom [])
         writers (atom nil)
         emit-state {:tool tool
                     :emit-events emit-events
@@ -2109,6 +2129,7 @@
      :emitted-bytes emitted-bytes
      :images images
      :trace trace
+     :mutations mutations
      :writers writers
      :live? live?
      :bridge bridge-opts
@@ -2192,6 +2213,7 @@
                             :output-lines (:lines (:limits state))
                             :capture-bytes (:capture-bytes (:limits state))
                             :trace (:trace state)
+                            :mutations @(:mutations state)
                             :abort-reason @(:abort state)
                             :elapsed-ms (- (concurrent/monotonic-ms) started-at)
                             :result-store result-store

@@ -822,6 +822,21 @@
                         {:zloc (z/replace target new-node)}))]
       (edit-source source file-path find-edit))))
 
+(def ^:dynamic *on-mutation*
+  "Optional hook called with a recorded edit mutation map after each
+   visible file edit this engine performs. The script sandbox binds it to
+   record mutations in an eval call's result details."
+  nil)
+
+(defn- notify-mutation!
+  "Invoke *on-mutation* for a visible edit to FILE-PATH with DIFF; a hook
+   failure is ignored so it can never fail a completed write."
+  [file-path diff]
+  (when (and *on-mutation* (not (str/blank? diff)))
+    (try
+      (*on-mutation* {:path (str file-path) :diff diff})
+      (catch Throwable _ nil))))
+
 (defn- write-edited!
   "Write RESULT's formatted content to FILE-PATH and return the tool result,
    or pass an error result through unchanged."
@@ -830,6 +845,7 @@
     result
     (do
       (spit-utf8 file-path (:content result))
+      (notify-mutation! file-path (:diff result))
       {:content "Edit applied."
        :details (when-let [diff-str (:diff result)] {:diff diff-str})})))
 
@@ -1499,6 +1515,7 @@
         (if changed?
           (do (spit-utf8 file-path final-content)
               (let [diff-str (edit-diff/generate-display-diff original final-content)
+                    _ (notify-mutation! file-path diff-str)
                     status-parts (cond-> []
                                    (:delimiter-fixed? result) (conj "delimiter-fixed")
                                    (:formatted? result) (conj "formatted"))]

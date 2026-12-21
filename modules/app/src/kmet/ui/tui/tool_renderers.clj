@@ -16,7 +16,10 @@
             [kmet.ui.tui.skill-message :as skill-message]
             [kmet.tui.hikap :as h]
             [kmet.app.tools.bash-output :as bash-out]
-            [kmet.app.tools.util :as tool-util]))
+            [kmet.app.tools.util :as tool-util]
+            [rewrite-clj.node :as rn]
+            [rewrite-clj.parser :as rp]
+            [rewrite-clj.zip :as rz]))
 
 ;; ─── Shared render helpers (pi: render-utils.ts) ────────────────────────────
 
@@ -1097,15 +1100,94 @@
    preview's policy for file-sized payloads."
   10)
 
+(defn- code-string-refs
+  "Names read through `($ \"name\")` in CODE. Unreadable or partial code
+   contributes nothing."
+  [code]
+  (if-not (string? code)
+    #{}
+    (try
+      (let [forms (keep #(try (rn/sexpr %) (catch Throwable _ nil))
+                        (remove rn/whitespace-or-comment?
+                                (rn/children (rp/parse-string-all code))))]
+        (into #{}
+              (keep (fn [form]
+                      (when (and (seq? form)
+                                 (symbol? (first form))
+                                 (= "$" (name (first form)))
+                                 (string? (second form)))
+                        (second form))))
+              (tree-seq coll? seq forms)))
+      (catch Throwable _ #{}))))
+
+(defn- compact-core-edit
+  "Compact display for a core edit/write call with args after PATH, or nil."
+  [head ns nm args]
+  (when (and (or (nil? ns) (= "core" ns))
+             (#{"edit" "write"} nm)
+             (next args))
+    (str "(" head " " (pr-str (first args)) " ...)")))
+
+(defn- compact-clj-edit
+  "Compact display for a clj edit verb's map argument, or nil."
+  [head nm args]
+  (when (and (#{"edit-form" "replace-sexp" "paren-repair"} nm)
+             (map? args))
+    (let [path (or (:path args) (get args "path"))]
+      (if (some? path)
+        (str "(" head " {:path " (pr-str path)
+             (when (> (count args) 1) " ...") "})")
+        (str "(" head " ...)")))))
+
+(defn- compact-verb-form
+  "Display text replacing one edit, write or clj edit call's parameters with
+   its path and `...`, or nil when LOC is not such a call."
+  [loc]
+  (when (try (= :list (rz/tag loc)) (catch Throwable _ false))
+    (let [form (try (rz/sexpr loc) (catch Throwable _ nil))
+          head (when (and (seq? form) (symbol? (first form)))
+                 (first form))]
+      (when head
+        (let [ns (namespace head)
+              nm (name head)]
+          (or (compact-core-edit head ns nm (rest form))
+              (when (= "clj" ns)
+                (compact-clj-edit head nm (second form)))))))))
+
+(defn- compact-eval-code
+  "Rewrite CODE's edit/write/clj-edit calls to show the verb and path plus
+   `...` instead of their full params, dropping string-side-channel payloads
+   only consumed by the elided params. Returns {:code str :skip-strings #{}};
+   unreadable or partial code is returned unchanged."
+  [code]
+  (if-not (string? code)
+    {:code code :skip-strings #{}}
+    (try
+      (let [out (rz/root-string
+                 (rz/prewalk
+                  (rz/of-string* code)
+                  (fn [loc]
+                    (when-let [text (compact-verb-form loc)]
+                      (try (rz/replace loc (rp/parse-string text))
+                           (catch Throwable _ nil))))))
+            before (code-string-refs code)
+            after (code-string-refs out)]
+        {:code out
+         :skip-strings (into #{} (remove after) before)})
+      (catch Throwable _
+        {:code code :skip-strings #{}}))))
+
 (defn- strings-call-body
   "The `strings` argument of a code call, appended below the code: a dim
    `$ \"name\":` label and the entry's text, one block per entry. Each
    entry shows a bounded visual-line head plus the shared expand hint when
    collapsed, and its full text when expanded (no highlighting or escaping,
    like the code call itself). Entries come sorted by displayed name from
-   `tool-util/strings-entries`. Nil when the call carries none."
-  [args theme width expanded?]
-  (when-let [entries (tool-util/strings-entries args)]
+   `tool-util/strings-entries`; SKIP-STRINGS names payloads consumed only by
+   elided edit/write params. Nil when the call carries none."
+  [args theme width expanded? skip-strings]
+  (when-let [entries (seq (remove #(contains? skip-strings (:name %))
+                                  (tool-util/strings-entries args)))]
     (let [blocks (for [{:keys [name text]} entries
                        :let [lines (str/split-lines text)
                              total (count lines)
@@ -1128,16 +1210,24 @@
   "Call line for a code tool (codemode, eval): `<label> $ <code>` plus an
    explicit timeout suffix and, when present, the call's `strings` entries
    below the code (a bounded head when collapsed, the full text when
-   expanded). The label comes from `code-tool-labels`; the quiet title mirrors
-   the one-line head of the same call."
+   expanded). Eval compacts edit/write/Clojure-edit calls to `<verb> <path>
+   ...` and drops the string payloads only those elided params read, because
+   the result body carries their diff or highlighted write. The label comes
+   from `code-tool-labels`; the quiet title mirrors the one-line head of the
+   same call."
   [name args theme width context]
   (let [timeout (:timeout args)
         suffix (if (and (number? timeout) (pos? timeout))
                  (theme/fg theme :muted (str " (" timeout "s)"))
                  "")
+        {:keys [code skip-strings]}
+        (if (= "eval" name)
+          (compact-eval-code (:code args))
+          {:code (:code args) :skip-strings #{}})
         body (str (code-call-body (get code-tool-labels name "codemode $")
-                                  (:code args) suffix "clojure" theme context)
-                  (strings-call-body args theme width (:expanded context)))]
+                                  code suffix "clojure" theme context)
+                  (strings-call-body args theme width (:expanded context)
+                                     skip-strings))]
     (h/compile-tree (tool-text body))))
 
 (defn- summary-node
@@ -1234,13 +1324,53 @@
       (summary-node theme
                     (str n " eval failure" (when (not= 1 n) "s"))))))
 
+(defn- mutation-block
+  "Nodes for one recorded mutation: heading (VERB and PATH) followed
+   immediately by an optional full body of styled lines, in both collapsed and
+   expanded modes."
+  [verb raw-path body-lines theme cwd]
+  (let [shown-path (if (and (string? raw-path) (string? cwd))
+                     (path/display-path cwd (if (fs/absolute? raw-path)
+                                              raw-path
+                                              (str (fs/path cwd raw-path))))
+                     raw-path)
+        heading (str (theme/fg theme :tool-title (theme/bold (str verb " ")))
+                     (render-tool-path shown-path theme cwd))]
+    (concat
+     [[:spacer {:lines 1}]
+      (tool-text heading)]
+     (when (seq body-lines)
+       [(tool-text (str/join "\n" body-lines))]))))
+
+(defn- eval-mutation-nodes
+  "Full mutation preview nodes for eval's recorded edit/write operations, in
+   call order, outside the output window so collapsed mode keeps the full
+   diff and highlighted write bodies."
+  [context theme]
+  (let [cwd (:cwd context)]
+    (mapcat
+     (fn [{:keys [path content diff]}]
+       (if (string? content)
+         (mutation-block "write" path
+                         (write-rendered-lines
+                          theme (write-highlight-cache theme path content) content)
+                         theme cwd)
+         (mutation-block "edit" path
+                         (when-not (str/blank? diff)
+                           (render-diff-lines (vec (str/split-lines diff)) theme))
+                         theme cwd)))
+     (get-in context [:details :mutations]))))
+
 (defn render-eval-result
-  "Result body for eval: the shared code-tool body plus the defined, forgotten,
+  "Result body for eval: recorded file mutations (full edit diffs and full
+   syntax-highlighted write bodies, outside the output window so collapsed
+   mode keeps them), the shared code-tool body, then the defined, forgotten,
    source and failure summary lines when the details carry them. The
    elapsed/took state line is the tool component's tail line, as for codemode."
   [content _is-error theme width expanded? _started-at ended-at truncation context]
   (result-tree
-   (concat (code-tool-result-nodes content theme width expanded? ended-at truncation context)
+   (concat (eval-mutation-nodes context theme)
+           (code-tool-result-nodes content theme width expanded? ended-at truncation context)
            (definition-summary-nodes context theme :defined "defined")
            (definition-summary-nodes context theme :forgotten "forgotten")
            (eval-source-nodes context theme)

@@ -446,10 +446,10 @@
   (testing "the strings argument renders verbatim below the code"
     (let [lines (plain (r/render-codemode-call
                         "eval"
-                        {:code "(write \"a.py\" ($ \"script\"))"
+                        {:code "(bash ($ \"script\"))"
                          :strings {:script "printf 'a\\nb\\n'"}}
                         th 120 {:expanded false}) 120)]
-      (is (= ["eval $ (write \"a.py\" ($ \"script\"))"
+      (is (= ["eval $ (bash ($ \"script\"))"
               ""
               "$ \"script\":"
               "printf 'a\\nb\\n'"]
@@ -457,10 +457,10 @@
   (testing "many entries render in name order, each with its own label"
     (let [lines (plain (r/render-codemode-call
                         "eval"
-                        {:code "(write ($ \"b\") ($ \"a\"))"
+                        {:code "(println ($ \"b\")) (println ($ \"a\"))"
                          :strings {"b" "two" :a "one"}}
                         th 120 {}) 120)]
-      (is (= ["eval $ (write ($ \"b\") ($ \"a\"))"
+      (is (= ["eval $ (println ($ \"b\")) (println ($ \"a\"))"
               "$ \"a\":" "one" "$ \"b\":" "two"]
              (remove str/blank? (map str/trimr lines))))
       (is (str/starts-with? (first lines) "eval $"))))
@@ -493,6 +493,52 @@
                   {:code "1" :strings {:bad 42}}]]
       (let [lines (plain (r/render-codemode-call "eval" args th 120 {}) 120)]
         (is (= 1 (count lines)) (pr-str args))))))
+
+(deftest test-eval-call-compacts-file-mutations
+  (testing "write, edit and clj edit params collapse to path and ..."
+    (let [code (str "(write \"notes.clj\" \"secret\\ncontent\")\n"
+                    "(edit \"notes.clj\" \"old\" \"new\")\n"
+                    "(clj/edit-form {:path \"notes.clj\" :form_type \"defn\""
+                    " :form_identifier \"f\" :content \"(defn f [] 1)\"})")
+          lines (plain (r/render-codemode-call "eval" {:code code} th 120 {}) 120)]
+      (is (= ["eval $ (write \"notes.clj\" ...)"
+              "(edit \"notes.clj\" ...)"
+              "(clj/edit-form {:path \"notes.clj\" ...})"]
+             (mapv str/trimr lines)))
+      (is (not-any? #(str/includes? % "secret") lines))
+      (is (not-any? #(str/includes? % "old") lines))))
+  (testing "string payloads only consumed by elided mutation params do not render"
+    (let [lines (plain (r/render-codemode-call
+                        "eval"
+                        {:code "(write \"a.clj\" ($ \"payload\"))"
+                         :strings {:payload "secret body"}}
+                        th 120 {:expanded true}) 120)]
+      (is (= ["eval $ (write \"a.clj\" ...)"] (mapv str/trimr lines)))))
+  (testing "strings still referenced outside elided params keep rendering"
+    (let [lines (plain (r/render-codemode-call
+                        "eval"
+                        {:code "(println ($ \"keep\"))\n(write \"a.clj\" ($ \"drop\"))"
+                         :strings {"keep" "shown" "drop" "hidden"}}
+                        th 120 {:expanded true}) 120)]
+      (is (some #(str/includes? % "shown") lines))
+      (is (some #(str/includes? % "$ \"keep\":") lines))
+      (is (not-any? #(str/includes? % "hidden") lines))
+      (is (not-any? #(str/includes? % "$ \"drop\":") lines))))
+  (testing "unrelated code and codemode keep their full arguments"
+    (is (str/includes?
+         (first (plain (r/render-codemode-call "eval" {:code "(println \"full\")"}
+                                               th 120 {}) 120))
+         "(println \"full\")"))
+    (is (str/includes?
+         (first (plain (r/render-codemode-call "codemode"
+                                               {:code "(write \"a\" \"full\")"}
+                                               th 120 {}) 120))
+         "(write \"a\" \"full\")")))
+  (testing "partial code still renders verbatim"
+    (let [lines (plain (r/render-codemode-call
+                        "eval" {:code "(write \"partial"} th 120 {}) 120)]
+      (is (= 1 (count lines)))
+      (is (str/includes? (first lines) "(write \"partial")))))
 
 (deftest test-render-code-call
   (testing "a custom label and suffix render like the codemode call"
@@ -656,6 +702,84 @@
       (is (some #(str/includes? % "Truncated: showing last 16.0KB of line 1 (line is 19.5KB)")
                 lines))
       (is (some #(str/includes? % "Stored result: (result 3 :offset 0)") lines)))))
+
+(deftest test-eval-render-result-mutations
+  (testing "edit mutation shows the path and styled diff in collapsed mode"
+    (let [context {:cwd "/proj"
+                   :details {:mutations [{:path "/proj/src/a.clj"
+                                          :diff " 1 alpha\n-2 beta\n+2 BETA\n 3 gamma"}]}}
+          comp (r/render-eval-result "x" false th 60 false 1000 2000 nil context)
+          lines (plain comp 60)
+          raw (str/join "\n" (core/render comp 60))]
+      (is (some #(str/includes? % "edit src/a.clj") lines))
+      (is (some #(str/includes? % "-2 beta") lines))
+      (is (some #(str/includes? % "+2 BETA") lines))
+      (is (some #(str/includes? % " 1 alpha") lines))
+      (is (str/includes? raw (theme/get-fg-ansi th :tool-diff-removed)))
+      (is (str/includes? raw (theme/get-fg-ansi th :tool-diff-added)))
+      (let [idx (first (keep-indexed (fn [i l]
+                                       (when (str/includes? l "edit src/a.clj")
+                                         i))
+                                     lines))
+            next-line (nth lines (inc idx))]
+        (is (str/includes? next-line " 1 alpha")
+            "the diff starts directly below the heading")
+        (is (not (str/blank? next-line))))))
+  (testing "edit diff survives a long collapsed output preview"
+    (let [output (str/join "\n" (mapv #(str "out-" %) (range 30)))
+          context {:cwd "/proj"
+                   :details {:mutations [{:path "a.txt"
+                                          :diff "-1 old\n+1 new"}]}}
+          lines (plain (r/render-eval-result output false th 60 false 1000 2000 nil context) 60)]
+      (is (some #(str/includes? % "+1 new") lines))
+      (is (some #(str/includes? % "... (+") lines) "output still capped")))
+  (testing "write mutation renders full syntax-highlighted content when collapsed"
+    (let [content (str/join "\n" (mapv #(str "(defn f" % " [] " % ")") (range 15)))
+          context {:cwd "/proj"
+                   :details {:mutations [{:path "src/a.clj" :content content}]}}
+          comp #(r/render-eval-result "wrote" false th 60 % 1000 2000 nil context)
+          collapsed (plain (comp false) 60)
+          expanded (plain (comp true) 60)
+          raw (str/join "\n" (core/render (comp false) 60))]
+      (is (some #(str/includes? % "write src/a.clj") collapsed))
+      (is (str/includes? raw (theme/get-fg-ansi th :syntax-keyword))
+          "write content is syntax-highlighted")
+      (is (= 15 (count (filter #(str/includes? % "(defn f") collapsed))))
+      (is (= 15 (count (filter #(str/includes? % "(defn f") expanded))))
+      (is (some #(str/includes? % "(defn f14 [] 14)") collapsed))
+      (is (not-any? #(str/includes? % "... (+") collapsed))
+      (is (not-any? #(str/includes? % "... (+") expanded))))
+  (testing "unknown write languages use tool-output color"
+    (let [context {:cwd "/proj"
+                   :details {:mutations [{:path "notes.txt" :content "plain text"}]}}
+          comp (r/render-eval-result "ok" false th 60 true 1000 2000 nil context)
+          lines (plain comp 60)
+          raw (str/join "\n" (core/render comp 60))]
+      (is (some #(str/includes? % "plain text") lines))
+      (is (str/includes? raw (theme/get-fg-ansi th :tool-output)))))
+  (testing "multiple mutations keep call order"
+    (let [context {:cwd "/proj"
+                   :details {:mutations [{:path "a.txt" :content "new"}
+                                         {:path "b.clj"
+                                          :diff "-1 a\n+1 b"}]}}
+          lines (plain (r/render-eval-result "ok" false th 60 true 1000 2000 nil context) 60)
+          first-idx #(first (keep-indexed (fn [i l] (when (str/includes? l %) i)) lines))]
+      (is (< (first-idx "write a.txt") (first-idx "edit b.clj"))))))
+
+(deftest test-eval-render-result-full-edit-diff
+  (testing "a long multi-hunk edit diff renders in full in collapsed mode"
+    (let [removed (mapv #(str "-" (+ 2 %) " old-" %) (range 24))
+          added (mapv #(str "+" (+ 2 %) " new-" %) (range 24))
+          diff (str/join "\n" (concat [" 1 head"] removed added [" 28 tail"]))
+          context {:cwd "/proj"
+                   :details {:mutations [{:path "a.clj" :diff diff}]}}
+          lines (plain (r/render-eval-result "(no output)" false th 80 false 1000 2000 nil context) 80)
+          diff-lines (filter #(re-find #"^[+-]\d+ " %) lines)]
+      (is (= 48 (count diff-lines)) "every removed and added line renders")
+      (is (some #(str/includes? % "-2 old-0") diff-lines))
+      (is (some #(str/includes? % "+25 new-23") diff-lines))
+      (is (some #(str/includes? % " 28 tail") lines))
+      (is (not-any? #(str/includes? % "... (+") lines) "no collapsed preview hint"))))
 
 (deftest test-state-result-nodes
   (testing "running shows Elapsed in the muted foreground, with no background"

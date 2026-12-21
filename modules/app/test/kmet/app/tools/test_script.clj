@@ -399,6 +399,33 @@
           (t/is (= "one\ntwo\n" (slurp path))))
         (finally (fs/delete-if-exists path))))))
 
+(t/deftest test-file-verbs-record-mutation-previews
+  (t/testing "write records content and edit records its visible diff"
+    (let [s (kept-context)
+          path (str "target/test-mutations-" (random-uuid) ".txt")]
+      (try
+        (let [result (run-in s {}
+                             (str "(core/write " (pr-str path) " "
+                                  (pr-str (str "alpha" (char 10) "beta" (char 10)))
+                                  ")"))]
+          (t/is (= [{:path path
+                     :content (str "alpha" (char 10) "beta" (char 10))}]
+                   (get-in result [:details :mutations]))))
+        (let [result (run-in s {}
+                             (str "(core/edit " (pr-str path) " "
+                                  (pr-str "beta") " " (pr-str "BETA") ")"))]
+          (t/is (= 1 (count (get-in result [:details :mutations]))))
+          (t/is (= path (get-in result [:details :mutations 0 :path])))
+          (t/is (str/includes? (get-in result [:details :mutations 0 :diff])
+                               "+2 BETA")))
+        (let [result (run-in s {}
+                             (str "(core/edit " (pr-str path) " "
+                                  (pr-str "missing") " " (pr-str "y") ")"))]
+          (t/is (:is-error result))
+          (t/is (nil? (get-in result [:details :mutations]))))
+        (t/is (nil? (:mutations (:details (run-in s {} "(+ 1 2)")))))
+        (finally (fs/delete-if-exists path))))))
+
 (t/deftest test-edit-map-values-are-normalized
   (t/testing "map-form edits stringify old/new like pair-form edits"
     (let [s (kept-context)

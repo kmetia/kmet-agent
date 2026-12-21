@@ -681,7 +681,11 @@ after the script's output budget.
 **Output, results and help.** Like codemode, eval evaluates top-level forms in
 order: earlier non-definition values print one bounded line each, the last in
 full, emitted text interleaves, and an error names the failing form and what
-already ran. `(result)` lists a bounded per-session ring of recent call
+already ran. Successful file verbs leave a `:details :mutations` trace
+(a write has `:path`/`:content`, an edit `:path`/`:diff`); the
+TUI renders each mutation's full edit diff or full syntax-highlighted write in the
+eval result body even when collapsed, and compacts those calls in the eval call line to
+`(verb path ...)` (dropping string payloads only the elided params read). `(result)` lists a bounded per-session ring of recent call
 outputs/errors newest first; `(result :last)` reads the newest, `(result ID)`
 the first 6,000 characters and `(result ID :offset N :limit M)` a slice. A call
 using `result` is not stored back, outputs keep their tail when truncated, and

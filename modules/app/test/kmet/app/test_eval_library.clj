@@ -49,6 +49,32 @@
 
 (t/deftest test-clj-structure-verbs-need-only-the-clj-source (let [env (support/eval-ctx) _ (support/register-clj-source! env) path (str (fs/path (:cwd env) "edit-me.clj"))] (spit path "(ns edit-me)\n\n(defn f [] 1)\n") (binding [script/*enabled-tools-fn* (constantly #{})] (let [result (support/eval! env (str "(:content (clj/edit-form {:path \"edit-me.clj\" " ":form_type \"defn\" :form_identifier \"f\" " ":operation \"replace\" " ":content \"(defn f [] 2)\"}))"))] (t/is (= "Edit applied." (:content result))) (t/is (str/includes? (slurp path) "(defn f [] 2)"))) (let [result (support/eval! env (str "(:content (clj/replace-sexp {:path \"edit-me.clj\" " ":match_form \"(defn f [] 2)\" " ":new_form \"(defn f [] 3)\" " ":operation \"replace\"}))"))] (t/is (= "Edit applied." (:content result))) (t/is (str/includes? (slurp path) "(defn f [] 3)"))) (spit path "(defn f []\n") (let [result (support/eval! env "(:content (clj/paren-repair {:path \"edit-me.clj\" :format false}))")] (t/is (not (:is-error result)) (:content result)) (t/is (str/includes? (:content result) "Fixed"))))))
 
+(t/deftest test-eval-records-file-mutations
+  (let [env (support/eval-ctx)
+        _ (support/register-clj-source! env)
+        clj-path (str (fs/path (:cwd env) "edit-me.clj"))]
+    (spit clj-path "(ns edit-me)\n\n(defn f [] 1)\n")
+    (let [result (support/eval! env "(core/write \"note.txt\" \"alpha\") (core/edit \"note.txt\" \"alpha\" \"beta\")")
+          mutations (get-in result [:details :mutations])]
+      (t/is (= ["note.txt" "note.txt"] (mapv :path mutations)))
+      (t/is (contains? (first mutations) :content))
+      (t/is (contains? (second mutations) :diff))
+      (t/is (= "alpha" (:content (first mutations))))
+      (t/is (str/includes? (:diff (second mutations)) "+1 beta")))
+    (let [result (support/eval! env (str "(clj/edit-form {:path (fs/path \"edit-me.clj\") "
+                                         " :form_type \"defn\" "
+                                         " :form_identifier \"f\" "
+                                         " :operation \"replace\" "
+                                         " :content \"(defn f [] 2)\"})"))
+          mutation (first (get-in result [:details :mutations]))]
+      (t/is (= clj-path (:path mutation)))
+      (t/is (str/includes? (:diff mutation) "+3 (defn f [] 2)")))
+    (spit clj-path "(defn g []\n")
+    (let [result (support/eval! env "(clj/paren-repair {:path \"edit-me.clj\" :format false})")
+          mutation (first (get-in result [:details :mutations]))]
+      (t/is (= clj-path (:path mutation)))
+      (t/is (string? (:diff mutation))))))
+
 (t/deftest test-a-redefinition-overwrites-its-file
   (let [env (support/eval-ctx)
         path (library-file env "user" "f.clj")
