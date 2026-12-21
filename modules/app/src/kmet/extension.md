@@ -584,12 +584,12 @@ language — whatever the display mode; quiet never runs renderers, so the
 one-line quiet title stays plain; a leading blank line in the argument is
 dropped so the prompt is never alone above an empty line);
 the namespace is
-explicitly shared with extensions. The built-in eval call wrapper
-(`render-codemode-call` for tool name `eval`) compacts edit, write and
-Clojure-edit verb calls to `(verb path ...)` and omits `strings` payloads only
-those elided params read; `render-eval-result` renders the call's recorded
-`:details :mutations` as full edit diffs and full syntax-highlighted write bodies
-before the output body. Path display helpers are public too:
+explicitly shared with extensions. The built-in code-call wrapper
+(`render-codemode-call` for tool names `codemode` and `eval`) compacts edit,
+write, Clojure-edit and tools mutation calls to `(verb path ...)` and omits
+`strings` payloads only those elided params read; `render-codemode-result` and
+`render-eval-result` render the call's recorded `:details :mutations` as full
+edit diffs and full syntax-highlighted write bodies before the output body. Path display helpers are public too:
 `render-tool-path` (shortened, accent, hyperlinked path) and `link-path`
 (wrap any styled text in a terminal hyperlink), for tools that render
 locations (the lsp tool renderer uses both). `:streams? true` keeps the 2-arg `(fn [args

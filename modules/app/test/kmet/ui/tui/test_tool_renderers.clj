@@ -531,14 +531,37 @@
          "(println \"full\")"))
     (is (str/includes?
          (first (plain (r/render-codemode-call "codemode"
-                                               {:code "(write \"a\" \"full\")"}
+                                               {:code "(println \"full\")"}
                                                th 120 {}) 120))
-         "(write \"a\" \"full\")")))
+         "(println \"full\")")))
   (testing "partial code still renders verbatim"
     (let [lines (plain (r/render-codemode-call
                         "eval" {:code "(write \"partial"} th 120 {}) 120)]
       (is (= 1 (count lines)))
       (is (str/includes? (first lines) "(write \"partial")))))
+
+(deftest test-codemode-call-compacts-mutation-tools
+  (testing "tools mutation calls collapse to path and ..."
+    (let [code (str "(tools/edit {:path \"src/a.clj\" :edits [{:oldText \"x\" :newText \"y\"}]})\n"
+                    "@(tools/call \"write\" {:path \"src/b.clj\" :content \"secret\"})\n"
+                    "(tools/call! \"clojure_edit\" {:path \"c.clj\" :content \"(defn f [] 1)\"})\n"
+                    "(tools/call :edit {:path \"d.clj\" :edits []})")
+          lines (plain (r/render-codemode-call "codemode" {:code code} th 120 {}) 120)]
+      (is (= ["codemode $ (tools/edit {:path \"src/a.clj\" ...})"
+              "@(tools/call \"write\" {:path \"src/b.clj\" ...})"
+              "(tools/call! \"clojure_edit\" {:path \"c.clj\" ...})"
+              "(tools/call :edit {:path \"d.clj\" ...})"]
+             (mapv str/trimr lines)))
+      (is (not-any? #(str/includes? % "secret") lines))
+      (is (not-any? #(str/includes? % "oldText") lines))))
+  (testing "strings payload consumed by a compacted tool call is omitted"
+    (let [lines (plain (r/render-codemode-call
+                        "codemode"
+                        {:code "(tools/write {:path \"a.clj\" :content ($ \"payload\")})"
+                         :strings {:payload "secret body"}}
+                        th 120 {:expanded true}) 120)]
+      (is (= ["codemode $ (tools/write {:path \"a.clj\" ...})"]
+             (mapv str/trimr lines))))))
 
 (deftest test-render-code-call
   (testing "a custom label and suffix render like the codemode call"
@@ -676,6 +699,21 @@
           lines (plain (r/render-codemode-result "a" false th 60 true 1000 2000 nil context) 60)]
       (is (not-any? #(str/includes? % "Took") lines)
           "state-result-nodes owns the Took line (component tail line)"))))
+
+(deftest test-codemode-result-mutations
+  (testing "full mutation previews render before output"
+    (let [context {:cwd "/proj"
+                   :details {:mutations [{:path "/proj/src/a.clj"
+                                          :diff " 1 a\n-2 b\n+2 B"}
+                                         {:path "src/b.clj"
+                                          :content "(defn g [] 1)"}]}}
+          lines (plain (r/render-codemode-result "out" false th 60 false 1000 2000 nil context) 60)]
+      (is (some #(str/includes? % "edit src/a.clj") lines))
+      (is (some #(str/includes? % "-2 b") lines))
+      (is (some #(str/includes? % "+2 B") lines))
+      (is (some #(str/includes? % "write src/b.clj") lines))
+      (is (some #(str/includes? % "(defn g [] 1)") lines))
+      (is (some #(str/includes? % "out") lines)))))
 
 (deftest test-eval-render-result
   (testing "defined, forgotten, source and failure summaries render"

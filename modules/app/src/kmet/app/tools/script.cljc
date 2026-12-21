@@ -932,12 +932,21 @@
       (= :lines (:as opts)) result
       :else content)))
 
+(defn- add-mutation!
+  "Store MUTATION at ORDER in MUTATIONS when present."
+  [mutations order mutation]
+  (when mutation
+    (swap! mutations assoc order mutation)))
+
 (defn record-mutation!
-  "Record a successful file mutation on the current call's trace: KIND,
-   PATH and its :diff or :content. No-op outside a script call."
+  "Record a successful file mutation on the current call's trace: PATH and
+   its :diff or :content, ordered by call sequence. No-op outside a script
+   call."
   [mutation]
   (when-let [mutations (:mutations *call-state*)]
-    (swap! mutations conj mutation))
+    (add-mutation! mutations
+                   (swap! (:mutation-seq *call-state*) inc)
+                   mutation))
   nil)
 
 (defn write-result
@@ -1495,6 +1504,41 @@
       (dotimes [_ bridge-worker-count] (start-bridge-worker! q))
       q)))
 
+(defn- arg-value
+  "ARGS value for keyword or string key K."
+  [args k]
+  (or (get args k) (get args (name k))))
+
+(defn- bridge-diff-mutation
+  "The edit mutation from a bridge RESULT's diff, or nil."
+  [path result]
+  (let [diff (get-in result [:details :diff])]
+    (when (and (string? diff) (not (str/blank? diff)))
+      {:path path :diff diff})))
+
+(defn- bridge-write-mutation
+  "The write mutation for a successful write tool call, or nil."
+  [name path args]
+  (when (= "write" name)
+    (when-let [content (arg-value args :content)]
+      {:path path :content (str content)})))
+
+(defn- bridge-mutation
+  "The mutation record for a settled bridge call, or nil."
+  [name args result]
+  (when (and (map? args) (map? result) (not (:is-error result)))
+    (when-let [path (arg-value args :path)]
+      (let [path (str path)]
+        (or (bridge-diff-mutation path result)
+            (bridge-write-mutation name path args))))))
+
+(defn- record-bridge-mutation!
+  "Record NAME's successful file mutation from ARGS and RESULT on MUTATIONS
+   at launch ORDER."
+  [mutations name args result order]
+  (add-mutation! mutations order
+                 (and mutations (bridge-mutation name args result))))
+
 (defn- dispatch!
   "Gate NAME against the surface, submit the call to the shared bridge pool,
    and return the promise the script derefs. Unknown/inactive names settle
@@ -1513,7 +1557,7 @@
    settled as cancelled and never executes: the pool queue cannot fire side
    effects past the deadline."
   [{:keys [tool surface execute-tool signal ctx cwd session-env-fn shell skill-resolver hook
-           check assistant-message trace on-update]} name args]
+           check assistant-message trace mutations mutation-seq on-update]} name args]
   (let [name (tool-name name)
         p (promise)]
     (if-not (contains? surface name)
@@ -1522,6 +1566,7 @@
                                 ". Active tools: " (str/join ", " (keys surface)))})
       (let [idx (dec (count (swap! trace conj {:tool name :ok false
                                                :error "incomplete"})))
+            order (when mutations (swap! mutation-seq inc))
             cancelled-result
             (fn []
               {:is-error true
@@ -1536,9 +1581,11 @@
             (fn []
               (if @signal
                 (settle-cancelled!)
-                (let [;; a call whose hook ran past the abort never executes:
+                (let [effective-args (atom nil)
+                      ;; a call whose hook ran past the abort never executes:
                       ;; the pool queue cannot fire side effects past the deadline
                       execute (fn [op]
+                                (reset! effective-args (:args op))
                                 (if @signal
                                   (cancelled-result)
                                   (invoke/execute-tool-call
@@ -1569,6 +1616,9 @@
                                     :ok (not (:is-error result))}
                              (:is-error result)
                              (assoc :error (preview (:content result)))))
+                    (catch Throwable _ nil))
+                  (try
+                    (record-bridge-mutation! mutations name @effective-args result order)
                     (catch Throwable _ nil))
                   (deliver p result))))]
         (.offer @bridge-queue run)
@@ -2085,7 +2135,8 @@
         emitted-bytes (atom 0)
         images (atom [])
         trace (atom [])
-        mutations (atom [])
+        mutations (atom (sorted-map))
+        mutation-seq (atom 0)
         writers (atom nil)
         emit-state {:tool tool
                     :emit-events emit-events
@@ -2109,7 +2160,9 @@
                        :check *tool-check*
                        :assistant-message *assistant-message*
                        :on-update on-update
-                       :trace trace})]
+                       :trace trace
+                       :mutations mutations
+                       :mutation-seq mutation-seq})]
     {:tool tool
      :cwd cwd
      :timeout-ms timeout-ms
@@ -2130,6 +2183,7 @@
      :images images
      :trace trace
      :mutations mutations
+     :mutation-seq mutation-seq
      :writers writers
      :live? live?
      :bridge bridge-opts
@@ -2213,7 +2267,7 @@
                             :output-lines (:lines (:limits state))
                             :capture-bytes (:capture-bytes (:limits state))
                             :trace (:trace state)
-                            :mutations @(:mutations state)
+                            :mutations (vec (vals @(:mutations state)))
                             :abort-reason @(:abort state)
                             :elapsed-ms (- (concurrent/monotonic-ms) started-at)
                             :result-store result-store

@@ -360,6 +360,57 @@
     (t/is (:is-error r))
     (t/is (str/includes? (:content r) "must be a string"))))
 
+(t/deftest test-codemode-records-file-mutations
+  (with-cwd-dir
+    (fn [_dir]
+      (let [r (run "(write \"note.txt\" \"alpha\") (edit \"note.txt\" \"alpha\" \"beta\")")
+            mutations (get-in r [:details :mutations])]
+        (t/is (not (:is-error r)) (:content r))
+        (t/is (= ["note.txt" "note.txt"] (mapv :path mutations)))
+        (t/is (= "alpha" (:content (first mutations))))
+        (t/is (str/includes? (:diff (second mutations)) "+1 beta")))
+      (let [r (run "(core/emit @(tools/call \"write\" {:path \"tool.txt\" :content \"from-tool\"}))")
+            mutations (get-in r [:details :mutations])]
+        (t/is (not (:is-error r)) (:content r))
+        (t/is (= [{:path "tool.txt" :content "from-tool"}] mutations)))
+      (let [r (run "(core/emit @(tools/edit {:path \"tool.txt\" :edits [{:oldText \"from-tool\" :newText \"edited\"}]}))")
+            mutations (get-in r [:details :mutations])]
+        (t/is (not (:is-error r)) (:content r))
+        (t/is (= "tool.txt" (:path (first mutations))))
+        (t/is (str/includes? (:diff (first mutations)) "+1 edited")))
+      (let [r (run "(core/emit @(tools/call :write {:path \"kw.txt\" :content \"kw\"}))")]
+        (t/is (= [{:path "kw.txt" :content "kw"}]
+                 (get-in r [:details :mutations]))))
+      (let [r (binding [script/*tool-hook*
+                        (fn [op next]
+                          (next (if (= "write" (:tool-name op))
+                                  (update op :args assoc :path "hooked.txt")
+                                  op)))]
+                (run "(core/emit @(tools/call \"write\" {:path \"original.txt\" :content \"hooked\"}))"))]
+        (t/is (= [{:path "hooked.txt" :content "hooked"}]
+                 (get-in r [:details :mutations])))))))
+
+(t/deftest test-codemode-mutation-order-follows-call-order
+  (with-cwd-dir
+    (fn [_dir]
+      (let [started (promise)
+            release (promise)
+            r (binding [script/*tool-hook*
+                        (fn [op next]
+                          (if (= "a.txt" (get-in op [:args :path]))
+                            (do (deliver started true)
+                                (deref release 1000 nil)
+                                (next op))
+                            (do (deref started 1000 nil)
+                                (let [result (next op)]
+                                  (deliver release true)
+                                  result))))]
+                (run (str "(let [a (tools/call \"write\" {:path \"a.txt\" :content \"A\"})"
+                          "      b (tools/call \"write\" {:path \"b.txt\" :content \"B\"})]"
+                          "  @a @b)")))]
+        (t/is (= ["a.txt" "b.txt"]
+                 (mapv :path (get-in r [:details :mutations]))))))))
+
 (t/deftest test-codemode-output-truncation
   (let [r (run "(dotimes [i 3000] (core/emit i))")]
     (t/is (not (:is-error r)))

@@ -609,7 +609,10 @@ probe and no real use, and is gone;
 - **Result shape.** `:details` carries the effective `:timeout`, the measured
   `:elapsed-ms` (wall clock for the whole call, including the grace and the
   capture drain) and the call trace `{:calls [...]}` — one entry per inner
-  call, `:incomplete` when a tool ignored the abort. Inner results never enter
+  call, `:incomplete` when a tool ignored the abort. Successful file mutations
+  (bare verbs or bridged edit/write mutation tool calls) also leave
+  `:details :mutations` (`:path`/`:content` for writes, `:path`/`:diff` for
+  edits) that the TUI renders in the result body. Inner results never enter
   the transcript, the session or the context, and no tool-execution event is
   emitted for them; the only things the model sees are emitted text and form
   values, the images and the result map.
