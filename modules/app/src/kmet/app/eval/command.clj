@@ -5,11 +5,12 @@
    Verbs: `list [pattern]`, `index <text>`, `describe <name>`, `drop <name>…`,
    `move <name> global|cwd`, `reload`, `sources` and
    `help [name|query|:source]`.
-   `list`, `describe`, `sources`, `drop` and `move` work from the disk and
-   source layer even when the session has no live environment; their
-   output then starts with an `Eval inactive` notice. `help` and `index` need
-   the live sandbox and report the inactive state instead of falling back to
-   the disk. `reload` rebuilds the session's sandbox from both library roots.
+   The handler starts the session's live environment first when the service
+   supports it, so `list`, `describe`, `sources`, `drop`, `move`, `help` and
+   `index` normally run against the live sandbox. Services that cannot build
+   an environment still fall back to the disk and source layer, prefixing an
+   `Eval inactive` notice. `reload` rebuilds the session's sandbox from both
+   library roots.
    Entries show their cwd/global scope (or `live`) and whether an entry is
    shadowed.
    Output is Markdown — headings, bullets and fenced code — rendered by the
@@ -97,13 +98,10 @@
 (defn- describe-text
   "The Markdown view of one `/eval describe` entry: its interface, file,
    source, parameters, and the docstring only when the entry has no source."
-  [cwd {:keys [name kind doc arglists file scope source parameters]}]
+  [cwd {:keys [name kind doc arglists file source parameters] :as entry}]
   (let [arg (some-> (eval-format/arglists-text arglists) str/trim not-empty)
         has-source? (not (str/blank? (str source)))
-        scope-label (cond
-                      (some? scope) (str "(" (clojure.core/name scope) ")")
-                      has-source? "(source)"
-                      :else "(built-in)")
+        scope-label (eval-format/origin-label entry)
         doc (when (and (seq (str doc)) (not has-source?)) doc)]
     (str/join
      "\n\n"
@@ -459,27 +457,49 @@
    "sources" sources-command
    "help" help-command})
 
+(defn- ensure-live!
+  "Build SESSION's eval environment through SVC's `:ensure!`, if supported.
+   Returns nil on success or the failure message; a nil SESSION is skipped."
+  [svc sess cwd]
+  (when (and sess (:ensure! svc))
+    (try
+      ((:ensure! svc) {:session sess :cwd cwd})
+      nil
+      (catch Throwable t
+        (or (ex-message t) (str t))))))
+
 (defn handle
   "The `/eval` handler: `ctx` is the command context (`:runtime` engine and
-   `:ui`), `args` the text after `/eval`."
+   `:ui`), `args` the text after `/eval`. Starts the session's eval environment
+   when the service supports it; disk-backed commands still fall back when no
+   environment can be built."
   [{:keys [ui] engine :runtime} args]
   (let [svc (service engine)
         sess (session engine)
         [verb arg] (split-verb args)
+        cwd (cwd engine)
+        ensure-error (when (and svc (not= verb "reload"))
+                       (ensure-live! svc sess cwd))
         ctx {:svc svc
              :sess sess
-             :cwd (cwd engine)
-             :live? (active? svc sess)
+             :cwd cwd
+             :live? (boolean (and (nil? ensure-error) (active? svc sess)))
              :verb verb
              :arg arg
              :ui ui}]
-    (if (nil? svc)
+    (cond
+      (nil? svc)
       (out ui :warning "The eval service is not available.")
-      (if-let [entry (command-verbs/find-verb verb)]
-        (if-let [handler (get verb-handlers (:name entry))]
-          (handler ctx)
-          (out ui :warning (str "Unknown verb: " verb ". Try /eval help.")))
-        (fallback-command ctx)))))
+
+      :else
+      (do
+        (when ensure-error
+          (out ui :warning (str "Eval environment failed to start: " ensure-error)))
+        (if-let [entry (command-verbs/find-verb verb)]
+          (if-let [handler (get verb-handlers (:name entry))]
+            (handler ctx)
+            (out ui :warning (str "Unknown verb: " verb ". Try /eval help.")))
+          (fallback-command ctx))))))
 
 (def command
   "The `/eval` command record, mounted by the `:tool/eval` plugin with the

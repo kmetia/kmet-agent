@@ -15,7 +15,7 @@
     :summary "List global, cwd, then live definitions"}
    {:name "index"
     :args "<text>"
-    :summary "Search the live sandbox by name, docstring or source"}
+    :summary "Search the live sandbox by name or docstring"}
    {:name "describe"
     :args "<name>"
     :summary "Describe one definition or source verb"}

@@ -6,8 +6,9 @@ See `extensions/README.md` for the extension system overview.
 
 The point is context economy: instead of hundreds of tool definitions
 burning your context window, you get one `mcp` proxy tool (~200 tokens).
-The agent discovers what it needs on demand with `search`/`describe`, and
-servers connect lazily — only when a tool is actually called.
+The agent discovers what it needs on demand through `tool_search` (or
+eval's `(help :mcp)`), and servers connect lazily — only when a tool is
+actually called.
 
 ## Protocol
 

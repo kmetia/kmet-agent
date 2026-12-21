@@ -67,12 +67,12 @@
    :session (atom (:session env))
    :cwd (atom (:cwd env))})
 
-(t/deftest list-with-an-empty-library-inactive
+(t/deftest list-builds-and-lists-an-empty-library
   (let [env (eval-env)
         [[level label content]] (run env "")]
     (t/is (= :info level))
     (t/is (= "Eval" label))
-    (t/is (str/includes? content "**Eval inactive**"))
+    (t/is (not (str/includes? content "**Eval inactive**")))
     (t/is (str/includes? content "### Eval library\n\n*No eval definitions.*"))))
 
 (t/deftest list-shows-and-filters-definitions
@@ -111,18 +111,14 @@
       (t/is (str/includes? content "Render."))
       (t/is (not (str/includes? content "user/plain"))))))
 
-(t/deftest describe-shows-the-saved-interface-without-building
+(t/deftest describe-shows-the-saved-interface
   (let [env (eval-env)
         source "(defn report \"Render a report.\" [x] (str \"R\" x))"
         path (write-def! env {:name "user/report" :source source})]
-    (let [[[level label content]]
-          (with-redefs-fn {#'eval-service/build-environment
-                           (fn [& _]
-                             (throw (ex-info "must not build" {:type :test})))}
-            #(run env "describe user/report"))]
+    (let [[[level label content]] (run env "describe user/report")]
       (t/is (= :info level))
       (t/is (= "Eval" label))
-      (t/is (str/includes? content "**Eval inactive**"))
+      (t/is (not (str/includes? content "**Eval inactive**")))
       (t/is (str/includes? content "### `user/report`"))
       (t/is (str/includes? content "`defn` `([x])` · `(cwd)`"))
       (t/is (str/includes? content
@@ -160,18 +156,15 @@
       (t/is (= :warning level))
       (t/is (str/includes? content "Unknown verb: not-a-definition")))))
 
-(t/deftest a-saved-name-shorthand-describes-without-building
+(t/deftest a-saved-name-shorthand-describes
   (let [env (eval-env)
         _ (write-def! env {:name "user/report"
-                           :source "(defn report \"Render.\" [x] x)"})]
-    (with-redefs-fn {#'eval-service/build-environment
-                     (fn [& _]
-                       (throw (ex-info "must not build" {:type :test})))}
-      #(let [[[level _ content]] (run env "user/report")]
-         (t/is (= :info level))
-         (t/is (str/includes? content "### `user/report`"))
-         (t/is (str/includes? content "`defn` `([x])` · `(cwd)`"))
-         (t/is (str/includes? content "Render."))))))
+                           :source "(defn report \"Render.\" [x] x)"})
+        [[level _ content]] (run env "user/report")]
+    (t/is (= :info level))
+    (t/is (str/includes? content "### `user/report`"))
+    (t/is (str/includes? content "`defn` `([x])` · `(cwd)`"))
+    (t/is (str/includes? content "Render."))))
 
 (t/deftest describe-a-source-verb-from-the-built-environment
   (let [env (support/eval-ctx)
@@ -203,18 +196,77 @@
           "a source-bearing entry does not repeat the docstring")
     (t/is (str/includes? content "(fn [path] ...)"))))
 
-(t/deftest index-needs-a-live-environment
-  (let [env (eval-env)]
+(t/deftest describe-a-disabled-source-verb-uses-its-display-name
+  (let [disabled (atom #{"ext.mcp/foo"})
+        env (support/eval-ctx
+             {:resources {:selected-names
+                          (fn [_ names]
+                            (into #{} (remove #(contains? @disabled %) names)))}})
+        _ (tools/register-eval-source!
+           (:tools env) :mcp
+           (fn [_]
+             {:ns {'ext.mcp {'foo (with-meta (fn [] :ok)
+                                    {:doc "Do foo."
+                                     :arglists '([])})}}}))
+        env (assoc env :engine (engine-for env))
+        [level content] (first (run env "describe mcp/foo"))]
+    (t/is (= :warning level))
+    (t/is (str/includes? content "verb ext.mcp/foo is disabled"))
+    (t/is (not (str/includes? content "no eval definition")))))
+
+(t/deftest eval-commands-build-the-environment-once
+  (let [env (support/eval-ctx)
+        env (assoc env :engine (engine-for env))
+        calls (atom 0)
+        original (var-get #'eval-service/build-environment)]
     (with-redefs-fn {#'eval-service/build-environment
-                     (fn [& _]
-                       (throw (ex-info "must not build" {:type :test})))}
-      #(let [[[level content]] (run env "index report")]
-         (t/is (= :warning level))
-         (t/is (str/includes? content "Eval inactive"))
-         (t/is (str/includes? content "/eval index"))))
+                     (fn [& args]
+                       (swap! calls inc)
+                       (apply original args))}
+      #(do
+         (run env "list")
+         (run env "list")
+         (t/is (= 1 @calls))))))
+
+(t/deftest describe-a-source-verb-starts-the-environment
+  (let [env (support/eval-ctx)
+        _ (tools/register-eval-source!
+           (:tools env) :mcp
+           (fn [_]
+             {:ns {'ext.mcp {'foo (with-meta (fn [] :ok)
+                                    {:doc "Do foo."
+                                     :arglists '([])})}}}))
+        env (assoc env :engine (engine-for env))
+        [[level label content]] (run env "describe mcp/foo")]
+    (t/is (= :info level))
+    (t/is (= "Eval" label))
+    (t/is (str/includes? content "### `ext.mcp/foo`"))
+    (t/is (str/includes? content "`verb` `([])` · `(source)`"))
+    (t/is (str/includes? content "Do foo."))
+    (t/is (not (str/includes? content "Eval inactive")))))
+
+(t/deftest index-builds-and-reports-build-failures
+  (let [env (eval-env)]
+    (let [[[level _ content]] (run env "index report")]
+      (t/is (= :info level))
+      (t/is (str/includes? content "No eval definitions or sources match")))
     (let [[[level content]] (run env "index")]
       (t/is (= :warning level))
-      (t/is (str/includes? content "Usage: /eval index <text>")))))
+      (t/is (str/includes? content "Usage: /eval index <text>")))
+    (let [env (eval-env)
+          got (atom [])]
+      (with-redefs-fn {#'eval-service/build-environment
+                       (fn [& _]
+                         (throw (ex-info "build exploded" {:type :test})))}
+        #(reset! got (run env "index report")))
+      (t/is (some (fn [[level content]]
+                    (and (= :warning level)
+                         (str/includes? content "Eval environment failed to start: build exploded")))
+                  @got))
+      (t/is (some (fn [[level content]]
+                    (and (= :warning level)
+                         (str/includes? content "Eval inactive")))
+                  @got)))))
 
 (t/deftest index-searches-the-live-environment
   (let [env (eval-env)]
@@ -258,14 +310,9 @@
         path (write-def! env {:name "user/doomed"
                               :source "(defn doomed [] 1)"})]
     (t/is (fs/exists? path))
-    (let [[[level _ content]]
-          (with-redefs-fn {#'eval-service/build-environment
-                           (fn [& _]
-                             (throw (ex-info "must not build" {:type :test})))}
-            #(run env "drop user/doomed"))]
+    (let [[[level _ content]] (run env "drop user/doomed")]
       (t/is (= :info level))
-      (t/is (str/includes? content "[eval: forgot user/doomed (cwd)]")
-            "a drop reads and deletes files without building an environment"))
+      (t/is (str/includes? content "[eval: forgot user/doomed (cwd)]")))
     (t/is (not (fs/exists? path)))
     (let [[level content] (first (run env "drop user/nope"))]
       (t/is (= :warning level))
@@ -328,16 +375,13 @@
       (t/is (str/includes? content "user/live-tool"))
       (t/is (not (str/includes? content "user/alpha-global"))))))
 
-(t/deftest move-command-moves-without-building-an-environment
+(t/deftest move-command-moves
   (let [env (eval-env)
         cwd-file (write-def! env {:name "user/f" :source "(defn f [] 1)"})
         global-file (eval-files/path-for-name (:library-root env) "user/f")]
-    (with-redefs-fn {#'eval-service/build-environment
-                     (fn [& _] (throw (ex-info "must not build" {:type :test})))}
-      (fn []
-        (let [[[level _ content]] (run env "move user/f global")]
-          (t/is (= :info level))
-          (t/is (str/includes? content "[eval: moved user/f (cwd → global)]")))))
+    (let [[[level _ content]] (run env "move user/f global")]
+      (t/is (= :info level))
+      (t/is (str/includes? content "[eval: moved user/f (cwd → global)]")))
     (t/is (not (fs/exists? cwd-file)))
     (t/is (fs/exists? global-file))
     (let [[[level content]] (run env "move user/f global")]
@@ -386,11 +430,11 @@
             "a failed reload uses the one-argument warning capability")
       (t/is (str/includes? content "load failed")))))
 
-(t/deftest sources-and-inactive-help
+(t/deftest sources-and-help-use-live-environment
   (let [env (eval-env)]
     (let [[[level _ content]] (run env "sources")]
       (t/is (= :info level))
-      (t/is (str/includes? content "**Eval inactive**"))
+      (t/is (not (str/includes? content "**Eval inactive**")))
       (t/is (str/includes? content "No registered eval sources"))
       (t/is (str/includes? content "No eval definitions")))
     (let [with-source (eval-env {:service-sources [{:id :license :doc "License verbs"}]})
@@ -398,7 +442,8 @@
       (t/is (str/includes? content "- license: License verbs"))
       (t/is (str/includes? content "No eval definitions")))
     (let [[_ _ help] (first (run env "help"))]
-      (t/is (str/includes? help "**Eval inactive**"))
+      (t/is (not (str/includes? help "**Eval inactive**")))
+      (t/is (str/includes? help "### Sandbox help"))
       (t/is (str/includes? help "/eval list [pattern]"))
       (t/is (str/includes? help "/eval index <text>"))
       (t/is (str/includes? help "/eval drop <name>"))
@@ -409,9 +454,9 @@
       (t/is (str/includes? help "/eval sources"))
       (t/is (str/includes? help "/eval help [name|query|:source]"))
       (t/is (not (str/includes? help "/eval search"))))
-    (let [[[level content]] (run env "help :core")]
-      (t/is (= :warning level))
-      (t/is (str/includes? content "Eval inactive")))
+    (let [[[level _ content]] (run env "help :core")]
+      (t/is (= :info level))
+      (t/is (str/includes? content "Help matches for \"core\"")))
     (let [[[level content]] (run env "search report")]
       (t/is (= :warning level))
       (t/is (str/includes? content "Unknown verb: search")))

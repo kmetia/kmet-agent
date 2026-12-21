@@ -43,7 +43,8 @@
           (is (some #(str/includes? % "tool-prefix=:mcp") rows))
           (is (some #(str/includes? % "proxy-tool=enabled") rows)))
         (testing "the hint line points at the proxy tool"
-          (is (str/includes? text "mcp({ server: \"name\" })")))))))
+          (is (str/includes? text "mcp({ server: \"name\" })"))
+          (is (not (str/includes? text "tool_search"))))))))
 
 (deftest status-failed-and-connected
   (tu/with-agent-dir

@@ -561,7 +561,6 @@
            (str "Servers: " (str/join ", " summaries) ". ")
            "No servers with cached tools. ")
          "Servers connect lazily on first use. "
-         "Use tool_search to discover and load cached MCP tools. "
          "For several MCP calls in one request, use an enabled script tool: codemode's tools/call, or eval's `(mcp/call \"tool\" args)` (cached tools are eval verbs). "
          "tool: \"" (name prefix) "_tool\" args: {...}.")))
 

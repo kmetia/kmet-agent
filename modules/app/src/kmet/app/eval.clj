@@ -942,11 +942,11 @@
 
 (defn- index-text
   "The `/eval index <text>` result: loaded and live definitions first, then
-   mounted sources. Bounded; source text is searched but never dumped whole."
+   mounted sources. Bounded."
   [env text]
   (let [pattern (some-> text str str/trim str/lower-case)]
     (if (str/blank? pattern)
-      "/eval index <text> searches loaded and live definitions and mounted source verbs by name, docstring or source."
+      "/eval index <text> searches loaded and live definitions and mounted source verbs by name or docstring."
       (let [entries (concat (filter :active (library-entries env))
                             (session-only-entries env))
             lines (vec (concat
@@ -1132,16 +1132,13 @@
 
 (defn- help-entry-text
   [env entry]
-  (let [{:keys [kind doc arglists file scope source parameters load-status load-error]
+  (let [{:keys [kind doc arglists file source parameters load-status load-error]
          entry-name :name} entry
         arg (eval-format/arglists-text arglists)
         display-name (eval-format/display-name entry-name)
         inspect-name (help-inspect-name env entry-name)
         prose (when (seq (str source)) (defs/definition-prose source))
-        scope-label (cond
-                      scope (str "(" (name scope) ")")
-                      (not (contains? entry :file)) "(built-in)"
-                      :else "(source)")]
+        scope-label (eval-format/origin-label entry)]
     (str display-name " " (when kind (name kind)) (or arg "") " " scope-label
          "\n" (doc-field doc)
          (when-let [params (eval-format/parameters-text parameters)]
@@ -2319,15 +2316,20 @@
           (assoc :source (file-source (:file entry) name))))))
 
 (defn- describe-source
-  "A mounted source's view of NAME, read without an environment. Nil when no
-   active source contributes it."
+  "A mounted source's view of NAME without an environment, resolving the
+   canonical ext.<id> key for a display name. Nil when no active source
+   contributes it; a disabled source verb throws the directed error."
   [service cwd name]
-  (when (verb-selected? service name)
-    (when-let [entry (get (:values (resolve-sources service
-                                                    (or cwd (tool-util/cwd))
-                                                    nil))
-                          name)]
-      (source-entry-view name entry))))
+  (let [values (:values (resolve-sources service (or cwd (tool-util/cwd)) nil))
+        canonical (some (fn [candidate]
+                          (when (contains? values candidate) candidate))
+                        [name (str "ext." name)])]
+    (when canonical
+      (when-not (verb-selected? service canonical)
+        (bad-request! (str "verb " canonical
+                           " is disabled; enable it in /config")
+                      {:name canonical :disabled true}))
+      (source-entry-view canonical (get values canonical)))))
 
 (defn- describe-builtin-service
   "BUILT-IN-NAME's view without an environment, or a directed error for an
@@ -2360,9 +2362,11 @@
                     (try
                       (describe-entry env raw-name)
                       (catch clojure.lang.ExceptionInfo e
-                        (if (= :eval/bad-request (:type (ex-data e)))
-                          nil
-                          (throw e)))))]
+                        (let [data (ex-data e)]
+                          (if (and (= :eval/bad-request (:type data))
+                                   (not (:disabled data)))
+                            nil
+                            (throw e))))))]
     (or env-entry
         (describe-indexed service session cwd raw-name)
         (describe-source service cwd raw-name)
@@ -2556,6 +2560,14 @@
                   :manifest-cache manifest-cache
                   :disposed? disposed?}]
      {:eval! #(eval-call! service %)
+      :ensure! (fn [{:keys [session cwd]}]
+                 (when @(:disposed? service)
+                   (throw (ex-info "the agent's eval service is disposed"
+                                   {:type :eval/disposed})))
+                 (when-let [session (resolve-session session)]
+                   (ensure-environment! service session
+                                        (or cwd (tool-util/cwd))
+                                        nil)))
       :drop! (fn [{:keys [session drop cwd scope]}]
                (drop-request! service session drop cwd scope))
       :move! #(move-request! service %)

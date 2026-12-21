@@ -25,6 +25,16 @@
     (str "  parameters:\n"
          (str/join "\n" (map #(str "    " %) lines)))))
 
+(defn origin-label
+  "The parenthesized origin label for a help or describe ENTRY: its library
+   scope, `(source)` for a source view (which carries `:file nil`), or
+   `(built-in)` when no `:file` key is present."
+  [{:keys [scope] :as entry}]
+  (cond
+    scope (str "(" (name scope) ")")
+    (contains? entry :file) "(source)"
+    :else "(built-in)"))
+
 (defn doc-line
   "The first non-blank line of DOC, or nil."
   [doc]

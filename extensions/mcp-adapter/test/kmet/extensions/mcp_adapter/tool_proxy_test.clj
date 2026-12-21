@@ -80,6 +80,11 @@
           (is (= {:content "Tool \"nope\" not found. Use (help :mcp) to find tools."
                   :is-error true}
                  (proxy/execute st {:tool "nope"} nil {:surface :eval}))))
+        (testing "a missing eval server points at cached tools, not a server list"
+          (let [r (proxy/execute st {:tool "read_file" :server "missing"} nil
+                                 {:surface :eval})]
+            (is (str/includes? (:content r) "Use (help :mcp) to see cached MCP tools."))
+            (is (not (str/includes? (:content r) "available servers")))))
         (testing "disconnect answers without a connection"
           (is (= {:content "Disconnected \"fs\"." :is-error false}
                  (proxy/execute st {:disconnect "fs"}))))))))

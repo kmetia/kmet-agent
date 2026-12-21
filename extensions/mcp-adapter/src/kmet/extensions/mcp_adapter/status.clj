@@ -84,7 +84,7 @@
     (if (seq (:mcp-servers config))
       (str (str/join "\n" @lines)
            "\n\n"
-           "mcp({ server: \"name\" }) to list tools; tool_search finds tools")
+           "mcp({ server: \"name\" }) to list tools")
       "No MCP servers configured.")))
 
 ;; ─── List (cache view) ─────────────────────────────────────────────────

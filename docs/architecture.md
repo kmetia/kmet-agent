@@ -244,7 +244,7 @@ must appear here.
 | `:permissions` | `{:policy :remember!}` — the tool-call decision | `kmet.app.permissions/permissions`, per agent |
 | `:approvals` | `{:ask!}` — the one `:ask` delivery seam | `kmet.app.permissions/approvals` at the root; the TUI and server rows supply their own |
 | `:shell` `:sandbox` | the agent's shell options; the realm names a script's tool calls are blocked from | provided per agent by the agents factory; a preset row that mounts first wins |
-| `:eval` | `{:eval! :drop! :move! :library :live :index :describe :manifest :sources :source-commands :failures :dispose!}` — the agent's persistent script environment over the global and cwd eval libraries, one per session; `:manifest` is the prompt listing that never builds an environment | provided per agent by the agents factory (`kmet.app.eval/value`); a preset row that mounts first wins |
+| `:eval` | `{:eval! :ensure! :drop! :move! :reload! :library :live :active? :help :index-text :index :describe :manifest :sources :source-commands :verbs :refresh-verbs! :failures :dispose!}` — the agent's persistent script environment over the global and cwd eval libraries, one per session; `:manifest` is the prompt listing that never builds an environment | provided per agent by the agents factory (`kmet.app.eval/value`); a preset row that mounts first wins |
 | `:ui` | the capability service (`kmet.app.ui`) | `kmet.ui.headless/plugin`, `kmet.ui.tui/provider-plugin` |
 | `:extensions` | no service: the row binds the host's services (registry handle, ctx, resource ops, owner sweep) and publishes `process-handle` | `kmet.app.extensions/plugin` |
 
@@ -453,12 +453,13 @@ recorded.
 
 **`tool_search`** (`kmet.app.tools.search`, the `:tool/tool_search` row) is the
 tool that closes the loop: it ranks the searchable tools that are not declared
-yet with `kmet.app.libs.ranking` — the scorer `/mcp search` and eval help use
-on the MCP cache — and loads every match, so the next request declares them. The ranker
-document is the tool's description plus its parameter names and descriptions,
-read through local `$ref`s into `$defs` (a definition nothing references is not
-searchable). Its description is a constant (registering a source never
-rewrites a cached schema)
+yet with `kmet.app.libs.ranking` — the shared scorer for `/mcp search`, eval
+help and the MCP catalog — and loads every match, so the next request declares
+them.
+The ranker document is the tool's name, server, configured keywords,
+description and parameter names/descriptions, read through local `$ref`s into
+`$defs` (a definition nothing references is not searchable). Its description
+is a constant (registering a source never rewrites a cached schema)
 and it is `:model-only`, because a script that could call it would change what
 the model sees mid-script. A deferred source is announced to the model by one
 appended `:custom-message` entry — its id and one line, written when the set or
@@ -630,10 +631,12 @@ batch (`:serial-group` queues a session's evals; a queued eval's clock starts
 when it runs). `/eval` verbs (`list`, `index`, `describe`, `drop`, `move`,
 `reload`, `sources`, `help`, plus source-contributed verbs) and the tool are
 the row's two effects; their spellings and arguments live in
-`kmet.app.eval.command-verbs`. `list`, `describe`, `sources`, `drop` and `move`
-work from disk and prefix `Eval inactive` when the session has no environment;
-an unknown leading name that resolves to a definition or source verb is a
-`describe` shorthand. The row mounts no separate eval source for the core
+`kmet.app.eval.command-verbs`. The handler starts the session's environment
+through the service's `:ensure!` before dispatch (except for `reload`, which
+builds itself), then runs commands against it. `list`, `describe`, `sources`,
+`drop` and `move` still fall back to disk with an `Eval inactive` notice when
+no environment can be built; an unknown leading name that resolves to a
+definition or source verb is a `describe` shorthand. The row mounts no separate eval source for the core
 verbs, and there is no `tools` namespace.
 
 **Persistence.** Two durable layers: global `<agent-dir>/eval/<ns>/<name>.clj`
@@ -698,23 +701,25 @@ and one-line summaries, mounted source count/entry-point lines, library counts
 and failures, and the `(help :surface)` pointer); `(help :source-id)` expands a
 source's description and verb catalog; `(help 'name)` reads the exact docstring
 (and following `;;` prose), `(help 'name :source)` its defining form and
-`:file`; a string ranks names, summaries, doc lines and arglists and returns
-the top five. `(help :surface)` renders the aliases, copied namespaces,
-bundled roots, class surface, limits and moved core prose recorded when the
-environment was built, while `(all-ns)`/`(ns-interns 'ns)` stay the live
-authority; a require boundary error names the same categories. Unknown help
+`:file`; a string ranks names, summaries, doc lines, arglists, parameter schema
+text and source keywords and returns the top five. `(help :surface)` renders
+the aliases, copied namespaces, bundled roots, class surface, limits and moved
+core prose recorded when the environment was built, while `(all-ns)`/
+`(ns-interns 'ns)` stay the live authority; a require boundary error names the
+same categories. Unknown help
 returns the nearest spelling and one usage line.
 
 **Library records and manifest.** Every library record carries `:doc` and
 `:arglists` parsed from the defining form without evaluation; `/eval list` and
 the prompt manifest show them. The service `:describe` reader resolves a
 library definition, a source-provided key or an unwritten live definition as
-`{:name :kind :doc :arglists :file :scope :source}`; `:source` is the stored
-defining form (no generated `(ns …)` header) or retained in-memory form, and
-`:file` is nil for source and unwritten entries. Source verbs carry the same
-keys as `:meta` on their values (`(meta #'license/add!)`), validated by
-`normalize-source`. Prompt start appends one hidden `:eval-library` custom
-message (`sync-eval-library-listing!`) only when its text changed, while
+`{:name :kind :doc :arglists :file :scope :source}`, with optional `:parameters`
+and `:keywords` for source entries; `:source` is the stored defining form (no
+generated `(ns …)` header) or retained in-memory form, and `:file` is nil for
+source and unwritten entries. Source verbs carry the same keys as `:meta` on
+their values (`(meta #'license/add!)`), validated by `normalize-source`.
+Prompt start appends one hidden `:eval-library` custom message
+(`sync-eval-library-listing!`) only when its text changed, while
 `eval` is selected: mounted sources list bounded verb names from `:verb-names`
 registration metadata (250 chars per source, 2,048 chars for the section;
 arglists and docs stay behind `(help :source-id)`), then definitions with one

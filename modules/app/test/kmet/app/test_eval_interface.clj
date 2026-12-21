@@ -496,6 +496,7 @@
       (t/is (= "Search term" (get-in described [:parameters :properties "query" :description])))
       (t/is (= ["remote" "capture"] (:keywords described))))
     (let [help (eval-text env "(eval/help 'mcp/run_tool)")]
+      (t/is (str/includes? help "mcp/run_tool verb ([args]) (source)"))
       (t/is (str/includes? help "parameters:"))
       (t/is (str/includes? help "query (string, required) — Search term"))
       (t/is (str/includes? help "limit (integer, optional, default: 5)")))

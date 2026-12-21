@@ -76,7 +76,9 @@
       {:error (catalog/return-error
                (str "Server \"" server "\" not found. Use "
                     (catalog/usage-hint (:surface opts) :status)
-                    " to see available servers."))}
+                    (if (= :eval (:surface opts))
+                      " to see cached MCP tools."
+                      " to see available servers.")))}
 
       (catalog/disabled? state server)
       {:error (catalog/return-error
