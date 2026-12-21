@@ -1,7 +1,8 @@
 # Getting started
 
 The commands below use `bb start` from a source checkout. If you built or
-installed a self-contained executable, use the same options with `kmet` in
+installed a self-contained executable (for example with Homebrew, see the
+[README](../README.md#homebrew)), use the same options with `kmet` in
 place of `bb start` (or unzip the built release zip, whose top folder holds
 the executable and the LICENSE — `kmet` on babashka, `kmetj` on Jolt,
 `kmetc` on the JVM).
