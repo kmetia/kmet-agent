@@ -306,7 +306,13 @@
                              (throw (ex-info (str "No session found matching '" (:session opts) "'")
                                              {:type :kmet.app/unknown-session
                                               :session (:session opts)}))))
-                         (:resume opts) nil
+                         ;; --resume opens on a fresh landing session:
+                         ;; the layout attaches it before the picker opens,
+                         ;; and choosing a session switches away from it
+                         ;; (cancel keeps this new session).
+                         (:resume opts) (session/create-session
+                                         (state/ensure-cwd-session-dir
+                                          config (str (fs/cwd))))
                          (:continue opts) (if-let [path (state/find-session config)]
                                            ;; find-session returns the session
                                            ;; file path — load it into a Session

@@ -895,6 +895,10 @@ The server serves the same registry connection by connection. The TUI
 adopts its resolved session through the in-process client; its `tui-remote`
 profile mounts the socket client instead and opens/attaches the session
 through it, so several terminal clients can share one server session.
+`--resume` opens on an empty landing session (a new session that writes no
+log until its first assistant message) so the layout attaches a real session id before
+the picker opens; choosing a stored session switches the attachment to it and
+cancelling keeps the fresh session.
 
 The event stream is the API. `kmet.app.events` owns the vocabulary and the
 owner a registration carries; `on!` registers through the registrant's ctx, so

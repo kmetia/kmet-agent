@@ -479,9 +479,9 @@
   "Adopt RESULT's moved session, replay it and announce it with VERB (plus
    the short session id). Returns the session."
   [cs result verb]
-  (let [sess (or (:session result) (runtime/session (:engine cs)))
+  (after-session-move! cs result)
+  (let [sess (runtime/session (:engine cs))
         id (:id sess)]
-    (after-session-move! cs result)
     (replay-session! cs sess true)
     (chat-history/chat-history-add-message!
      (:chat-history cs)

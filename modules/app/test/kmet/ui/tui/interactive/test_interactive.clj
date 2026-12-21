@@ -31,6 +31,7 @@
             [kmet.ui.tui.status-indicator :as status-indicator]
             [kmet.ui.tui.footer-data-provider :as fdp]
             [kmet.ui.tui.subs :as subs]
+            [kmet.ui.tui.session-selector :as session-selector]
             [kmet.app.packages :as packages]
             [kmet.app.skills :as skills]
             [kmet.app.prompts :as prompts]
@@ -48,6 +49,8 @@
             [kmet.tui.components.expandable-text :as expandable-text]
             [kmet.tui.components.spinner :as spinner]
             [kmet.tui.terminal-image :as timg]
+            [kmet.tui.terminal :as term]
+            [kmet.ui.client :as ui-client]
             [kmet.tui.protocols :as protocols]
             [kmet.tui.theme :as theme]
             [kmet.tui.core :as tui]
@@ -1362,6 +1365,54 @@
         (timers/pump!)
         (is (= [abandon] @answers) "the question is answered once, with the deny")
         (finally (timers/cancel! watcher))))))
+
+(deftest run-resume-opens-on-a-landing-session
+  (testing "kmetia/kmet-agent#24: --resume starts on a fresh landing session
+            so the layout can attach the client before the resume picker
+            opens; choosing a session switches the attached client to it"
+    (let [dir (test-tmp/temp-dir! "test-run-resume-")
+          cwd (str (fs/cwd))
+          stored (session/create-session (session/session-dir-for-cwd dir cwd)
+                                         {:cwd cwd})
+          _ (session/append-entry stored
+                                  {:role :user :content [{:type :text :text "hi"}]})
+          _ (session/append-entry stored
+                                  {:role :assistant :content [{:type :text :text "ok"}]})
+          config (assoc cfg/default-config :session-dir dir)
+          seen (atom {})
+          fake-terminal (reify term/ITerminal
+                          (start! [_ _ _] nil)
+                          (stop! [_] nil)
+                          (started? [_] true)
+                          (write-output [_ _] nil)
+                          (read-input [_ _] -1)
+                          (columns [_] 80)
+                          (rows [_] 24)
+                          (set-progress! [_ _] nil))]
+      (try
+        (with-redefs [term/create-terminal (constantly fake-terminal)
+                      tui/tui-start
+                      (fn [t]
+                        (swap! seen assoc :after
+                               (ui-client/session (:engine (:cs @seen))))
+                        (reset! (:stopped? t) true))
+                      tui/tui-stop (fn [_] nil)
+                      state/format-resume-command (fn [_ _] nil)
+                      process/kill-tracked-children! (fn [] nil)
+                      session-selector/show-resume-selector
+                      (fn [cs _ on-select]
+                        (swap! seen assoc :cs cs
+                               :landing (ui-client/session (:engine cs)))
+                        (on-select (:file stored)))]
+          (inter/run config {:mode :interactive :resume true}
+                     (:ctx (hs/current))))
+        (is (some? (:id (:landing @seen)))
+            "the layout attached the landing session before the picker opened")
+        (is (not= (:id (:landing @seen)) (:id stored))
+            "the landing session is fresh, not the session chosen later")
+        (is (= (:id stored) (:id (:after @seen)))
+            "choosing a session switches the attached client to it")
+        (finally (fs/delete-tree dir))))))
 
 (deftest run-clears-the-extension-ui-registry-on-mode-end
   (testing "interactive/run releases the mode when it ends: the extension UI
