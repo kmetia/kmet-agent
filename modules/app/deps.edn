@@ -78,7 +78,7 @@
         kmet/sklop {:git/url "https://github.com/kmetia/sklop.git"
                     :git/sha "d65775f81d678cc55e11b0284439d1473e5dfb24"}
         kmet/ai {:git/url "https://github.com/kmetia/ai.git"
-                 :git/sha "739a7967eae5477c75e378774b11ca28ae6383e1"}
+                 :git/sha "9ace06ec59b5c3f79fc8d102e63b356eec8454ba"}
         ;; kmet/mcp is a root dependency (root deps.edn): the extension host
         ;; runtime-requires it through the shared-library allowlist, but no app
         ;; namespace requires it statically, so it is not an app module edge.
@@ -92,7 +92,7 @@
         rewrite-clj/rewrite-clj {:mvn/version "1.3.58"}
         parinferish/parinferish {:mvn/version "0.8.0"}
         borkdude/edamame {:mvn/version "1.6.45"}
-        org.clojure/spec.alpha {:mvn/version "0.6.249"}
+        org.clojure/spec.alpha {:mvn/version "0.6.267"}
         org.clojure/tools.reader {:mvn/version "1.6.0"}
         ;; script.cljc requires clojure.data.json directly for the json alias
         ;; and fetch; net declares it too, but a direct require needs its own

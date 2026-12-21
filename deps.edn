@@ -93,7 +93,7 @@
         kmet/net {:git/url "https://github.com/kmetia/net.git"
                   :git/sha "79efd39715c5491eb1e01594c310e0f8d7f94309"}
         kmet/ai {:git/url "https://github.com/kmetia/ai.git"
-                 :git/sha "739a7967eae5477c75e378774b11ca28ae6383e1"}
+                 :git/sha "9ace06ec59b5c3f79fc8d102e63b356eec8454ba"}
         kmet/sklop {:git/url "https://github.com/kmetia/sklop.git"
                     :git/sha "d65775f81d678cc55e11b0284439d1473e5dfb24"}
 
@@ -221,11 +221,13 @@
         ;; 1.2.50 there, so bb formats with it) — to keep both hosts on the
         ;; same parser — no longer a workaround, just parity.
         dev.weavejester/cljfmt {:mvn/version "0.16.6"}
-        ;; 0.6.249, the current release: source-identical to 0.5.238 (only
-        ;; POM/CI/version metadata changed), built against Clojure 1.12.4.
+        ;; 0.6.267, the current release: the intermediate 0.6.254-0.6.263
+        ;; releases were marked broken on Clojure 1.12; 0.6.267 restores the
+        ;; Clojure 1.12.8 dependency and fixes jar loading. Its only source
+        ;; change from 0.6.249 excludes 1.13's regex? from refer-clojure.
         ;; Jolt reports Clojure 1.12 and its parity corpus covers 1.12.6.
         ;; Feeds cljfmt's config require and the fixed extension set.
-        org.clojure/spec.alpha {:mvn/version "0.6.249"}
+        org.clojure/spec.alpha {:mvn/version "0.6.267"}
         rewrite-clj/rewrite-clj {:mvn/version "1.3.58"}
         ;; the two remaining fixed-set roots: parinferish (delimiter-repair
         ;; tokenizer, pure Clojure) and edamame (reader-error detection).
