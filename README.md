@@ -26,7 +26,8 @@ the native clipboard backend; older JDKs still run the app).
 
 ## Run it
 
-Run kmet from a checkout, or download a prebuilt archive for your host.
+Run kmet from a checkout, install it with Homebrew, or download a prebuilt
+archive for your host.
 
 ### From a checkout
 
@@ -86,6 +87,21 @@ bb start-jvm        # JVM Clojure, needs the Clojure CLI
 the native clipboard backend; older JDKs still run the app. The JVM host has
 the same test and packaging tasks: `bb test-jvm`, `bb test-ext-jvm`, and
 `bb dist-jvm`.
+
+### Homebrew
+
+On macOS and Linux (arm64 and x86_64), the community-maintained
+[humorless/homebrew-tap](https://github.com/humorless/homebrew-tap) installs
+the babashka build (`kmet`) from the latest release:
+
+```sh
+brew tap humorless/tap
+brew trust --formula humorless/tap/kmet   # Homebrew 7+ requires trusting third-party taps
+brew install humorless/tap/kmet
+```
+
+Upgrade with `brew upgrade kmet`, then run `kmet` with the same options as
+`bb start`.
 
 ### Downloads
 
