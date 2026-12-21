@@ -185,7 +185,7 @@
             {:content (str "Server \"" server "\" has no tools.") :is-error false}
             {:content (str "Server \"" server "\" is configured but not connected. Use "
                            (if (= :eval (:surface opts))
-                             (str "(mcp/connect \"" server "\")")
+                             (str "/mcp connect " server)
                              (str "mcp({ connect: \"" server "\" })"))
                            " to retry.")
              :is-error false}))))))

@@ -15,10 +15,8 @@
   (tu/with-agent-dir
     (fn [_]
       (tu/write-edn! (config/global-config-path)
-                     {:settings {:direct-tools true}
-                      :mcp-servers {"fake" {:command "bb"
-                                            :args [(tu/fixture "fake-mcp-server.bb")]
-                                            :direct-tools true}}})
+                     {:mcp-servers {"fake" {:command "bb"
+                                            :args [(tu/fixture "fake-mcp-server.bb")]}}})
       (let [{:keys [api state]} (ext/create-nullable-api)
             env (support/eval-ctx)]
         (try
@@ -34,13 +32,10 @@
             (let [r (support/eval! env "(mcp/call \"fake_echo\" {:message \"hi\"})")]
               (is (not (:is-error r)) (:content r))
               (is (str/includes? (:content r) "echo: hi"))))
-          (testing "call! returns the content string"
-            (let [r (support/eval! env "(mcp/call! \"fake_echo\" {:message \"hi\"})")]
-              (is (= "echo: hi" (:content r)))))
-          (testing "a direct tool is a listed eval verb"
-            (let [r (support/eval! env "(mcp/fake_echo {:message \"direct\"})")]
+          (testing "every cached tool is an eval verb, direct or not"
+            (let [r (support/eval! env "(mcp/fake_echo {:message \"verb\"})")]
               (is (not (:is-error r)) (:content r))
-              (is (str/includes? (:content r) "echo: direct"))))
+              (is (str/includes? (:content r) "echo: verb"))))
           (testing "the rest of the catalog is searchable and describeable"
             (is (str/includes? (:content (support/eval! env "(mcp/search \"echo\")"))
                                "fake_echo"))

@@ -1,7 +1,7 @@
 (ns kmet.extensions.mcp-adapter.tool-surface
-  "The direct-tool catalog and executor shared by the model-facing direct
-   tools and the eval source. One spec map describes a callable MCP tool or
-   resource; `direct-tools-specs` resolves the current direct set from the
+  "The direct-tool catalog and executor for model-facing direct tools and
+   the eval source's direct resource verbs. One spec map describes a
+   callable MCP tool or resource; `direct-tools-specs` resolves the current direct set from the
    metadata cache, and `execute-spec` runs one through the proxy call path
    (lazy connect, failure backoff, auth, output guard and cancellation)."
   (:require [clojure.string :as str]

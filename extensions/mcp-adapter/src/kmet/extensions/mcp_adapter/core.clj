@@ -505,8 +505,8 @@
    proxy/call-mcp-tool. All declare :streams? — progress notifications
    stream as partial content while a call runs. Also syncs the script
    sandbox's MCP tool source (architecture.md § Tools and the script
-   sandbox) — same trigger, same catalog. The eval source reads these
-   specs directly, so only direct tools appear in its help listing."
+   sandbox) — same trigger, same catalog. The eval source reads the same
+   records, projecting every cached tool as an mcp/<name> verb."
   [state]
   (let [config (:config @state)
         mode-for (fn [server]
@@ -566,7 +566,7 @@
            (str "Servers: " (str/join ", " summaries) ". ")
            "No servers with cached tools. ")
          "Servers connect lazily on first use. "
-         "For several MCP calls in one request, use an enabled script tool: codemode's tools/call, or eval's `(mcp/call \"tool\" args)` (direct tools are eval verbs). "
+         "For several MCP calls in one request, use an enabled script tool: codemode's tools/call, or eval's `(mcp/call \"tool\" args)` (cached tools are eval verbs). "
          "search: \"screenshot\" · tool: \"" (name prefix) "_tool\" args: {...}.")))
 
 (defn- register-proxy-tool!
@@ -1185,8 +1185,9 @@
     ;; gates it; the shared engine retired the separate mcpScript tool)
     ;; 3. direct tools from cache (§10.5)
     (sync-direct-tools! state)
-    ;; 3a. eval source: the ext.mcp gateway plus one verb per direct tool;
-    ;; the rest of the catalog stays searchable/describeable
+    ;; 3a. eval source: one mcp/<name> verb per cached MCP tool (same
+    ;; catalog records as the codemode tool source), direct resource verbs
+    ;; when enabled, plus gateway helpers
     (eval-source/sync! api state)
     ;; 3b. prompt commands from cache (pi resolveCachedPrompts)
     (prompts/sync-prompt-commands! state)

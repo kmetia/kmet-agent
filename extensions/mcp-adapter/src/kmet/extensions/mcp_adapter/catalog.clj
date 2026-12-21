@@ -135,7 +135,7 @@
   (if (= :eval surface)
     (case op
       :search "(mcp/search \"...\")"
-      :status "(mcp/status)"
+      :status "(help :mcp)"
       :server "(mcp/call \"tool\" args {:server \"...\"})")
     (case op
       :search "mcp({ search: \"...\" })"

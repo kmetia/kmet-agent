@@ -38,11 +38,11 @@
 
 (defn- validate-params
   "nil when every present param has its documented §9.1 type, else an error
-   result naming the offending param. The model can put anything in the
-   JSON args, and a non-string in a string param would surface as a raw
-   ClassCastException from str/lower-case & co — rejected here with a
-   readable message the model can act on."
-  [params]
+   result naming the offending param in SURFACE's syntax. The model can put
+   anything in the JSON args, and a non-string in a string param would
+   surface as a raw ClassCastException from str/lower-case & co — rejected
+   here with a readable message the model can act on."
+  [params surface]
   (let [bad (or (first (for [k [:search :describe :tool :server :connect
                                 :disconnect :list]
                              :when (and (some? (get params k))
@@ -57,9 +57,12 @@
                                         (not (flag-value? (get params k))))]
                          [k "a boolean"])))]
     (when bad
-      (let [[k expected] bad]
-        (catalog/return-error (str "mcp({ " (name k) ": " (pr-str (get params k))
-                                   " }) — expected " expected))))))
+      (let [[k expected] bad
+            shown (if (= :eval surface)
+                    (str "(mcp/" (if (#{:search :describe} k) (name k) "call")
+                         ") — invalid " (pr-str {k (get params k)}))
+                    (str "mcp({ " (name k) ": " (pr-str (get params k)) " })"))]
+        (catalog/return-error (str shown " — expected " expected))))))
 
 (defn- normalize-args
   "§9.2/§10.4: args is a JSON object; a JSON string is also accepted —
@@ -358,7 +361,7 @@
   ([state-atom params on-update opts]
    (let [params (or params {})
          state @state-atom]
-     (or (validate-params params)
+     (or (validate-params params (:surface opts))
          (let [regex? (flag (:regex params))
                include-schemas? (flag (:includeSchemas params))]
            (cond

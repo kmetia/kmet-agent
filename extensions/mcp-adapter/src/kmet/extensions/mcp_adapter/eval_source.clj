@@ -1,22 +1,24 @@
 (ns kmet.extensions.mcp-adapter.eval-source
-  "The adapter's eval source: an `ext.mcp` gateway plus one verb per
-   direct tool. Only direct tools appear in `(help :mcp)`; the rest of
-   the catalog stays reachable through `search`/`describe` and `call`.
-   Every call carries the eval call's cancel signal."
+  "The adapter's eval source: one `mcp/<name>` verb per cached MCP tool,
+   built from the same catalog records as the codemode tool source (lazy
+   connect, backoff, output guard and cancellation match), plus direct
+   resource verbs when enabled. The dynamic gateway helpers (`search`,
+   `describe`, `call`) remain for call-by-name and schema discovery. Every
+   call carries the eval call's cancel signal."
   (:require [kmet.extension :as ext]
             [kmet.extensions.mcp-adapter.tool-proxy :as proxy]
             [kmet.extensions.mcp-adapter.tool-surface :as surface]))
 
 (def ^:private gateway-names
-  "Names reserved by the gateway; a direct tool with one of these names is
+  "Names reserved by the gateway; a cached tool with one of these names is
    not exposed as a verb (call still reaches it)."
-  #{"call" "call!" "search" "describe" "status" "connect" "disconnect"})
+  #{"call" "search" "describe"})
 
 (def ^:private source-description
-  (str "MCP tools: (mcp/search \"query\") ranks tools and prints a call "
-       "example per hit; (mcp/describe \"tool\") shows parameters; "
-       "(mcp/call \"tool\" args) calls one. Direct tools are also "
-       "mcp/<name> verbs."))
+  (str "MCP tools as verbs from the cached catalog: one mcp/<name> per "
+       "cached tool, lazy-connecting on call. (mcp/search \"query\") "
+       "ranks tools; (mcp/describe \"tool\") shows parameters; "
+       "(mcp/call \"tool\" args) invokes by name."))
 
 (defn- verb-symbol
   "NAME as a readable Clojure symbol, or nil when it is not one (a bare
@@ -25,26 +27,30 @@
   (when (re-matches #"[A-Za-z_][A-Za-z0-9_]*" (str name))
     (symbol name)))
 
-(defn- text
-  "The :content of a result, throwing on :is-error."
-  [result]
-  (if (:is-error result)
-    (throw (ex-info (str (:content result))
-                    {:type :mcp/call-failed :result result}))
-    (:content result)))
+(defn- verb
+  "Attach eval-verb metadata DOC/ARGLISTS to FN."
+  [doc arglists f]
+  (with-meta f {:doc doc :arglists arglists}))
 
 (defn- gateway-result
   "Run a gateway mode through the proxy and return its text."
   ([state params] (gateway-result state params nil))
-  ([state params opts] (text (proxy/execute state params nil opts))))
+  ([state params opts]
+   (let [result (proxy/execute state params nil opts)]
+     (if (:is-error result)
+       (throw (ex-info (str (:content result))
+                       {:type :mcp/call-failed :result result}))
+       (:content result)))))
 
 (defn- call
   [state signal tool args opts]
-  (proxy/execute state
-                 (cond-> {:tool tool :args args}
-                   (:server opts) (assoc :server (:server opts)))
-                 nil
-                 {:signal signal :surface :eval}))
+  (if (some? tool)
+    (proxy/execute state
+                   (cond-> {:tool tool :args args}
+                     (:server opts) (assoc :server (:server opts)))
+                   nil
+                   {:signal signal :surface :eval})
+    {:content "Missing required parameter: tool" :is-error true}))
 
 (defn- search
   [state query opts]
@@ -58,83 +64,87 @@
                     (some? (:offset opts)) (assoc :offset (:offset opts)))
                   {:surface :eval}))
 
-(defn- call-spec
-  "Normalize the flexible call forms to [tool args opts]. A map as the
-   first argument is the unambiguous {:tool :args :server} form."
-  [tool args opts]
-  (if (map? tool)
-    [(:tool tool) (:args tool) (select-keys tool [:server])]
-    [tool args opts]))
-
 (defn- call-verb
-  "The exposed call / call! fn; CALL! selects content-or-throw."
-  [state signal call!]
-  (let [finish (if call! text identity)]
-    (fn
-      ([tool] (let [[tool args opts] (call-spec tool nil nil)]
-                (finish (call state signal tool args opts))))
-      ([tool args] (finish (call state signal tool args nil)))
-      ([tool args opts] (finish (call state signal tool args opts))))))
+  "The exposed mcp/call fn returning the kmet result map."
+  [state signal]
+  (fn
+    ([tool]
+     (if (map? tool)
+       (call state signal (:tool tool) (:args tool) (select-keys tool [:server]))
+       (call state signal tool nil nil)))
+    ([tool args] (call state signal tool args nil))
+    ([tool args opts] (call state signal tool args opts))))
 
-(defn- direct-verb
+(defn- tool-verb
+  "One cached MCP tool record as a synchronous eval verb; shares the
+   codemode tool-source record path for lazy connect, backoff, output
+   guard and cancellation."
+  [signal {:keys [description execute]}]
+  (verb (or description "(no description)") '([] [args])
+        (fn
+          ([] (execute {} nil signal nil))
+          ([args] (execute args nil signal nil)))))
+
+(defn- resource-verb
+  "One direct resource read tool as a synchronous eval verb."
   [state signal spec]
-  (with-meta
-    (fn
-      ([] (surface/execute-spec state spec nil {:signal signal}))
-      ([args] (surface/execute-spec state spec args {:signal signal})))
-    {:doc (or (:description spec) (str "Call MCP tool " (:original spec) "."))
-     :arglists '([] [args])}))
+  (verb (or (:description spec) (str "Call MCP tool " (:original spec) "."))
+        '([] [args])
+        (fn
+          ([] (surface/execute-spec state spec nil {:signal signal}))
+          ([args] (surface/execute-spec state spec args {:signal signal})))))
+
+(defn- resource-spec?
+  [spec]
+  (or (:resource-uri spec) (:resource-template spec)))
+
+(defn- verb-map
+  "Convert [NAME VALUE] entries into readable non-gateway verb symbols via
+   WRAP."
+  [wrap entries]
+  (into {}
+        (keep (fn [[name value]]
+                (let [name (str name)
+                      sym (verb-symbol name)]
+                  (when (and sym (not (contains? gateway-names name)))
+                    [sym (wrap value)]))))
+        entries))
+
+(defn- tool-verbs
+  [state signal]
+  (verb-map #(tool-verb signal %) (proxy/script-tool-records @state)))
+
+(defn- resource-verbs
+  [state signal]
+  (verb-map #(resource-verb state signal %)
+            (for [spec (surface/direct-tools-specs state)
+                  :when (resource-spec? spec)]
+              [(:prefixed spec) spec])))
+
+(defn- gateway-verbs
+  [state signal]
+  {'call (verb "Call an MCP tool by name (raw or prefixed), or pass one map {:tool :args :server}. OPTS: {:server \"name\"} to disambiguate or lazy-connect an uncached tool. Returns the kmet result map."
+               '([tool] [tool args] [tool args opts])
+               (call-verb state signal))
+   'search (verb "Ranked MCP tool search; each hit prints its mcp/call example. OPTS: :server :regex :include-schemas :limit :offset. Returns text."
+                 '([query] [query opts])
+                 (fn
+                   ([query] (search state query nil))
+                   ([query opts] (search state query opts))))
+   'describe (verb "Show one MCP tool's parameters and call example by name."
+                   '([tool])
+                   (fn [tool]
+                     (gateway-result state {:describe tool} {:surface :eval})))})
 
 (defn source
-  "The eval source value for STATE and the eval call's SIGNAL: a small
-   `ext.mcp` gateway plus one verb per direct tool. Non-direct tools stay
-   reachable through `search`/`describe` and `call`, not through the help
-   listing."
+  "The eval source value for STATE and the eval call's SIGNAL: one
+   `mcp/<name>` verb per cached MCP tool (the same records the codemode
+   tool source exposes), direct resource verbs, plus gateway helpers."
   [state signal]
-  (let [direct (into {}
-                     (keep (fn [spec]
-                             (let [name (:prefixed spec)
-                                   sym (verb-symbol name)]
-                               (when (and sym (not (contains? gateway-names name)))
-                                 [sym (direct-verb state signal spec)]))))
-                     (surface/direct-tools-specs state))]
-    {:doc source-description
-     :ns {'ext.mcp
-          (into
-           {'call (with-meta
-                    (call-verb state signal false)
-                    {:doc "Call an MCP tool by name (raw or prefixed), or pass one map {:tool :args :server}. OPTS: {:server \"name\"} to disambiguate or lazy-connect an uncached tool. Returns the kmet result map."
-                     :arglists '([tool] [tool args] [tool args opts])})
-            'call! (with-meta
-                     (call-verb state signal true)
-                     {:doc "Like call, but returns the content string and throws when the call fails."
-                      :arglists '([tool] [tool args] [tool args opts])})
-            'search (with-meta
-                      (fn
-                        ([query] (search state query nil))
-                        ([query opts] (search state query opts)))
-                      {:doc "Ranked MCP tool search; each hit prints its mcp/call example. OPTS: :server :regex :include-schemas :limit :offset. Returns text."
-                       :arglists '([query] [query opts])})
-            'describe (with-meta
-                        (fn [tool]
-                          (gateway-result state {:describe tool} {:surface :eval}))
-                        {:doc "Show one MCP tool's parameters and call example by name."
-                         :arglists '([tool])})
-            'status (with-meta
-                      (fn [] (gateway-result state {} {:surface :eval}))
-                      {:doc "List configured MCP servers and their connection state."
-                       :arglists '([])})
-            'connect (with-meta
-                       (fn [server]
-                         (gateway-result state {:connect server}
-                                         {:signal signal :surface :eval}))
-                       {:doc "Connect a server now and refresh its catalog."
-                        :arglists '([server])})
-            'disconnect (with-meta
-                          (fn [server] (gateway-result state {:disconnect server}))
-                          {:doc "Disconnect a server."
-                           :arglists '([server])})}
-           direct)}}))
+  {:doc source-description
+   :ns {'ext.mcp (merge (gateway-verbs state signal)
+                        (tool-verbs state signal)
+                        (resource-verbs state signal))}})
 
 (defn sync!
   "Register or drop the eval source from the adapter STATE: present unless

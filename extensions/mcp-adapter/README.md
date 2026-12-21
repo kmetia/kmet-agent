@@ -199,8 +199,9 @@ registered as `server_toolname` (or bare name with
 `:tool-prefix :none`/`:short`, `mcp_` prefix with `:mcp`), registered from
 cached metadata so no server spawns at startup. Names are lowercased with
 `[^a-z0-9_]` → `_`; collisions fall back to the server prefix. The
-same direct set is projected into the eval source as
-`mcp/<assigned-name>` verbs.
+every cached MCP tool is projected into the eval source as an
+`mcp/<assigned-name>` verb — the same catalog records the codemode tool
+source exposes.
 
 ## Commands
 
@@ -247,23 +248,21 @@ same direct set is projected into the eval source as
   (architecture.md § Tools and the script sandbox). See
   `skills/mcp/SKILL.md`.
 - **Eval source — `ext.mcp`** (`eval_source.clj`): an eval-only
-  composition can call MCP without the `mcp` or `codemode` tool.
-  `(mcp/call "server_tool" args)` reaches any cached tool;
-  `(mcp/call "server_tool" args {:server "name"})` disambiguates or
-  lazy-connects an uncached tool. For a no-arg tool, pass the unambiguous
-  map form: `(mcp/call {:tool "server_tool" :server "name"})`.
-  `call!` returns the content string and throws on failure. Settings
-  `:eval-source false` drops the eval source. `search`, `describe`, `status`, `connect` and
-  `disconnect` mirror the proxy's read modes; `search` and `describe`
-  print a copyable `(mcp/call "assigned_name" {...})` example per tool.
-  Only tools enabled as
-  direct tools also appear as `mcp/<assigned-name>` verbs in
-  `(help :mcp)`; the rest stay discoverable through `search` and
-  `describe` and callable through `call`. Direct-tool names are the
-  assigned, sanitized names (`server_toolname`, `-` → `_`). Every call
-  carries the eval call's cancel signal, and the model-facing `mcp` and
-  direct tools carry the run's signal; an in-flight stdio call sends
-  `notifications/cancelled`, and the HTTP transports cancel best-effort.
+  composition can call MCP without the `mcp` or `codemode` tool. Every
+  cached MCP tool is an `mcp/<assigned-name>` verb in `(help :mcp)`, built
+  from the same catalog records as the codemode tool source — lazy
+  connect, failure backoff, output guard and cancellation match. Settings
+  `:eval-source false` drops the eval source. `search` and `describe`
+  read cached metadata and print a copyable `(mcp/call "assigned_name"
+  {...})` example per tool; `(mcp/call "tool" args)` calls by name
+  and returns the kmet result map. Lifecycle is
+  not part of the eval surface: `/mcp connect|disconnect` (user
+  commands), the idle reaper and session shutdown handle it; calls
+  lazy-connect. Names are the assigned, sanitized names
+  (`server_toolname`, `-` → `_`). Every call carries the eval call's
+  cancel signal, and the model-facing `mcp` and direct tools carry the
+  run's signal; an in-flight stdio call sends `notifications/cancelled`,
+  and the HTTP transports cancel best-effort.
 - **include/exclude globs**: server `:include-tools`/`:exclude-tools`
   (`["server_*"]`) filter which tools register as direct tools;
   `:search-keywords {"server_*" ["capture"]}` boost proxy search.

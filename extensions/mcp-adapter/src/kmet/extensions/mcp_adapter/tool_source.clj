@@ -3,7 +3,7 @@
    § Tools and the script sandbox): the adapter contributes its cached MCP
    tools to the `codemode` sandbox instead of shipping a runtime of its
    own (the retired mcpScript tool and its bb-subprocess JSON-lines engine).
-   The eval tool has a separate eval source (`eval_source.clj`).
+   The eval tool projects the same records as verbs (`eval_source.clj`).
 
    The contribution is a tool source — register-tool-source! on the
    extension api — so MCP tools appear in the script sandbox's surface

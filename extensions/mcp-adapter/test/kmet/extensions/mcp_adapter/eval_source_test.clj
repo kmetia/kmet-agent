@@ -1,13 +1,13 @@
 (ns kmet.extensions.mcp-adapter.eval-source-test
-  "The eval source: only direct tools appear in the help listing; the
-   gateway reaches the rest, and every call carries the eval call's cancel
-   signal."
-  (:require [clojure.test :refer [deftest is testing]]
+  "The eval source mirrors the codemode MCP catalog as verbs: every cached
+   tool is callable by its assigned name, lazy-connect semantics match, and
+   the lifecycle lives outside the eval surface."
+  (:require [clojure.string :as str]
+            [clojure.test :refer [deftest is testing]]
             [kmet.app.eval.sources :as eval-sources]
             [kmet.extensions.mcp-adapter.eval-source :as eval-source]
             [kmet.extensions.mcp-adapter.test-util :as tu]
-            [kmet.extensions.mcp-adapter.tool-proxy :as proxy]
-            [kmet.extensions.mcp-adapter.tool-surface :as surface]))
+            [kmet.extensions.mcp-adapter.tool-proxy :as proxy]))
 
 (def ^:private config
   {:settings {:tool-prefix :server}
@@ -24,7 +24,7 @@
 (defn- state [& [cfg]]
   (atom (tu/cached-state (or cfg config) cached (:settings (or cfg config)))))
 
-(deftest only-direct-tools-appear-in-the-help-listing
+(deftest all-cached-tools-appear-as-verbs
   (tu/with-agent-dir
     (fn [_]
       (let [st (state)
@@ -32,23 +32,20 @@
             ns-map (get-in source [:ns 'ext.mcp])
             normalized (eval-sources/normalize-source :mcp source)
             names (set (map :name (:verbs normalized)))]
-        (testing "the gateway is present"
-          (is (contains? ns-map 'call))
-          (is (contains? ns-map 'call!))
-          (is (contains? ns-map 'search))
-          (is (contains? ns-map 'describe))
-          (is (contains? names "ext.mcp/call"))
-          (is (contains? names "ext.mcp/search")))
-        (testing "only the direct tool becomes a verb"
-          (is (contains? ns-map 'fs_read_file))
-          (is (contains? names "ext.mcp/fs_read_file"))
-          (is (not (contains? ns-map 'fs_hidden)))
-          (is (not (contains? names "ext.mcp/fs_hidden"))))
-        (testing "a non-direct server's tools stay out of the listing"
-          (is (not (contains? ns-map 'web_web_only)))
-          (is (not (contains? names "ext.mcp/web_web_only"))))))))
+        (testing "the gateway helpers are present"
+          (doseq [verb ['call 'search 'describe]]
+            (is (contains? ns-map verb))
+            (is (contains? names (str "ext.mcp/" verb)))))
+        (testing "lifecycle control is not part of the eval surface"
+          (doseq [verb ['status 'connect 'disconnect]]
+            (is (not (contains? ns-map verb)))
+            (is (not (contains? names (str "ext.mcp/" verb))))))
+        (testing "every cached MCP tool becomes a verb, direct or not"
+          (doseq [verb ['fs_read_file 'fs_hidden 'web_web_only]]
+            (is (contains? ns-map verb))
+            (is (contains? names (str "ext.mcp/" verb)))))))))
 
-(deftest direct-verbs-return-the-call-result-and-forward-the-signal
+(deftest cached-tool-verbs-use-the-codemode-record-path
   (tu/with-agent-dir
     (fn [_]
       (let [signal (atom false)
@@ -56,14 +53,19 @@
             source (eval-source/source st signal)
             verb (get-in source [:ns 'ext.mcp 'fs_read_file])
             seen (atom nil)]
-        (with-redefs [surface/execute-spec
-                      (fn [state-atom spec args opts]
-                        (reset! seen {:state state-atom :spec spec :args args :opts opts})
+        (with-redefs [proxy/call-mcp-tool
+                      (fn [_state server tool args opts]
+                        (reset! seen {:server server :tool tool
+                                      :args args :opts opts})
                         {:content "read" :is-error false})]
           (is (= {:content "read" :is-error false} (verb {:path "x"})))
+          (is (= "fs" (:server @seen)))
+          (is (= "read_file" (:tool @seen)))
           (is (= {:path "x"} (:args @seen)))
           (is (= signal (get-in @seen [:opts :signal])))
-          (is (= "fs_read_file" (:prefixed (:spec @seen)))))))))
+          (is (= {:type "object" :properties {"path" {:type "string"}}}
+                 (get-in @seen [:opts :input-schema])))
+          (is (nil? (get-in @seen [:opts :on-update]))))))))
 
 (deftest call-delegates-to-the-proxy-and-forwards-the-signal
   (tu/with-agent-dir
@@ -72,7 +74,6 @@
             st (state)
             source (eval-source/source st signal)
             call (get-in source [:ns 'ext.mcp 'call])
-            call! (get-in source [:ns 'ext.mcp 'call!])
             seen (atom nil)]
         (with-redefs [proxy/execute
                       (fn [state-atom params on-update opts]
@@ -94,17 +95,23 @@
                           :server "web"})))
             (is (= "web" (get-in @seen [:params :server])))
             (is (= {:query "m"} (get-in @seen [:params :args]))))
-          (testing "call! returns the content"
-            (is (= "ok" (call! "web_search" {:query "x"}))))
-          (testing "call! throws on an error result"
-            (with-redefs [proxy/execute (fn [& _] {:content "nope" :is-error true})]
-              (let [e (try (call! "web_search" {}) nil (catch Exception e e))]
-                (is (some? e))
-                (is (= "nope" (ex-message e)))
-                (is (= {:content "nope" :is-error true}
-                       (get-in (ex-data e) [:result])))))))))))
+          (testing "a missing tool is an error, not proxy status/list fallback"
+            (with-redefs [proxy/execute (fn [& _] (throw (ex-info "unexpected" {})))]
+              (let [r (call {})]
+                (is (:is-error r))
+                (is (re-find #"Missing required parameter: tool" (:content r)))))))))))
 
-(deftest search-describe-and-status-return-text
+(deftest call-validation-uses-eval-syntax
+  (tu/with-agent-dir
+    (fn [_]
+      (let [call (get-in (eval-source/source (state) (atom false))
+                         [:ns 'ext.mcp 'call])
+            r (call "web_search" {:query "x"} {:server 1})]
+        (is (:is-error r))
+        (is (str/includes? (:content r) "(mcp/call) — invalid {:server 1}"))
+        (is (not (str/includes? (:content r) "mcp({")))))))
+
+(deftest search-and-describe-return-text
   (tu/with-agent-dir
     (fn [_]
       (let [st (state)
@@ -128,9 +135,6 @@
           (is (= :eval (get-in @seen [:opts :surface])))
           (is (= "text" ((get ns-map 'describe) "web_search")))
           (is (= {:describe "web_search"} (:params @seen)))
-          (is (= :eval (get-in @seen [:opts :surface])))
-          (is (= "text" ((get ns-map 'status))))
-          (is (= {} (:params @seen)))
           (is (= :eval (get-in @seen [:opts :surface]))))))))
 
 (deftest a-name-that-is-not-a-readable-symbol-is-skipped
@@ -148,19 +152,3 @@
         (is (not (contains? ns-map (symbol "9lives"))))
         (is (contains? ns-map 'call))
         (is (some? (get ns-map 'call)))))))
-
-(deftest connect-forwards-the-cancel-signal
-  (tu/with-agent-dir
-    (fn [_]
-      (let [signal (atom false)
-            source (eval-source/source (state) signal)
-            connect (get-in source [:ns 'ext.mcp 'connect])
-            seen (atom nil)]
-        (with-redefs [proxy/execute
-                      (fn [_ params _ opts]
-                        (reset! seen {:params params :opts opts})
-                        {:content "ok" :is-error false})]
-          (is (= "ok" (connect "fs")))
-          (is (= {:connect "fs"} (:params @seen)))
-          (is (= signal (get-in @seen [:opts :signal])))
-          (is (= :eval (get-in @seen [:opts :surface]))))))))

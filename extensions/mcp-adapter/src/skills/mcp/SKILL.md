@@ -99,28 +99,27 @@ separate runtime retired into this engine):
 ## Eval-only MCP — the `ext.mcp` source
 
 When `eval` is the only tool (or you prefer a persistent sandbox), the
-adapter registers an eval source with a small gateway:
+adapter registers the cached MCP catalog as verbs, mirroring codemode's
+MCP tools:
 
 ```clojure
-;; any cached tool, by raw or assigned name
-(mcp/call "chrome_devtools_take_screenshot" {:format "png"})
+;; every cached tool is a verb, named exactly as in codemode
+(mcp/chrome_devtools_take_screenshot {:format "png"})
 ;; → {:content "..." :is-error false :details ...}; branch on :is-error
-(mcp/call! "chrome_devtools_take_screenshot" {:format "png"})
-;; → the content string, throwing when the call fails
+
+;; dynamic/name-based helpers and schema discovery
+(mcp/call "chrome_devtools_take_screenshot" {:format "png"})
 (mcp/call "server_tool" args {:server "name"}) ; disambiguate/lazy-connect
-(mcp/call {:tool "server_tool" :server "name"}) ; unambiguous no-arg form
 (mcp/search "screenshot")
 (mcp/describe "chrome_devtools_take_screenshot")
-(mcp/status)
 ```
 
-Only tools enabled as direct tools also appear as
-`mcp/<assigned-name>` verbs in `(help :mcp)`; the rest stay
-reachable through `search`/`describe` and `call`. In the eval source both
-print a copyable `(mcp/call "assigned_name" {...})` example, so the
-name a hit displays is exactly the name `call` accepts. The functions are
-synchronous — no promise and no `@` — and carry the eval call's cancel
-signal, unlike `codemode`'s promise-based `tools/call`.
+All cached tools appear as `mcp/<assigned-name>` verbs in `(help :mcp)`,
+whether or not they are enabled as direct tools. Calls lazy-connect on
+first use and carry the eval call's cancel signal; lifecycle stays in
+`/mcp connect|disconnect` and the background reaper/session shutdown. The
+functions are synchronous — no promise and no `@` — unlike `codemode`'s
+promise-based `tools/call`.
 
 ## Prompts → slash commands
 
