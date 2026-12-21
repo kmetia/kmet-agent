@@ -48,16 +48,6 @@
   [definition]
   (and (not (:command definition)) (not (:url definition))))
 
-(defn truncate-at-word
-  "Truncate S to LENGTH chars at a word boundary (pi truncateAtWord)."
-  [s length]
-  (let [s (or s "")]
-    (if (<= (count s) length)
-      s
-      (let [cut (subs s 0 length)
-            space (str/last-index-of cut " ")]
-        (str (if space (subs cut 0 space) cut) "…")))))
-
 (defn prompt-snippet
   "DESCRIPTION's one-line form for the system prompt's tool list: whitespace
    runs (server prose is multi-line and indented) collapse to a single space,
@@ -96,36 +86,22 @@
       (names/prefixed-name server-name raw-name
                            (tool-prefix-mode state server-name))))
 
-(defn call-example
-  "A copyable eval-source invocation for TOOL-NAME: the displayed name and
-   one placeholder per required parameter (or, when none are required, the
-   first three properties), or no args."
-  [tool-name input-schema]
-  (let [schema (or input-schema {})
-        properties (sort-by (comp str key) (:properties schema))
-        required (set (:required schema))
-        required-params (filter (fn [[param _]] (required param)) properties)
-        picked (vec (take 3 (if (seq required-params) required-params properties)))
-        placeholder (fn [spec]
-                      (case (:type spec)
-                        "string" "..."
-                        ("integer" "number") 0
-                        "boolean" true
-                        "array" []
-                        "object" {}
-                        nil))
-        param-key (fn [param] (keyword (str/replace (name param) #"^:" "")))
-        args (into (array-map)
-                   (map (fn [[param spec]] [(param-key param) (placeholder spec)]))
-                   picked)
-        args-text (when (seq args)
-                    (str "{" (str/join " "
-                                       (map (fn [[k v]] (str (pr-str k) " " (pr-str v)))
-                                            args))
-                         "}"))]
-    (str "(mcp/call " (pr-str tool-name)
-         (when args-text (str " " args-text))
-         ")")))
+(defn resolve-search-keywords
+  "The configured :search-keywords values whose pattern matches the tool
+   (by raw or prefixed name, pi resolveSearchKeywords)."
+  [definition tool-name server-name]
+  (let [kmap (:search-keywords definition)]
+    (when (map? kmap)
+      (let [candidates (names/tool-name-candidates server-name tool-name)]
+        (vec
+         (distinct
+          (for [[pattern values] kmap
+                :when (and (vector? values)
+                           (names/matches-tool-pattern candidates [pattern]))
+                value values
+                :let [value (str/trim (str value))]
+                :when (seq value)]
+            value)))))))
 
 (defn usage-hint
   "The surface-specific spelling of a gateway OPERATION for error text: the
@@ -134,11 +110,11 @@
   [surface op]
   (if (= :eval surface)
     (case op
-      :search "(mcp/search \"...\")"
+      :search "(help :mcp)"
       :status "(help :mcp)"
       :server "(mcp/call \"tool\" args {:server \"...\"})")
     (case op
-      :search "mcp({ search: \"...\" })"
+      :search "tool_search"
       :status "mcp({})"
       :server "mcp({ tool: ..., server: \"...\" })")))
 

@@ -2,6 +2,7 @@
   "Small formatting helpers shared by the eval listings: the interface text
    for a definition or a source-contributed verb."
   (:require [clojure.string :as str]
+            [kmet.app.libs.schema :as schema]
             [kmet.app.libs.text :as text]))
 
 (defn arglists-text
@@ -9,6 +10,20 @@
   [arglists]
   (when (seq arglists)
     (str " " (pr-str arglists))))
+
+(defn parameter-lines
+  "The rendered parameter lines for JSON-Schema PARAMETERS, or nil when it
+   declares no properties."
+  [parameters]
+  (seq (schema/param-lines parameters)))
+
+(defn parameters-text
+  "The indented parameters block for JSON-Schema PARAMETERS, or nil when it
+   declares no properties."
+  [parameters]
+  (when-let [lines (parameter-lines parameters)]
+    (str "  parameters:\n"
+         (str/join "\n" (map #(str "    " %) lines)))))
 
 (defn doc-line
   "The first non-blank line of DOC, or nil."

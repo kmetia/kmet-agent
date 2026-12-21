@@ -21,6 +21,17 @@
        (str (subs line 0 max-chars) "…")
        line))))
 
+(defn truncate-at-word
+  "Truncate S to LENGTH chars at a word boundary with a trailing ellipsis;
+   nil and empty become \"\"."
+  [s length]
+  (let [s (or s "")]
+    (if (<= (count s) length)
+      s
+      (let [cut (subs s 0 length)
+            space (str/last-index-of cut " ")]
+        (str (if space (subs cut 0 space) cut) "…")))))
+
 (defn splits-surrogate-pair?
   "True when cutting S before index CUT would split a surrogate pair: the
    character before CUT is a high surrogate. Only bb/JVM strings are UTF-16;

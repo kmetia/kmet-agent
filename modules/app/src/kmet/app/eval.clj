@@ -60,6 +60,7 @@
             [kmet.app.tools.script :as script]
             [kmet.app.tools.util :as tool-util]
             [kmet.app.libs.ranking :as ranking]
+            [kmet.app.libs.schema :as schema]
             [kmet.host.concurrent :as concurrent]
             [kmet.app.libs.text :as text]
             [kmet.srce.core :as srce]
@@ -655,6 +656,19 @@
     (or (when (contains? values name) name)
         (when (contains? values (str "ext." name)) (str "ext." name)))))
 
+(defn- source-entry-view
+  "The interface map of a contributed source value NAME/ENTRY."
+  [name entry]
+  (cond-> {:name name
+           :kind (if (:macro? entry) :macro :verb)
+           :doc (:doc entry)
+           :arglists (:arglists entry)
+           :file nil
+           :scope nil
+           :source (:source entry)}
+    (some? (:parameters entry)) (assoc :parameters (:parameters entry))
+    (seq (:keywords entry)) (assoc :keywords (:keywords entry))))
+
 (defn- describe-source-entry
   "SOURCE-KEY's contributed ENTRY, or a directed error when the selection
    turns the verb off."
@@ -663,13 +677,7 @@
     (bad-request! (str "verb " source-key
                        " is disabled; enable it in /config")
                   {:name source-key :disabled true})
-    {:name source-key
-     :kind (if (:macro? entry) :macro :verb)
-     :doc (:doc entry)
-     :arglists (:arglists entry)
-     :file nil
-     :scope nil
-     :source (:source entry)}))
+    (source-entry-view source-key entry)))
 
 (defn- describe-builtin-entry
   "The built-in verb ENTRY for NAME, or a directed error for an unknown or
@@ -805,7 +813,7 @@
 (defn- help-source-entry
   "VALUE's source-supplied interface metadata plus its owner and call kind."
   [source-id {:keys [name kind]} value]
-  (merge (select-keys value [:doc :arglists :source])
+  (merge (select-keys value [:doc :arglists :source :parameters :keywords])
          {:name name
           :kind (or kind (if (:macro? value) :macro :verb))
           :group source-id
@@ -1124,7 +1132,7 @@
 
 (defn- help-entry-text
   [env entry]
-  (let [{:keys [kind doc arglists file scope source load-status load-error]
+  (let [{:keys [kind doc arglists file scope source parameters load-status load-error]
          entry-name :name} entry
         arg (eval-format/arglists-text arglists)
         display-name (eval-format/display-name entry-name)
@@ -1136,6 +1144,8 @@
                       :else "(source)")]
     (str display-name " " (when kind (name kind)) (or arg "") " " scope-label
          "\n" (doc-field doc)
+         (when-let [params (eval-format/parameters-text parameters)]
+           (str "\n" params))
          (when file (str "\n  file: " file))
          (when (seq prose) (str "\n  prose:\n" (indent-text prose)))
          (when (= :failed load-status)
@@ -1217,18 +1227,21 @@
 
 (defn- help-search-document
   "One ranking document for ENTRY. The displayed and canonical names are
-   searched; the summary, doc line and arglists fold into :description. Source
+   searched; the summary, doc line, arglists and parameter schema text fold
+   into :description, and source-provided keywords feed the ranker. Source
    text is never searched or shown."
   [entry]
   (let [description (->> [(str (:name entry))
                           (help-summary entry)
                           (eval-format/doc-line (:doc entry))
-                          (eval-format/arglists-text (:arglists entry))]
+                          (eval-format/arglists-text (:arglists entry))
+                          (str/join " " (schema/schema-text (:parameters entry)))]
                          (remove str/blank?)
                          (str/join " "))]
-    {:name (eval-format/display-name (:name entry))
-     :description description
-     :help-entry entry}))
+    (cond-> {:name (eval-format/display-name (:name entry))
+             :description description
+             :help-entry entry}
+      (seq (:keywords entry)) (assoc :keywords (:keywords entry)))))
 
 (defn- distinct-help-documents
   "DOCUMENTS deduped by displayed name, preserving the first (best-ranked)
@@ -2314,13 +2327,7 @@
                                                     (or cwd (tool-util/cwd))
                                                     nil))
                           name)]
-      {:name name
-       :kind (if (:macro? entry) :macro :verb)
-       :doc (:doc entry)
-       :arglists (:arglists entry)
-       :file nil
-       :scope nil
-       :source (:source entry)})))
+      (source-entry-view name entry))))
 
 (defn- describe-builtin-service
   "BUILT-IN-NAME's view without an environment, or a directed error for an
@@ -2501,7 +2508,7 @@
                        {:name name
                         ;; the eval help's own call surface: core/eval verbs
                         ;; are unqualified, a source's verbs keep their
-                        ;; contributed namespace (clj/edit-form, mcp/search)
+                        ;; contributed namespace (clj/edit-form, mcp/call)
                         :display-name (eval-format/display-name name)
                         :provider {:kind :builtin :id :verb/builtin}})
                      (keys builtin-verb-help))

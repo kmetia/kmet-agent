@@ -396,11 +396,6 @@
 (defn- title-mcp
   [args]
   (cond
-    (title-str (title-arg args :search))
-    (str "mcp search \"" (title-arg args :search) "\""
-         (when-let [s (title-str (title-arg args :server))] (str " in " s)))
-    (title-str (title-arg args :describe))
-    (str "mcp describe " (title-arg args :describe))
     (title-str (title-arg args :tool))
     (str "mcp " (title-arg args :tool)
          (when-let [s (title-str (title-arg args :server))] (str " on " s)))
@@ -561,13 +556,14 @@
                                    (pos? count))]
                     (str name " (" count " tools)"))
         prefix (or (:tool-prefix settings) :server)]
-    (str "MCP gateway: status, search, describe, call. "
+    (str "MCP gateway: status, list, connect, disconnect, call. "
          (if (seq summaries)
            (str "Servers: " (str/join ", " summaries) ". ")
            "No servers with cached tools. ")
          "Servers connect lazily on first use. "
+         "Use tool_search to discover and load cached MCP tools. "
          "For several MCP calls in one request, use an enabled script tool: codemode's tools/call, or eval's `(mcp/call \"tool\" args)` (cached tools are eval verbs). "
-         "search: \"screenshot\" · tool: \"" (name prefix) "_tool\" args: {...}.")))
+         "tool: \"" (name prefix) "_tool\" args: {...}.")))
 
 (defn- register-proxy-tool!
   "Register the mcp proxy tool (replaces by name — re-registered after
@@ -579,7 +575,7 @@
                       {:name "mcp"
                        :label "MCP"
                        :description (build-proxy-description state)
-                       :prompt-snippet "MCP gateway — status, search, describe, and single MCP tool calls"
+                       :prompt-snippet "MCP gateway — status, list, connect, and single MCP tool calls"
                        :parameters {:type "object"
                                     :properties
                                     {"tool" {:type "string"
@@ -588,24 +584,12 @@
                                              :description "Arguments as a JSON object (a JSON string is also accepted)"}
                                      "server" {:type "string"
                                                :description "Scope to / disambiguate a server"}
-                                     "search" {:type "string"
-                                               :description "Search tools by name/description"}
-                                     "regex" {:type "boolean"
-                                              :description "Treat search as regex (default false)"}
-                                     "includeSchemas" {:type "boolean"
-                                                       :description "Schemas in search output (default true)"}
-                                     "describe" {:type "string"
-                                                 :description "Show a tool's parameters"}
                                      "connect" {:type "string"
                                                 :description "Connect a server now (+ refresh)"}
                                      "disconnect" {:type "string"
                                                    :description "Disconnect a server"}
                                      "list" {:type "string"
-                                             :description "List a server's tools"}
-                                     "limit" {:type "number"
-                                              :description "Search limit (default 12)"}
-                                     "offset" {:type "number"
-                                               :description "Search offset (default 0)"}}
+                                             :description "List a server's tools"}}
                                     :required []}
                        ;; contextual: receive the run's cancel signal
                        :contextual? true
@@ -1181,13 +1165,13 @@
     ;; 2. proxy tool (§10.4)
     (register-proxy-tool! state)
     ;; 2b. the MCP catalog joins the codemode sandbox as a tool source —
-    ;; registered by sync-direct-tools! below (settings :script-mode
-    ;; gates it; the shared engine retired the separate mcpScript tool)
+    ;; registered by sync-direct-tools! below (the shared engine retired
+    ;; the separate mcpScript tool); tool_search discovers the same catalog
     ;; 3. direct tools from cache (§10.5)
     (sync-direct-tools! state)
     ;; 3a. eval source: one mcp/<name> verb per cached MCP tool (same
     ;; catalog records as the codemode tool source), direct resource verbs
-    ;; when enabled, plus gateway helpers
+    ;; when enabled, plus the call helper
     (eval-source/sync! api state)
     ;; 3b. prompt commands from cache (pi resolveCachedPrompts)
     (prompts/sync-prompt-commands! state)

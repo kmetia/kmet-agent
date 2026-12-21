@@ -110,7 +110,7 @@
 
           (finally (mcp/shutdown api)))))))
 
-(deftest ^:slow script-mode-off-contributes-nothing
+(deftest ^:slow script-mode-setting-is-ignored
   (tu/with-agent-dir
     (fn [_]
       (tu/write-edn! (config/global-config-path)
@@ -119,6 +119,6 @@
       (let [{:keys [api state]} (ext/create-nullable-api)]
         (try
           (mcp/init api)
-          (testing ":script-mode false drops the tool source"
-            (is (nil? (get-in @state [:tool-sources :mcp]))))
+          (testing "the MCP tool source is always registered"
+            (is (fn? (get-in @state [:tool-sources :mcp]))))
           (finally (mcp/shutdown api)))))))

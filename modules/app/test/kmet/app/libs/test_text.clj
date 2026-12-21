@@ -1,6 +1,6 @@
 (ns kmet.app.libs.test-text
-  "Unit tests for the shared text helpers (quiet titles, call-line heads,
-   edit distance and nearest words)."
+  "Unit tests for the shared text helpers (quiet titles, truncation, call-line
+   heads, edit distance and nearest words)."
   (:require [clojure.test :as t :refer [deftest is testing]]
             [kmet.app.libs.text :as text]))
 
@@ -13,6 +13,15 @@
     (is (nil? (text/first-nonblank-line "")))
     (is (nil? (text/first-nonblank-line nil)))
     (is (nil? (text/first-nonblank-line 42)))))
+
+(deftest truncate-at-word-test
+  (testing "short text is returned unchanged"
+    (is (= "short" (text/truncate-at-word "short" 20)))
+    (is (= "" (text/truncate-at-word nil 20))))
+  (testing "long text cuts at the last space before the limit"
+    (is (= "one two…" (text/truncate-at-word "one two three four" 10))))
+  (testing "with no space it cuts at the character limit"
+    (is (= "abcdefghij…" (text/truncate-at-word "abcdefghijklmno" 10)))))
 
 (deftest title-line-test
   (testing "the first non-blank line, shortened to the limit"

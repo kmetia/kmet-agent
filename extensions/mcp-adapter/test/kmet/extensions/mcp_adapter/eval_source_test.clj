@@ -32,10 +32,12 @@
             ns-map (get-in source [:ns 'ext.mcp])
             normalized (eval-sources/normalize-source :mcp source)
             names (set (map :name (:verbs normalized)))]
-        (testing "the gateway helpers are present"
-          (doseq [verb ['call 'search 'describe]]
-            (is (contains? ns-map verb))
-            (is (contains? names (str "ext.mcp/" verb)))))
+        (testing "only the call gateway helper is present"
+          (is (contains? ns-map 'call))
+          (is (contains? names "ext.mcp/call"))
+          (doseq [verb ['search 'describe]]
+            (is (not (contains? ns-map verb)))
+            (is (not (contains? names (str "ext.mcp/" verb))))))
         (testing "lifecycle control is not part of the eval surface"
           (doseq [verb ['status 'connect 'disconnect]]
             (is (not (contains? ns-map verb)))
@@ -113,31 +115,28 @@
         (is (str/includes? (:content r) "(mcp/call) — invalid {:server 1}"))
         (is (not (str/includes? (:content r) "mcp({")))))))
 
-(deftest search-and-describe-return-text
+(deftest tool-verbs-carry-generic-discovery-metadata
   (tu/with-agent-dir
     (fn [_]
-      (let [st (state)
-            source (eval-source/source st (atom false))
-            ns-map (get-in source [:ns 'ext.mcp])
-            seen (atom nil)]
-        (with-redefs [proxy/execute
-                      (fn [_ params _ opts]
-                        (reset! seen {:params params :opts opts})
-                        {:content "text" :is-error false})]
-          (is (= "text" ((get ns-map 'search) "shot")))
-          (is (= {:search "shot"} (:params @seen)))
-          (is (= :eval (get-in @seen [:opts :surface])))
-          (is (= "text" ((get ns-map 'search) "shot" {:regex true
-                                                      :include-schemas false
-                                                      :limit 5
-                                                      :offset 2})))
-          (is (= {:search "shot" :regex true :includeSchemas false
-                  :limit 5 :offset 2}
-                 (:params @seen)))
-          (is (= :eval (get-in @seen [:opts :surface])))
-          (is (= "text" ((get ns-map 'describe) "web_search")))
-          (is (= {:describe "web_search"} (:params @seen)))
-          (is (= :eval (get-in @seen [:opts :surface]))))))))
+      (let [cfg {:settings {:tool-prefix :server}
+                 :mcp-servers {"fs" {:command "bb"
+                                     :search-keywords {"fs_*" ["capture"]}}}}
+            st (atom (tu/cached-state
+                      cfg
+                      {"fs" {:tools [{:name "read_file"
+                                      :description "Read a file"
+                                      :inputSchema {:type "object"
+                                                    :properties {"path" {:type "string"
+                                                                         :description "File path"}}
+                                                    :required ["path"]}}]}}
+                      (:settings cfg)))
+            normalized (eval-sources/normalize-source :mcp (eval-source/source st (atom false)))
+            value (get-in normalized [:values "ext.mcp/fs_read_file"])]
+        (is (= {:type "object"
+                :properties {"path" {:type "string" :description "File path"}}
+                :required ["path"]}
+               (:parameters value)))
+        (is (= ["fs" "capture"] (:keywords value)))))))
 
 (deftest a-name-that-is-not-a-readable-symbol-is-skipped
   (tu/with-agent-dir

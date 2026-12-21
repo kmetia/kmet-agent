@@ -475,3 +475,31 @@
     (support/eval! env "(ns demo)")
     (t/is (str/includes? (eval-text env "(help)") "Built-in verbs:"))
     (t/is (str/includes? (eval-text env "(eval/help 'user/aliased)") "defn ([x])"))))
+
+(t/deftest test-source-verbs-carry-parameters-and-keywords
+  (let [env (support/eval-ctx)]
+    (register! env :mcp
+               (fn [_]
+                 {:doc "MCP tools"
+                  :ns {'ext.mcp {'run_tool (with-meta
+                                             (fn [_] :ok)
+                                             {:doc "Run a remote tool."
+                                              :arglists '([args])
+                                              :parameters {:type "object"
+                                                           :properties {"query" {:type "string"
+                                                                                 :description "Search term"}
+                                                                        "limit" {:type "integer"
+                                                                                 :default 5}}
+                                                           :required ["query"]}
+                                              :keywords ["remote" "capture"]})}}}))
+    (let [described (support/describe-entry env "ext.mcp/run_tool")]
+      (t/is (= "Search term" (get-in described [:parameters :properties "query" :description])))
+      (t/is (= ["remote" "capture"] (:keywords described))))
+    (let [help (eval-text env "(eval/help 'mcp/run_tool)")]
+      (t/is (str/includes? help "parameters:"))
+      (t/is (str/includes? help "query (string, required) — Search term"))
+      (t/is (str/includes? help "limit (integer, optional, default: 5)")))
+    (t/is (str/includes? (eval-text env "(help \"term\")") "mcp/run_tool")
+          "help search reads parameter names and descriptions")
+    (t/is (str/includes? (eval-text env "(help \"capture\")") "mcp/run_tool")
+          "help search reads source keywords")))

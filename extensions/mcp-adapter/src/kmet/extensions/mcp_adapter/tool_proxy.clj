@@ -3,27 +3,26 @@
    proxy-modes.ts — the execution half): param coercion and validation,
    the live tool call (call-mcp-tool), resource reads, the codemode
    sandbox records (script-tool-records), and the dispatch itself. The
-   read-only modes live in search.clj (search) and status.clj
-   (status/describe/list); the shared state view in catalog.clj.
-   Search/describe read the metadata cache only (no spawn); call/connect
-   ensure a live connection. Every mode returns the kmet tool result
-   shape {:content str :is-error bool}."
+   read-only modes live in status.clj (status/list); the shared state view
+   in catalog.clj. Status/list read the metadata cache only (no spawn);
+   call/connect ensure a live connection. Every mode returns the kmet tool
+   result shape {:content str :is-error bool}."
   (:require [clojure.string :as str]
+            [kmet.app.libs.text :as text]
             [kmet.net.json :as json]
             [kmet.mcp.client :as mcp]
             [kmet.mcp.transport :as transport]
             [kmet.mcp.transport.http :as mcp-http]
             [kmet.extensions.mcp-adapter.catalog :as catalog]
             [kmet.extensions.mcp-adapter.output-guard :as guard]
-            [kmet.extensions.mcp-adapter.search :as search]
             [kmet.extensions.mcp-adapter.status :as status]))
 
 ;; ─── Proxy params (§9.1) ───────────────────────────────────────────────
 
 (defn flag
-  "Coerce a boolean proxy param (§9.1): booleans pass through; the strings
+  "Coerce a boolean flag value: booleans pass through; the strings
    \"true\"/\"false\" (LLMs commonly send them as strings) coerce; anything
-   else passes through unchanged (truthy for the dispatch's `when`)."
+   else passes through unchanged (truthy for `/mcp search`'s regex flag)."
   [v]
   (cond
     (boolean? v) v
@@ -31,38 +30,20 @@
     (= "false" v) false
     :else v))
 
-(defn- flag-value?
-  "True when v is a boolean or its string form (see flag)."
-  [v]
-  (or (boolean? v) (= "true" v) (= "false" v)))
-
 (defn- validate-params
-  "nil when every present param has its documented §9.1 type, else an error
-   result naming the offending param in SURFACE's syntax. The model can put
-   anything in the JSON args, and a non-string in a string param would
-   surface as a raw ClassCastException from str/lower-case & co — rejected
-   here with a readable message the model can act on."
+  "nil when every present param is a string, else an error result naming the
+   offending param in SURFACE's syntax. The model can put anything in the JSON
+   args, and a non-string in a string param would surface as a raw
+   ClassCastException from str/lower-case & co — rejected here with a readable
+   message the model can act on."
   [params surface]
-  (let [bad (or (first (for [k [:search :describe :tool :server :connect
-                                :disconnect :list]
-                             :when (and (some? (get params k))
-                                        (not (string? (get params k))))]
-                         [k "a string"]))
-                (first (for [k [:limit :offset]
-                             :when (and (some? (get params k))
-                                        (not (number? (get params k))))]
-                         [k "a number"]))
-                (first (for [k [:regex :includeSchemas]
-                             :when (and (some? (get params k))
-                                        (not (flag-value? (get params k))))]
-                         [k "a boolean"])))]
-    (when bad
-      (let [[k expected] bad
-            shown (if (= :eval surface)
-                    (str "(mcp/" (if (#{:search :describe} k) (name k) "call")
-                         ") — invalid " (pr-str {k (get params k)}))
-                    (str "mcp({ " (name k) ": " (pr-str (get params k)) " })"))]
-        (catalog/return-error (str shown " — expected " expected))))))
+  (when-let [k (first (filter #(let [v (get params %)]
+                                 (and (some? v) (not (string? v))))
+                              [:tool :server :connect :disconnect :list]))]
+    (let [shown (if (= :eval surface)
+                  (str "(mcp/call) — invalid " (pr-str {k (get params k)}))
+                  (str "mcp({ " (name k) ": " (pr-str (get params k)) " })"))]
+      (catalog/return-error (str shown " — expected a string")))))
 
 (defn- normalize-args
   "§9.2/§10.4: args is a JSON object; a JSON string is also accepted —
@@ -139,7 +120,7 @@
                  progress (str progress)
                  :else nil)]
     (str "[progress" (when amount (str " " amount))
-         (when (seq message) (str " — " (catalog/truncate-at-word message 100)))
+         (when (seq message) (str " — " (text/truncate-at-word message 100)))
          "]")))
 
 (defn- on-update-progress!
@@ -247,29 +228,33 @@
   "The cached MCP catalog as codemode sandbox tool maps, keyed by the
    prefixed name (architecture.md § Tools and the script sandbox — replaces
    the retired mcpScript tool):
-   {name → {:name :label :description :parameters :streams? :execute}}.
+   {name → {:name :label :description :parameters :server :keywords :streams? :execute}}.
    Every enabled, configured server's cached tools are listed (no spawn —
    the call connects lazily), so the sandbox sees the catalog the `mcp`
-   proxy searches; calls go through call-mcp-tool, so failure backoff,
-   auth and the output guard apply unchanged. A name claimed by more than
-   one tool (possible under :tool-prefix :none) is dropped — silently
-   calling the wrong server would be worse than the name being absent."
+   proxy serves; calls go through call-mcp-tool, so failure backoff,
+   auth and the output guard apply unchanged. `:server` and `:keywords`
+   carry the generic discovery metadata. A name claimed by more than one
+   tool (possible under :tool-prefix :none) is dropped — silently calling
+   the wrong server would be worse than the name being absent."
   [state]
   (let [candidates (for [[server definition] (sort-by key (:mcp-servers (:config state)))
                          :when (not (or (true? (:disabled definition))
                                         (catalog/misconfigured? definition)))
                          tool (or (catalog/cached-tools state server) [])]
-                     [(catalog/display-name state server :tool (:name tool) (:name tool)) server tool])]
+                     [(catalog/display-name state server :tool (:name tool) (:name tool))
+                      server definition tool])]
     (into {}
           (keep (fn [[name entries]]
                   (when (= 1 (count entries))
-                    (let [[_ server tool] (first entries)]
+                    (let [[_ server definition tool] (first entries)]
                       [name
                        {:name name
                         :label (str "MCP: " (:name tool))
                         :description (or (:description tool) "(no description)")
                         :parameters (or (:inputSchema tool)
                                         {:type "object" :properties {}})
+                        :server server
+                        :keywords (catalog/resolve-search-keywords definition (:name tool) server)
                         ;; contextual: receive the run's cancel signal
                         :contextual? true
                         :streams? true
@@ -317,7 +302,7 @@
               (catalog/usage-hint (:surface opts) :server) "."))
         (catalog/return-error
          (str "Tool \"" (:tool params) "\" not found. Use "
-              (catalog/usage-hint (:surface opts) :search) " to search.")))
+              (catalog/usage-hint (:surface opts) :search) " to find tools.")))
       ;; the wire call uses the RAW tool name — prefixed spellings
       ;; (plan §10.4: tool: "server_tool") resolve through the cache
       (call-mcp-tool state server
@@ -343,7 +328,7 @@
             ;; fresh view after the connect refreshed the cache
             fresh @state-atom]
         (if conn
-          (status/list-text fresh (:connect params) opts)
+          (status/list-text fresh (:connect params))
           (catalog/return-error (str "Failed to connect to \"" (:connect params) "\""))))
       (catch Exception e
         (catalog/return-error (str "Failed to connect to \"" (:connect params) "\": "
@@ -362,32 +347,22 @@
    (let [params (or params {})
          state @state-atom]
      (or (validate-params params (:surface opts))
-         (let [regex? (flag (:regex params))
-               include-schemas? (flag (:includeSchemas params))]
-           (cond
-             (some? (:search params))
-             (search/search-text state (:search params) regex? (:server params)
-                                 include-schemas? (:limit params) (:offset params)
-                                 opts)
+         (cond
+           (some? (:tool params))
+           (tool-mode state params on-update opts)
 
-             (some? (:describe params))
-             (status/describe-text state (:describe params) opts)
+           (some? (:connect params))
+           (connect-mode state-atom state params opts)
 
-             (some? (:tool params))
-             (tool-mode state params on-update opts)
+           (some? (:disconnect params))
+           (do ((:disconnect-fn state) (:disconnect params))
+               {:content (str "Disconnected \"" (:disconnect params) "\".") :is-error false})
 
-             (some? (:connect params))
-             (connect-mode state-atom state params opts)
+           (some? (:list params))
+           (status/list-text state (:list params))
 
-             (some? (:disconnect params))
-             (do ((:disconnect-fn state) (:disconnect params))
-                 {:content (str "Disconnected \"" (:disconnect params) "\".") :is-error false})
+           (some? (:server params))
+           (status/list-text state (:server params))
 
-             (some? (:list params))
-             (status/list-text state (:list params) opts)
-
-             (some? (:server params))
-             (status/list-text state (:server params) opts)
-
-             :else
-             {:content (status/status-text state opts) :is-error false}))))))
+           :else
+           {:content (status/status-text state) :is-error false})))))

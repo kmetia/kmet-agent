@@ -1,8 +1,9 @@
 (ns kmet.extensions.mcp-adapter.status
-  "mcp proxy read-only views: §9.5 status, §9.4 describe, and the list /
-   list-all cache views. Reads configuration and the metadata cache only
-   (no spawn); connections and tool calls stay in tool_proxy.clj."
+  "mcp proxy read-only views: §9.5 status, and the list / list-all cache
+   views. Reads configuration and the metadata cache only (no spawn);
+   connections and tool calls stay in tool_proxy.clj."
   (:require [clojure.string :as str]
+            [kmet.app.libs.text :as text]
             [kmet.mcp.client :as mcp]
             [kmet.extensions.mcp-adapter.auth :as auth]
             [kmet.extensions.mcp-adapter.catalog :as catalog]
@@ -47,9 +48,8 @@
   "§9.5 status text: per server — name, lifecycle, state, auth state when
    configured, tool count (from cache or live), negotiated protocol
    revision when connected, error tail when failed, cache age. Plus the
-   global settings line and cache file age. OPTS: `:surface :eval` prints
-   the eval source's follow-up commands instead of the proxy tool's."
-  [state & [opts]]
+   global settings line and cache file age."
+  [state]
   (let [config (:config state)
         lines (atom [])]
     (doseq [[server-name definition] (sort-by key (:mcp-servers config))]
@@ -67,7 +67,7 @@
             state-part (if failed-ago
                          (str "failed " failed-ago "s ago"
                               (when (seq @error)
-                                (str " — " (catalog/truncate-at-word @error 120))))
+                                (str " — " (text/truncate-at-word @error 120))))
                          (name slabel))]
         (swap! lines conj
                (str server-name " (" (lifecycle-label definition) ", " state-part
@@ -84,74 +84,22 @@
     (if (seq (:mcp-servers config))
       (str (str/join "\n" @lines)
            "\n\n"
-           (if (= :eval (:surface opts))
-             "(mcp/search \"...\") to search, (mcp/call \"tool\" args) to call"
-             "mcp({ server: \"name\" }) to list tools, mcp({ search: \"...\" }) to search"))
+           "mcp({ server: \"name\" }) to list tools; tool_search finds tools")
       "No MCP servers configured.")))
-
-;; ─── Describe (§9.4) ───────────────────────────────────────────────────
-
-(defn describe-text
-  "§9.4 full listing: server, tool name, description, each param with
-   type, required/optional, description, enum/default when present.
-   Ambiguous (same tool name on multiple servers) → instruct to add
-   server. OPTS: `:surface :eval` appends a copyable `mcp/call` line."
-  [state tool-name & [opts]]
-  (let [match (catalog/find-tool state tool-name)]
-    (cond
-      (= :ambiguous match)
-      (catalog/return-error
-       (str "Tool \"" tool-name "\" matches multiple servers. Specify a server with "
-            (catalog/usage-hint (:surface opts) :server) "."))
-
-      (nil? match)
-      (catalog/return-error
-       (str "Tool \"" tool-name "\" not found. Use "
-            (catalog/usage-hint (:surface opts) :search) " to search."))
-
-      :else
-      (let [{:keys [server tool]} match
-            schema (or (:inputSchema tool) {})
-            properties (:properties schema)
-            required (set (:required schema))
-            display (catalog/display-name state server :tool (:name tool) (:name tool))
-            out (atom [(str display "\nServer: " server "\n\n"
-                            (or (:description tool) "(no description)"))])]
-        (if (seq properties)
-          (do
-            (swap! out conj "\nParameters:")
-            (doseq [[pname spec] (sort-by key properties)]
-              (let [spec (or spec {})
-                    req? (required pname)
-                    type (or (:type spec) "any")
-                    enum (when (seq (:enum spec)) (str "enum: " (pr-str (:enum spec))))
-                    default (when (contains? spec :default)
-                              (str "default: " (pr-str (:default spec))))
-                    parts (str/join ", " (remove nil? [(str "type: " type)
-                                                       (if req? "required" "optional")
-                                                       enum default]))]
-                (swap! out conj (str "  " pname " (" parts ")")
-                       (when (seq (:description spec))
-                         (str "      " (:description spec)))))))
-          (swap! out conj "\nNo parameters defined."))
-        (when (= :eval (:surface opts))
-          (swap! out conj (str "\ncall: " (catalog/call-example display schema))))
-        {:content (str/join "\n" @out) :is-error false}))))
 
 ;; ─── List (cache view) ─────────────────────────────────────────────────
 
 (defn list-text
   "List a server's tools (cache; §9.2 `server` mode). Resource templates
    are listed after the tools — a server whose resources are all
-   templates (`file:///{path}`) shows nothing in its tool list. OPTS:
-   `:surface :eval` spells the follow-up commands for the eval source."
-  [state server & [opts]]
+   templates (`file:///{path}`) shows nothing in its tool list."
+  [state server]
   (let [definition (catalog/server-definition state server)]
     (cond
       (nil? definition)
       (catalog/return-error
        (str "Server \"" server "\" not found. Use "
-            (catalog/usage-hint (:surface opts) :status)
+            (catalog/usage-hint nil :status)
             " to see available servers."))
 
       (catalog/disabled? state server)
@@ -173,8 +121,8 @@
             (doseq [tool (sort-by :name tools)]
               (swap! out conj (str "- " (catalog/display-name state server :tool (:name tool) (:name tool))
                                    (when (seq (:description tool))
-                                     (str " - " (catalog/truncate-at-word (:description tool)
-                                                                          desc-truncate-length))))))
+                                     (str " - " (text/truncate-at-word (:description tool)
+                                                                       desc-truncate-length))))))
             (doseq [template (sort-by :name templates)]
               (swap! out conj (str "- " (catalog/display-name state server :resource (:uriTemplate template)
                                                               (str "read_"
@@ -184,9 +132,7 @@
           (if (= :connected (state-label state server definition))
             {:content (str "Server \"" server "\" has no tools.") :is-error false}
             {:content (str "Server \"" server "\" is configured but not connected. Use "
-                           (if (= :eval (:surface opts))
-                             (str "/mcp connect " server)
-                             (str "mcp({ connect: \"" server "\" })"))
+                           "mcp({ connect: \"" server "\" })"
                            " to retry.")
              :is-error false}))))))
 

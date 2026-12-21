@@ -175,21 +175,29 @@
                          " " field " metadata must be " expected))))
 
 (defn- value-interface
-  "Validate and keep a contributed value's optional `:doc`, `:arglists` and
-   `:source` metadata. Other metadata is ignored."
+  "Validate and keep a contributed value's optional `:doc`, `:arglists`,
+   `:source`, `:parameters` (JSON Schema map) and `:keywords` (search phrases)
+   metadata. Other metadata is ignored."
   [id key value]
-  (let [{:keys [doc arglists source]} (meta value)]
+  (let [{:keys [doc arglists source parameters keywords]} (meta value)]
     (check-meta! id key ":doc" string? "a string" doc)
     (check-meta! id key ":arglists" sequential? "sequential" arglists)
     (check-meta! id key ":source" string? "a string" source)
+    (check-meta! id key ":parameters" map? "a map" parameters)
+    (check-meta! id key ":keywords"
+                 #(and (sequential? %) (every? string? %))
+                 "a sequence of strings" keywords)
     (cond-> {}
       (some? doc) (assoc :doc doc)
       (some? arglists) (assoc :arglists arglists)
-      (some? source) (assoc :source source))))
+      (some? source) (assoc :source source)
+      (some? parameters) (assoc :parameters parameters)
+      (some? keywords) (assoc :keywords (vec keywords)))))
 
 (defn- verb-info
   "The listing entry for one contributed value: name, kind, doc and, when
-   supplied, arglists."
+   supplied, arglists. Parameters and keywords stay on the value metadata so
+   source details stay compact."
   [[key entry]]
   (cond-> {:name key
            :kind (if (:macro? entry) :macro :verb)

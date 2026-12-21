@@ -16,7 +16,7 @@
    sandbox tool (`registry/promotable-tools`), which is also the set it ranks."
   (:require [clojure.string :as str]
             [kmet.app.tools.registry :as registry]
-            [kmet.app.tools.schema :as schema]
+            [kmet.app.libs.schema :as schema]
             [kmet.app.tools.tool :as tool]
             [kmet.app.libs.ranking :as ranking]
             [kmet.srce.core :as srce]))
@@ -57,11 +57,14 @@
     (f)))
 
 (defn- document
-  "The ranker document for NAME/TOOL: the name, and the description plus the
-   parameter names and descriptions joined into the searchable text, following
-   local `$ref`s inside the parameters (pi: createToolSearchDocument)."
-  [{:keys [name description parameters]}]
+  "The ranker document for NAME/TOOL: the name, optional server and configured
+   keywords, and the description plus the parameter names and descriptions
+   joined into the searchable text, following local `$ref`s inside the
+   parameters (pi: createToolSearchDocument)."
+  [{:keys [name description parameters server keywords]}]
   {:name name
+   :server server
+   :keywords keywords
    :description (str/join " " (remove str/blank?
                                       (cons description (schema/schema-text parameters))))})
 

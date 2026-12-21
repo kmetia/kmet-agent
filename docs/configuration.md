@@ -262,10 +262,10 @@ The three surfaces are:
   providers available in the current run. Rows are grouped by provider and
   labelled `type/name` (a `:deferred` tool source's tools sit under the
   extension that registered the source). A verb row uses the call surface
-  under its extension group — `verb/mcp/search` under `ext/mcp-adapter`,
+  under its extension group — `verb/mcp/call` under `ext/mcp-adapter`,
   `verb/clj/edit-form` under `ext/clojure` for the `:clj` eval source, and
   `verb/read` under `Built-in verbs` — while settings store the canonical key
-  (`ext.mcp/search`, `clj/edit-form`, `core/read`) so
+  (`ext.mcp/call`, `clj/edit-form`, `core/read`) so
   two sources cannot collide. Provider groups start collapsed; each heading
   shows the group's total, enabled and project-override counts, Space/Enter
   expands or collapses it, and a non-blank search expands matching groups.
@@ -411,12 +411,12 @@ re-sends the current array; that is a fallback, not a regression.
 `/config` also lists the callable names of the eval sandbox. A built-in verb is
 shown under `Built-in verbs` with the name the eval tool uses (`verb/read`,
 `verb/save`, `verb/help`); a source verb is shown under the extension that
-registered the source, labelled with the eval call surface (`verb/mcp/search`
+registered the source, labelled with the eval call surface (`verb/mcp/call`
 under `ext/mcp-adapter` for the `:mcp` eval source, and
 `verb/clj/edit-form` under `ext/clojure` for the `:clj` source). A
 subnamespace keeps its dotted path (`ext.license.internal/add!` shows as
 `verb/license.internal/add!`). Settings store the canonical source key
-(`core/read`, `clj/edit-form`, `eval/help`, `ext.mcp/search`), so two sources
+(`core/read`, `clj/edit-form`, `eval/help`, `ext.mcp/call`), so two sources
 that contribute the same simple name remain distinct.
 
 Only the built-in verbs and the verbs a registered eval source contributes are

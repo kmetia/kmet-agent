@@ -1,8 +1,8 @@
-(ns kmet.app.tools.test-schema
-  "Local `$ref` resolution for tool discovery: the search text reads through
-   references, and a model-facing declaration expands them (pi #11803)."
+(ns kmet.app.libs.test-schema
+  "Local JSON Schema reference resolution, search text, declaration expansion,
+   and parameter line rendering."
   (:require [clojure.test :as t]
-            [kmet.app.tools.schema :as schema]))
+            [kmet.app.libs.schema :as schema]))
 
 (t/deftest test-resolve-ref-reads-only-local-references
   (let [root {:type "object"
@@ -99,3 +99,19 @@
 (t/deftest test-expand-local-refs-leaves-a-remote-reference
   (let [schema {:properties {:remote {:$ref "https://example.com/schema.json"}}}]
     (t/is (= schema (schema/expand-local-refs schema)))))
+
+(t/deftest test-param-lines-renders-properties
+  (let [schema {:type "object"
+                :properties {"query" {:type "string" :description "Search text"}
+                             "limit" {:type "integer" :default 10}
+                             "mode" {:enum ["fast" "slow"]}}
+                :required ["query"]}]
+    (t/is (= ["limit (integer, optional, default: 10)"
+              "mode (any, optional, enum: [\"fast\" \"slow\"])"
+              "query (string, required) — Search text"]
+             (schema/param-lines schema)))
+    (t/is (= ["limit (integer, optional, default: 10)"
+              "mode (any, optional)"
+              "query (string, required) — Search text"]
+             (schema/param-lines schema {:enum? false})))
+    (t/is (= [] (schema/param-lines {})))))

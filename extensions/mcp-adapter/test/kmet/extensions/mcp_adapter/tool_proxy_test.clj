@@ -51,20 +51,14 @@
     (fn [_]
       (let [st (state-atom config cached)
             run #(proxy/execute st %)]
-        (testing "a non-string search is rejected with the expected type"
-          (let [r (run {:search {"query" "echo"}})]
+        (testing "a non-string tool is rejected with the expected type"
+          (let [r (run {:tool {"name" "echo"}})]
             (is (true? (:is-error r)))
-            (is (str/includes? (:content r) "mcp({ search: {\"query\" \"echo\"} })"))
             (is (str/includes? (:content r) "expected a string"))))
-        (testing "a non-number limit is rejected"
-          (let [r (run {:limit "5" :search "x"})]
-            (is (str/includes? (:content r) "mcp({ limit: \"5\" })"))
-            (is (str/includes? (:content r) "expected a number"))))
-        (testing "a non-boolean flag is rejected"
-          (let [r (run {:regex [:x] :search "x"})]
-            (is (str/includes? (:content r) "expected a boolean"))))
-        (testing "the string spellings of a flag are accepted"
-          (is (false? (:is-error (run {:search "file" :regex "false"})))))
+        (testing "the eval surface renders an invalid param in eval syntax"
+          (is (str/includes?
+               (:content (proxy/execute st {:server 1} nil {:surface :eval}))
+               "(mcp/call) — invalid {:server 1}")))
         (testing "valid params pass validation into the dispatch"
           (is (false? (:is-error (run {})))))))))
 
@@ -76,26 +70,14 @@
       (let [st (state-atom config cached)]
         (testing "no params prints the status"
           (is (str/starts-with? (:content (proxy/execute st {})) "fs (")))
-        (testing "search reads the cache"
-          (is (str/includes? (:content (proxy/execute st {:search "read_file"}))
-                             "fs_read_file")))
-        (testing "describe reads the cache"
-          (is (str/includes? (:content (proxy/execute st {:describe "read_file"}))
-                             "Server: fs")))
         (testing "list reads the cache"
           (is (str/includes? (:content (proxy/execute st {:list "fs"}))
                              "fs_read_file")))
         (testing "server: lists that server"
           (is (str/includes? (:content (proxy/execute st {:server "web"}))
                              "web_amb")))
-        (testing "the eval surface renders call examples and eval hints"
-          (is (str/includes?
-               (:content (proxy/execute st {:search "read_file"} nil {:surface :eval}))
-               "(mcp/call \"fs_read_file\" {:path \"...\"})"))
-          (is (str/includes?
-               (:content (proxy/execute st {:describe "read_file"} nil {:surface :eval}))
-               "(mcp/call \"fs_read_file\" {:path \"...\"})"))
-          (is (= {:content "Tool \"nope\" not found. Use (mcp/search \"...\") to search."
+        (testing "the eval surface names generic help discovery"
+          (is (= {:content "Tool \"nope\" not found. Use (help :mcp) to find tools."
                   :is-error true}
                  (proxy/execute st {:tool "nope"} nil {:surface :eval}))))
         (testing "disconnect answers without a connection"
@@ -107,7 +89,7 @@
     (fn [_]
       (let [st (state-atom config cached)]
         (testing "an unknown tool names the search mode"
-          (is (= {:content "Tool \"nope\" not found. Use mcp({ search: \"...\" }) to search."
+          (is (= {:content "Tool \"nope\" not found. Use tool_search to find tools."
                   :is-error true}
                  (proxy/execute st {:tool "nope"}))))
         (testing "a name on two servers must be disambiguated"
@@ -157,6 +139,8 @@
             (is (= "MCP: read_file" (:label record)))
             (is (= "Read a file" (:description record)))
             (is (= "string" (get-in record [:parameters :properties "path" :type])))
+            (is (= "fs" (:server record)))
+            (is (nil? (:keywords record)))
             (is (true? (:streams? record)))
             (is (fn? (:execute record)))))
         (testing "under :none a name claimed by two servers is dropped, not guessed"

@@ -453,8 +453,8 @@ recorded.
 
 **`tool_search`** (`kmet.app.tools.search`, the `:tool/tool_search` row) is the
 tool that closes the loop: it ranks the searchable tools that are not declared
-yet with `kmet.app.libs.ranking` — the same scorer `mcp search` reads the MCP cache
-with — and loads every match, so the next request declares them. The ranker
+yet with `kmet.app.libs.ranking` — the scorer `/mcp search` and eval help use
+on the MCP cache — and loads every match, so the next request declares them. The ranker
 document is the tool's description plus its parameter names and descriptions,
 read through local `$ref`s into `$defs` (a definition nothing references is not
 searchable). Its description is a constant (registering a source never

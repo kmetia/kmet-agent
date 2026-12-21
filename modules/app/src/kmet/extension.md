@@ -470,11 +470,14 @@ do not become `/config` rows for the user library.
   built for that call.
 - `:ns` and `:macros` contribute values to the environment. `:macros` entries
   are host macro fns (they receive SCI's form and environment before their
-  arguments). A value may carry `:doc`, `:arglists` and `:source` metadata (the
-  keys a var uses, plus the implementation text, since a source verb has no
-  library file). `normalize-source` keeps them; `(help :license)` lists each
-  verb with its doc and arglists, and `(help 'license/add!)` returns the
-  full contract, including the docstring and an inspect hint for `:source`.
+  arguments). A value may carry `:doc`, `:arglists`, `:source`, `:parameters` (a
+  JSON-Schema map) and `:keywords` (a sequence of search phrases) metadata
+  (the keys a var uses, plus the implementation text, since a source verb has
+  no library file). `normalize-source` keeps them; `(help :license)` lists
+  each verb with its doc and arglists, `(help 'license/add!)` returns the full
+  contract, including the docstring, rendered parameters and an inspect hint
+  for `:source`, and `(help "query")` searches parameter names/descriptions
+  and keywords through the shared ranker.
   `(help 'license/add! :source)` returns the raw source form; `:file` is
   absent for a source verb. A value without metadata is still valid and
   lists as `(no docstring)`. `:commands`

@@ -54,14 +54,14 @@
   (let [env (support/eval-ctx {:resources (selection (atom #{}))})]
     (tools/register-eval-source! (:tools env) :mcp
                                  (fn [_]
-                                   {:ns {'ext.mcp {'search (fn [] :ok)}}})
+                                   {:ns {'ext.mcp {'call (fn [] :ok)}}})
                                  {:owner [:app :extensions "mcp-adapter"]})
     (let [catalog ((:verbs (:service env)) {:cwd (:cwd env)})]
       (is (= {:kind :extension :id :ext/mcp-adapter}
-             (get-in catalog ["ext.mcp/search" :provider]))
+             (get-in catalog ["ext.mcp/call" :provider]))
           "the group is the extension, not the source id")
-      (is (= "mcp/search"
-             (get-in catalog ["ext.mcp/search" :display-name]))))))
+      (is (= "mcp/call"
+             (get-in catalog ["ext.mcp/call" :display-name]))))))
 
 (deftest disabled-source-verbs-are-stubs-and-hidden
   (let [disabled (atom #{"ext.demo/drop"})

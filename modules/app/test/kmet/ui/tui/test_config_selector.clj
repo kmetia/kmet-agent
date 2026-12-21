@@ -217,22 +217,22 @@
         verbs {"core/read" {:name "core/read"
                             :display-name "read"
                             :provider {:kind :builtin :id :verb/builtin}}
-               "ext.mcp/search" {:name "ext.mcp/search"
-                                 :display-name "mcp/search"
-                                 :provider {:kind :extension
-                                            :id :ext/mcp-adapter}}}
+               "ext.mcp/call" {:name "ext.mcp/call"
+                               :display-name "mcp/call"
+                               :provider {:kind :extension
+                                          :id :ext/mcp-adapter}}}
         items (#'sut/items service :project verbs)
         verb-items (filterv #(= :verb (:type %)) items)
         groups (#'sut/groups items)
         group (fn [label] (first (filter #(= label (:label %)) groups)))]
-    (is (= [[:verb "core/read"] [:verb "ext.mcp/search"]]
+    (is (= [[:verb "core/read"] [:verb "ext.mcp/call"]]
            (mapv :id verb-items)))
-    (is (= ["verb/read" "verb/mcp/search"] (mapv :label verb-items)))
+    (is (= ["verb/read" "verb/mcp/call"] (mapv :label verb-items)))
     (is (= ["Built-in tools" "Built-in verbs" "ext/mcp-adapter" "ext/review"]
            (mapv :label groups)))
     (is (= ["verb/read"]
            (mapv :label (:items (group "Built-in verbs")))))
-    (is (= ["verb/mcp/search"]
+    (is (= ["verb/mcp/call"]
            (mapv :label (:items (group "ext/mcp-adapter")))))))
 
 (deftest groups-split-providers

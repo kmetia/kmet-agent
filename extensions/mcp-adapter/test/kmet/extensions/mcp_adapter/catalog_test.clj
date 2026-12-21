@@ -46,34 +46,14 @@
   (testing "whitespace-only stays empty, not a space"
     (is (= "" (snippet " \n\t ")))))
 
-;; ─── truncate-at-word ─────────────────────────────────────────────────────
-
-(deftest truncate-at-word
-  (testing "short text is returned unchanged"
-    (is (= "short" (catalog/truncate-at-word "short" 20)))
-    (is (= "" (catalog/truncate-at-word nil 20))))
-  (testing "long text cuts at the last space before the limit"
-    (is (= "one two…" (catalog/truncate-at-word "one two three four" 10))))
-  (testing "with no space it cuts at the character limit"
-    (is (= "abcdefghij…" (catalog/truncate-at-word "abcdefghijklmno" 10)))))
-
-(deftest call-example
-  (testing "required parameters drive the example"
-    (is (= "(mcp/call \"srv_tool\" {:path \"...\"})"
-           (catalog/call-example "srv_tool"
-                                 {:properties {"path" {:type "string"}}
-                                  :required ["path"]}))))
-  (testing "no required parameters falls back to the properties"
-    (is (= "(mcp/call \"srv_tool\" {:limit 0 :query \"...\"})"
-           (catalog/call-example "srv_tool"
-                                 {:properties {"query" {:type "string"}
-                                               "limit" {:type "integer"}}}))))
-  (testing "no parameters means no args"
-    (is (= "(mcp/call \"ping\")" (catalog/call-example "ping" {}))))
-  (testing "a colon-prefixed schema key becomes a normal keyword"
-    (is (= "(mcp/call \"exa\" {:query \"...\"})"
-           (catalog/call-example "exa"
-                                 {:properties {":query" {:type "string"}}})))))
+(deftest resolve-search-keywords
+  (let [definition {:search-keywords {"srv_*" ["capture" "snapshot"]
+                                      "read_*" ["read" "snapshot"]}}]
+    (testing "matching patterns contribute their values once, in order"
+      (is (= ["capture" "snapshot" "read"]
+             (catalog/resolve-search-keywords definition "read_file" "srv"))))
+    (testing "a server without the option has no keywords"
+      (is (nil? (catalog/resolve-search-keywords {} "read_file" "srv"))))))
 
 ;; ─── Definitions and runtime cells ────────────────────────────────────────
 

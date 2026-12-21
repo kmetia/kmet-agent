@@ -115,7 +115,7 @@ argv), `:url` (HTTP), `:env`, `:cwd`, `:headers`, `:auth` (`:bearer` |
 `:direct-tools`, `:tool-prefix`, `:request-timeout-ms`, `:disabled` (only
 literal `true` disables), `:include-tools`/`:exclude-tools` (globs over
 the prefixed names, gate direct-tool registration), `:search-keywords`
-(`{"server_*" ["capture"]}` — boosts proxy search ranking),
+(`{"server_*" ["capture"]}` — boosts `tool_search`, eval help and `/mcp search` ranking),
 `:expose-resources` (default true — `read_<resource>` direct tools),
 `:idle-timeout` (minutes, overrides the settings default). A server with
 neither `:command` nor `:url` is skipped and shows as `misconfigured` in
@@ -130,10 +130,8 @@ paths itself, or that should land in the session's own project after
 `/resume`/`/import`, must set `:cwd` explicitly.
 
 Settings keys: `:direct-tools`, `:tool-prefix`, `:disable-proxy-tool`,
-`:script-mode` (default true — contributes the MCP catalog to the script
-sandbox, see below), `:eval-source` (default true — contributes the
-ext.mcp eval source, see below),
-`:idle-timeout` (minutes, default 10, 0 disables reaping),
+`:eval-source` (default true — contributes the ext.mcp eval source, see
+below), `:idle-timeout` (minutes, default 10, 0 disables reaping),
 `:output-guard` (false disables, or `{:max-bytes :max-lines
 :details-max-bytes}` tuning), `:token-storage` (`:auto` default |
 `:keyring` | `:file`), `:host-config-discovery` (`:off` default |
@@ -172,8 +170,6 @@ rate limit. To use your own Exa plan, add an `x-api-key` header yourself.
 ## The `mcp` tool
 
 ```
-mcp({ search: "screenshot" })
-mcp({ describe: "chrome_devtools_take_screenshot" })
 mcp({ tool: "chrome_devtools_take_screenshot", args: { format: "png" } })
 mcp({ server: "chrome-devtools" })   → list that server's tools
 mcp({ connect: "filesystem" })       → connect now
@@ -182,9 +178,12 @@ mcp({})                              → status
 ```
 
 Two calls instead of N tools cluttering the context. Servers are lazy by
-default — they don't connect until you call one of their tools. Search and
-describe read the local metadata cache only (no server spawn). The `mcp`
-and direct tools carry the run's cancel signal: cancelling an in-flight
+default — they don't connect until you call one of their tools. Discovery
+is generic: the model uses `tool_search` (which ranks the same cached
+metadata and loads matches as direct tools), eval uses `(help :mcp)` /
+`(help "query")` / `(help 'mcp/name)`, and `/mcp search` is the operator
+command. Discovery reads the local metadata cache only (no server
+spawn). The `mcp` and direct tools carry the run's cancel signal: cancelling an in-flight
 request sends `notifications/cancelled` on stdio/SSE. On streamable HTTP
 the response stream is closed once it arrives, but a POST already in
 flight cannot be aborted in babashka and finishes on its own timeout.
@@ -234,8 +233,8 @@ source exposes.
   expanded into the URI (`file:///{path}` + `{path "src/main.clj"}` →
   `file:///src/main.clj`; `/` survives inside a variable, `? # %` and
   spaces are escaped). Templates are listed by `/mcp list <server>`.
-- **Scripted MCP — `codemode`** (settings `:script-mode false` stops
-  the contribution): the adapter contributes its cached MCP catalog to
+- **Scripted MCP — `codemode`**: the adapter contributes its cached MCP
+  catalog to
   kmet's builtin **`codemode`** tool as a tool source
   (`tool_source.clj`) — MCP tools are in the sandbox surface by their
   prefixed names, `(tools/list)`/`(tools/describe)` discover them, and
@@ -252,10 +251,11 @@ source exposes.
   cached MCP tool is an `mcp/<assigned-name>` verb in `(help :mcp)`, built
   from the same catalog records as the codemode tool source — lazy
   connect, failure backoff, output guard and cancellation match. Settings
-  `:eval-source false` drops the eval source. `search` and `describe`
-  read cached metadata and print a copyable `(mcp/call "assigned_name"
-  {...})` example per tool; `(mcp/call "tool" args)` calls by name
-  and returns the kmet result map. Lifecycle is
+  `:eval-source false` drops the eval source. `(help :mcp)` lists the
+  verbs, `(help "query")` ranks them (including `:search-keywords`), and
+  `(help 'mcp/assigned-name)` shows the description and input parameters.
+  `(mcp/call "tool" args)` calls by name and returns the kmet result map.
+  Lifecycle is
   not part of the eval surface: `/mcp connect|disconnect` (user
   commands), the idle reaper and session shutdown handle it; calls
   lazy-connect. Names are the assigned, sanitized names
@@ -265,7 +265,8 @@ source exposes.
   and the HTTP transports cancel best-effort.
 - **include/exclude globs**: server `:include-tools`/`:exclude-tools`
   (`["server_*"]`) filter which tools register as direct tools;
-  `:search-keywords {"server_*" ["capture"]}` boost proxy search.
+  `:search-keywords {"server_*" ["capture"]}` boost `tool_search`, eval
+  help and `/mcp search` ranking.
 - **Idle reaping**: settings `:idle-timeout` minutes (default 10, 0
   disables; server `:idle-timeout` overrides; `:keep-alive` servers never
   reap) — a background daemon disconnects idle servers.
@@ -372,7 +373,7 @@ modern era and its subscriptions), `protocol-test` (raw wire shape),
 `oauth-test` (DCR/PKCE/device/machine grants), `script-test` (the codemode
 sandbox bridge), `e2e-test` (the proxy tool end to end), `panel-test`'s
 inactivity timer and `output-guard-test`'s env kill switch. The rest —
-naming, config, metadata cache, status/search/describe, prompts, the
+naming, config, metadata cache, status/list, operator search, prompts, the
 proxy's parameter validation, the setup panel, the panel and auth policy
 — run in the normal suite with no subprocess.
 

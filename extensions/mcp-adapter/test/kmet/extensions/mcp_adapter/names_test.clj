@@ -4,6 +4,7 @@
    registration read the same assignment."
   (:require [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
+            [kmet.extensions.mcp-adapter.catalog :as catalog]
             [kmet.extensions.mcp-adapter.metadata :as metadata]
             [kmet.extensions.mcp-adapter.names :as names]
             [kmet.extensions.mcp-adapter.status :as status]
@@ -171,12 +172,11 @@
                  assigned)))
         (testing "direct-tools specs register the assigned names"
           (is (= #{"alpha_echo" "beta_echo"} (set (map :prefixed specs)))))
-        (testing "describe and list show the assigned name"
-          (is (str/starts-with? (:content (status/describe-text state "alpha_echo"))
-                                "alpha_echo"))
-          (is (str/starts-with? (:content (status/describe-text state "beta_echo"))
-                                "beta_echo"))
+        (testing "lookup and list show the assigned name"
+          (is (= "alpha" (:server (catalog/find-tool state "alpha_echo"))))
+          (is (= "beta" (:server (catalog/find-tool state "beta_echo"))))
+          (is (= "alpha_echo"
+                 (catalog/display-name state "alpha" :tool "echo" "echo")))
           (is (str/includes? (:content (status/list-text state "beta")) "beta_echo")))
         (testing "the contested plain name is reported ambiguous"
-          (is (str/includes? (:content (status/describe-text state "echo"))
-                             "matches multiple servers")))))))
+          (is (= :ambiguous (catalog/find-tool state "echo"))))))))

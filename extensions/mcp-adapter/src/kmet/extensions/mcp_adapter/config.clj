@@ -21,7 +21,7 @@
    or keyword.
 
    Phase 2 additions: :include-tools/:exclude-tools/:search-keywords globs,
-   :idle-timeout reaping, :output-guard tuning, :script-mode, :token-storage,
+   :idle-timeout reaping, :output-guard tuning, :token-storage,
    :expose-resources, and host-config adoption (pi config.ts IMPORT_PATHS
    discovery + extractServers) — JSON host files only (codex config.toml has
    no TOML reader in bb; its config.json path is covered)."
@@ -111,7 +111,6 @@
    :idleTimeout :idle-timeout
    :exposeResources :expose-resources
    :outputGuard :output-guard
-   :scriptMode :script-mode
    :tokenStorage :token-storage
    :hostConfigDiscovery :host-config-discovery
    :maxBytes :max-bytes
@@ -275,7 +274,6 @@
   (str "{:settings {:direct-tools false           ;; global default for direct tools\n"
        "            :tool-prefix :server          ;; :server | :none | :short | :mcp\n"
        "            :disable-proxy-tool false}\n"
-       "            ;; :script-mode true            ;; contribute MCP tools to the codemode sandbox\n"
        "            ;; :eval-source true            ;; contribute the ext.mcp eval source\n"
        "            ;; :mcp-footer-status :full     ;; :full | :compact | :off (footer)\n"
        "            ;; :show-status-icon true      ;; show the 🔌 prefix (footer)\n"

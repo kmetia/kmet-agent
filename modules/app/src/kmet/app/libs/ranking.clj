@@ -1,6 +1,6 @@
 (ns kmet.app.libs.ranking
   "Weighted field ranking for tool-like documents — the port of pi's
-   `search-ranking.ts` that `mcp search` and `tool_search` share.
+   `search-ranking.ts` that `/mcp search`, eval help and `tool_search` share.
 
    A document is a map with the fields the scorer weighs (`field-weights`):
    `:name` outranks `:original-name`, a `:server`/namespace match, the
@@ -9,7 +9,7 @@
    `:server` and `:tool` on the same map).
 
    The scorer is deliberately a weighted keyword match rather than pi's BM25:
-   `mcp search`'s output and arguments must not change, so its contract — the
+   `/mcp search`'s output and arguments must not change, so its contract — the
    candidates, the limit, the document fields — is pi's, and the arithmetic is
    the one kmet already shipped."
   (:require [clojure.string :as str]))

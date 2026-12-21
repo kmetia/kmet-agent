@@ -1,35 +1,16 @@
 (ns kmet.extensions.mcp-adapter.search
-  "mcp proxy search (§9.3): the metadata cache read through the shared ranker
-   (`kmet.app.libs.ranking`, the pi search-ranking.ts port — weighted
+  "Operator `/mcp search` (§9.3): the metadata cache read through the shared
+   ranker (`kmet.app.libs.ranking`, the pi search-ranking.ts port — weighted
    name/description/server/keyword scoring with searchKeywords boosts), plus
-   regex mode and the paged result rendering. Reads the metadata cache only (no
-   spawn); `tool_search` ranks the same way over the tools that are not
-   declared yet."
+   regex mode and the paged result rendering. The model discovers tools with
+   `tool_search` and eval with help; this reads the metadata cache only (no
+   spawn)."
   (:require [clojure.string :as str]
-            [kmet.extensions.mcp-adapter.catalog :as catalog]
-            [kmet.extensions.mcp-adapter.names :as names]
-            [kmet.app.libs.ranking :as ranking]))
+            [kmet.app.libs.ranking :as ranking]
+            [kmet.app.libs.schema :as schema]
+            [kmet.extensions.mcp-adapter.catalog :as catalog]))
 
 (def ^:private max-regex-query-length 256)
-
-(defn- resolve-search-keywords
-  "The configured :search-keywords values whose pattern matches the tool
-   (by raw or prefixed name, pi resolveSearchKeywords)."
-  [definition tool-name server-name]
-  (let [map (:search-keywords definition)]
-    (when (map? map)
-      (let [candidates (names/tool-name-candidates server-name tool-name)
-            out (atom [])
-            seen (atom #{})]
-        (doseq [[pattern values] map
-                :when (and (vector? values)
-                           (names/matches-tool-pattern candidates [pattern]))]
-          (doseq [value values
-                  :let [value (str/trim (str value))]
-                  :when (and (seq value) (not (contains? @seen value)))]
-            (swap! seen conj value)
-            (swap! out conj value)))
-        @out))))
 
 (defn- rank-tool-matches
   "The cached tools of the enabled servers as ranker documents — the tool
@@ -48,7 +29,7 @@
                              :name (:name tool)
                              :original-name (:name tool)
                              :description (:description tool)
-                             :keywords (resolve-search-keywords
+                             :keywords (catalog/resolve-search-keywords
                                         definition (:name tool) server-name)})
                           (or (catalog/cached-tools state server-name) [])))))
          (:mcp-servers (:config state)))
@@ -56,31 +37,11 @@
 
 ;; ─── Search (§9.3) ─────────────────────────────────────────────────────
 
-(defn- schema-param-lines
-  "Compact param lines for one tool schema (indented, §9.3): one line per
-   property with type, required/optional, and default when present."
-  [input-schema]
-  (let [schema (or input-schema {})
-        properties (:properties schema)
-        required (set (:required schema))]
-    (mapv (fn [[name spec]]
-            (let [spec (or spec {})
-                  type (or (:type spec) "any")
-                  default (when (contains? spec :default)
-                            (str "default: " (pr-str (:default spec))))
-                  parts (str name " (" type
-                             ", " (if (required name) "required" "optional")
-                             (when default (str ", " default)) ")")
-                  description (str/trim (or (:description spec) ""))]
-              (str "  " parts (when (seq description)
-                                (str " — " (catalog/truncate-at-word description 80))))))
-          (sort-by key properties))))
-
 (defn- search-tools
   "Search cached tools (§9.3): ranked by the shared ranker when the query is
    non-empty; regex mode tests name/description/keywords; an empty query with a
    SERVER lists that server's tools sorted by name. include/exclude do not
-   filter the proxy search (pi parity — they gate direct-tool registration).
+   filter the operator search (pi parity — they gate direct-tool registration).
    Returns {:total :items} honoring :limit/:offset."
   [state query compiled server limit offset]
   (let [all (if (or compiled (str/blank? query))
@@ -89,7 +50,7 @@
                         :when (and (not (catalog/disabled? state name))
                                    (or (nil? server) (= server name)))]
                   (doseq [tool (or (catalog/cached-tools state name) [])]
-                    (let [keywords (resolve-search-keywords
+                    (let [keywords (catalog/resolve-search-keywords
                                     (catalog/server-definition state name) (:name tool) name)
                           name-match? (if compiled
                                         (boolean (re-find compiled (:name tool)))
@@ -115,11 +76,10 @@
     {:total total :items page}))
 
 (defn search-text
-  "§9.3 output: one block per hit — name line, one-line description,
-   indented param lines (omitted when include-schemas? is false). OPTS:
-   `:surface :eval` appends a copyable `mcp/call` line per hit. Invalid
-   regex → error message."
-  [state query regex? server include-schemas? limit offset & [opts]]
+  "§9.3 output for the `/mcp search` command: one block per hit — name line,
+   one-line description, compact indented param lines (omitted when
+   include-schemas? is false). Invalid regex → error message."
+  [state query regex? server include-schemas? limit offset]
   (let [compiled (when regex?
                    (try
                      (when (> (count query) max-regex-query-length)
@@ -150,15 +110,9 @@
                                (catalog/display-name state server :tool (:name tool) (:name tool))
                                " — " (or (:description tool) "(no description)")))
           (when (not= false include-schemas?)
-            (doseq [line (schema-param-lines (:inputSchema tool))]
-              (swap! out conj line)))
-          (when (= :eval (:surface opts))
-            (swap! out conj
-                   (str "  call: "
-                        (catalog/call-example
-                         (catalog/display-name state server :tool (:name tool)
-                                               (:name tool))
-                         (:inputSchema tool))))))
+            (doseq [line (schema/param-lines (:inputSchema tool)
+                                             {:truncate 80 :enum? false})]
+              (swap! out conj (str "  " line)))))
         (when (< (+ (or offset 0) (count items)) total)
           (swap! out conj (str "\n" (count items) " of " total
                                " — offset: " (+ (or offset 0) (count items)) " for more")))

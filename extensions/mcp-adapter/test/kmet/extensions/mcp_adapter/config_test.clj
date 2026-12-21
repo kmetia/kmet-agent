@@ -278,8 +278,7 @@
                               :searchKeywords {"srv_*" ["capture" "snapshot"]}
                               :idleTimeout 5
                               :exposeResources false
-                              :outputGuard {:maxBytes 1024 :maxLines 10}
-                              :scriptMode true}}})
+                              :outputGuard {:maxBytes 1024 :maxLines 10}}}})
       (let [definition (get-in (config/load-config) [:mcp-servers "srv"])]
         (testing "camel include/exclude normalize"
           (is (= ["srv_*"] (:include-tools definition)))
@@ -290,9 +289,7 @@
           (is (false? (:expose-resources definition))))
         (testing "a nested output-guard map normalizes its keys"
           (is (= 1024 (get-in definition [:output-guard :max-bytes])))
-          (is (= 10 (get-in definition [:output-guard :max-lines]))))
-        (testing "script-mode reads as a boolean regardless of spelling"
-          (is (true? (:script-mode definition))))))))
+          (is (= 10 (get-in definition [:output-guard :max-lines]))))))))
 
 (deftest known-server-presets
   (testing "the presets the setup panel offers are the documented set"

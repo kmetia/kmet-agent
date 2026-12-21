@@ -1,5 +1,5 @@
 (ns kmet.app.libs.test-ranking
-  "The shared weighted ranker: the order `mcp search` and `tool_search` both
+  "The shared weighted ranker: the order `/mcp search`, eval help and `tool_search` both
    get — a name match outranks a description match at the field weights, the
    limit takes the best matches, and a sparse document never throws."
   (:require [clojure.test :as t]

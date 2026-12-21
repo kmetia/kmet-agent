@@ -1,4 +1,4 @@
-(ns kmet.app.tools.schema
+(ns kmet.app.libs.schema
   "Local JSON Schema references in tool declarations and search text (pi:
    resolveSchemaRef, schemaText, and the followRef path of declarations.ts).
 
@@ -148,3 +148,41 @@
       (if (contains-local-ref? expanded)
         expanded
         (dissoc expanded :$defs "$defs" :definitions "definitions")))))
+
+(defn- schema-type
+  [spec]
+  (let [t (:type spec)]
+    (cond
+      (string? t) t
+      (keyword? t) (name t)
+      (sequential? t) (str/join "|" (map #(if (keyword? %) (name %) (str %)) t))
+      :else "any")))
+
+(defn param-lines
+  "One line per top-level property of JSON-Schema SCHEMA, sorted by name:
+   `name (type, required|optional[, default: x][, enum: [...]]) — description`.
+   Local `$ref`s are followed before reading properties. OPTS: `:truncate` —
+   maximum description chars at a word boundary; `:enum?` — include `:enum`
+   values (default true). Returns a vector of lines; empty when SCHEMA declares
+   no properties."
+  ([schema] (param-lines schema nil))
+  ([schema {:keys [truncate enum?] :or {enum? true}}]
+   (let [schema (if (map? schema) (expand-local-refs schema) {})
+         properties (:properties schema)
+         required (set (map #(if (keyword? %) (name %) (str %)) (:required schema)))]
+     (mapv (fn [[pname spec]]
+             (let [spec (or spec {})
+                   pname-str (if (keyword? pname) (name pname) (str pname))
+                   parts (remove nil?
+                                 [(schema-type spec)
+                                  (if (contains? required pname-str) "required" "optional")
+                                  (when (contains? spec :default)
+                                    (str "default: " (pr-str (:default spec))))
+                                  (when (and enum? (seq (:enum spec)))
+                                    (str "enum: " (pr-str (:enum spec))))])
+                   description (str/trim (str (or (:description spec) "")))
+                   description (cond-> description
+                                 truncate (text/truncate-at-word truncate))]
+               (str pname-str " (" (str/join ", " parts) ")"
+                    (when (seq description) (str " — " description)))))
+           (sort-by (comp str key) properties)))))

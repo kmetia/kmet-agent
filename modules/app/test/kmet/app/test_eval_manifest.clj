@@ -108,11 +108,11 @@
     (t/is (not (str/includes? text "user/definition-399"))))
   (let [text (session/eval-library-listing
               {:loaded? true :entries []
-               :sources [{:id :mcp :verbs ["mcp/call" "mcp/search"]}]})]
+               :sources [{:id :mcp :verbs ["mcp/call" "mcp/echo"]}]})]
     (t/is (str/includes? text "Library: empty."))
     (t/is (str/includes? text "Sources: 1 mounted"))
     (t/is (str/includes? text "(help :source-id) expands arglists/docs"))
-    (t/is (str/includes? text "- :mcp (2): mcp/call, mcp/search")))
+    (t/is (str/includes? text "- :mcp (2): mcp/call, mcp/echo")))
   (let [sources (mapv (fn [i] {:id (keyword (str "source-" i)) :verbs []}) (range 20))
         text (session/eval-library-listing
               {:loaded? true :entries [] :sources sources})]

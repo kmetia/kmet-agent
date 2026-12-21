@@ -7,8 +7,8 @@
 
    The contribution is a tool source — register-tool-source! on the
    extension api — so MCP tools appear in the script sandbox's surface
-   (tools/list, tools/describe, tools/call) without joining the model's
-   tool set: the `mcp` proxy stays the model's single gateway. Records are
+   (tools/list, tools/describe, tools/call) and are discoverable by
+   `tool_search` without joining the model's tool set upfront. Records are
    built by tool-proxy/script-tool-records from the metadata cache, and
    calls go through proxy/call-mcp-tool, so lazy connect, failure backoff,
    auth and the output guard apply unchanged.
@@ -27,11 +27,9 @@
   :mcp)
 
 (defn sync!
-  "Register (or drop) the MCP tool source for the current config: present
-   when settings :script-mode is not false, removed otherwise. Called at
-   init and on every catalog/config sync; re-registering bumps the registry
-   generation, so cached script surfaces rebuild against the new catalog."
+  "Register the MCP tool source for the current config. Called at init and
+   on every catalog/config sync; re-registering bumps the registry generation,
+   so cached script surfaces rebuild against the new catalog, and the source
+   stays discoverable by tool_search."
   [api state]
-  (if (not= false (:script-mode (:settings (:config @state))))
-    (ext/register-tool-source! api source-id (fn [] (proxy/script-tool-records @state)))
-    (ext/unregister-tool-source! api source-id)))
+  (ext/register-tool-source! api source-id (fn [] (proxy/script-tool-records @state))))

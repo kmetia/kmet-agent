@@ -203,3 +203,20 @@
                (:loaded (:details
                          (with-run declared #(run-search h {:query "clone url"}))))))
       (finally (tools/unregister-tool-source! h ::catalog)))))
+
+(t/deftest test-keywords-and-server-are-searchable
+  (let [h (handle)
+        catalog (fn []
+                  {"capture_shot" {:description "Grab the screen"
+                                   :server "browser"
+                                   :keywords ["screenshot" "capture"]}})]
+    (tools/register-tool-source! h ::catalog catalog
+                                 {:exposure :deferred :description "Capture tools"})
+    (try
+      (t/is (= ["capture_shot"]
+               (:loaded (:details
+                         (with-run (atom #{}) #(run-search h {:query "screenshot"}))))))
+      (t/is (= ["capture_shot"]
+               (:loaded (:details
+                         (with-run (atom #{}) #(run-search h {:query "browser"}))))))
+      (finally (tools/unregister-tool-source! h ::catalog)))))

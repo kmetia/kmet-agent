@@ -422,34 +422,34 @@
   (let [read {:name "core/read"
               :display-name "read"
               :provider {:kind :builtin :id :verb/builtin}}
-        search {:name "ext.mcp/search"
-                :display-name "search"
+        search {:name "ext.mcp/call"
+                :display-name "call"
                 :provider {:kind :extension :id :ext/mcp}}
         entries [read search]
         s (service [])]
     (with-settings nil nil
       (fn [_ _]
         (let [rows (resources/external-catalog :verb entries)]
-          (is (= ["core/read" "ext.mcp/search"] (mapv :name rows)))
+          (is (= ["core/read" "ext.mcp/call"] (mapv :name rows)))
           (is (= "read" (:display-name (row rows "core/read"))))
           (is (= {:kind :extension :id :ext/mcp}
-                 (:provider (row rows "ext.mcp/search"))))
+                 (:provider (row rows "ext.mcp/call"))))
           (is (selected? s :verb "core/read"))
-          (is (selected? s :verb "ext.mcp/search")
+          (is (selected? s :verb "ext.mcp/call")
               "verbs default on even without a registry provider"))))
-    (with-settings {:resources {:verbs ["-ext.mcp/search"]}} nil
+    (with-settings {:resources {:verbs ["-ext.mcp/call"]}} nil
       (fn [_ _]
         (let [rows (resources/external-catalog :verb entries)]
           (is (true? (:selected? (row rows "core/read"))))
-          (is (false? (:selected? (row rows "ext.mcp/search"))))
-          (is (not (selected? s :verb "ext.mcp/search")))
+          (is (false? (:selected? (row rows "ext.mcp/call"))))
+          (is (not (selected? s :verb "ext.mcp/call")))
           (is (= #{"core/read"}
-                 ((:selected-names s) :verb ["core/read" "ext.mcp/search"]))
+                 ((:selected-names s) :verb ["core/read" "ext.mcp/call"]))
               "one settings read resolves a whole catalog"))))
     (with-settings {:resources {:verbs ["core/read"]}} nil
       (fn [_ _]
         (is (selected? s :verb "core/read"))
-        (is (not (selected? s :verb "ext.mcp/search"))
+        (is (not (selected? s :verb "ext.mcp/call"))
             "a plain global list is absolute over every verb")))
     (with-settings {:resources {:verbs ["-core/read"]}}
       {:resources {:verbs ["+core/read"]}}
@@ -459,7 +459,7 @@
     (with-settings {:resources {:verbs []}} nil
       (fn [_ _]
         (is (= #{} ((:selected-names s) :verb ["core/read"
-                                               "ext.mcp/search"]))
+                                               "ext.mcp/call"]))
             "an empty list selects nothing, like every other type")))
     (with-settings {:resources {:verbs ["core/read" "gone/search"]}} nil
       (fn [_ _]

@@ -96,8 +96,8 @@
 
 (defn- describe-text
   "The Markdown view of one `/eval describe` entry: its interface, file,
-   source, and the docstring only when the entry has no source."
-  [cwd {:keys [name kind doc arglists file scope source]}]
+   source, parameters, and the docstring only when the entry has no source."
+  [cwd {:keys [name kind doc arglists file scope source parameters]}]
   (let [arg (some-> (eval-format/arglists-text arglists) str/trim not-empty)
         has-source? (not (str/blank? (str source)))
         scope-label (cond
@@ -115,6 +115,9 @@
               (str "**File:** "
                    (if file (inline-code (entry-path cwd file)) "*none*"))
               doc
+              (when-let [lines (eval-format/parameter-lines parameters)]
+                (str "**Parameters:**\n\n"
+                     (str/join "\n" (map #(str "- " %) lines))))
               (when has-source? (code-block "clojure" source))]))))
 
 (defn- describe-outcome

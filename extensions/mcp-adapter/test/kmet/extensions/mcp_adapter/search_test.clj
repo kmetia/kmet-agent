@@ -1,5 +1,5 @@
 (ns kmet.extensions.mcp-adapter.search-test
-  "The proxy search (§9.3): the weighted ranking port, the regex mode, the
+  "The operator `/mcp search` (§9.3): the weighted ranking port, the regex mode, the
    paging footer, the per-tool schema lines and the server filter. Reads
    the metadata cache only."
   (:require [clojure.string :as str]
@@ -40,8 +40,7 @@
   ([query opts]
    (:content (search/search-text (state) query (:regex opts)
                                  (:server opts) (:schemas opts)
-                                 (:limit opts) (:offset opts)
-                                 (select-keys opts [:surface])))))
+                                 (:limit opts) (:offset opts)))))
 
 (deftest ranked-search
   (tu/with-agent-dir
@@ -62,15 +61,6 @@
       (let [out (text "read" {:schemas false})]
         (is (str/includes? out "fs: fs_read_file — Read a file from disk"))
         (is (not (str/includes? out "path (string, required)")))))))
-
-(deftest eval-surface-call-example
-  (tu/with-agent-dir
-    (fn [_]
-      (testing "the eval surface appends a copyable call line per hit"
-        (is (str/includes? (text "read" {:surface :eval})
-                           "  call: (mcp/call \"fs_read_file\" {:path \"...\"})")))
-      (testing "the default (agent) rendering has no eval call line"
-        (is (not (str/includes? (text "read") "mcp/call")))))))
 
 (deftest search-multiplicity-and-footer
   (tu/with-agent-dir

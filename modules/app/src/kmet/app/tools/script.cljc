@@ -32,7 +32,7 @@
             [kmet.app.tools.host-libs :as host-libs]
             [kmet.app.tools.invoke :as invoke]
             [kmet.app.tools.read :as read-tool]
-            [kmet.app.tools.schema :as schema]
+            [kmet.app.libs.schema :as schema]
             [kmet.app.tools.util :as tool-util]
             [kmet.app.tools.write :as write-tool]
             [kmet.app.child-env :as child-env]

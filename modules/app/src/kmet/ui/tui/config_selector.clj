@@ -6,7 +6,7 @@
    group; Space forgets one), grouped by the extension that provides them
    (built-in tools, built-in verbs and app resources have their own groups)
    and labelled `type/name`; a verb's call surface is shown inside the
-   extension that registered its source (`verb/mcp/search` under
+   extension that registered its source (`verb/mcp/call` under
    `ext/mcp-adapter`, `verb/clj/edit-form` under `ext/clojure`; built-in verbs
    sit under `Built-in verbs`). Groups
    start collapsed and show their row count, enabled count and project

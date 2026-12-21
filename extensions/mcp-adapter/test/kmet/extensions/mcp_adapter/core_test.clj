@@ -38,7 +38,8 @@
             (is (some? tool))
             (is (= "MCP" (:label tool)))
             (is (true? (:streams? tool)))
-            (is (contains? (get-in tool [:parameters :properties]) "search"))
+            (is (contains? (get-in tool [:parameters :properties]) "tool"))
+            (is (not (contains? (get-in tool [:parameters :properties]) "search")))
             (is (fn? (:execute tool)))
             (is (str/includes? (:description tool) "codemode"))
             (is (str/includes? (:description tool) "eval"))))
@@ -59,7 +60,7 @@
             (is (some? skill))
             (is (= "mcp-adapter:skills/mcp/SKILL.md" (get-in skill [:opts :location])))
             (is (str/includes? (str (:content skill)) "name: mcp"))))
-        (testing "script mode contributes the sandbox tool source"
+        (testing "the extension contributes the sandbox tool source"
           (is (fn? (get-in s [:tool-sources :mcp]))))
         (testing "eval mode contributes the ext.mcp source"
           (is (fn? (get-in s [:eval-sources :mcp])))

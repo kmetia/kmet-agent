@@ -1,5 +1,5 @@
 (ns kmet.extensions.mcp-adapter.e2e-test
-  "End-to-end smoke through the proxy tool (§9.2, §12.6): status → search →
+  "End-to-end smoke through the proxy tool (§9.2, §12.6): status → list →
    connect → call → disconnect over a real stdio server, the failure
    backoff, the direct-tools bootstrap, the system-prompt snippets, the
    resource templates, the list_changed storm bound, the modern
@@ -47,22 +47,8 @@
             (let [cmd (get-in @state [:commands "mcp"])
                   out (with-out-str ((:handler cmd) {:has-ui false} "status"))]
               (is (str/includes? out "e2e"))))
-          (testing "search finds a cached tool"
-            (is (str/includes? (:content (s {:search "echo"})) "echo")))
-          (testing "a non-string search is a readable error"
-            (let [r (s {:search {"query" "echo"}})]
-              (is (true? (:is-error r)))
-              (is (str/includes? (:content r) "mcp({ search"))
-              (is (str/includes? (:content r) "expected a string"))))
-          (testing "a non-number limit is a readable error"
-            (let [r (s {:limit "5"})]
-              (is (true? (:is-error r)))
-              (is (str/includes? (:content r) "mcp({ limit"))
-              (is (str/includes? (:content r) "expected a number"))))
-          (testing "the string 'false' regex flag is falsy"
-            (let [r (s {:search "echo" :regex "false"})]
-              (is (false? (:is-error r)))
-              (is (str/includes? (:content r) "echo"))))
+          (testing "unknown params fall back to status"
+            (is (str/includes? (:content (s {:search "echo"})) "e2e")))
           (testing "connect lists the server's tools"
             (let [r (s {:connect "e2e"})]
               (is (false? (:is-error r)))
@@ -74,8 +60,8 @@
             (let [r (s {:tool "boom" :args {}})]
               (is (true? (:is-error r)))
               (is (= "kaboom" (:content r)))))
-          (testing "describe shows the parameter lines"
-            (is (str/includes? (:content (s {:describe "echo"})) "message")))
+          (testing "list shows the cached tools"
+            (is (str/includes? (:content (s {:list "e2e"})) "e2e_echo")))
           (testing "disconnect answers"
             (is (str/includes? (:content (s {:disconnect "e2e"})) "Disconnected")))
 
@@ -110,7 +96,7 @@
             (is (str/includes? (:content (s {:tool "e2e_add_tool" :args {}}))
                                "added echo2"))
             (is (wait-for-tool state "e2e_echo2"))
-            (is (str/includes? (:content (s {:search "echo2"})) "echo2")))
+            (is (str/includes? (:content (s {:server "e2e"})) "echo2")))
 
           (testing "a resource template registers a read tool"
             (is (wait-for-tool state "e2e_read_project_files"))

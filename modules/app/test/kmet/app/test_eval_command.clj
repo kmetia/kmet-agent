@@ -182,6 +182,10 @@
                                          (fn [_] :added)
                                          {:doc "Add a header."
                                           :arglists '([path])
+                                          :parameters {:type "object"
+                                                       :properties {"path" {:type "string"
+                                                                            :description "File path"}}
+                                                       :required ["path"]}
                                           :source "(fn [path] ...)"})}}}))
         _ (support/eval! env "(core/emit :built)")
         engine {:agent-state (atom {:ctx (:ctx env)})
@@ -194,6 +198,7 @@
     (t/is (str/includes? content "### `ext.license/add!`"))
     (t/is (str/includes? content "`verb` `([path])` · `(source)`"))
     (t/is (str/includes? content "**File:** *none*"))
+    (t/is (str/includes? content "**Parameters:**\n\n- path (string, required) — File path"))
     (t/is (not (str/includes? content "**Doc:**"))
           "a source-bearing entry does not repeat the docstring")
     (t/is (str/includes? content "(fn [path] ...)"))))

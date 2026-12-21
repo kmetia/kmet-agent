@@ -36,11 +36,14 @@
             (let [r (support/eval! env "(mcp/fake_echo {:message \"verb\"})")]
               (is (not (:is-error r)) (:content r))
               (is (str/includes? (:content r) "echo: verb"))))
-          (testing "the rest of the catalog is searchable and describeable"
-            (is (str/includes? (:content (support/eval! env "(mcp/search \"echo\")"))
-                               "fake_echo"))
-            (is (str/includes? (:content (support/eval! env "(mcp/describe \"fake_echo\")"))
-                               "fake_echo")))
+          (testing "the catalog is discoverable through generic help"
+            (let [catalog (:content (support/eval! env "(help :mcp)"))]
+              (is (str/includes? catalog "fake_echo")))
+            (let [hits (:content (support/eval! env "(help \"echo\")"))]
+              (is (str/includes? hits "fake_echo")))
+            (let [contract (:content (support/eval! env "(help 'mcp/fake_echo)"))]
+              (is (str/includes? contract "parameters:"))
+              (is (str/includes? contract "message"))))
           (finally
             (mcp/shutdown api)
             (srce/dispose-subtree! (:ctx env))))))))

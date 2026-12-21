@@ -1,7 +1,5 @@
 (ns kmet.extensions.mcp-adapter.status-test
-  "The read-only views (§9.2-9.5): status, describe, list and list-all.
-   Every view reads config plus the metadata cache — no connection, no
-   spawn — so a fresh cached state drives each assertion."
+  "The read-only views (§9.2-9.5): status, list and list-all."
   (:require [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
             [kmet.host.concurrent :as concurrent]
@@ -81,70 +79,6 @@
           (is (str/includes? row "failed 3s ago"))
           (is (str/includes? row "…"))
           (is (< (count row) 220)))))))
-
-;; ─── describe (§9.4) ──────────────────────────────────────────────────────
-
-(deftest describe-unknown-tool
-  (tu/with-agent-dir
-    (fn [_]
-      (let [state (tu/cached-state {:settings {} :mcp-servers {"a" {:command "bb"}}} {} {})]
-        (is (= {:content "Tool \"nope\" not found. Use mcp({ search: \"...\" }) to search."
-                :is-error true}
-               (status/describe-text state "nope")))))))
-
-(deftest describe-parameters
-  (tu/with-agent-dir
-    (fn [_]
-      (let [schema {:type "object"
-                    :properties {"query" {:type "string" :description "Search text"}
-                                 "limit" {:type "integer" :default 10}
-                                 "mode" {:enum ["fast" "slow"]}}
-                    :required ["query"]}
-            state (tu/cached-state
-                   {:settings {} :mcp-servers {"a" {:command "bb"}}}
-                   {"a" {:tools [{:name "echo" :description "Echo it"
-                                  :inputSchema schema}]}}
-                   {})
-            out (:content (status/describe-text state "echo"))]
-        (testing "the header carries the display name, server and description"
-          (is (str/starts-with? out "a_echo\nServer: a"))
-          (is (str/includes? out "Echo it")))
-        (testing "one line per parameter with type and required/optional"
-          (is (str/includes? out "limit (type: integer, optional, default: 10)"))
-          (is (str/includes? out "query (type: string, required)"))
-          (is (str/includes? out "mode (type: any, optional, enum: [\"fast\" \"slow\"])")))
-        (testing "a parameter description is indented under its line"
-          (is (str/includes? out "      Search text")))))))
-
-(deftest describe-eval-surface
-  (tu/with-agent-dir
-    (fn [_]
-      (let [schema {:type "object"
-                    :properties {"query" {:type "string"}
-                                 "limit" {:type "integer"}}
-                    :required ["query"]}
-            state (tu/cached-state
-                   {:settings {} :mcp-servers {"a" {:command "bb"}}}
-                   {"a" {:tools [{:name "echo" :description "Echo it"
-                                  :inputSchema schema}]}}
-                   {})]
-        (testing "the eval surface appends a copyable call line"
-          (is (str/includes? (:content (status/describe-text state "echo" {:surface :eval}))
-                             "call: (mcp/call \"a_echo\" {:query \"...\"})")))
-        (testing "the not-found hint names the eval search verb"
-          (is (= {:content "Tool \"nope\" not found. Use (mcp/search \"...\") to search."
-                  :is-error true}
-                 (status/describe-text state "nope" {:surface :eval}))))))))
-
-(deftest describe-without-parameters
-  (tu/with-agent-dir
-    (fn [_]
-      (let [state (tu/cached-state
-                   {:settings {} :mcp-servers {"a" {:command "bb"}}}
-                   {"a" {:tools [{:name "ping" :description "Ping"}]}}
-                   {})]
-        (is (str/includes? (:content (status/describe-text state "ping"))
-                           "No parameters defined."))))))
 
 ;; ─── list (§9.2) ──────────────────────────────────────────────────────────
 

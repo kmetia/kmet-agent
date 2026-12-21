@@ -11,26 +11,27 @@ configured in `~/.kmet/agent/mcp.edn` (global; the agent dir —
 `KMET_CODING_AGENT_DIR` moves it) and `.kmet/mcp.edn`
 (project) — see the mcp-adapter README for the full config reference.
 
-## Workflow: search → describe → call
+## Workflow: discover → call
 
 Never guess tool names. Discover first (reads the local cache, no server
 spawn):
 
-1. **Status** — `mcp({})` shows servers, states, tool counts.
-2. **Search** — `mcp({ search: "screenshot" })` finds tools by name or
-   description (name matches rank first). `regex: true` for regex search;
-   `limit`/`offset` paginate; `includeSchemas: false` drops the parameter
-   blocks.
-3. **Describe** — `mcp({ describe: "chrome_devtools_take_screenshot" })`
-   shows the full parameter list (types, required/optional, defaults,
-   enums). If the name is ambiguous across servers, add `server: "..."`.
-4. **Call** — `mcp({ tool: "chrome_devtools_take_screenshot", args: { format: "png" } })`.
+1. **Discover (model)** — `tool_search` ranks cached MCP tools by name,
+   description, parameters and configured server keywords, and loads every
+   match for the next call as a direct tool with its schema.
+2. **Discover (eval)** — `(help :mcp)` lists cached `mcp/<name>` verbs,
+   `(help "screenshot")` ranks them, and `(help 'mcp/name)` shows the
+   description and input parameters.
+3. **Status / list** — `mcp({})` shows servers, states and tool counts;
+   `mcp({ server: "name" })` lists one server's tools; `/mcp search <q>`
+   is the operator search command.
+4. **Call** — call the loaded/direct tool directly, or route by name through
+   `mcp({ tool: "chrome_devtools_take_screenshot", args: { format: "png" } })`.
    Servers connect lazily on first use — the first call may take a moment
    to spawn the server process. `args` is a JSON object; a JSON string is
    also accepted.
 
-Also: `mcp({ server: "name" })` lists one server's tools,
-`mcp({ connect: "name" })` connects now (+ refreshes metadata),
+Also: `mcp({ connect: "name" })` connects now (+ refreshes metadata),
 `mcp({ disconnect: "name" })` stops a server process.
 
 ## Direct tools (opt-in)
@@ -45,7 +46,7 @@ spawns at startup. The `MCP_DIRECT_TOOLS` env var (`server1,server2`, or
 which of its tools register as direct tools; `exposeResources: false`
 disables the `read_<resource>` direct tools that are registered for the
 server's MCP resources by default. Server `searchKeywords`
-(`{"server_*" ["screenshot" "capture"]}`) boost proxy search ranking.
+(`{"server_*" ["screenshot" "capture"]}`) boost `tool_search`, eval help and `/mcp search` ranking.
 
 ## Scripted MCP calls — with the `codemode` tool
 
@@ -89,12 +90,11 @@ separate runtime retired into this engine):
   flight appear in `:details :calls` as `incomplete` with their elapsed
   time, and `:details :elapsed-ms` reports the measured total. Progress
   notifications stream into the output while a call runs.
-- Ranked search lives in the proxy: `@(tools/call "mcp" {:search
-  "screenshot"})`, or filter `(tools/list)` locally.
+- For discovery use `tool_search`, `/mcp search`, or filter `(tools/list)` locally.
 - A name claimed by two servers is absent from the surface (the default
   `:tool-prefix :server` keeps names unique).
-- `:script-mode false` (settings) drops the MCP contribution: the sandbox
-  then only has kmet's own tools.
+- MCP tools are always contributed to codemode for enabled servers;
+  disable a server (or don't enable `codemode`) to keep them out of scripts.
 
 ## Eval-only MCP — the `ext.mcp` source
 
@@ -107,15 +107,18 @@ MCP tools:
 (mcp/chrome_devtools_take_screenshot {:format "png"})
 ;; → {:content "..." :is-error false :details ...}; branch on :is-error
 
-;; dynamic/name-based helpers and schema discovery
+;; dynamic/name-based helper and generic discovery
 (mcp/call "chrome_devtools_take_screenshot" {:format "png"})
 (mcp/call "server_tool" args {:server "name"}) ; disambiguate/lazy-connect
-(mcp/search "screenshot")
-(mcp/describe "chrome_devtools_take_screenshot")
+(help :mcp)                                   ; every cached verb
+(help "screenshot")                           ; ranked search over verbs
+(help 'mcp/chrome_devtools_take_screenshot)   ; description + parameters
 ```
 
 All cached tools appear as `mcp/<assigned-name>` verbs in `(help :mcp)`,
-whether or not they are enabled as direct tools. Calls lazy-connect on
+whether or not they are enabled as direct tools; `(help "query")` ranks
+them (including configured `searchKeywords`) and `(help 'mcp/name)` shows
+their input parameters. Calls lazy-connect on
 first use and carry the eval call's cancel signal; lifecycle stays in
 `/mcp connect|disconnect` and the background reaper/session shutdown. The
 functions are synchronous — no promise and no `@` — unlike `codemode`'s
@@ -148,7 +151,8 @@ prompt commands.
 
 ## Notes
 
-- Search/describe are cache-only — no server is spawned for them.
+- Discovery reads the metadata cache only (no server spawn): `tool_search`,
+  eval help and `/mcp search`.
 - A server that adds or removes tools mid-session sends
   `notifications/tools/list_changed`; the adapter re-lists and resyncs
   on its own — no `/mcp connect` needed.
