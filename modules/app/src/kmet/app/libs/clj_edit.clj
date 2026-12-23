@@ -1248,15 +1248,15 @@
    REMOVE-FN (default z/remove*; deletion passes z/remove so the removed
    expressions take their lines with them)."
   [zloc match-exprs & [remove-fn]]
-  (let [end (last match-exprs)]
-    (reduce
-     (fn [zloc' match-expr]
-       (let [zl (remove-match-expr zloc' match-expr remove-fn)]
-         (cond
-           (= match-expr end) zl
-           (not (z/end? zl)) (z/next* zl))))
-     zloc
-     match-exprs)))
+  (if-let [exprs (seq match-exprs)]
+    (loop [zloc' zloc
+           [match-expr & more] exprs]
+      (let [zl (remove-match-expr zloc' match-expr remove-fn)]
+        (if more
+          (when-not (z/end? zl)
+            (recur (z/next* zl) more))
+          zl)))
+    zloc))
 
 (defn- truncate-matched-expression [zloc [start & match-exprs]]
   (when-let [after-truncated (remove-match-exprs (z/right* zloc) match-exprs)]
@@ -1272,6 +1272,15 @@
     (let [truncated-zloc (truncate-matched-expression zloc match-exprs)]
       (replace-form truncated-zloc content-str))))
 
+(defn- next-after-subtree
+  "The next non-whitespace/non-comment location after ZLOC's subtree,
+   moving right through siblings and up through ancestors; nil at the end."
+  [zloc]
+  (loop [loc zloc]
+    (when loc
+      (or (z/right loc)
+          (recur (z/up loc))))))
+
 (defn- replace-multi [zloc match-sexprs content-str]
   (if (or (nil? content-str) (zero? (count content-str)))
     ;; deletion: z/remove also trims the surrounding whitespace, so the
@@ -1280,8 +1289,9 @@
       {:edit-span-loc after-loc :after-loc after-loc})
     (let [edit-span-loc (replace-multi-helper zloc match-sexprs content-str)]
       {:edit-span-loc edit-span-loc
-       :after-loc      (or (z/right edit-span-loc)
-                           (z/next edit-span-loc))})))
+       ;; resume after the whole replacement: descending into it with
+       ;; z/next would match a new form containing the pattern again
+       :after-loc      (next-after-subtree edit-span-loc)})))
 
 (defn- insert-before-multi [zloc _match-sexprs replacement-node]
   ;; Same shape as clj-edit/insert-before-form: a "\n\n" separator then
@@ -1343,19 +1353,20 @@
 (defn- find-and-edit-all-multi-sexp [zloc operation match-form new-form]
   (when-not (and (str/blank? new-form) (#{:insert-before :insert-after} operation))
     (loop [loc zloc
+           result-zloc nil
            locations []]
       (if-let [{:keys [after-loc edit-span-loc]}
                (find-and-edit-one-multi-sexp loc operation match-form new-form)]
-        (recur after-loc (conj locations edit-span-loc))
+        (recur after-loc edit-span-loc (conj locations edit-span-loc))
         (when (seq locations)
-          {:zloc loc :locations locations})))))
+          {:zloc result-zloc :locations locations})))))
 
 (defn- find-and-edit-multi-sexp* [zloc match-form new-form {:keys [operation all?]}]
   (if all?
     (find-and-edit-all-multi-sexp zloc operation match-form new-form)
     (when-let [{:keys [after-loc edit-span-loc]}
                (find-and-edit-one-multi-sexp zloc operation match-form new-form)]
-      {:zloc after-loc :locations [edit-span-loc]})))
+      {:zloc (or after-loc edit-span-loc) :locations [edit-span-loc]})))
 
 (defn- find-and-edit-multi-sexp [zloc match-form new-form opts]
   (or (find-and-edit-multi-sexp* zloc match-form new-form opts)

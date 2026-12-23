@@ -411,3 +411,40 @@
     (is (nil? (util/definition-loc zloc {:source "(def nope 3)"})))
     (is (= "(ns user)"
            (node/string (z/node (util/definition-loc zloc {:source "(ns user)"})))))))
+
+(deftest ^:bb-only test-replace-sexp-replace-all-terminates
+  (let [dir "target/util-tests"
+        _   (fs/create-dirs dir)
+        run (fn [source match-form new-form]
+              (let [path (str dir "/" (random-uuid) ".clj")
+                    _    (spit path source :encoding "UTF-8")
+                    result (util/replace-sexp {:path path
+                                               :match_form match-form
+                                               :new_form new-form
+                                               :operation "replace"
+                                               :replace_all true})]
+                (is (not (:is-error result)) (str result))
+                (let [content (slurp path :encoding "UTF-8")]
+                  (fs/delete-if-exists path)
+                  content)))]
+    (testing "last child of a form"
+      (is (= "(f (inc x))\n"
+             (run "(f x)\n" "x" "(inc x)"))))
+    (testing "replacement wrapping the original match"
+      (is (= "(do (bar) (when ok (foo)))\n"
+             (run "(do (bar) (foo))\n" "(foo)" "(when ok (foo))"))))
+    (testing "continues past the replacement to later matches"
+      (is (= "(f (inc x))\n(f (inc x))\n"
+             (run "(f x)\n(f x)\n" "x" "(inc x)"))))))
+
+(deftest ^:bb-only test-replace-sexp-multi-expression-repeated-value
+  (let [dir "target/util-tests"
+        _   (fs/create-dirs dir)
+        path (str dir "/" (random-uuid) ".clj")
+        _   (spit path "(assoc m :a 1 :b 1 :c 2)\n" :encoding "UTF-8")
+        result (util/replace-sexp {:path path
+                                   :match_form ":a 1 :b 1"
+                                   :new_form ":z 9"
+                                   :operation "replace"})]
+    (is (not (:is-error result)) (str result))
+    (is (= "(assoc m :z 9 :c 2)\n" (slurp path :encoding "UTF-8")))))
