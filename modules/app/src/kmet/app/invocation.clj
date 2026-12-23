@@ -38,6 +38,15 @@
   [config]
   (select-keys config run-override-keys))
 
+(defn composition-role
+  "The composition role OPTS selects: `:remote` when `--port` or `--socket`
+   names a server to attach to, `:local` otherwise. Rows declare the role they
+   mount in with `:when` (`kmet.app.runtime`)."
+  [opts]
+  (if (or (some? (:port opts)) (some? (:socket opts)))
+    :remote
+    :local))
+
 (defn- warn! [message]
   (binding [*out* *err*]
     (println "Warning:" message)))

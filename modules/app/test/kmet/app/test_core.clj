@@ -18,6 +18,7 @@
             [kmet.app.packages-cli :as packages-cli]
             [kmet.app.test-support :as support]
             [kmet.app.world :as world]
+            [kmet.srce.core :as srce]
             [kmet.test-tmp :as test-tmp]
             [kmet.test-utils :as tu]))
 
@@ -52,6 +53,22 @@
   {:name :mode/probe
    :apply (fn [_ config]
             (reset! probe-mode-input config)
+            (when-let [report (:on-result config)]
+              (future (report {:exit 0})))
+            nil)})
+
+(def probe-role-input
+  "What the role probe saw: the mode config, `:client` and `:sessionRegistry`."
+  (atom nil))
+
+(def probe-role-mode
+  "A mode row that records the role-selected services the entry mounted."
+  {:name :mode/role-probe
+   :apply (fn [ctx config]
+            (reset! probe-role-input
+                    {:client (srce/get ctx :client)
+                     :sessionRegistry (srce/get ctx :sessionRegistry)
+                     :config config})
             (when-let [report (:on-result config)]
               (future (report {:exit 0})))
             nil)})
@@ -152,7 +169,8 @@
   (is (= ["--models=x,y"]
          (:resume-flags (core/parse-args ["--models=x,y"])))
       "the --flag=value form stays one token")
-  (is (nil? (:resume-flags (core/parse-args ["--model" "m" "--token" "secret" "hi"])))
+  (is (nil? (:resume-flags (core/parse-args ["--model" "m" "--port" "7777"
+                                             "--token" "secret" "hi"])))
       "session state and secrets do not ride the OSC command"))
 
 (deftest parse-args-takes-legacy-cli-one-shot-spellings
@@ -217,7 +235,15 @@
       "the two dumps are different views; asking for both is a usage error")
   (is (= :kmet.app/bad-args
          (error-type #(core/parse-args ["--dump-default-config" "--dump-config"])))
-      "the built-in dump is a third view; it excludes the other two"))
+      "the built-in dump is a third view; it excludes the other two")
+  (is (= :kmet.app/bad-args
+         (error-type #(core/parse-args ["--token" "secret"])))
+      "a TUI --token needs --port or --socket")
+  (is (= "secret" (:token (core/parse-args ["--profile" "server" "--token" "secret"])))
+      "the server uses --token with its own default transport")
+  (is (= :kmet.app/bad-args
+         (error-type #(core/parse-args ["--profile" "tui-ask" "--port" "7777"])))
+      "tui-ask is local-only"))
 
 (deftest the-maintenance-flags-run-where-their-contracts-put-them
   ;; `--debug` before any load, `--generate-models` before the world and without
@@ -552,7 +578,7 @@
 (deftest dump-config-prints-the-built-in-composition
   (let [{:keys [code out]} (support/run-main ["--dump-config"])]
     (is (zero? code))
-    (is (str/starts-with? out "profile :tui rows=31 patches=1")
+    (is (str/starts-with? out "profile :tui rows=32 patches=1")
         (str "the bundle: the logger, the process world, the extension host, the bus, the"
              " four registries, the resource selector, the prompt builder, the session log and its"
              " storage, the projections, the agent registry, the loop's two"
@@ -578,7 +604,7 @@
     (try
       (let [{:keys [code out]} (support/run-main ["--dump-config" "--patch" path])]
         (is (zero? code))
-        (is (str/starts-with? out "profile :tui rows=32 patches=2"))
+        (is (str/starts-with? out "profile :tui rows=33 patches=2"))
         (is (str/includes? out ":app/sample"))
         (is (str/includes? out "inject={:tools nil}"))
         (is (str/includes? out "config={:a 1, :b {:c 2}}")
@@ -595,7 +621,7 @@
       (with-redefs [cfg/patch-paths (fn [] [path])]
         (let [{:keys [code out err]} (support/run-main ["--dump-config"])]
           (is (zero? code) "the stale row no longer fails the composition")
-          (is (str/starts-with? out "profile :tui rows=31 patches=1"))
+          (is (str/starts-with? out "profile :tui rows=32 patches=1"))
           (is (str/includes? err "Warning: removed :ext/tools")
               "the removal is announced on stderr")
           (is (= {:rows [] :patch []} (edn/read-string (slurp path)))
@@ -613,7 +639,7 @@
       (with-redefs [cfg/patch-paths (fn [] [path])]
         (let [{:keys [code out err]} (support/run-main ["--dump-config"])]
           (is (zero? code) "the stale patch no longer fails the composition")
-          (is (str/starts-with? out "profile :tui rows=31 patches=2"))
+          (is (str/starts-with? out "profile :tui rows=32 patches=2"))
           (is (str/includes? err "Warning: dropped {:id :tool/run_code, :remove true}")
               "the drop is announced on stderr")
           (is (str/includes? err path))
@@ -665,7 +691,7 @@
       (with-redefs [cfg/patch-paths (fn [] [global local])]
         (let [{:keys [code out]} (support/run-main ["--dump-config"])]
           (is (zero? code))
-          (is (str/starts-with? out "profile :tui rows=32 patches=2")
+          (is (str/starts-with? out "profile :tui rows=33 patches=2")
               "the global layer inserts the row; the project layer patches it")
           (is (str/includes? out "config={:a 2}")
               "the project layer applies over the global one"))
@@ -692,7 +718,7 @@
         (let [{:keys [code out]} (support/run-main ["--dump-default-config"
                                                     "--patch" path])]
           (is (zero? code) "neither the ambient layer nor --patch is read")
-          (is (str/starts-with? out "profile :tui rows=31 patches=1"))))
+          (is (str/starts-with? out "profile :tui rows=32 patches=1"))))
       (finally (io/delete-file path true)))))
 
 (deftest dump-state-prints-the-booted-tree
@@ -722,6 +748,68 @@
         (is (zero? code))
         (is (str/includes? out "[:app :app/sample]")
             "the patched row mounts, so the tree shows it"))
+      (finally (io/delete-file path true)))))
+
+(deftest dump-state-selects-rows-by-the-invocation-role
+  (let [path (scratch-patch!
+              (str "{:rows [{:plugin kmet.app.test-core/sample-plugin :when :remote}]\n"
+                   " :patch []}\n"))]
+    (try
+      (let [{:keys [code out]} (support/run-main ["--dump-state" "--patch" path])]
+        (is (zero? code))
+        (is (not (str/includes? out "[:app :app/sample]"))
+            "the local role leaves the remote-only row out")
+        (is (str/includes? out "[:app :session-registry]")
+            "the local role mounts the hub")
+        (is (str/includes? out "[:app :client]")
+            "and its in-process client")
+        (is (str/includes? out "skipped: :client-socket")
+            "the remote row is named as skipped"))
+      (let [{:keys [code out]} (support/run-main ["--dump-state" "--port" "9"
+                                                  "--patch" path])]
+        (is (zero? code))
+        (is (str/includes? out "[:app :app/sample]")
+            "a server target selects the remote role")
+        (is (not (str/includes? out "[:app :session-registry]"))
+            "the remote role leaves the hub out")
+        (is (str/includes? out "deferred: :world :client-socket")
+            "the socket client waits for the entry's invocation")
+        (is (str/includes? out "skipped: :session-registry :client")
+            "the local hub rows are named as skipped"))
+      (finally (io/delete-file path true)))))
+
+(deftest dump-config-refuses-an-unknown-row-role
+  (let [path (scratch-patch!
+              (str "{:rows [{:plugin kmet.app.test-core/sample-plugin :when :elsewhere}]\n"
+                   " :patch []}\n"))]
+    (try
+      (let [{:keys [code err]} (support/run-main ["--dump-config" "--patch" path])]
+        (is (= 1 code))
+        (is (str/includes? err "unknown composition role :elsewhere")))
+      (finally (io/delete-file path true)))))
+
+(deftest a-run-mounts-the-role-the-invocation-selects
+  (let [path (scratch-patch!
+              (str "{:rows [{:id :mode-role-probe"
+                   " :plugin kmet.app.test-core/probe-role-mode :mode true}]"
+                   " :patch [{:id :mode-tui :remove true}]}\n"))]
+    (try
+      (reset! probe-role-input nil)
+      (with-redefs [world/load! (fn [_ _] {})]
+        (let [{:keys [code]} (support/run-main ["--patch" path "hi"])]
+          (is (zero? code))
+          (is (some? (:sessionRegistry @probe-role-input))
+              "no target: the local hub registry mounts")
+          (is (not (:remote? (:client @probe-role-input)))
+              "no target: the in-process client mounts")))
+      (reset! probe-role-input nil)
+      (with-redefs [world/load! (fn [_ _] {})]
+        (let [{:keys [code]} (support/run-main ["--patch" path "--port" "7777" "hi"])]
+          (is (zero? code))
+          (is (nil? (:sessionRegistry @probe-role-input))
+              "a server target: no local hub registry mounts")
+          (is (true? (:remote? (:client @probe-role-input)))
+              "a server target: the socket client mounts")))
       (finally (io/delete-file path true)))))
 
 (deftest dump-state-renders-a-row-that-could-not-mount

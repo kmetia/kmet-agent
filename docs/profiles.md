@@ -8,7 +8,7 @@ kmet                                   # the TUI (--profile tui)
 kmet --profile print "list the files"  # one prompt, then exit
 kmet --profile rpc                     # EDN command stream on stdin/stdout
 kmet --profile server --port 7777      # the session protocol on a socket
-kmet --profile tui-remote --port 7777 --token …  # a TUI attached to that server
+kmet --port 7777 --token …             # the TUI attached to that server
 ```
 
 `--mode` is the older spelling of the same switch: `--mode rpc` runs the rpc
@@ -21,6 +21,12 @@ Every profile composes the same kind of thing: **rows**. A row is one service �
 the extension host, the event bus, the tool registry, the session log, the
 agent factory, the system-prompt builder, the mode that runs the whole thing —
 and the row list is what a boot mounts, in order.
+
+A row may declare `:when :local` or `:when :remote`: a run with no
+`--port`/`--socket` hosts the session hub locally and mounts the `:local` rows,
+while a server target selects the remote role, mounts the socket client and
+leaves the hub rows out. A row without `:when` mounts in every role. The single
+`tui` profile uses this to serve both the local TUI and an attached client.
 
 The built-in composition — every bundle and profile, row by row, with what each
 row injects and provides and the tools the model is offered — is the generated
@@ -35,10 +41,13 @@ kmet --dump-config
 ```
 
 Each line names the row id, the namespace that provides it, what the row
-injects from other rows, what it provides, and its config. `--dump-state`
-answers the other question — what a boot actually built: it boots the same
-rows and prints the ctx tree, with each fiber's state, what it provides and
-what it is waiting for. A row that declares `:defer` (`:world`, the process
+injects from other rows, what it provides, and its config. The dump prints
+every composed row, including rows whose `:when` role is the other one, and
+does not annotate `:when` or `:defer` — the generated catalog's flags column
+shows those markers. `--dump-state` answers the other question — what a boot
+actually built: it boots the same rows and prints the ctx tree, with each
+fiber's state, what it provides and what it is waiting for, then notes the
+deferred and role-skipped rows. A row that declares `:defer` (`:world`, the process
 world the entry mounts for a run) is not mounted by a dump — a dump must not
 read your settings — so the tree is a row shorter, and a trailing
 `deferred: …` line names what was held back.
@@ -166,9 +175,10 @@ remove patch, so if you delete that row by hand, delete its remove patch too.
 Every mistake is refused by name before anything boots: an unknown row id (the
 two ambient layers drop such a patch with a warning instead), a duplicate id,
 a patch that changes nothing, a `:remove` that also sets config, an unknown
-patch key, or a file that is not `{:rows … :patch …}` — each names the
-offending entry (`:kmet.sklop/unknown-row`, `:kmet.sklop/bad-patch`,
-`:kmet.app/bad-patch-file`, …).
+patch key, an unknown row role, or a file that is not `{:rows … :patch …}` —
+each names the offending entry (`:kmet.sklop/unknown-row`,
+`:kmet.sklop/bad-patch`, `:kmet.app/bad-patch-file`,
+`:kmet.app/bad-row-role`, …).
 
 ## Checking a layer before you run it
 
@@ -196,11 +206,13 @@ passing more than one is a usage error rather than a silent pick.
 
 | profile | what it does |
 |---|---|
-| `tui` | the interactive terminal UI (the default) |
-| `tui-remote` | the interactive terminal UI attached to a `server`: `--port`/`--socket` and `--token` name the server; sessions are created, loaded and attached through the socket, so several TUI clients can share one session — see [`serve.md`](serve.md) |
+| `tui` | the interactive terminal UI (the default). With no target it hosts the session hub locally; with `--port` or `--socket` (and `--token`) it attaches to a `server`: sessions are created, loaded and attached through the socket, so several TUI clients can share one session — see [`serve.md`](serve.md) |
 | `print` | runs one prompt and exits; `-c`/`--session` resume a stored session; `--mode text` streams the answer, `--mode edn` prints the session header and events as EDN |
 | `rpc` | the long-lived EDN protocol on stdin/stdout — see [`rpc.md`](rpc.md) |
 | `server` | the session protocol on a socket: connections create or attach sessions; `--port` (0 asks the OS) or `--socket`, a bearer token, `--max-sessions` — see [`serve.md`](serve.md) |
+
+`tui-ask` is the local-only gated variant of `tui`; it refuses `--port`,
+`--socket` and `--token` (attach with `tui` instead).
 
 A profile whose mode row a layer removed is not an error: the boot mounts the
 remaining rows, reports what it mounted, and exits, which is how you inspect a

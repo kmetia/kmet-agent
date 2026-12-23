@@ -213,6 +213,31 @@
           "a caller's predicate cannot mount what the row deferred")
       (finally (runtime/shutdown! booted)))))
 
+(deftest a-boot-mounts-the-rows-for-its-role
+  (let [noop (fn [name] {:name name :apply (fn [_ _] nil)})
+        rows [{:id :always :plugin (noop :always)}
+              {:id :local-row :when :local :plugin (noop :local-row)}
+              {:id :remote-row :when :remote :defer true :plugin (noop :remote-row)}]
+        local (runtime/boot {:rows rows})
+        remote (runtime/boot {:rows rows} {:role :remote})]
+    (try
+      (is (= [:always :local-row] (mapv (comp :name deref) (:fibers local))))
+      (is (= [] (:deferred local)) "the remote row is excluded, not deferred")
+      (is (= [:remote-row] (mapv :id (:skipped local))))
+      (is (= [:always] (mapv (comp :name deref) (:fibers remote))))
+      (is (= [:local-row] (mapv :id (:skipped remote))))
+      (is (= [:remote-row] (mapv :id (:deferred remote)))
+          "a deferred row in the selected role stays deferred for its owner")
+      (finally
+        (runtime/shutdown! local)
+        (runtime/shutdown! remote))))
+  (let [e (try
+            (runtime/boot {:rows [{:id :bad :when :elsewhere
+                                   :plugin {:name :bad :apply (fn [_ _] nil)}}]})
+            (catch Exception e e))]
+    (is (= :kmet.app/bad-row-role (:type (ex-data e))))
+    (is (= :bad (:id (ex-data e))))))
+
 ;; ── the submission point ──────────────────────────────────────────────────
 
 (deftest a-submission-from-another-thread-waits-for-the-boundary

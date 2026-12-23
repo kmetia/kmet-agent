@@ -620,7 +620,7 @@
     (chat-history/chat-history-add-message!
      (:chat-history cs)
      {:role :info :label "Reload"
-      :content (str "Reload is local-only in tui-remote; restart the server "
+      :content (str "Reload is local-only in an attached TUI; restart the server "
                     "to reload its extensions, settings and resources.")})
     (let [{:keys [chat-history]} cs]
       (if (state/turn-running? cs)

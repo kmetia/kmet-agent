@@ -71,7 +71,7 @@
    order the page shows them: the row the entry runs and how, then the rows a
    generic boot or a default selection leaves alone. An explicit false is part
    of the value (an opt-in tool row), so it prints as `key=false`."
-  [:mode :prompt :session-lifecycle :defer :default-enabled?])
+  [:mode :prompt :session-lifecycle :defer :default-enabled? :when])
 
 (defn- row-flags
   "ROW's declared flags, space-separated, or `\"\"`."

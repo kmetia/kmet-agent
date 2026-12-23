@@ -203,8 +203,9 @@ In brief: a **row** names a plugin var or `:ext/<id>` plus `:config`; a **patch*
 merges config, removes a row, or inserts a row by `:id`. Layers apply built-in
 < `~/.kmet/agent/patch.edn` < `.kmet/patch.edn` < `--patch FILE`; the ambient
 layers compose leniently and heal retired extension rows, while explicit
-`--patch` files stay strict. Four non-composition row keys are read by the
-entry: `:mode`, `:prompt`, `:session-lifecycle` and `:defer`. A **preset** mounts
+`--patch` files stay strict. Five non-composition row keys are read by the
+entry and the runtime: `:mode`, `:prompt`, `:session-lifecycle`, `:defer` and
+`:when` (`:local` hosts the session hub, `:remote` attaches to a server). A **preset** mounts
 a bundle under one agent's child ctx via the `:agents` factory's `:setup` seam.
 Extensions are composition-only: only `:ext/<id>` rows load, `/reload` remounts
 them with the same config, and an extension's own `:rows` provide only into its
@@ -235,7 +236,7 @@ must appear here.
 | `:sessions` | the log over the backend, plus the id index | `kmet.app.sessions/plugin` |
 | `:projections` | derived state over the log: inbox, boundaries, token meter | `kmet.app.projections/plugin` |
 | `:agents` | live handles, the factory seam, the send/control surface | `kmet.app.agents/plugin` |
-| `:client` | in-process EDN client: create/load/attach/detach, prompt/steer/follow-up/abort, state and entries, tools/resources/commands, model/thinking/run-option settings, prompt rebuilds, reload ops, session moves and imports, approvals, extension UI records and dialog request/respond | `kmet.app.client/plugin` |
+| `:client` | EDN protocol client: create/load/attach/detach, prompt/steer/follow-up/abort, state and entries, tools/resources/commands, model/thinking/run-option settings, prompt rebuilds, reload ops, session moves and imports, approvals, extension UI records and dialog request/respond | `kmet.app.client/plugin` (in-process); `kmet.app.client.socket/plugin` (`:client-socket`, remote) |
 | `:sessionRegistry` | session-keyed runtime: create/load/list, attach/detach, lazy agent creation, `:seq` replay, per-session approvals and extension UI request/respond, idle reaping | `kmet.app.session.registry/plugin` |
 | `:agentLoop` | the driver; registers the `:agents` factory | `kmet.app.loop.driver/plugin` |
 | `:retry-policy` `:loop-guard` | the loop's stages | `kmet.app.loop.stages/{retry-policy-row,loop-guard-row}` |
@@ -296,7 +297,7 @@ a front end never reaches the driver.
 
 The **server** is this runtime over a socket (`kmet.app.modes.server`): a connection becomes a protocol client over `:sessionRegistry`, with `kmet.app.protocol/client-commands` as its command table. Connection rules — token, world, lane/gap, approvals, dialogs, limits — live in [`serve.md`](serve.md).
 
-The **session-keyed runtime** (`:sessionRegistry`) lets a session own its live agent, `:seq` stream, pending questions and UI requests. Creating or loading a session does not create an agent; the first send/submit/steer does, `attach` subscribes and replays, `detach` leaves the run alive, and the reaper disposes an idle unattached agent without touching the log; a persisted session released from memory is reloaded on the next access, and its projection cache is dropped. A move onto an already-registered id merges entries and disposes the previous agent, so one session keeps at most one live agent; the TUI and server profiles both mount this runtime.
+The **session-keyed runtime** (`:sessionRegistry`) lets a session own its live agent, `:seq` stream, pending questions and UI requests. Creating or loading a session does not create an agent; the first send/submit/steer does, `attach` subscribes and replays, `detach` leaves the run alive, and the reaper disposes an idle unattached agent without touching the log; a persisted session released from memory is reloaded on the next access, and its projection cache is dropped. A move onto an already-registered id merges entries and disposes the previous agent, so one session keeps at most one live agent; the local TUI role and the server profile mount this runtime.
 
 The TUI's attached client carries the session-state projection (`get-state`) and settings commands. Stable fields are cached on the engine handle and invalidated by the records that can change them (`:model-select`, `:thinking-level-select`, `:session-start`, `:stream-gap`) or by the mutation, so repeated frame reads cost one request per change. Session moves, imports, prompt rebuilds, and live reads/mutations are protocol commands; the in-process extension host stays local-only (services and callables, not EDN).
 
@@ -906,10 +907,11 @@ the one live-agent owner. The first send, submit or steer creates the agent;
 `attach` subscribes and replays its `:seq` stream; `detach` leaves the run
 alive; the reaper disposes an idle unattached agent without touching the log
 and releases a reaped persisted session's in-memory copy for reload.
-The server serves the same registry connection by connection. The TUI
-adopts its resolved session through the in-process client; its `tui-remote`
-profile mounts the socket client instead and opens/attaches the session
-through it, so several terminal clients can share one server session.
+The server serves the same registry connection by connection. The local `tui`
+role adopts its resolved session through the in-process client; with a server
+target the same profile selects the `:when :remote` rows — the socket client
+and no local registry — and opens/attaches the session through it, so several
+terminal clients can share one server session.
 `--resume` opens on an empty landing session (a new session that writes no
 log until its first assistant message) so the layout attaches a real session id before
 the picker opens; choosing a stored session switches the attachment to it and

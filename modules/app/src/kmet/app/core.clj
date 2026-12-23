@@ -410,7 +410,9 @@
    filled in. Asking for more than one of the three dumps is a usage error —
    they are different views of one composition, so a silent pick would hide
    the other requests. An explicit `--session` drops the two continuation
-   flags, so every mode sees one answer."
+   flags, so every mode sees one answer. A TUI `--token` with no `--port` or
+   `--socket` is a usage error: a token only qualifies an attached target,
+   and `tui-ask` is local-only."
   [opts]
   (let [opts (-> (resolve-mode opts)
                  (update :profile #(or % profiles/default-profile))
@@ -421,6 +423,13 @@
                                   :dump-state?]))
              1)
       (throw (bad-args "--dump-config, --dump-default-config and --dump-state are separate dumps; pass one")))
+    (when (and (= :tui (:profile opts))
+               (:token opts)
+               (= :local (invocation/composition-role opts)))
+      (throw (bad-args "--token needs --port or --socket in the TUI")))
+    (when (and (= :tui-ask (:profile opts))
+               (or (:port opts) (:socket opts) (:token opts)))
+      (throw (bad-args "profile tui-ask is local-only; attach with --profile tui --port or --socket")))
     opts))
 
 (defn parse-args
@@ -498,7 +507,8 @@
    composition cannot strand a run. The built-in layers and the `--patch`
    files stay strict. Returns `{:profile kw :rows … :patches n :dropped […]}`;
    composition errors are `:kmet.sklop/*` ex-infos; a row's source
-   policy still reports `:kmet.app/*`."
+   policy still reports `:kmet.app/*`. A row's `:when` role is validated here
+   so a dump refuses an unknown role too."
   [opts]
   (let [chosen (:profile opts)
         table (profiles/builtin)
@@ -506,7 +516,8 @@
         layers (concat (sklop/layers table chosen)
                        (map ambient (:user-layer-paths opts))
                        (map read-layer (:patch opts)))
-        composed (sklop/compose (map catalog/describe-layer layers))]
+        composed (sklop/compose (map catalog/describe-layer layers))
+        _ (runtime/validate-roles! (:rows composed))]
     (warn-dropped-patches! (:dropped composed))
     (assoc composed :profile chosen)))
 
@@ -553,6 +564,14 @@
     (str "deferred: " (str/join " " (map #(pr-str (:id %)) deferred))
          " (a run mounts it with the invocation; a dump does not)\n")))
 
+(defn- skipped-note
+  "One line naming the rows the invocation's role left out, or `\"\"`."
+  [skipped]
+  (if (empty? skipped)
+    ""
+    (str "skipped: " (str/join " " (map #(pr-str (:id %)) skipped))
+         " (role-selected rows not mounted)\n")))
+
 (defn- dump-state
   "The `--dump-state` text: the booted root's unit tree, and the rows the boot
    held back. The booted view needs a boot, so this is the one flag that mounts
@@ -560,12 +579,17 @@
    published registry are the ones it found and a dump leaves no tree behind.
    The boot is a diagnostic one: a row that stays `:pending` or ends `:failed`
    is a line in the tree (with what it waits for, or why it failed) instead of a
-   boot error, because that tree is the answer to the question the flag asks."
+   boot error, because that tree is the answer to the question the flag asks.
+   The invocation's role selects the `:when` rows the boot would mount; the
+   note names the rows the role left out."
   [opts]
-  (let [booted (runtime/boot (compose-config opts) {:diagnose? true})]
+  (let [booted (runtime/boot (compose-config opts)
+                             {:diagnose? true
+                              :role (invocation/composition-role opts)})]
     (try
       (str (inspect/units (:ctx booted)) "\n"
-           (deferred-note (:deferred booted)))
+           (deferred-note (:deferred booted))
+           (skipped-note (:skipped booted)))
       (finally
         (runtime/shutdown! booted)))))
 
@@ -594,8 +618,8 @@
   (println "Usage: kmet [options] [@files...] [messages...]")
   (println)
   (println "Options:")
-  (println "  --profile <name>   Composition profile: tui (default), tui-remote, print,
-                     rpc, server (see docs/profiles.md)")
+  (println "  --profile <name>   Composition profile: tui (default), print, rpc, server
+                     (see docs/profiles.md)")
   (println "  -d, --debug        Log diagnostics to logs/kmet-debug.log")
   (println "  --list-models [search]  List available models (optional fuzzy search)")
   (println "  --generate-models  Fetch provider and image-model catalogs into ~/.kmet/agent/ and exit")
@@ -612,9 +636,9 @@
   (println "  -t, --thinking <level>  Thinking level (off, minimal, low, medium, high, xhigh, max)")
   (println "  --system-prompt <text>  Replace the system prompt (text, or a path to a file)")
   (println "  --append-system-prompt <text>  Append to the system prompt (repeatable)")
-  (println "  --port <n>         server socket (0 asks the OS), or the tui-remote target")
-  (println "  --socket <path>    server on a unix-domain socket, or the tui-remote target")
-  (println "  --token <secret>   server bearer token (generated when absent), or the tui-remote token")
+  (println "  --port <n>         server socket (0 asks the OS), or a TUI server target")
+  (println "  --socket <path>    server on a unix-domain socket, or a TUI server target")
+  (println "  --token <secret>   server bearer token (generated when absent), or the TUI server token")
   (println "  --max-sessions <n> --profile server's connection cap (default 8, 0 = no cap)")
   (println "  --queue-depth <n>  --profile server's records buffered per connection (default 256)")
   (println "  --idle-timeout <s> --profile server releases a connection silent this long (default 1800, 0 = never)")
@@ -733,21 +757,23 @@
    input, wait for it to report, and return its exit code.
 
    Three mounts, in this order, and each step is a contract: the composition's
-   rows (with the world and the mode held back), the world — `world/load!`
-   installs the provider catalogs and settings a run stands on, and the row
-   provides what it loaded as `:world` — and then the mode, whose `serve`
-   starts the run, so the run must see the world the load installed. The model
-   patterns resolve after the load for the same reason: an extension provider
-   is a catalog entry only then. `--list-models` returns after the load and
-   before the mode mount, so MODE may be nil (a profile that patched its mode
-   row out). The mode owns what it prints; the entry point owns the process,
-   the boot, the load and the teardown."
+   rows (with the world and the mode held back, and the `:when` rows outside
+   the invocation's role left out), the world — `world/load!` installs the
+   provider catalogs and settings a run stands on, and the row provides what it
+   loaded as `:world` — and then the mode, whose `serve` starts the run, so the
+   run must see the world the load installed. The model patterns resolve after
+   the load for the same reason: an extension provider is a catalog entry only
+   then. `--list-models` returns after the load and before the mode mount, so
+   MODE may be nil (a profile that patched its mode row out). The mode owns
+   what it prints; the entry point owns the process, the boot, the load and the
+   teardown."
   [composed mode opts prompt]
   (let [result (promise)
         ;; the mode is the boot's second deferral, whatever else a row declared:
         ;; a `:defer` row is still deferred, and the mode is what phase 2 mounts
         mode? #(= (:id mode) (:id %))
-        booted (runtime/boot composed {:defer mode?})]
+        booted (runtime/boot composed {:defer mode?
+                                       :role (invocation/composition-role opts)})]
     (try
       (let [booted (runtime/mount-deferred!
                     booted
@@ -785,9 +811,10 @@
    actually mount, without a turn to run.
 
    The process world stays deferred: a boot with nothing to run has nothing to
-   read the machine's settings for, and the report names the row it held back."
-  [composed profile args]
-  (let [booted (runtime/boot composed)]
+   read the machine's settings for, and the report names the row it held back.
+   The invocation's role selects the `:when` rows the run would mount."
+  [composed profile opts args]
+  (let [booted (runtime/boot composed {:role (invocation/composition-role opts)})]
     (try
       (binding [*out* *err*] (println (boot-summary booted)) (flush))
       (finally
@@ -851,7 +878,7 @@
       ;; invocation for it
       (:list-models opts) (run-mode composed mode opts prompt)
 
-      (nil? mode) (boot-and-report composed (:profile opts) args)
+      (nil? mode) (boot-and-report composed (:profile opts) opts args)
 
       :else
       (let [flag (session-flag opts)]

@@ -68,7 +68,7 @@ bb start --profile rpc
 bb start --profile server --port 7777 --token secret
 
 # Attach a TUI over that socket (another terminal; add --session <id> for a second client)
-bb start --profile tui-remote --port 7777 --token secret
+bb start --port 7777 --token secret
 ```
 
 The default provider is `opencode-go`, which reads `OPENCODE_API_KEY`. Start
@@ -125,7 +125,7 @@ Start with the [user documentation](docs/README.md):
 - [Profiles and composition](docs/profiles.md) — profiles, `--patch` layers,
   and the generated [composition catalog](docs/composition.md).
 - [RPC](docs/rpc.md) and [server](docs/serve.md) modes — drive a session over
-  EDN stdin/stdout or a socket; `--profile tui-remote` attaches a TUI to the
+  EDN stdin/stdout or a socket; `--profile tui --port …` attaches a TUI to the
   server.
 - [Configuration](docs/configuration.md) — settings, prompts, compaction, and
   resource paths.

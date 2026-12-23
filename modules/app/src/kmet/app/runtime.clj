@@ -248,18 +248,55 @@
   [row]
   (true? (:defer row)))
 
+(def roles
+  "The composition roles a run can select: `:local` hosts the session hub with
+   the in-process client, `:remote` attaches the front end to a server. A row
+   declares its role with `:when`; a row without `:when` mounts in every role."
+  #{:local :remote})
+
+(defn- check-role!
+  "Throw :kmet.app/bad-row-role unless ROLE is one of `roles`. ROW, when
+   given, is the row whose `:when` named ROLE."
+  [role row]
+  (when-not (contains? roles role)
+    (throw (ex-info (str "unknown composition role " (pr-str role)
+                         (when row (str " on row " (pr-str (:id row)))))
+                    (cond-> {:type :kmet.app/bad-row-role :role role}
+                      row (assoc :id (:id row)))))))
+
+(defn validate-roles!
+  "Throw :kmet.app/bad-row-role when any ROW's `:when` is outside
+   `roles`; returns ROWS."
+  [rows]
+  (doseq [row rows
+          :when (:when row)]
+    (check-role! (:when row) row))
+  rows)
+
+(defn- row-in-role?
+  "Whether ROW mounts in ROLE; `validate-roles!` checked its `:when`."
+  [row role]
+  (let [declared (:when row)]
+    (or (nil? declared) (= declared role))))
+
 (defn boot
   "Mount COMPOSED's rows under a fresh root ctx and return `{:ctx :fibers
-   :rows n :deferred […] :failed […]}`. Rows mount in composition order and
-   settle once; every fiber must be `:active` afterwards, and no two fibers may
-   declare one event differently, or boot throws `:kmet.app/boot-failed` naming
-   the rows and their waiting-for, or the events they disagree about.
+   :rows n :deferred […] :skipped […] :failed […]}`. Rows mount in
+   composition order and settle once; every fiber must be `:active`
+   afterwards, and no two fibers may declare one event differently, or boot
+   throws `:kmet.app/boot-failed` naming the rows and their waiting-for, or
+   the events they disagree about.
 
    A row that declares `:defer` is not mounted: it comes back in `:deferred`
    for `mount-deferred!` (`deferred-row?`). `{:defer (fn [row])}` holds back
    more rows on top of that rule — the entry adds the mode row, whose `serve`
    starts the run, so everything else mounts and settles first. The rule is not
    replaced: a deferred row is the caller's to mount, never the boot's.
+
+   `{:role :local|:remote}` selects the rows whose `:when` names that role; the
+   default is `:local`. A row whose `:when` names another role is left out
+   entirely — neither mounted nor deferred, and returned in `:skipped`. A row
+   without `:when` mounts in every role.
 
    `{:diagnose? true}` returns the same map with the mounted-but-inactive rows
    in `:failed` instead of throwing: a diagnostic that cannot show the tree
@@ -272,8 +309,13 @@
    inspection renderer prints; CTX-META may name it differently (a root a test
    builds, a profile with a second tree)."
   ([composed] (boot composed nil))
-  ([{:keys [rows]} {:keys [ctx-meta diagnose? defer]}]
-   (let [ctx (srce/root (merge {queue-key (atom []) :name :app} ctx-meta))
+  ([{:keys [rows]} {:keys [ctx-meta diagnose? defer role] :or {role :local}}]
+   (check-role! role nil)
+   (let [all-rows (validate-roles! rows)
+         in-role? #(row-in-role? % role)
+         rows (filterv in-role? all-rows)
+         skipped (filterv (complement in-role?) all-rows)
+         ctx (srce/root (merge {queue-key (atom []) :name :app} ctx-meta))
          defer? #(or (deferred-row? %) (and defer (defer %)))
          deferred (filterv defer? rows)
          mounted (into [] (remove defer?) rows)
@@ -281,7 +323,7 @@
          failed (check-mounts! ctx mounted fibers fibers diagnose?)
          _ (events/declare-mounted! fibers)]
      {:ctx ctx :fibers fibers :rows (count mounted) :deferred deferred
-      :failed failed})))
+      :skipped skipped :failed failed})))
 
 (defn mount-deferred!
   "Mount the deferred rows BOOTED holds that PICK? matches, TRANSFORM applied to

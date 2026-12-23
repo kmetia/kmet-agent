@@ -355,7 +355,7 @@
           (finally ((:close! c))))))))
 
 (deftest a-deferred-socket-client-reads-the-invocation
-  ;; `--profile tui-remote` mounts the client row with the invocation: --port
+  ;; An attached `--profile tui` mounts the socket client row with the invocation: --port
   ;; or --socket names the target, --token authenticates, and the run
   ;; overrides ride the auth record the server creates the agent from.
   (let [seen (atom nil)]
@@ -378,7 +378,7 @@
             "connect-time auth carries the run's full loaded config")))))
 
 (deftest a-remote-front-end-opens-and-reattaches-a-session
-  ;; The `tui-remote` startup path: a connection creates the session, then a
+  ;; The attached TUI startup path: a connection creates the session, then a
   ;; second connection resolves the same id and attaches. `session-for-command!`
   ;; returns the session view the TUI renders from.
   (with-server

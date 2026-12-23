@@ -217,7 +217,7 @@
   "The `:client` value over a socket connection. CONFIG names the transport
    (`:host`, `:port`, `:socket`) and handshake (`:token`, `:auth`), plus the
    optional `:session-id` and `:since` to attach after the handshake. A
-   `:tui-remote` run's deferred row carries `:invocation`; `invocation-config`
+   attached TUI run's deferred row carries `:invocation`; `invocation-config`
    turns it into the target and auth defaults. `:connect!` takes optional auth
    overrides (a run's loaded config), merged over the row's auth. An attach
    failure closes the connection and throws."

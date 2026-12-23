@@ -61,16 +61,17 @@ the caller's secret, and stdout is a log.
 
 ### TUI clients
 
-`--profile tui-remote` is the terminal renderer over this protocol. It takes
-the same `--port`/`--socket`/`--token` flags as the server, named the server:
+The default `tui` profile is the terminal renderer over this protocol when
+`--port` or `--socket` names a server. It takes the same
+`--port`/`--socket`/`--token` flags as the server:
 
 ```sh
 # one process serves the sessions
 kmet --profile server --port 7777 --token secret
 
 # each process is a TUI client; both attach to the same session id
-kmet --profile tui-remote --port 7777 --token secret
-kmet --profile tui-remote --port 7777 --token secret --session <id>
+kmet --port 7777 --token secret
+kmet --port 7777 --token secret --session <id>
 ```
 
 The first client creates a session through `create-session` unless
@@ -82,9 +83,11 @@ first client that responds. `q`/the TUI's exit closes the connection and
 detaches it — the session and its run stay alive for the other client or a
 later reattach.
 
-The TUI keeps the minimal and terminal rows for its extension host and
-terminal surface, but mounts no local session registry or agent: all session
-reads and writes go through the attached client. The client sends its full
+The `:tui` profile keeps the minimal and terminal rows for its extension host
+and terminal surface, but with a server target it selects the remote role: the
+local session registry and in-process client rows stay out and the socket
+client mounts instead, so the server owns every session and agent and all
+session reads and writes go through the attached client. The client sends its full
 loaded config in the auth record's `:config` (merged over the server's
 settings for the session), along with `--model`, `--provider`, `--thinking`,
 prompt and session-dir overrides. The resulting creation options are stored in
@@ -265,10 +268,11 @@ The receive side (`kmet.app.client.stream`) is shared with the in-process
 client: its listener queue is bounded too, so a listener that stops draining
 sees a local `:stream-gap` before whatever survives.
 
-A composition can replace its `:client` row with
-`kmet.app.client.socket/plugin` (`:client-socket`; config `:host`/`:port` or
-`:socket`, plus `:token`, `:auth`, optional `:session-id`/`:since`). It provides
-the same connection shape as the in-process client and advertises
+The built-in `tui` profile selects `kmet.app.client.socket/plugin` as
+`:client-socket` when a server target is given (config `:host`/`:port` or
+`:socket`, plus `:token`, `:auth`, optional `:session-id`/`:since`). A
+composition can also replace its `:client` row with that plugin. It provides the
+same connection shape as the in-process client and advertises
 `:replay-on-subscribe?`.
 
 ## Lifecycle

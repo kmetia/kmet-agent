@@ -882,7 +882,7 @@
    :tui-resources (atom nil)})
 
 (defn- connect-remote-session!
-  "The `:tui-remote` path: no local registry or agent. Open the connection,
+  "The attached path: no local registry or agent. Open the connection,
    register the run's session on the server and return the engine handle."
   [ctx client session config opts]
   ;; The full loaded config travels, not a filtered remote-only subset: the

@@ -86,3 +86,9 @@
            ;; the mode's own, which `create!` must not see
            :prompt "hi" :format :text :port 0 :on-result :result
            :session "1a001ea0a00" :continue true}))))
+
+(deftest the-composition-role-follows-the-server-target
+  (is (= :local (invocation/composition-role {})) "no target hosts the hub")
+  (is (= :remote (invocation/composition-role {:port 7777})))
+  (is (= :remote (invocation/composition-role {:socket "/tmp/k.sock"})))
+  (is (= :remote (invocation/composition-role {:port 0 :token "t"}))))
