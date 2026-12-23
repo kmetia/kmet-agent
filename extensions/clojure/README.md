@@ -71,9 +71,13 @@ clojure_edit_replace_sexp:
 The tools always apply their edits; preview-only and unified-diff modes are not supported.
 
 **Features:**
-- Whitespace-normalized matching (ignores formatting differences)
+- Whitespace-normalized matching (ignores formatting differences), but comments
+  are significant: a form matching only when comments are ignored is refused
+- Unique matching without `replace_all`; multiple matches are refused with their
+  line/column positions (insert operations follow the same rule)
 - Multi-expression matching (consecutive expressions)
-- `replace_all` for renaming symbols across a file
+- `replace_all` for renaming symbols across a file; atomic when any occurrence
+  matches only when comments are ignored
 - Deletion: an empty `new_form` with `operation: "replace"` removes the matched expression(s), including multi-expression matches and with `replace_all`
 - cljfmt formatting — only the forms the edit changed are reformatted;
   untouched forms keep their bytes

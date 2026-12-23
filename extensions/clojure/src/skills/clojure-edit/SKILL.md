@@ -56,11 +56,18 @@ bridge when the edit belongs in a script — do not apply the same edit twice.
 ## clojure_edit_replace_sexp
 
 - Replaces expressions inside forms by structure; whitespace and formatting are
-  ignored.
+  ignored, but comments inside a matched form are significant and must match
+  `match_form` exactly.
+- A form that matches only when comments are ignored is refused with its
+  location; no comment-blind fallback runs and no change is written.
+- Without `replace_all`, `match_form` must match exactly one location; multiple
+  matches are refused with their line/column positions. Insert operations do not
+  fan out.
 - `match_form` and `new_form` need complete, balanced expressions; include the
   enclosing form for fragments such as `"...x]]"` or `:else [w j])`.
 - `replace_all: true` replaces every occurrence; it is forced to false for
-  insert operations.
+  insert operations. If any occurrence matches only when comments are ignored,
+  the whole edit is refused and nothing is written.
 - An empty `new_form` with `operation: "replace"` deletes the matched
   expression(s).
 

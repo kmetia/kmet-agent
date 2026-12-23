@@ -412,21 +412,25 @@
     (is (= "(ns user)"
            (node/string (z/node (util/definition-loc zloc {:source "(ns user)"})))))))
 
+(defn- replace-sexp-temp!
+  "Run replace-sexp on SOURCE in a fresh target/util-tests file; return
+   {:result result :content written-content}."
+  [source args]
+  (let [dir  "target/util-tests"
+        path (str dir "/" (random-uuid) ".clj")]
+    (fs/create-dirs dir)
+    (spit path source :encoding "UTF-8")
+    {:result  (util/replace-sexp (merge {:path path :operation "replace"} args))
+     :content (slurp path :encoding "UTF-8")}))
+
 (deftest ^:bb-only test-replace-sexp-replace-all-terminates
-  (let [dir "target/util-tests"
-        _   (fs/create-dirs dir)
-        run (fn [source match-form new-form]
-              (let [path (str dir "/" (random-uuid) ".clj")
-                    _    (spit path source :encoding "UTF-8")
-                    result (util/replace-sexp {:path path
-                                               :match_form match-form
-                                               :new_form new-form
-                                               :operation "replace"
-                                               :replace_all true})]
+  (let [run (fn [source match-form new-form]
+              (let [{:keys [result content]}
+                    (replace-sexp-temp! source {:match_form match-form
+                                                :new_form new-form
+                                                :replace_all true})]
                 (is (not (:is-error result)) (str result))
-                (let [content (slurp path :encoding "UTF-8")]
-                  (fs/delete-if-exists path)
-                  content)))]
+                content))]
     (testing "last child of a form"
       (is (= "(f (inc x))\n"
              (run "(f x)\n" "x" "(inc x)"))))
@@ -438,13 +442,70 @@
              (run "(f x)\n(f x)\n" "x" "(inc x)"))))))
 
 (deftest ^:bb-only test-replace-sexp-multi-expression-repeated-value
-  (let [dir "target/util-tests"
-        _   (fs/create-dirs dir)
-        path (str dir "/" (random-uuid) ".clj")
-        _   (spit path "(assoc m :a 1 :b 1 :c 2)\n" :encoding "UTF-8")
-        result (util/replace-sexp {:path path
-                                   :match_form ":a 1 :b 1"
-                                   :new_form ":z 9"
-                                   :operation "replace"})]
+  (let [{:keys [result content]}
+        (replace-sexp-temp! "(assoc m :a 1 :b 1 :c 2)\n"
+                            {:match_form ":a 1 :b 1"
+                             :new_form ":z 9"})]
     (is (not (:is-error result)) (str result))
-    (is (= "(assoc m :z 9 :c 2)\n" (slurp path :encoding "UTF-8")))))
+    (is (= "(assoc m :z 9 :c 2)\n" content))))
+
+(deftest ^:bb-only test-replace-sexp-refuses-comment-mismatch
+  (doseq [[label source match-form]
+          [["comment missing from match_form"
+            "(or (keyword? x) ; note\n    (= 1 n))\n"
+            "(or (keyword? x) (= 1 n))"]
+           ["comment differs from match_form"
+            "(or a ; note\n    b)\n"
+            "(or a ; other\n    b)"]]]
+    (testing label
+      (let [{:keys [result content]}
+            (replace-sexp-temp! source {:match_form match-form
+                                        :new_form "(and a b)"})]
+        (is (:is-error result))
+        (is (str/includes? (:content result)
+                           "only matches when comments are ignored"))
+        (is (str/includes? (:content result) "line 1, col 1"))
+        (is (= source content))))))
+
+(deftest ^:bb-only test-replace-sexp-matches-exact-comments
+  (let [source "(or a ; note\n    b)\n"
+        {:keys [result content]}
+        (replace-sexp-temp! source {:match_form "(or a ; note\n    b)"
+                                    :new_form "(and a b)"})]
+    (is (not (:is-error result)) (str result))
+    (is (= "(and a b)\n" content))))
+
+(deftest ^:bb-only test-replace-sexp-replace-all-refuses-comment-only-occurrence
+  (let [source "(do (f 1 2)\n    (f 1 ; note\n       2))\n"
+        {:keys [result content]}
+        (replace-sexp-temp! source {:match_form "(f 1 2)"
+                                    :new_form "(g)"
+                                    :replace_all true})]
+    (is (:is-error result))
+    (is (str/includes? (:content result)
+                       "only matches when comments are ignored"))
+    (is (str/includes? (:content result) "line 2, col 5"))
+    (is (= source content))))
+
+(deftest ^:bb-only test-replace-sexp-refuses-ambiguous-match
+  (let [source "(comment (foo))\n(foo)\n"
+        {:keys [result content]}
+        (replace-sexp-temp! source {:match_form "(foo)"
+                                    :new_form "(bar)"})]
+    (is (:is-error result))
+    (is (str/includes? (:content result) "matches 2 locations"))
+    (is (str/includes? (:content result) "line 1, col 10"))
+    (is (str/includes? (:content result) "line 2, col 1"))
+    (is (str/includes? (:content result) "replace_all to true"))
+    (is (= source content))))
+
+(deftest ^:bb-only test-replace-sexp-insert-refuses-ambiguous-match
+  (let [source "(a (foo))\n(b (foo))\n"
+        {:keys [result content]}
+        (replace-sexp-temp! source {:match_form "(foo)"
+                                    :new_form "(bar)"
+                                    :operation "insert_after"})]
+    (is (:is-error result))
+    (is (str/includes? (:content result) "matches 2 locations"))
+    (is (str/includes? (:content result) "insert operations edit one match only"))
+    (is (= source content))))

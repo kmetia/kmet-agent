@@ -38,7 +38,7 @@
          'replace-sexp
          (documented
           (fn [args] (clj-edit/replace-sexp (args-with-cwd args cwd)))
-          "Replace expressions in a Clojure file by structure. ARGS: :path :match_form :new_form :operation (:replace, :insert_before, :insert_after) :replace_all. match_form and new_form are complete, balanced forms; an empty new_form with :replace deletes the match. A relative :path resolves against the eval call's cwd. Returns the tool result map."
+          "Replace expressions in a Clojure file by structure. ARGS: :path :match_form :new_form :operation (:replace, :insert_before, :insert_after) :replace_all. match_form and new_form are complete, balanced forms; comments are significant, a non-replace_all match must be unique, and an empty new_form with :replace deletes the match. A relative :path resolves against the eval call's cwd. Returns the tool result map."
           '([{:keys [path match_form new_form replace_all operation]}]))
 
          'paren-repair

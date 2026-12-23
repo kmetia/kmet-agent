@@ -1150,7 +1150,10 @@
 
 ;; ─── S-expression edit (clojure_edit_replace_sexp and clj/replace-sexp) ─────
 
-(def ^:dynamic *match-clean* false)
+(def ^:dynamic *match-clean*
+  "When true, node normalization ignores comments. Used only to detect
+   comment-dependent matches; edits require strict matches."
+  false)
 
 (defn- semantic-nodes? [node]
   (if *match-clean*
@@ -1329,49 +1332,93 @@
      :after-loc     (-> edit-loc z/splice
                         (zright-n (count (n/child-sexprs replacement-node))))}))
 
-(defn- find-multi-sexp [zloc match-sexprs]
+(defn- find-multi-sexp-locs [zloc match-sexprs]
   (->> (iterate z/next zloc)
        (take-while (complement z/end?))
        (filter z/sexpr-able?)
-       (filter #(match-multi-sexp match-sexprs %))
-       first))
+       (filter #(match-multi-sexp match-sexprs %))))
 
-(defn- find-and-edit-one-multi-sexp
-  ([zloc operation match-form new-form]
-   (find-and-edit-one-multi-sexp zloc operation match-form new-form nil))
-  ([zloc operation match-form new-form _reindent-fn]
-   (when-not (and (str/blank? new-form) (#{:insert-before :insert-after} operation))
-     (let [match-sexprs (str-forms->sexps match-form)]
-       (when-let [found-loc (find-multi-sexp zloc match-sexprs)]
-         (let [new-node (when-not (str/blank? new-form)
-                          (p/parse-string-all new-form))]
-           (condp = operation
-             :insert-before (insert-before-multi found-loc match-sexprs new-node)
-             :insert-after  (insert-after-multi found-loc match-sexprs new-node)
-             (replace-multi found-loc match-sexprs new-form))))))))
+(defn- find-multi-sexp [zloc match-sexprs]
+  (first (find-multi-sexp-locs zloc match-sexprs)))
 
-(defn- find-and-edit-all-multi-sexp [zloc operation match-form new-form]
-  (when-not (and (str/blank? new-form) (#{:insert-before :insert-after} operation))
-    (loop [loc zloc
-           result-zloc nil
-           locations []]
-      (if-let [{:keys [after-loc edit-span-loc]}
-               (find-and-edit-one-multi-sexp loc operation match-form new-form)]
-        (recur after-loc edit-span-loc (conj locations edit-span-loc))
-        (when (seq locations)
-          {:zloc result-zloc :locations locations})))))
+(defn- edit-multi-sexp-at [found-loc operation match-sexprs new-form]
+  (let [new-node (when-not (str/blank? new-form)
+                   (p/parse-string-all new-form))]
+    (condp = operation
+      :insert-before (insert-before-multi found-loc match-sexprs new-node)
+      :insert-after  (insert-after-multi found-loc match-sexprs new-node)
+      (replace-multi found-loc match-sexprs new-form))))
 
-(defn- find-and-edit-multi-sexp* [zloc match-form new-form {:keys [operation all?]}]
-  (if all?
-    (find-and-edit-all-multi-sexp zloc operation match-form new-form)
-    (when-let [{:keys [after-loc edit-span-loc]}
-               (find-and-edit-one-multi-sexp zloc operation match-form new-form)]
-      {:zloc (or after-loc edit-span-loc) :locations [edit-span-loc]})))
+(defn- find-and-edit-all-multi-sexp [zloc operation match-sexprs new-form]
+  (loop [loc zloc
+         result-zloc nil
+         locations []]
+    (if-let [found-loc (find-multi-sexp loc match-sexprs)]
+      (let [{:keys [after-loc edit-span-loc]}
+            (edit-multi-sexp-at found-loc operation match-sexprs new-form)]
+        (recur after-loc edit-span-loc (conj locations edit-span-loc)))
+      (when (seq locations)
+        {:zloc result-zloc :locations locations}))))
 
-(defn- find-and-edit-multi-sexp [zloc match-form new-form opts]
-  (or (find-and-edit-multi-sexp* zloc match-form new-form opts)
-      (binding [*match-clean* true]
-        (find-and-edit-multi-sexp* zloc match-form new-form opts))))
+(defn- match-location-line [zloc]
+  (let [[row col] (z/position zloc)
+        preview   (->> (str/split-lines (n/string (z/node zloc)))
+                       (map str/trim)
+                       (str/join " "))]
+    (str "  - line " row ", col " col ": "
+         (if (> (count preview) 80)
+           (str (subs preview 0 80) "…")
+           preview))))
+
+(defn- format-match-locations [zlocs]
+  (str/join "\n" (map match-location-line zlocs)))
+
+(defn- comment-only-locs
+  "Locations that match MATCH-FORM only when comments are ignored."
+  [zloc match-form strict-locs]
+  (let [clean-locs (binding [*match-clean* true]
+                     (vec (find-multi-sexp-locs zloc (str-forms->sexps match-form))))
+        strict-positions (set (map z/position strict-locs))]
+    (remove #(contains? strict-positions (z/position %)) clean-locs)))
+
+(defn- comment-mismatch-error [zlocs]
+  {:error   true
+   :message (str "match_form only matches when comments are ignored; source comments differ from match_form:\n"
+                 (format-match-locations zlocs)
+                 "\nInclude the exact comments in match_form or match a smaller comment-free form."
+                 "\nNo change was written.")})
+
+(defn- ambiguous-match-error [operation zlocs]
+  (let [suggestion (if (= operation :replace)
+                     "Add surrounding context to match_form, or set replace_all to true."
+                     "Add surrounding context to match_form; insert operations edit one match only.")]
+    {:error   true
+     :message (str "match_form matches " (count zlocs) " locations:\n"
+                   (format-match-locations zlocs)
+                   "\n" suggestion
+                   "\nNo change was written.")}))
+
+(defn- find-and-edit-multi-sexp [zloc match-form new-form {:keys [operation all?]}]
+  (let [match-sexprs (str-forms->sexps match-form)
+        strict-locs  (vec (find-multi-sexp-locs zloc match-sexprs))]
+    (cond
+      (and (not all?) (next strict-locs))
+      (ambiguous-match-error operation strict-locs)
+
+      (and (not all?) (seq strict-locs))
+      (let [{:keys [after-loc edit-span-loc]}
+            (edit-multi-sexp-at (first strict-locs) operation match-sexprs new-form)]
+        {:zloc (or after-loc edit-span-loc) :locations [edit-span-loc]})
+
+      :else
+      (let [comment-locs (comment-only-locs zloc match-form strict-locs)]
+        (cond
+          (seq comment-locs)
+          (comment-mismatch-error comment-locs)
+
+          all?
+          (when (seq strict-locs)
+            (find-and-edit-all-multi-sexp zloc operation match-sexprs new-form)))))))
 
 ;; ═══════════════════════════════════════════════════════════════════════════════
 ;; Main execute
