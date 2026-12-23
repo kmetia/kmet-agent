@@ -1,0 +1,1 @@
+{:name "atif", :plugin kmet.extensions.atif.core/plugin, :loader [:sci :jolt]}

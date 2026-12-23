@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="logo.png" alt="kmet logo" width="200">
+</p>
+
 # kmet
 
 A flexible coding agent built in Clojure, with a terminal user interface,

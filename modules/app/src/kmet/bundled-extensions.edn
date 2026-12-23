@@ -11,6 +11,7 @@
  :artifacts
  [{:name "clojure"         :kind :dir  :root "clojure/src"}
   {:name "vcc"             :kind :dir  :root "vcc/src"}
+  {:name "atif"            :kind :dir  :root "atif/src"}
   {:name "lsp-adapter"     :kind :dir  :root "lsp-adapter/src"}
   {:name "mcp-adapter"     :kind :dir  :root "mcp-adapter/src"}
   {:name "review"          :kind :dir  :root "review/src"}
