@@ -1031,7 +1031,8 @@
 
 (defn bash-text
   "Run COMMAND through the bash tool's implementation and return its
-   rendered output. OPTS may carry :timeout (seconds), :cwd, :max-lines,
+   rendered output, with the run's shell settings and KMET_* session env
+   exposed. OPTS may carry :timeout (seconds), :cwd, :max-lines,
    :max-bytes (positive integers) and :as (:map for a structured result).
    Without :as :map a nonzero exit is reported in the string output, not
    thrown; timeout, abort and spawn failures throw. With :as :map every
@@ -1042,7 +1043,8 @@
     (let [opts (validate-bash-options! (or opts {}))
           result (bash-tool/run-bash (merge {:command (str command)}
                                             (dissoc opts :as))
-                                     nil {:structured? (= :map (:as opts))})]
+                                     nil {:structured? (= :map (:as opts))
+                                          :expose-session-env? true})]
       (if (= :map (:as opts))
         (select-keys result [:exit-code :output :truncated? :truncation
                              :full-output-path :is-error :cancelled
@@ -1931,8 +1933,10 @@
    registered on the caller thread would not necessarily land in the
    namespace the script evaluates in. The prepared STATE is bound as
    *call-state* for the whole run, so kept definitions use this call's
-   emit/tools/cwd. Returns {:done promise :result atom}; the thread closes the
-   writers in its finally, which ends the readers."
+   emit/tools/cwd. The run's shell, session env and skill resolver travel in
+   STATE, whether or not the call has a tool bridge. Returns {:done promise
+   :result atom}; the thread closes the writers in its finally, which ends
+   the readers."
   [sci-ctx code prelude capture ns-atom state split-forms?]
   (let [done (promise)
         result (atom nil)
@@ -1941,12 +1945,13 @@
                             (let [eval-form (form-evaluator sci-ctx ns-atom)
                                   outcome (binding [*call-state* state
                                                     tool-util/*cwd* (:cwd state)
-                                                    ;; direct host tool executes from eval
-                                                    ;; code (extension source verbs)
+                                                    ;; direct host tool executes from eval code
+                                                    ;; (extension source verbs): run context is
+                                                    ;; in state even when there is no bridge
                                                     bash-tool/*cancel-signal* (:cancelled state)
-                                                    bash-tool/*shell* (get-in state [:bridge :shell])
-                                                    bash-tool/*session-env-fn* (get-in state [:bridge :session-env-fn])
-                                                    read-tool/*skill-resolver* (get-in state [:bridge :skill-resolver])
+                                                    bash-tool/*shell* (:shell state)
+                                                    bash-tool/*session-env-fn* (:session-env-fn state)
+                                                    read-tool/*skill-resolver* (:skill-resolver state)
                                                     clj-edit/*on-mutation* record-mutation!]
                                             (eval-with-io (:out-w capture) (:err-w capture)
                                                           (fn []
@@ -2106,12 +2111,13 @@
 (defn prepare
   "Resolve the per-call state the sandbox runs on: the callable surface, the
    bridge, the emit/capture channels, the abort/trace atoms, the budgets, the
-   call's strings side channel and the dynamic values the loop bound for this
-   run. CWD defaults to the runtime cwd; LIMITS is `resolve-limits`' map (or
-   the default). `:abort` may supply the timeout/output-limit abort atom (the
-   eval service needs the same atom it gave its sources); `:tools? false` omits
-   the surface and bridge, so the call has no `tools` namespace and cannot
-   reach a tool (the `eval` sandbox)."
+   call's strings side channel and the run bindings for the shell, session env
+   and skill resolver (captured in the state whether or not a bridge exists).
+   CWD defaults to the runtime cwd; LIMITS is `resolve-limits`' map (or the
+   default). `:abort` may supply the timeout/output-limit abort atom (the eval
+   service needs the same atom it gave its sources); `:tools? false` omits the
+   surface and bridge, so the call has no `tools` namespace and cannot reach a
+   tool (the `eval` sandbox), while its direct verbs keep the run context."
   [{:keys [tool cwd timeout limits signal abort ctx on-update
            get-all-tools get-contributed-tools select-tools execute-tool
            source-namespaces tools? disabled-verbs strings]
@@ -2120,6 +2126,9 @@
   (let [cwd (or cwd (tool-util/cwd))
         timeout-ms (normalize-timeout timeout)
         limits (or limits (resolve-limits nil))
+        session-env-fn bash-tool/*session-env-fn*
+        shell bash-tool/*shell*
+        skill-resolver read-tool/*skill-resolver*
         live? (atom true)
         on-update (when on-update
                     (fn [evt] (when @live? (on-update evt))))
@@ -2153,9 +2162,9 @@
                        :signal cancelled
                        :ctx ctx
                        :cwd cwd
-                       :session-env-fn bash-tool/*session-env-fn*
-                       :shell bash-tool/*shell*
-                       :skill-resolver read-tool/*skill-resolver*
+                       :session-env-fn session-env-fn
+                       :shell shell
+                       :skill-resolver skill-resolver
                        :hook *tool-hook*
                        :check *tool-check*
                        :assistant-message *assistant-message*
@@ -2165,6 +2174,9 @@
                        :mutation-seq mutation-seq})]
     {:tool tool
      :cwd cwd
+     :session-env-fn session-env-fn
+     :shell shell
+     :skill-resolver skill-resolver
      :timeout-ms timeout-ms
      :limits limits
      :signal signal

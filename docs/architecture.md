@@ -623,15 +623,17 @@ probe and no real use, and is gone;
 is the persistent counterpart: one SCI context per session (built lazily on the
 first call), its interrupt holder, per-call namespaces and a call lock, sharing
 `kmet.app.tools.script`'s capability surface, capture, deadline/abort and
-result assembly but not the tools bridge (there is no `tools` namespace).
-Definitions persist across calls in the session; every call starts in `user`,
-and a call-local `in-ns` does not carry over. Because a defined verb makes
-later calls order-dependent, the loop runs a batch containing a top-level
-definition in source order, while definition-free evals keep the parallel
-batch (`:serial-group` queues a session's evals; a queued eval's clock starts
-when it runs). `/eval` verbs (`list`, `index`, `describe`, `drop`, `move`,
-`reload`, `sources`, `help`, plus source-contributed verbs) and the tool are
-the row's two effects; their spellings and arguments live in
+result assembly but not the tools bridge (there is no `tools` namespace). Its
+direct core verbs and source verbs still see the run's cwd, shell, session env
+and skill resolver: those live in the per-call script state, not only in the
+bridge. Definitions persist across calls in the session; every call starts
+in `user`, and a call-local `in-ns` does not carry over. Because a defined
+verb makes later calls order-dependent, the loop runs a batch containing a
+top-level definition in source order, while definition-free evals keep the
+parallel batch (`:serial-group` queues a session's evals; a queued eval's
+clock starts when it runs). `/eval` verbs (`list`, `index`, `describe`,
+`drop`, `move`, `reload`, `sources`, `help`, plus source-contributed verbs)
+and the tool are the row's two effects; their spellings and arguments live in
 `kmet.app.eval.command-verbs`. The handler starts the session's environment
 through the service's `:ensure!` before dispatch (except for `reload`, which
 builds itself), then runs commands against it. `list`, `describe`, `sources`,

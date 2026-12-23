@@ -10,6 +10,8 @@
             [kmet.app.session.core :as session]
             [kmet.app.test-eval-support :as support]
             [kmet.app.eval.tool :as eval-tool]
+            [kmet.app.tools.bash :as bash-tool]
+            [kmet.app.tools.read :as read-tool]
             [kmet.app.tools.registry :as tools]
             [kmet.app.tools.script :as script]
             [kmet.host.concurrent :as concurrent]
@@ -489,6 +491,24 @@
   (let [env (support/eval-ctx)]
     (t/is (= "hi" (:content (support/eval! env "(bash \"printf hi\")"))))
     (t/is (= "hi" (:content (support/eval! env "(:out (p/sh \"printf\" \"hi\" {:out :string}))"))))))
+
+(t/deftest test-direct-verbs-see-the-run-context
+  ;; The eval thread is not a bridge worker, but its direct verbs still need
+  ;; the run's skill resolver, shell settings and session env.
+  (let [env (support/eval-ctx)
+        skill "my-ext:skills/foo/SKILL.md"]
+    (binding [read-tool/*skill-resolver*
+              (fn [path] (when (= path skill) "# memory body"))
+              bash-tool/*shell* {:command-prefix "FROM_PREFIX=yes"}
+              bash-tool/*session-env-fn*
+              (fn [] {"KMET_SESSION_ID" "session-1"})]
+      (t/is (= "# memory body"
+               (:content (support/eval! env (str "(read " (pr-str skill) ")")))))
+      (let [result (support/eval! env
+                                  "(bash \"echo $KMET_SESSION_ID:$FROM_PREFIX\")")]
+        (t/is (not (:is-error result)) (:content result))
+        (t/is (str/includes? (:content result) "session-1:yes")
+              (:content result))))))
 
 (t/deftest test-host-objects-render-as-data
   (let [env (support/eval-ctx)
