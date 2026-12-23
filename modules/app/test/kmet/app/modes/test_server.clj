@@ -20,6 +20,7 @@
             [kmet.app.extensions.core :as extensions]
             [kmet.app.modes.server :as server-mode]
             [kmet.app.session.core :as session]
+            [kmet.app.packages :as packages]
             [kmet.app.test-support :as support :refer [with-mode-run]]
             [kmet.host.concurrent :as concurrent]
             [kmet.ui.client :as ui-client]
@@ -169,9 +170,10 @@
 (defn- with-server
   "Run F with a served socket. F gets `{:port :socket :token :conn! :stop!}`."
   ([f] (with-server {} f))
-  ([{:keys [send-message patch args]} f]
+  ([{:keys [send-message patch args load-resources!]} f]
    (with-mode-run
      (or send-message (replying))
+     load-resources!
      (fn []
        (let [server (start! (cond-> (vec (or args []))
                               patch (conj "--patch" patch)))
@@ -580,12 +582,50 @@
                              "authentication failed")))))))
 
 (deftest server-mode-is-inert-under-a-diagnostic-mount
-  (let [{:keys [code out]} (support/run-main-isolated ["--profile" "server" "--dump-state"])]
-    (is (= 0 code))
-    (is (some #(and (str/includes? % ":mode-server") (str/includes? % ":active"))
-              (str/split-lines out))
-        "the mode row mounts and activates in a diagnostic boot")
-    (is (not (str/includes? out ":listening")) "and nothing listened")))
+  (let [loaded (atom false)]
+    (with-redefs [packages/load-resources! (fn [] (reset! loaded true))]
+      (let [{:keys [code out]} (support/run-main-isolated ["--profile" "server" "--dump-state"])]
+        (is (= 0 code))
+        (is (some #(and (str/includes? % ":mode-server") (str/includes? % ":active"))
+                  (str/split-lines out))
+            "the mode row mounts and activates in a diagnostic boot")
+        (is (not (str/includes? out ":listening")) "and nothing listened")
+        (is (false? @loaded) "and loads no process resources")))))
+
+(deftest server-mode-loads-process-resources
+  ;; The server front end loads the process's skills and prompt templates
+  ;; before binding its socket: every session's get-commands and prompt
+  ;; expansion see them. The client asks for expansion with `:expand?`.
+  (let [agent-dir (support/resource-fixture)
+        request (atom nil)]
+    (with-server
+      {:args ["--agent-dir" agent-dir]
+       :load-resources! support/load-resources!
+       :send-message (support/capturing-answer request "ok")}
+      (fn [server]
+        (let [c (protocol-client server)]
+          (try
+            (create-session! c)
+            (let [commands ((:send! c) {:type :get-commands :id "g1"})
+                  rows (get-in commands [:data :commands])]
+              (is (true? (:success commands)))
+              (is (some #(and (= "skill:tea-guide" (:name %))
+                              (= :skill (:source %)))
+                        rows)
+                  "get-commands lists the loaded skill")
+              (is (some #(and (= "greet" (:name %))
+                              (= :prompt (:source %)))
+                        rows)
+                  "get-commands lists the loaded prompt template"))
+            ((:send! c) {:type :prompt :id "p1" :message "/greet Bob" :expand? true})
+            (is (support/wait-until
+                 #(some (fn [r] (= :agent-settled (:type r))) ((:records c)))
+                 30000)
+                "the run settles")
+            (is (str/includes? (str (last-user-text @request))
+                               "Say hello to Bob.")
+                "the prompt expands through the loaded template")
+            (finally ((:close! c)))))))))
 
 (deftest an-approval-is-answered-by-the-client
   ;; The policy asks, the registry sends the question to the session's

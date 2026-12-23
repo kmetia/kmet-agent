@@ -707,6 +707,9 @@
   "The `:mode-rpc` row's apply: create the mode's one agent, bind the front-end
    surface, stream the wire, then serve commands until stdin closes.
 
+   The process's skills and prompt templates load before the agent is created,
+   so its system prompt, the prompt expansion chain and `get-commands` see them.
+
    A mode runs only when the entry point hands it somewhere to report
    (`:on-result`): `--dump-state` mounts this row without one, and a diagnostic
    mount must prove the row composes without creating an agent or reading
@@ -740,6 +743,9 @@
         (future
           (on-result
            {:exit (try
+                    ;; the process's skills and prompt templates load before the
+                    ;; agent is created and its prompt built
+                    (packages/load-resources!)
                     ;; the invocation's run overrides are the agent's own
                     ;; options, exactly as in print mode: the driver resolves a
                     ;; `--model` pattern per creation and applies the rest over

@@ -686,14 +686,19 @@
 
 (deftest a-diagnostic-mount-creates-no-agent
   ;; `--dump-state` mounts every row of the profile, this one included: with no
-  ;; `:on-result` the mode must stay inert — no agent, no stdin read.
-  (let [{:keys [code out]} (support/run-main-isolated ["--profile" "rpc" "--dump-state"])]
-    (is (= 0 code))
-    (is (some #(and (str/includes? % ":mode-rpc") (str/includes? % ":active"))
-              (str/split-lines out))
-        "the mode row mounts and activates in a diagnostic boot")
-    (is (not (str/includes? out ":agent/"))
-        "and no agent was created to serve a run nobody asked for")))
+  ;; `:on-result` the mode must stay inert — no agent, no stdin read, and no
+  ;; process resource loading.
+  (let [loaded (atom false)]
+    (with-redefs [packages/load-resources! (fn [] (reset! loaded true))]
+      (let [{:keys [code out]} (support/run-main-isolated ["--profile" "rpc" "--dump-state"])]
+        (is (= 0 code))
+        (is (some #(and (str/includes? % ":mode-rpc") (str/includes? % ":active"))
+                  (str/split-lines out))
+            "the mode row mounts and activates in a diagnostic boot")
+        (is (not (str/includes? out ":agent/"))
+            "and no agent was created to serve a run nobody asked for")
+        (is (false? @loaded)
+            "and no process resources were loaded")))))
 
 (deftest legacy-cli-mode-alias-reaches-the-same-mode
   ;; `--mode rpc` is the legacy CLI spelling of `--profile rpc` (landing 5b): it now
@@ -706,6 +711,34 @@
         (is (= 0 code))
         (is (some? (by-id records "g"))
             "the alias boots the same protocol mode")))))
+
+(deftest rpc-mode-loads-process-resources
+  ;; Startup loads the process's skills and prompt templates: get-commands
+  ;; reports them and a prompt expands through the loaded template.
+  (let [agent-dir (support/resource-fixture)
+        request (atom nil)]
+    (with-mode-run
+      (support/capturing-answer request "ok")
+      support/load-resources!
+      (fn []
+        (let [{:keys [code records]}
+              (run-rpc {:args ["--profile" "rpc" "--agent-dir" agent-dir]
+                        :lines ["{:type :get-commands :id \"g\"}"
+                                "{:type :prompt :id \"p\" :message \"/greet Bob\"}"]
+                        :until ":agent-settled"})
+              commands (get-in (by-id records "g") [:data :commands])]
+          (is (= 0 code))
+          (is (some #(and (= "skill:tea-guide" (:name %))
+                          (= :skill (:source %)))
+                    commands)
+              "get-commands lists the loaded skill")
+          (is (some #(and (= "greet" (:name %))
+                          (= :prompt (:source %)))
+                    commands)
+              "get-commands lists the loaded prompt template")
+          (is (str/includes? (str (support/message-text @request :user))
+                             "Say hello to Bob.")
+              "the prompt expands through the loaded template"))))))
 
 (deftest an-abort-leaves-the-reader-serving
   ;; The provider stalls, so the run is live for every command after the first.

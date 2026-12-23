@@ -5,6 +5,7 @@
             [kmet.host.concurrent :as concurrent]
             [kmet.ai.llm :as llm]
             [kmet.ai.models :as models]
+            [kmet.app.packages :as packages]
             [kmet.app.core :as core]
             [kmet.app.events :as events]
             [kmet.app.runtime :as runtime]
@@ -91,6 +92,17 @@
     :provider :opencode-go
     :model "deepseek-v4-flash"}))
 
+(def ^:private real-load-resources!
+  "The app's real resource loader, kept before `with-mode-run` stubs it out."
+  packages/load-resources!)
+
+(defn load-resources!
+  "Call the app's real resource loader. Pass this as `with-mode-run`'s loader
+   (or `with-server`'s `:load-resources!`) with a scratch `resource-fixture` so
+   a mode test loads the fixture's skills and prompts."
+  []
+  (real-load-resources!))
+
 (defn with-mode-run
   "Run F with the model stubbed by SEND-MESSAGE (a `send-message` stub) and the
    `settings` above.
@@ -108,17 +120,22 @@
    not the test — and each of those rows is an extension load per boot. The
    resources selection is stubbed empty for the same reason: it reads the
    settings files directly (not through `load-config`), and a developer's tool
-   selection must not decide which tools a test's agent declares."
-  [send-message f]
-  (let [dir (test-tmp/temp-dir! "mode-run-")
-        settings (settings dir)]
-    (binding [*sessions-dir* dir]
-      (with-redefs [cfg/load-config (fn [& _] settings)
-                    cfg/get-api-key (fn [_] "test-key")
-                    cfg/patch-paths (fn [] [])
-                    cfg/read-resource-settings (fn [] {:global nil :project nil})
-                    llm/send-message send-message]
-        (f)))))
+   selection must not decide which tools a test's agent declares. Resource
+   loading is a no-op by default so a mode test never reads the machine's
+   skills, prompt templates or configured packages; the 3-arity (or
+   `with-server`'s `:load-resources!`) names the loader to use instead."
+  ([send-message f] (with-mode-run send-message nil f))
+  ([send-message load! f]
+   (let [dir (test-tmp/temp-dir! "mode-run-")
+         settings (settings dir)]
+     (binding [*sessions-dir* dir]
+       (with-redefs [cfg/load-config (fn [& _] settings)
+                     cfg/get-api-key (fn [_] "test-key")
+                     cfg/patch-paths (fn [] [])
+                     cfg/read-resource-settings (fn [] {:global nil :project nil})
+                     packages/load-resources! (or load! (fn [] nil))
+                     llm/send-message send-message]
+         (f))))))
 
 (defn answering
   "A `send-message` stub that streams TEXT and stops."
@@ -128,6 +145,37 @@
       (when-let [on-text (:on-text opts)] (on-text text))
       (when-let [on-done (:on-done opts)] (on-done :stop))
       :done)))
+
+(defn capturing-answer
+  "A `send-message` stub that records OPTS in SEEN and streams TEXT."
+  [seen text]
+  (let [answer (answering text)]
+    (fn [opts]
+      (reset! seen opts)
+      (answer opts))))
+
+(defn message-text
+  "All text blocks of the first message with ROLE in OPTS' `:messages`, or
+   nil."
+  [opts role]
+  (some (fn [message]
+          (when (= role (:role message))
+            (apply str (map :text (:content message)))))
+        (:messages opts)))
+
+(defn resource-fixture
+  "Create a scratch agent dir under target/ holding `skills/tea-guide/SKILL.md`
+   and `prompts/greet.md`; return its path."
+  []
+  (let [dir (test-tmp/temp-dir! "test-resources-")
+        skill-dir (fs/path dir "skills" "tea-guide")
+        prompt-dir (fs/path dir "prompts")]
+    (fs/create-dirs skill-dir)
+    (spit (str (fs/path skill-dir "SKILL.md"))
+          "---\nname: tea-guide\ndescription: How to make tea.\n---\nSteep 3 minutes.\n")
+    (fs/create-dirs prompt-dir)
+    (spit (str (fs/path prompt-dir "greet.md")) "Say hello to $1.\n")
+    dir))
 
 (defn with-model-catalog
   "Run F with the catalog a `--model` pattern resolves against: one reasoning

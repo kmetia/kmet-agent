@@ -962,8 +962,9 @@
 (defn load-resources!
   "Every enabled skill and prompt template of the unified resolution into the
    app's registries — what a front end loads once per process, before the first
-   prompt is built. A front end passes this as the Engine's `:load-resources!`,
-   so the Engine knows nothing about where a process keeps its packages."
+   prompt is built. The local TUI's layout and each headless mode (print, rpc,
+   server) load once before creating an agent; the TUI's /reload clears and
+   calls this again."
   []
   (load-skills!)
   (load-prompts!))

@@ -17,6 +17,7 @@
             [kmet.app.invocation :as invocation]
             [kmet.app.modes.out :as out]
             [kmet.app.modes.rpc :as rpc]
+            [kmet.app.packages :as packages]
             [kmet.app.permissions :as permissions]
             [kmet.app.protocol :as protocol]
             [kmet.app.ui :as ui]
@@ -703,8 +704,13 @@
 ;; ── the row ───────────────────────────────────────────────────────────────
 
 (defn- serve
-  "The `:mode-server` row's apply: open the socket, announce it with the token,
-   start the server and accept threads, then serve until stdin closes.
+  "The `:mode-server` row's apply: load the process's resources, open the
+   socket, announce it with the token, start the server and accept threads,
+   then serve until stdin closes.
+
+   The process's skills and prompt templates load before any connection can
+   create a session, so its system prompt, expansion chain and `get-commands`
+   see them.
 
    A mode runs only when the entry point hands it somewhere to report
    (`:on-result`): `--dump-state` mounts this row without one, and a diagnostic
@@ -714,7 +720,8 @@
         registry (srce/get ctx :sessionRegistry)
         {:keys [on-result port socket token]} config]
     (when on-result
-      (let [_ (rpc/register-commands! scope)
+      (let [_ (packages/load-resources!)
+            _ (rpc/register-commands! scope)
             generated-token (nil? token)
             token (or token (str (random-uuid)))
             {:keys [cap depth idle-ms]} (limits config)

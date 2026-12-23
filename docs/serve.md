@@ -161,7 +161,10 @@ that do not pass their own values to `create-session`:
 A relative `:cwd` resolves against the server's working directory. A `:cwd`
 that is not an existing directory is refused rather than turned into an agent
 whose every tool call resolves against a path nobody meant. The client's own
-`create-session` fields win over the auth defaults.
+`create-session` fields win over the auth defaults. Skills and prompt templates
+load once at server startup from the server's working directory and agent dir; a
+session's `:cwd` selects its working directory but does not load that project's
+`.kmet/skills` or `.kmet/prompts`.
 
 Two connections of one server can run in two worlds, and no process-wide cell
 moved to make that true. Credentials are the exception: `:auth` is the

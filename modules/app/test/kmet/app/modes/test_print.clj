@@ -42,12 +42,16 @@
 (deftest a-diagnostic-mount-does-not-run-the-prompt
   ;; `--dump-state` mounts every row of the profile, this one included — a
   ;; diagnostic mount hands the mode no `:on-result`, so it stays inert and the
-  ;; dump proves the row composes without printing anything or blocking.
-  (let [{:keys [code out]} (support/run-main-isolated ["--profile" "print" "--dump-state"])]
-    (is (= 0 code))
-    (is (some #(and (str/includes? % ":mode-print") (str/includes? % ":active"))
-              (str/split-lines out))
-        "the mode row mounts and activates in a diagnostic boot")))
+  ;; dump proves the row composes without printing anything or blocking. It
+  ;; must not load the process's resources either.
+  (let [loaded (atom false)]
+    (with-redefs [packages/load-resources! (fn [] (reset! loaded true))]
+      (let [{:keys [code out]} (support/run-main-isolated ["--profile" "print" "--dump-state"])]
+        (is (= 0 code))
+        (is (some #(and (str/includes? % ":mode-print") (str/includes? % ":active"))
+                  (str/split-lines out))
+            "the mode row mounts and activates in a diagnostic boot")
+        (is (false? @loaded) "and loads no process resources")))))
 
 (deftest the-entry-loads-the-world-before-it-mounts-the-mode
   ;; 5l-ii: the mode row is deferred out of the boot, the process world loads
@@ -377,3 +381,31 @@
         (is (empty? out))
         (is (not (str/includes? err "TUI-only")))
         (is (str/includes? err "no stored session"))))))
+
+(deftest print-mode-loads-and-expands-process-resources
+  ;; The mode front end loads the process's skills and prompt templates before
+  ;; the agent is created: the system prompt lists the skill and both command
+  ;; forms expand through the registries.
+  (let [agent-dir (support/resource-fixture)
+        request (atom nil)
+        run! (fn [prompt]
+               (reset! request nil)
+               (let [{:keys [code err]}
+                     (support/run-main ["--agent-dir" agent-dir "-p" prompt])]
+                 {:code code :err err :request @request}))]
+    (with-mode-run
+      (support/capturing-answer request "ok")
+      support/load-resources!
+      (fn []
+        (let [{:keys [code err request]} (run! "/skill:tea-guide hi")]
+          (is (= 0 code) err)
+          (is (str/includes? (str (support/message-text request :system)) "tea-guide")
+              "the system prompt lists the loaded skill")
+          (is (str/includes? (str (support/message-text request :user))
+                             "Steep 3 minutes.")
+              "the skill command expands before the model sees it"))
+        (let [{:keys [code err request]} (run! "/greet Bob")]
+          (is (= 0 code) err)
+          (is (str/includes? (str (support/message-text request :user))
+                             "Say hello to Bob.")
+              "the prompt template expands before the model sees it"))))))

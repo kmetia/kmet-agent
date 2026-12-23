@@ -1,10 +1,12 @@
 (ns kmet.test-front-end-policy
   "Guard: a front end names the process's resource policy where it wires the
-   run, and never reaches for the engine constructor.
+   run, and the TUI reads a handle rather than the engine constructor.
 
-   `:load-resources!` and `:expand-input` have no defaults on purpose — the
-   process owns where its packages and skill commands come from — so a front
-   end that drops one stops loading skills or expanding skill commands without
+   The mode fronts load the process's skills and prompt templates before
+   creating their agent or server, the TUI layout loads them before it creates
+   its agent, and the driver names the expansion chain the engine applies. The
+   process owns where its packages and skill commands come from, so a front end
+   that drops one stops loading skills or expanding skill commands without
    failing anything. This holds the wiring the way `kmet.test-seam-requires`
    holds the edges: statically, per call site.
 
@@ -21,12 +23,16 @@
             [clojure.test :as t]
             [kmet.tasks.source-reader :as sr]))
 
-(def ^:private handle-front-ends
-  "The policy's two halves where a handle front end names them: the layout
-   loads the process's resources before it creates its agent, and the handle
-   factory names the expansion chain the engine applies."
+(def ^:private front-end-resource-policy
+  "Where each front end names its half of the process resource policy: the
+   TUI layout and every headless mode load the process's resources before
+   creating their agent or server, and the handle factory names the expansion
+   chain the engine applies."
   {"modules/app/src/kmet/ui/tui/interactive/layout.clj" 'packages/load-resources!
-   "modules/app/src/kmet/app/loop/driver.clj" 'packages/expand-input})
+   "modules/app/src/kmet/app/loop/driver.clj" 'packages/expand-input
+   "modules/app/src/kmet/app/modes/print.clj" 'packages/load-resources!
+   "modules/app/src/kmet/app/modes/rpc.clj" 'packages/load-resources!
+   "modules/app/src/kmet/app/modes/server.clj" 'packages/load-resources!})
 
 (defn- ns-requires
   "The namespaces PATH's ns form requires."
@@ -36,6 +42,13 @@
        (map first)
        (filter symbol?)
        set))
+
+(defn- calls?
+  "True when FORMS contains a call whose operator is SYMBOL."
+  [forms symbol]
+  (some (fn [form]
+          (and (seq? form) (= symbol (first form))))
+        (tree-seq coll? seq forms)))
 
 (def ^:private tui-sources
   "The TUI's front-end files: the row/provider entry beside the provider
@@ -64,9 +77,11 @@
                  " migration) — the TUI reads a handle and the shared"
                  " lifecycle")))))
 
-(t/deftest a-handle-front-end-names-its-half-of-the-resource-policy
-  (doseq [[path value] handle-front-ends]
+(t/deftest a-front-end-names-its-half-of-the-resource-policy
+  (doseq [[path value] front-end-resource-policy]
     (t/testing path
       (t/is (fs/exists? path) "the front end is where the table says")
-      (t/is (some #(= value %) (tree-seq coll? seq (sr/read-forms path "front-end policy guard")))
-            (str "it names " value)))))
+      (t/is (contains? (ns-requires path) 'kmet.app.packages)
+            "it requires the packages namespace")
+      (t/is (calls? (sr/read-forms path "front-end policy guard") value)
+            (str "it calls " value)))))

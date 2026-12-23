@@ -113,12 +113,16 @@
                                        (str (fs/cwd)))))))
 
 (defn- run-prompt!
-  "One prompt: create, listen on its ctx, send, wait for the settle, report.
+  "One prompt: load the process's resources, create, listen on its ctx, send,
+   wait for the settle, report.
    Returns the exit code. The mode owns the agent it made, so the handle is
    disposed whatever the run did — and a failure to create or send is one line
    on stderr and exit 1, never a thrown thread. LISTENER holds the
    subscription: the teardown can dispose it before the run ends, and this
    function never subscribes twice.
+
+   The process's skills and prompt templates load before the agent is created,
+   so its system prompt and the invocation's expansion see them.
 
    A stored session TARGET (`--session`, or `--continue`'s most recent) is
    opened through the registry's `:resume!`, so the agent is created on the
@@ -129,6 +133,7 @@
    event: a consumer reads the header to learn the id the events belong to."
   [scope agents {:keys [prompt format] :as config} settled error listener]
   (try
+    (packages/load-resources!)
     (let [target (session-target config)
           opts (invocation/create-opts config)
           handle (if target
