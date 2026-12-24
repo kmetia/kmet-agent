@@ -501,13 +501,23 @@
   (testing "install-live-session! moves the registry entry, the client's
             attachment and the extension slot to the handle's new session"
     (let [new-session {:id "new"}
-          engine {:session (fn [] new-session)}
           sent (atom [])
           rekeyed (atom nil)
           installed (atom nil)
           registry {:rekey! (fn [old new]
                               (reset! rekeyed [old new]))}
-          conn {:send! (fn [command] (swap! sent conj command))}
+          conn {:send! (fn [command]
+                         (swap! sent conj command)
+                         {:type :response :command (:type command)
+                          :success true
+                          :data {:session {:id "new"}
+                                 :header {}
+                                 :entries []
+                                 :leaf-id "l1"
+                                 :count 0}})}
+          engine {:session (fn [] new-session)
+                  :tui-client conn
+                  :tui-session (atom nil)}
           session-id (atom "old")
           cs {:engine engine
               :session-registry registry
@@ -516,19 +526,27 @@
       (with-redefs [extensions/install-session! (fn [session]
                                                   (reset! installed session))]
         (session-admin/install-live-session! cs)
-        (t/is (= ["old" new-session] @rekeyed))
+        (t/is (= ["old" "new"] [(first @rekeyed) (:id (second @rekeyed))]))
         (t/is (= [{:type :detach :session "old"}
                   {:type :attach :session "new" :since 0}]
-                 @sent))
+                 (filterv #(#{:detach :attach} (:type %)) @sent)))
         (t/is (= "new" @session-id))
-        (t/is (= new-session @installed))))))
+        (t/is (= "new" (:id @installed)))))))
 
 (deftest test-after-session-move-adopts-the-client-move
   (testing "after-session-move! follows the client's rekey/reattach without
             repeating it, drops both view caches and reinstalls the extension
             slot"
-    (let [new-session {:id "new"}
-          engine {:session (fn [] new-session)
+    (let [conn {:send! (fn [command]
+                         {:type :response :command (:type command)
+                          :success true
+                          :data {:session {:id "new"}
+                                 :header {}
+                                 :entries []
+                                 :leaf-id "l1"
+                                 :count 0}})}
+          engine {:session (fn [] {:id "new"})
+                  :tui-client conn
                   :tui-state (atom {:model "old"})
                   :tui-session (atom {:record :old})}
           installed (atom nil)
@@ -539,8 +557,8 @@
         (session-admin/after-session-move! cs {:session {:id "new"}})
         (t/is (= "new" @session-id))
         (t/is (nil? @(:tui-state engine)))
-        (t/is (nil? @(:tui-session engine)))
-        (t/is (= new-session @installed)))
+        (t/is (= "new" (get-in @(:tui-session engine) [:record :id])))
+        (t/is (= "new" (:id @installed))))
       (testing "a cancelled move leaves the session id alone"
         (with-redefs [extensions/install-session! (fn [_] nil)]
           (session-admin/after-session-move! cs {:cancelled true})

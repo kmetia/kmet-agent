@@ -13,9 +13,16 @@
    *after* the boot; a registration made before it lands in the handle the boot
    replaces and `find-command` will not see it."
   (:require [babashka.fs :as fs]
+            [kmet.app.events :as events]
             [kmet.app.extensions.core :as extensions]
+            [kmet.app.protocol :as protocol]
             [kmet.app.session.core :as session]
+            [kmet.app.session.export :as session-export]
             [kmet.app.session.runtime :as runtime]
+            [kmet.app.session.submission :as submission]
+            [kmet.app.session.tree :as session-tree]
+            [kmet.app.session.views :as views]
+            [kmet.app.wire :as wire]
             [kmet.app.core :as core]
             [kmet.app.runtime :as runtime-app]
             [kmet.srce.core :as srce]
@@ -122,6 +129,227 @@
   [handle]
   (:ctx (runtime/agent-state handle)))
 
+(defn- ok [type data]
+  {:type :response :command type :success true :data data})
+
+(defn- value [type v]
+  (ok type {:value v}))
+
+(defn- session-entries [sess]
+  (let [entries (:entries sess)]
+    (vec (cond
+           (instance? clojure.lang.IDeref entries) @entries
+           (sequential? entries) entries
+           :else []))))
+
+(defn- session-leaf [sess]
+  (let [leaf (:leaf-id sess)]
+    (if (instance? clojure.lang.IDeref leaf) @leaf leaf)))
+
+(defn- safe-call [f]
+  (try (f) (catch Throwable _ nil)))
+
+(defn- session-base
+  "The EDN session summary for a test handle whose session may be a partial
+   map (tests seed a bare `{:id ...}` when the session log is not the subject)."
+  [handle]
+  (let [sess (runtime/session handle)]
+    (or (when (and sess (:entries sess) (:leaf-id sess))
+          (safe-call #(views/session-info sess)))
+        (when sess
+          (cond-> {:id (:id sess) :file (:file sess)
+                   :cwd (or (:cwd sess) (safe-call #(runtime/cwd handle)))
+                   :leaf-id (session-leaf sess)
+                   :message-count (count (session-entries sess))}
+            (:name sess) (assoc :name (:name sess)))))))
+
+(defn- handle-state
+  "The get-state projection for HANDLE, tolerant of a test handle whose live
+   state is a partial agent map (the tests replace state maps directly)."
+  [handle]
+  (let [base (or (session-base handle) {:id nil :file nil})
+        live? (some? (:agent-state handle))
+        status (safe-call #(when-let [f (:status handle)] (f)))
+        fields (if live?
+                 {:status status
+                  :model (safe-call #(runtime/model handle))
+                  :provider (safe-call #(runtime/provider handle))
+                  :model-record (some-> (safe-call #(runtime/model-record handle))
+                                        (into {}))
+                  :thinking-level (safe-call #(runtime/thinking-level handle))
+                  :scoped-models (safe-call #(runtime/scoped-models handle))
+                  :config (or (safe-call #(runtime/config handle))
+                              (:config base))
+                  :cwd (or (safe-call #(runtime/cwd handle)) (:cwd base))
+                  :run-options (safe-call #(runtime/run-options handle))
+                  :queues (safe-call #(runtime/queues handle))
+                  :turn-running? (boolean (safe-call #(runtime/turn-running? handle)))
+                  :compacting? (boolean (safe-call #(runtime/compacting? handle)))
+                  :has-queued-messages? (boolean (safe-call #(runtime/has-queued-messages? handle)))
+                  :compaction-queued (or (safe-call #(runtime/compaction-queued handle)) [])
+                  :system-prompt (safe-call #(runtime/system-prompt handle))
+                  :shell (safe-call #(runtime/shell handle))
+                  :enabled-tool-names (vec (sort (or (safe-call #(runtime/enabled-tool-names handle)) #{})))
+                  :active-tools (mapv #(select-keys % [:name :description])
+                                      (or (safe-call #(runtime/active-tools handle)) []))}
+                 {:config {}})]
+    (merge base {:live? live? :attached 1} fields)))
+
+(defn- session-view [handle since]
+  (let [sess (runtime/session handle)
+        entries (session-entries sess)
+        n (min (max 0 (or since 0)) (count entries))]
+    {:session (or (session-base handle) {:id (:id sess) :file (:file sess)})
+     :header (:header sess)
+     :entries (subvec entries n)
+     :leaf-id (session-leaf sess)
+     :count (count entries)}))
+
+(defn- handle-command
+  "Serve one client command over a real handle for UI tests that drive the
+   handle directly. The production in-process client serves the same shapes
+   through the session registry."
+  [handle signals {:keys [type] :as command}]
+  (case type
+    :get-state (ok type (handle-state handle))
+    :get-live-state (ok type (views/live-state handle))
+    :get-session (ok type (session-view handle (:since command 0)))
+    :get-entries (ok type {:entries (session-entries (runtime/session handle))})
+    :get-tree (ok type {:tree (views/tree-view (runtime/session handle))})
+    :get-active-tools (ok type (views/active-tools-view handle))
+    :get-tools (ok type (views/tools-view handle))
+    :get-resources (ok type (views/resources-view handle))
+    :get-system-prompt (ok type {:system-prompt (runtime/system-prompt handle)})
+    :set-entry-label (value type (session-tree/set-label!
+                                  (runtime/session handle)
+                                  (:entry-id command) (:label command)))
+    :set-resource (ok type {:changed [(:kind command)]})
+    :set-active-tools (value type (runtime/set-active-tools! handle (:names command)))
+    :add-context-message (value type (runtime/add-context-message! handle (:message command)))
+    :add-bash-result (value type (runtime/add-bash-result!
+                                  handle (:shell-command command) (:result command)
+                                  (:exclude-from-context command)))
+    :apply-run-tools (value type (runtime/apply-run-tools! handle (:entries command)))
+    :refresh-resources (value type ((:refresh-resources! handle) (:kinds command)))
+    :refresh-loop-stages (value type ((:refresh-loop-stages! handle)))
+    :clear-queues (value type (runtime/clear-queues! handle))
+    :abort (let [idle? (not (runtime/turn-running? handle))]
+             ((:cancel! handle) nil)
+             (ok type {:idle idle?}))
+    :abort-compaction (value type ((:abort-compaction! handle)))
+    :clear-compaction-queue (value type ((:clear-compaction-queue! handle)))
+    :queue-compaction-message (value type ((:queue-compaction-message! handle)
+                                           (:message command) (:mode command)))
+    :compact (value type ((:request-compaction! handle)
+                          (:custom-instructions command)
+                          (select-keys command [:keep-user-turns])))
+    :continue (ok type {:disposition ((:send! handle) nil {:target :next-turn})})
+    :send (ok type {:disposition ((:send! handle) (:message command)
+                                                  (select-keys command [:target]))})
+    :prompt (ok type {:disposition
+                      ((:submit! handle) (:message command)
+                                         (cond-> {:expand? (:expand? command)}
+                                           (:images command) (assoc :images (:images command))))})
+    :set-config (value type ((:set-config! handle) (:config command)))
+    :set-run-options (value type ((:set-run-options! handle) (:options command)))
+    :set-scoped-models (value type ((:set-scoped-models! handle) (:models command)))
+    :set-auto-compact (value type ((:set-auto-compaction! handle) (:enabled command)))
+    :set-steering-mode (value type ((:set-steering-mode! handle) (:mode command)))
+    :set-follow-up-mode (value type ((:set-follow-up-mode! handle) (:mode command)))
+    :set-block-images (value type ((:set-block-images! handle) (:blocked? command)))
+    :set-http-idle-timeout (value type ((:set-http-idle-timeout-ms! handle) (:ms command)))
+    :set-http-total-timeout (value type ((:set-http-total-timeout-ms! handle) (:ms command)))
+    :set-session-name (value type ((:set-session-name! handle) (:name command)))
+    :set-thinking-level (value type ((:set-thinking-level! handle) (:level command)))
+    :cycle-thinking-level (value type ((:cycle-thinking-level! handle)))
+    :cycle-model (value type ((:cycle-model! handle) (:direction command)))
+    :set-model (value type ((:set-model-by-id! handle)
+                            (:provider command) (:model-id command)))
+    :switch-model (value type ((:switch-model-by-id! handle)
+                               (:provider command) (:model-id command)
+                               (:thinking-level command)))
+    :rebuild-system-prompt (value type ((:rebuild-system-prompt! handle)
+                                        (dissoc command :type)))
+    :emit-event (value type (events/emit! (runtime/agent-ctx handle) (:event command)))
+    :execute-extension-command
+    (value type (submission/execute-extension-command! (:message command)))
+    :extension-command?
+    (ok type {:extension-command?
+              (submission/extension-command? (:message command))})
+    :export-session
+    (let [path (if (= :ednl (:format command))
+                 (session-export/export-to-ednl!
+                  (runtime/session handle) (:path command))
+                 ((:export-html! handle) (select-keys command [:path])))]
+      (ok type {:path path}))
+    :new-session (value type ((:new-session! handle) (:create-opts command)))
+    :fork (value type ((:fork! handle) (:entry-id command)))
+    :clone (value type ((:clone! handle)))
+    :switch-session (value type ((:resume-session! handle) (:path command)))
+    :import-session (value type ((:import-session! handle) (:path command)))
+    :branch-session
+    (value type ((:branch-session! handle)
+                 (select-keys command [:old-leaf :target-leaf :summary-result
+                                       :label :from-extension?])))
+    :branch-summary
+    (let [signal (atom (boolean (:aborted? command)))]
+      (swap! signals assoc (:id command) signal)
+      (value type ((:branch-summary! handle)
+                   (:entries command) (:custom-instructions command)
+                   signal (:replace-instructions? command))))
+    :abort-branch-summary
+    (do (when-let [signal (get @signals (:request-id command))]
+          (reset! signal true))
+        (ok type nil))
+    (ok type nil)))
+
+(defn direct-conn
+  "A minimal protocol connection over HANDLE for UI tests that construct a
+   handle without the layout's client attachment. It serves the same command
+   shapes through the handle's runtime accessors, so test subjects still use
+   the protocol-only client boundary."
+  [handle]
+  (let [listeners (atom {})
+        records (atom [])
+        signals (atom {})
+        event-dispose (atom nil)
+        notify! (fn [record]
+                  (doseq [[_ listener] @listeners]
+                    (listener record)))
+        listen-events! (fn []
+                         (when (and (nil? @event-dispose)
+                                    (seq @listeners)
+                                    (runtime/agent-ctx handle))
+                           (reset! event-dispose
+                                   (events/on-every
+                                    (runtime/agent-ctx handle)
+                                    (fn [event]
+                                      (notify! (wire/wire-event event)))))))]
+    {:id "test-direct-client"
+     :send! (fn [command] (handle-command handle signals command))
+     :request! (fn [_] protocol/no-listener)
+     :records (fn [] @records)
+     :session (fn [] (:id (runtime/session handle)))
+     :subscribe! (fn [id listener]
+                   (swap! listeners assoc id listener)
+                   (listen-events!)
+                   nil)
+     :unsubscribe! (fn [id]
+                     (swap! listeners dissoc id)
+                     (when (empty? @listeners)
+                       (when-let [dispose @event-dispose]
+                         (dispose)
+                         (reset! event-dispose nil)))
+                     nil)
+     :ui! (fn [record] (swap! records conj record) nil)
+     :remote? false
+     :close! (fn []
+               (when-let [dispose @event-dispose]
+                 (dispose)
+                 (reset! event-dispose nil))
+               (reset! listeners {})
+               nil)}))
+
 (defn- opt-or
   "OPTS' K, or DEFAULT when the caller did not name it — an explicit nil is
    none (the settings panel's :tui nil is a missing terminal, not a stub)."
@@ -142,46 +370,49 @@
    — the values a test writes directly, written where the run reads them."
   ([handle] (core-state handle nil))
   ([handle opts]
-   (doseq [k [:config :cwd :turn-running?]
-           :when (contains? opts k)]
-     (reset! (get handle k) (get opts k)))
+   (let [handle (if (:tui-client handle)
+                  handle
+                  (assoc handle :tui-client (direct-conn handle)))]
+     (doseq [k [:config :cwd :turn-running?]
+             :when (contains? opts k)]
+       (reset! (get handle k) (get opts k)))
    ;; the live session the handle answers is the state record's, the way a
    ;; switch replaces it (the `:session` thunk reads the record)
-   (when (contains? opts :session)
-     (reset! (:agent-state handle)
-             (assoc @(:agent-state handle) :session (:session opts))))
-   (let [state @(:agent-state handle)]
-     (doseq [k [:messages :model :provider :thinking :scoped-models :cfg
-                :compacting?]
-             :when (contains? opts k)]
-       (reset! (get state k) (get opts k))))
+     (when (contains? opts :session)
+       (reset! (:agent-state handle)
+               (assoc @(:agent-state handle) :session (:session opts))))
+     (let [state @(:agent-state handle)]
+       (doseq [k [:messages :model :provider :thinking :scoped-models :cfg
+                  :compacting?]
+               :when (contains? opts k)]
+         (reset! (get state k) (get opts k))))
    ;; the editor a CoreState holds is the one its :current-editor-atom holds
    ;; (build-layout keeps one object); only a created editor gets a draft
-   (let [given-editor (or (:editor opts)
-                          (some-> (:current-editor-atom opts) deref))
-         ed (or given-editor (editor/make-editor))
-         ch (opt-or opts :chat-history
-                    (chat-history/make-chat-history :tool-fn (constantly nil)))
-         fdp (opt-or opts :footer-provider
-                     (fdp/make-footer-data-provider :session (runtime/session handle)))]
-     (when-not given-editor
-       (editor/editor-set-text! ed "draft"))
-     (inter/map->CoreState
-      {:tui (opt-or opts :tui {:render-requested? (atom false)})
-       :engine handle
-       :chat-history ch
-       :editor ed
-       :current-editor-atom (opt-or opts :current-editor-atom (atom ed))
-       :anim-timer (atom nil)
-       :bash-running? (opt-or opts :bash-running? (atom false))
-       :bash-signal (atom false)
-       :bash-future (atom nil)
-       :pending-messages-container (container/make-container)
-       :pending-bash-components (atom [])
-       :pending-messages-comp (pending-messages/make-pending-messages)
-       :status-current (opt-or opts :status-current (atom nil))
-       :status-root (:status-root opts)
-       :status-indicator (opt-or opts :status-indicator
-                                 (status-indicator/make-status-indicator))
-       :footer-comp (footer/make-footer :provider fdp)
-       :footer-provider fdp}))))
+     (let [given-editor (or (:editor opts)
+                            (some-> (:current-editor-atom opts) deref))
+           ed (or given-editor (editor/make-editor))
+           ch (opt-or opts :chat-history
+                      (chat-history/make-chat-history :tool-fn (constantly nil)))
+           fdp (opt-or opts :footer-provider
+                       (fdp/make-footer-data-provider :session (runtime/session handle)))]
+       (when-not given-editor
+         (editor/editor-set-text! ed "draft"))
+       (inter/map->CoreState
+        {:tui (opt-or opts :tui {:render-requested? (atom false)})
+         :engine handle
+         :chat-history ch
+         :editor ed
+         :current-editor-atom (opt-or opts :current-editor-atom (atom ed))
+         :anim-timer (atom nil)
+         :bash-running? (opt-or opts :bash-running? (atom false))
+         :bash-signal (atom false)
+         :bash-future (atom nil)
+         :pending-messages-container (container/make-container)
+         :pending-bash-components (atom [])
+         :pending-messages-comp (pending-messages/make-pending-messages)
+         :status-current (opt-or opts :status-current (atom nil))
+         :status-root (:status-root opts)
+         :status-indicator (opt-or opts :status-indicator
+                                   (status-indicator/make-status-indicator))
+         :footer-comp (footer/make-footer :provider fdp)
+         :footer-provider fdp})))))

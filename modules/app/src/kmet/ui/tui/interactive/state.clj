@@ -34,7 +34,9 @@
    CONFIG is the loaded or runtime config map and CWD is the directory the
    session belongs to."
   [config cwd]
-  (runtime/ensure-cwd-session-dir (cfg/get-session-dir config) cwd))
+  (let [dir (session/session-dir-for-cwd (cfg/get-session-dir config) cwd)]
+    (fs/create-dirs dir)
+    dir))
 
 (defn runtime-cwd
   "The working directory of CS's runtime (pi: AgentSession._cwd, seeded from
@@ -95,7 +97,13 @@
    Used by --continue so the current project's last session is resumed.
    CONFIG is the loaded config map."
   [config]
-  (runtime/find-recent-session (ensure-session-dir config) (str (fs/cwd))))
+  (let [base-dir (ensure-session-dir config)
+        cwd (str (fs/cwd))]
+    (->> [(session/session-dir-for-cwd base-dir cwd)
+          (session/legacy-session-dir-for-cwd base-dir cwd)]
+         (keep #(session/find-most-recent-session % cwd))
+         (sort-by #(.toMillis (fs/last-modified-time %)) >)
+         first)))
 
 (defn format-resume-command
   "The shell-text resume command for SESS (pi formatResumeCommand), or nil

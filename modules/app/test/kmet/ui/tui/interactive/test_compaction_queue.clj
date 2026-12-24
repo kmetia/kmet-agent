@@ -250,6 +250,9 @@
                       (fn [ag & _]
                         (reset! (:compaction-error ag)
                                 "Compaction failed: Summarization failed: provider exploded")
+                        (loop-state/emit
+                         ag {:type :compaction-end :reason :manual
+                             :error-message "Compaction failed: Summarization failed: provider exploded"})
                         :failed)]
           (t/is (nil? ((:compact ctx)
                        {:on-error (fn [e]

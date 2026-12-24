@@ -1,6 +1,6 @@
 (ns kmet.ui.test-client
-  "The TUI's client seam prefers the attached :client state and commands,
-   falling back to the local engine only when no client is attached."
+  "The TUI's protocol-only client seam: every read and write goes through the
+   attached connection; there is no local-engine fallback."
   (:require [clojure.test :refer [deftest is testing]]
             [kmet.ui.client :as ui-client]))
 
@@ -319,9 +319,9 @@
   (is (nil? (ui-client/session-loaders {} "/p"))))
 
 (deftest test-attached-client-compaction-bridges-completion-callbacks
-  (testing "a non-remote engine with an attached client also bridges
-            compaction callbacks from the session stream, so the reply is
-            ordered after the context rebuild"
+  (testing "an attached client bridges compaction callbacks from the session
+            stream in every transport, so the reply is ordered after the
+            context rebuild"
     (let [listener-id (atom nil)
           listener (atom nil)
           unsubscribed (atom nil)
@@ -355,13 +355,19 @@
       (is (= @listener-id @unsubscribed)
           "the one-shot listener removes itself after reporting"))))
 
-(deftest test-local-compaction-keeps-its-callbacks
-  (let [seen (atom nil)
-        engine {:request-compaction! (fn [instructions opts]
-                                       (reset! seen [instructions opts])
-                                       :started)}
-        callback (fn [_])]
-    (is (= :started (ui-client/request-compaction!
-                     engine "cut" {:keep-user-turns 1 :on-complete callback})))
-    (is (= ["cut" {:keep-user-turns 1 :on-complete callback}] @seen)
-        "an in-process engine receives the callbacks directly")))
+(deftest test-no-attached-client-has-no-local-engine-fallback
+  (let [engine {:tui-state (atom {:config {:theme "local"} :model "m1"})
+                :config (atom {:theme "local"})
+                :model (atom "m1")
+                :turn-running? (atom true)
+                :request-compaction! (fn [_ _] :started)}]
+    (is (nil? (ui-client/config engine)))
+    (is (nil? (ui-client/model engine)))
+    (is (false? (ui-client/turn-running? engine)))
+    (is (false? (ui-client/compacting? engine)))
+    (is (nil? (ui-client/session engine)))
+    (is (thrown? Exception (ui-client/set-thinking-level! engine :low))
+        "a mutation without a connection fails instead of touching the engine")
+    (is (thrown? Exception
+                 (ui-client/request-compaction! engine "cut" {}))
+        "compaction is a protocol command, never a local engine call")))

@@ -39,7 +39,7 @@
         (let [new-session (runtime/session handle)]
           (is (not= (:id old-session) (:id new-session))
               "a fresh session is created")
-          (is (= new-session (extensions/get-session))
+          (is (= (:id new-session) (:id (extensions/get-session)))
               "the process slot names the session the user just switched to: an
                extension command runs outside a run and has no other answer")
           (is (= [(:id handle)] (mapv :id ((:list agents) ctx)))
@@ -81,7 +81,7 @@
           cs (assoc (hs/core-state engine) :session-id (atom old-id))]
       (try
         (session-admin/handle-new-session cs)
-        (is (= :new-session (:type (first @commands)))
+        (is (some #(= :new-session (:type %)) @commands)
             "the move goes through the client")
         (is (not-any? #(= :new-session! (:type %)) @commands))
         (is (= "client-new" @(:session-id cs)))

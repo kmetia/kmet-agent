@@ -4,7 +4,7 @@
             [kmet.app.config :as cfg]
             [kmet.app.registry :as registry]
             [kmet.app.resources :as resources]
-            [kmet.app.session.runtime :as runtime]
+            [kmet.ui.client :as runtime]
             [kmet.tui.core :as core]
             [kmet.tui.protocols :as protocols]
             [kmet.ui.tui.config-selector :as sut]
@@ -202,8 +202,12 @@
 
 (deftest verb-catalog-reads-the-eval-service
   (let [ctx (srce/root {:name :test-config-verbs})
+        conn {:send! (fn [_]
+                       {:type :response :command :get-state
+                        :success true :data {:cwd "/tmp/project"}})}
         engine {:agent-state (atom {:ctx ctx})
-                :cwd (atom "/tmp/project")}]
+                :cwd (atom "/tmp/project")
+                :tui-client conn}]
     (srce/provide! ctx :eval
                    {:verbs (fn [opts]
                              {"core/read" {:name "core/read"

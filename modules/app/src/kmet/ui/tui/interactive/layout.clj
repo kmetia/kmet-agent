@@ -1380,10 +1380,9 @@
                       {:chat-history ch :tui t :cs-ref cs-ref
                        :pending-tool-comps pending-tool-comps})]
          (reset! (:event-subscription cs)
-                 (if client-conn
-                   (do (runtime/subscribe! client-conn "tui" handler)
-                       (fn [] (runtime/close! client-conn)))
-                   (runtime/on-every (:ctx engine) handler))))
+                 (when client-conn
+                   (runtime/subscribe! client-conn "tui" handler)
+                   (fn [] (runtime/close! client-conn)))))
 
       ;; Restore a --continue session into the chat history AND the agent
       ;; context (pi: renderInitialMessages from buildContextEntries) — the
