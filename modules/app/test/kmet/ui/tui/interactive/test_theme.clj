@@ -236,7 +236,9 @@
           (reset! (:model ag) "other")
           (t/is (identical? alternate (:model (extensions/build-extension-context))))
           (reset! (:agent-state (:engine cs))
-                  (agent/make-agent-state :provider :test-native :model "test-model"))
+                  (agent/make-agent-state :provider :test-native
+                                          :model "test-model"
+                                          :ctx (:ctx handle)))
           (t/is (identical? native (:model (extensions/build-extension-context)))))
         (testing "unregistered selections have no resolved model"
           (reset! (:model (runtime/agent-state (:engine cs))) "missing")

@@ -135,65 +135,37 @@
 (defn- value [type v]
   (ok type {:value v}))
 
-(defn- session-entries [sess]
-  (let [entries (:entries sess)]
-    (vec (cond
-           (instance? clojure.lang.IDeref entries) @entries
-           (sequential? entries) entries
-           :else []))))
+(defn- deref-value [x]
+  (if (instance? clojure.lang.IDeref x) @x x))
 
-(defn- session-leaf [sess]
-  (let [leaf (:leaf-id sess)]
-    (if (instance? clojure.lang.IDeref leaf) @leaf leaf)))
+(defn- session-entries [sess]
+  (let [entries (deref-value (:entries sess))]
+    (vec (if (sequential? entries) entries []))))
 
 (defn- safe-call [f]
   (try (f) (catch Throwable _ nil)))
 
-(defn- session-base
-  "The EDN session summary for a test handle whose session may be a partial
-   map (tests seed a bare `{:id ...}` when the session log is not the subject)."
-  [handle]
-  (let [sess (runtime/session handle)]
-    (or (when (and sess (:entries sess) (:leaf-id sess))
-          (safe-call #(views/session-info sess)))
-        (when sess
-          (cond-> {:id (:id sess) :file (:file sess)
-                   :cwd (or (:cwd sess) (safe-call #(runtime/cwd handle)))
-                   :leaf-id (session-leaf sess)
-                   :message-count (count (session-entries sess))}
-            (:name sess) (assoc :name (:name sess)))))))
+(defn- partial-session-base
+  "The session summary for a test handle whose session is a bare map."
+  [handle sess]
+  (cond-> {:id (:id sess) :file (:file sess)
+           :cwd (or (:cwd sess) (safe-call #(runtime/cwd handle)))
+           :leaf-id (deref-value (:leaf-id sess))
+           :message-count (count (session-entries sess))}
+    (:name sess) (assoc :name (:name sess))))
 
-(defn- handle-state
-  "The get-state projection for HANDLE, tolerant of a test handle whose live
-   state is a partial agent map (the tests replace state maps directly)."
-  [handle]
-  (let [base (or (session-base handle) {:id nil :file nil})
-        live? (some? (:agent-state handle))
-        status (safe-call #(when-let [f (:status handle)] (f)))
-        fields (if live?
-                 {:status status
-                  :model (safe-call #(runtime/model handle))
-                  :provider (safe-call #(runtime/provider handle))
-                  :model-record (some-> (safe-call #(runtime/model-record handle))
-                                        (into {}))
-                  :thinking-level (safe-call #(runtime/thinking-level handle))
-                  :scoped-models (safe-call #(runtime/scoped-models handle))
-                  :config (or (safe-call #(runtime/config handle))
-                              (:config base))
-                  :cwd (or (safe-call #(runtime/cwd handle)) (:cwd base))
-                  :run-options (safe-call #(runtime/run-options handle))
-                  :queues (safe-call #(runtime/queues handle))
-                  :turn-running? (boolean (safe-call #(runtime/turn-running? handle)))
-                  :compacting? (boolean (safe-call #(runtime/compacting? handle)))
-                  :has-queued-messages? (boolean (safe-call #(runtime/has-queued-messages? handle)))
-                  :compaction-queued (or (safe-call #(runtime/compaction-queued handle)) [])
-                  :system-prompt (safe-call #(runtime/system-prompt handle))
-                  :shell (safe-call #(runtime/shell handle))
-                  :enabled-tool-names (vec (sort (or (safe-call #(runtime/enabled-tool-names handle)) #{})))
-                  :active-tools (mapv #(select-keys % [:name :description])
-                                      (or (safe-call #(runtime/active-tools handle)) []))}
-                 {:config {}})]
-    (merge base {:live? live? :attached 1} fields)))
+(defn- session-base [handle]
+  (let [sess (runtime/session handle)]
+    (if (and sess (:entries sess) (:leaf-id sess))
+      (or (safe-call #(views/session-info sess))
+          (partial-session-base handle sess))
+      (when sess (partial-session-base handle sess)))))
+
+(defn- handle-state [handle]
+  (views/state (session-base handle)
+               handle 1
+               (safe-call #(when-let [f (:status handle)] (f)))
+               {}))
 
 (defn- session-view [handle since]
   (let [sess (runtime/session handle)
@@ -202,7 +174,7 @@
     {:session (or (session-base handle) {:id (:id sess) :file (:file sess)})
      :header (:header sess)
      :entries (subvec entries n)
-     :leaf-id (session-leaf sess)
+     :leaf-id (deref-value (:leaf-id sess))
      :count (count entries)}))
 
 (defn- handle-command
@@ -316,6 +288,10 @@
         notify! (fn [record]
                   (doseq [[_ listener] @listeners]
                     (listener record)))
+        stop-events! (fn []
+                       (when-let [dispose @event-dispose]
+                         (dispose)
+                         (reset! event-dispose nil)))
         listen-events! (fn []
                          (when (and (nil? @event-dispose)
                                     (seq @listeners)
@@ -336,19 +312,11 @@
                    nil)
      :unsubscribe! (fn [id]
                      (swap! listeners dissoc id)
-                     (when (empty? @listeners)
-                       (when-let [dispose @event-dispose]
-                         (dispose)
-                         (reset! event-dispose nil)))
+                     (when (empty? @listeners) (stop-events!))
                      nil)
      :ui! (fn [record] (swap! records conj record) nil)
      :remote? false
-     :close! (fn []
-               (when-let [dispose @event-dispose]
-                 (dispose)
-                 (reset! event-dispose nil))
-               (reset! listeners {})
-               nil)}))
+     :close! (fn [] (stop-events!) (reset! listeners {}) nil)}))
 
 (defn- opt-or
   "OPTS' K, or DEFAULT when the caller did not name it — an explicit nil is

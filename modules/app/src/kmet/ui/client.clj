@@ -116,15 +116,20 @@
                    :command (:command response)
                    :error (:error response)})))
 
+(defn- response-data!
+  "COMMAND's :data through CONN; a failed response throws."
+  [conn command]
+  (let [response ((:send! conn) command)]
+    (if (:success response)
+      (:data response)
+      (command-failure response))))
+
 (defn- client-data
   "COMMAND's :data through the attached client; nil when no client is
    attached and a failure throws."
   [engine command]
   (when-let [conn (client-conn engine)]
-    (let [response ((:send! conn) command)]
-      (if (:success response)
-        (:data response)
-        (command-failure response)))))
+    (response-data! conn command)))
 
 (defn- state-view
   "The attached client's EDN session state, refreshing it when the cache was
@@ -174,11 +179,7 @@
 (defn- command-data!
   "COMMAND's :data through the attached client; a failure throws."
   [engine command]
-  (let [conn (attached-conn engine)
-        response ((:send! conn) command)]
-    (if (:success response)
-      (:data response)
-      (command-failure response))))
+  (response-data! (attached-conn engine) command))
 
 (def ^:private setting-specs
   "The one-value settings commands: setting -> [command type, field]."
