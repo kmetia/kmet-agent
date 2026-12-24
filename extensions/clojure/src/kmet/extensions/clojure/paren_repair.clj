@@ -1,11 +1,13 @@
 ;; kmet.extensions.clojure.paren-repair — Delimiter repair for Clojure files.
 ;;
-;; The repair engine lives in `kmet.app.libs.clj-edit`; this namespace keeps the
-;; tool schema, the around-tool hooks and the tool entry point.
+;; The repair engine lives in `kmet.app.libs.clj-edit-delimiters`; this
+;; namespace keeps the tool schema, the around-tool hooks and the tool entry
+;; point.
 
 (ns kmet.extensions.clojure.paren-repair
   (:require [babashka.fs :as fs]
             [kmet.app.libs.clj-edit :as util]
+            [kmet.app.libs.clj-edit-delimiters :as delimiters]
             [kmet.app.libs.path :as path]
             [kmet.ui.tui.tool-renderers :as renderers]))
 
@@ -54,7 +56,7 @@
     (let [path    (write-path (:args op))
           content (write-content (:args op))]
       (when (and (util/clojure-file? path) (string? content))
-        (when-let [problem (util/parse-problem path content)]
+        (when-let [problem (delimiters/parse-problem path content)]
           {:block true
            :reason (str (:report problem)
                         "\nWrite blocked — "
@@ -72,7 +74,7 @@
         (try
           (when (fs/exists? path)
             (let [content (util/slurp-utf8 path)]
-              (when-let [problem (util/parse-problem path content)]
+              (when-let [problem (delimiters/parse-problem path content)]
                 (let [hint (case (:kind problem)
                              :delimiter (str "Run clojure_paren_repair on " path " to auto-fix, or correct the delimiters manually.")
                              (str "Fix the syntax error manually (e.g. with the edit tool) — " path " does not parse."))]

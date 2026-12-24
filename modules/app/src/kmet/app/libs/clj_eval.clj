@@ -10,6 +10,7 @@
    model-facing result shape."
   (:require [clojure.string :as str]
             [kmet.app.libs.clj-edit :as clj-edit]
+            [kmet.app.libs.clj-edit-delimiters :as delimiters]
             [kmet.app.libs.nrepl :as nrepl]))
 
 ;; ─── Args ─────────────────────────────────────────────────────────────────
@@ -89,7 +90,7 @@
         cancel (when signal (fn [] (boolean @signal)))]
     (if (str/blank? code)
       {:content "Missing required parameter: code" :is-error true}
-      (let [[fixed repaired?] (clj-edit/repair-delimiters (str code))]
+      (let [[fixed repaired?] (delimiters/repair-delimiters (str code))]
         (try
           (if-let [target (if port
                             {:host host :port port :source :parameter}

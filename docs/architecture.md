@@ -96,8 +96,8 @@ kmet/app/
 │                         layers.clj (the ambient patch.edn layers), and the UI
 │                         request/respond pair
 ├── libs/               — app-owned helpers shared with extensions (archive,
-│                         clj-edit, clj-eval, edit-diff, host, nrepl, path,
-│                         ranking, text); the shared set is
+│                         clj-edit, clj-edit-delimiters, clj-eval, edit-diff,
+│                         host, nrepl, path, ranking, text); the shared set is
 │                         self-contained
 ├── session/            — the log (core, store, listing, context, stats, tree,
 │                         schema, export, backend), the runtime

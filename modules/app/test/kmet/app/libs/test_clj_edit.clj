@@ -4,6 +4,7 @@
             [clojure.string :as str]
             [babashka.fs :as fs]
             [kmet.app.libs.clj-edit :as util]
+            [kmet.app.libs.clj-edit-delimiters :as delim]
             [kmet.app.libs.edit-diff :as edit-diff]
             [rewrite-clj.node :as node]
             [rewrite-clj.parser :as p]
@@ -66,63 +67,63 @@
 
 (deftest ^:bb-only test-repair-delimiters
   (testing "nil / empty input is safe"
-    (is (= [nil false] (util/repair-delimiters nil)))
-    (is (= ["" false] (util/repair-delimiters ""))))
+    (is (= [nil false] (delim/repair-delimiters nil)))
+    (is (= ["" false] (delim/repair-delimiters ""))))
   (testing "already balanced"
-    (is (= ["(a b)" false] (util/repair-delimiters "(a b)"))))
+    (is (= ["(a b)" false] (delim/repair-delimiters "(a b)"))))
   (testing "repaired result is balanced"
-    (let [[code fixed?] (util/repair-delimiters "(defn f [x]")]
+    (let [[code fixed?] (delim/repair-delimiters "(defn f [x]")]
       (is fixed?)
-      (is (false? (util/delimiter-error? code))))))
+      (is (false? (delim/delimiter-error? code))))))
 
 (deftest ^:bb-only test-delimiter-error?
   (testing "balanced code has no delimiter error"
-    (is (false? (util/delimiter-error? "(defn foo [x] (+ x 1))"))))
+    (is (false? (delim/delimiter-error? "(defn foo [x] (+ x 1))"))))
   (testing "unbalanced opens are detected"
-    (is (true? (util/delimiter-error? "(defn foo [x] (+ x 1")))
-    (is (true? (util/delimiter-error? "(defn foo [x]"))))
+    (is (true? (delim/delimiter-error? "(defn foo [x] (+ x 1")))
+    (is (true? (delim/delimiter-error? "(defn foo [x]"))))
   (testing "extra closes are detected"
-    (is (true? (util/delimiter-error? "(defn foo [x] (+ x 1)))"))))
+    (is (true? (delim/delimiter-error? "(defn foo [x] (+ x 1)))"))))
   (testing "strings containing delimiters are not fooled"
-    (is (false? (util/delimiter-error? "(def s \"(unclosed\")"))))
+    (is (false? (delim/delimiter-error? "(def s \"(unclosed\")"))))
   (testing "comments containing delimiters are not fooled"
-    (is (false? (util/delimiter-error? "(def x 1) ; (comment"))))
+    (is (false? (delim/delimiter-error? "(def x 1) ; (comment"))))
   (testing "reader conditionals parse"
-    (is (false? (util/delimiter-error? "#?(:clj (def x 1) :cljs (def x 2))"))))
+    (is (false? (delim/delimiter-error? "#?(:clj (def x 1) :cljs (def x 2))"))))
   (testing "regex literals parse"
-    (is (false? (util/delimiter-error? "(re-find #\"[0-9]+\" \"abc123\")"))))
+    (is (false? (delim/delimiter-error? "(re-find #\"[0-9]+\" \"abc123\")"))))
   (testing "non-delimiter parse errors are not delimiter errors"
     ;; a genuinely bad token is not a delimiter error — edamame throws
     ;; without :opened-delimiter
-    (is (false? (util/delimiter-error? "(def x 1) @")))))
+    (is (false? (delim/delimiter-error? "(def x 1) @")))))
 
 (deftest ^:bb-only test-parse-problem
   (testing "clean source has no problem"
-    (is (nil? (util/parse-problem "x" "(defn f [x] (+ x 1))"))))
+    (is (nil? (delim/parse-problem "x" "(defn f [x] (+ x 1))"))))
   (testing "unbalanced opener: delimiter kind + precise report"
-    (let [{:keys [kind report]} (util/parse-problem "content" "(defn foo [x]")]
+    (let [{:keys [kind report]} (delim/parse-problem "content" "(defn foo [x]")]
       (is (= :delimiter kind))
       (is (str/includes? report "Unbalanced delimiters in content"))
       (is (str/includes? report "at line 1, col 14"))
       (is (str/includes? report "expected ')' to close '('"))
       (is (str/includes? report "opened at line 1, col 1"))))
   (testing "stray closer names the offending character, never ''"
-    (let [{:keys [report]} (util/parse-problem "a.clj" "(def x (+ 1 2)))")]
+    (let [{:keys [report]} (delim/parse-problem "a.clj" "(def x (+ 1 2)))")]
       (is (str/includes? report "unexpected ')'"))
       (is (not (str/includes? report "''")))))
   (testing "non-delimiter reader error: syntax kind + location + message"
-    (let [{:keys [kind report]} (util/parse-problem "match_form" "foo #")]
+    (let [{:keys [kind report]} (delim/parse-problem "match_form" "foo #")]
       (is (= :syntax kind))
       (is (str/includes? report "Syntax error in match_form"))
       (is (str/includes? report "at line 1, col 6"))
       (is (str/includes? report "Unexpected EOF"))))
   (testing "unterminated string is a delimiter problem (repair-relevant)"
-    (let [{:keys [kind]} (util/parse-problem
+    (let [{:keys [kind]} (delim/parse-problem
                           "f.clj" "(def s \"unterminated")]
       (is (= :delimiter kind))))
   (testing "raw non-edamame failures yield no problem (not classifiable)"
     ;; #^meta on a literal makes edamame throw a raw ClassCastException
-    (is (nil? (util/parse-problem "f.clj" "(def x #^bad 1)")))))
+    (is (nil? (delim/parse-problem "f.clj" "(def x #^bad 1)")))))
 
 ;; ═══════════════════════════════════════════════════════════════════════════════
 ;; Diff
