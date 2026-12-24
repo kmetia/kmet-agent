@@ -221,8 +221,7 @@
    else the live agent's child ctx. Extension-host access stays local-only;
    it is not EDN and has no protocol command."
   [engine]
-  (or (:ctx engine)
-      (some-> engine :agent-state deref :ctx)))
+  (:ctx engine))
 
 (defn apply-run-tools! [engine entries]
   (mutate! engine {:type :apply-run-tools :entries entries}))
@@ -485,11 +484,12 @@
               (fetch-session! engine nil)))))))
 
 (defn- client-session [engine]
-  (when-let [cache (:tui-session engine)]
-    (let [current @cache]
-      (if (and current (not (:dirty? current)))
-        (:record current)
-        (fetch-session! engine current)))))
+  (when (client-conn engine)
+    (when-let [cache (:tui-session engine)]
+      (let [current @cache]
+        (if (and current (not (:dirty? current)))
+          (:record current)
+          (fetch-session! engine current))))))
 
 (defn session [engine]
   (or (client-session engine)

@@ -21,7 +21,6 @@
    releases it (its `:on-settle`, the cancel watchdog, or a session switch that
    abandons it) — never a reader, and never a newer run."
   (:require
-   [babashka.fs :as fs]
    [kmet.app.compaction :as agent-compact]
    [kmet.app.config :as cfg]
    [kmet.app.events :as events]
@@ -103,29 +102,14 @@
     (if (fn? s) (s) (some-> s deref))))
 
 (defn ensure-cwd-session-dir
-  "The cwd-encoded sessions dir for CWD under BASE-DIR, created if missing
-   (pi: getDefaultSessionDir — per-project isolation). BASE-DIR is the
-   config's sessions dir; CWD is the process cwd at startup, or the
-   session's runtime cwd after a switch, so a session resumed from another
-   project keeps creating its sessions in that project's dir."
+  "The cwd-encoded sessions dir for CWD under BASE-DIR, created if missing."
   [base-dir cwd]
-  (let [dir (session/session-dir-for-cwd base-dir cwd)]
-    (fs/create-dirs dir)
-    dir))
+  (session/ensure-cwd-session-dir base-dir cwd))
 
 (defn find-recent-session
-  "The most recent session file for CWD under BASE-DIR, or nil (pi:
-   continueRecent → findMostRecentSession). Header-based discovery: legacy
-   headerless sessions and other-cwd files are excluded. The injective
-   current key and the pre-2026-11-05 legacy key are both searched, and the
-   newest match wins, so a session created before the key change still
-   continues."
+  "The most recent session file for CWD under BASE-DIR, or nil."
   [base-dir cwd]
-  (->> [(ensure-cwd-session-dir base-dir cwd)
-        (session/legacy-session-dir-for-cwd base-dir cwd)]
-       (keep #(session/find-most-recent-session % cwd))
-       (sort-by #(.toMillis (fs/last-modified-time %)) >)
-       first))
+  (session/find-recent-session base-dir cwd))
 
 (defn config
   "The live process config (the engine holds it in an atom because /reload

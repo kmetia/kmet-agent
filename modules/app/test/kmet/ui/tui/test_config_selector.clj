@@ -205,7 +205,7 @@
         conn {:send! (fn [_]
                        {:type :response :command :get-state
                         :success true :data {:cwd "/tmp/project"}})}
-        engine {:agent-state (atom {:ctx ctx})
+        engine {:ctx ctx
                 :cwd (atom "/tmp/project")
                 :tui-client conn}]
     (srce/provide! ctx :eval

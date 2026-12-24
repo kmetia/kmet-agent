@@ -357,6 +357,7 @@
 
 (deftest test-no-attached-client-has-no-local-engine-fallback
   (let [engine {:tui-state (atom {:config {:theme "local"} :model "m1"})
+                :tui-session (atom {:record {:id "cached"} :dirty? false})
                 :config (atom {:theme "local"})
                 :model (atom "m1")
                 :turn-running? (atom true)
