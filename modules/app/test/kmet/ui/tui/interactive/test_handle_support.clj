@@ -135,20 +135,13 @@
 (defn- value [type v]
   (ok type {:value v}))
 
-(defn- session-entries [handle]
-  (let [entries (some-> (runtime/session handle) :entries deref)]
-    (vec (if (sequential? entries) entries []))))
-
-(defn- session-base [handle]
-  (let [sess (runtime/session handle)]
-    (when (and sess (:entries sess) (:leaf-id sess))
-      (views/session-info sess))))
-
 (defn- handle-state [handle]
-  (views/state (session-base handle)
-               handle 1
-               (when-let [f (:status handle)] (f))
-               {}))
+  (let [sess (runtime/session handle)]
+    (views/state (when (and sess (:entries sess) (:leaf-id sess))
+                   (views/session-info sess))
+                 handle 1
+                 (when-let [f (:status handle)] (f))
+                 {})))
 
 (defn- session-view [handle since]
   (let [sess (runtime/session handle)]
@@ -165,7 +158,9 @@
     :get-state (ok type (handle-state handle))
     :get-live-state (ok type (views/live-state handle))
     :get-session (ok type (session-view handle (:since command 0)))
-    :get-entries (ok type {:entries (session-entries handle)})
+    :get-entries (ok type {:entries (vec (or (some-> (runtime/session handle)
+                                                     :entries deref)
+                                             []))})
     :get-tree (ok type {:tree (views/tree-view (runtime/session handle))})
     :get-active-tools (ok type (views/active-tools-view handle))
     :get-tools (ok type (views/tools-view handle))

@@ -91,7 +91,7 @@
 (defn remote?
   "Whether ENGINE reads through a remote connection."
   [engine]
-  (true? (:remote? (client-conn engine))))
+  (remote-service? (client-conn engine)))
 
 (def no-client
   "The value `request!` answers when no attached client can answer a UI
@@ -149,15 +149,10 @@
   [engine key]
   (get (state-view engine) key))
 
-(defn- live-view
-  "The run's live fields from the attached client."
-  [engine]
-  (client-data engine {:type :get-live-state}))
-
 (defn- live-read
   "KEY from the client's live view."
   [engine key]
-  (get (live-view engine) key))
+  (get (client-data engine {:type :get-live-state}) key))
 
 (defn- mutate!
   "Send COMMAND through the attached client and return its :value."

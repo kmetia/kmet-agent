@@ -8,8 +8,8 @@
             [kmet.tasks.changed :as changed]))
 
 (def ^:private engine-requires
-  "Namespaces a TUI namespace must not require directly: the client adapter is
-   the one seam, and it is allowed to require them."
+  "Namespaces a TUI namespace must not require directly: the protocol client
+   seam is the one boundary."
   '#{kmet.app.agents
      kmet.app.events
      kmet.app.session.lifecycle
