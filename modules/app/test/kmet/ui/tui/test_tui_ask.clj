@@ -14,6 +14,8 @@
             [clojure.test :refer [deftest is]]
             [kmet.app.core :as core]
             [kmet.app.permissions :as permissions]
+            [babashka.fs :as fs]
+            [kmet.app.config :as cfg]
             [kmet.app.runtime :as runtime]
             [kmet.srce.core :as srce]
             [kmet.ui.tui :as tui-row]
@@ -66,13 +68,12 @@
   ;; The row's config is EDN a profile author writes: one name is as natural as
   ;; a vector, and an empty vector must mean "no preset", not a setup that
   ;; mounts nothing.
-  (let [session nil
-        config {}
-        setup-of (fn [presets] (:setup (layout/create-opts config session {:presets presets})))]
-    (is (fn? (setup-of [:bundle/gated])))
-    (is (fn? (setup-of :bundle/gated)) "one name needs no vector")
-    (is (nil? (setup-of [])) "an empty list mounts nothing")
-    (is (nil? (setup-of nil)) "and no key at all is the plain TUI")))
+  (let [config {}
+        presets-of (fn [presets] (:presets (layout/create-opts config {:presets presets})))]
+    (is (= [:bundle/gated] (presets-of [:bundle/gated])))
+    (is (= :bundle/gated (presets-of :bundle/gated)) "one name needs no vector")
+    (is (nil? (presets-of [])) "an empty list mounts nothing")
+    (is (nil? (presets-of nil)) "and no key at all is the plain TUI")))
 
 (deftest the-rows-preset-is-carried-into-the-run-and-mounted-per-agent
   (let [presets (get-in (mode-row :tui-ask) [:config :presets])
@@ -80,21 +81,27 @@
     (is (= presets (:presets opts)) "the row's names reach the run opts")
     (let [boot (runtime/boot (core/compose-config {:profile :tui-ask}) {})
           ctx (:ctx boot)
-          agents (srce/get ctx :agents)]
+          registry (srce/get ctx :sessionRegistry)]
       (try
-        (let [create-opts (layout/create-opts config nil opts)]
-          (is (fn? (:setup create-opts))
-              "the create opts carry a setup: the preset mounts before the agent")
-          (let [plain ((:create! agents) ctx {:config config})
-                gated ((:create! agents) ctx create-opts)]
-            (is (nil? (permissions/check (:ctx plain) a-call))
-                "a plain agent's call proceeds: no policy on its chain")
-            (is (= "no terminal is running — nobody can ask"
-                   (:reason (permissions/check (:ctx gated) a-call)))
-                (str "the gated agent asks — the row's preset is that agent's,"
-                     " and the composition's terminal approver has no terminal"))
-            (is (nil? (srce/get ctx :permissions))
-                "the policy row is the agent's, not the root's")))
+        (let [create-opts (layout/create-opts config opts)
+              dir (cfg/get-session-dir config)
+              cwd (str (fs/cwd))
+              plain-session ((:create! registry) {:dir dir :cwd cwd
+                                                  :create-opts {:config config}})
+              plain ((:ensure! registry) (:id plain-session))
+              gated-session ((:create! registry) {:dir dir :cwd cwd
+                                                  :create-opts create-opts})
+              gated ((:ensure! registry) (:id gated-session))]
+          (is (= presets (:presets create-opts))
+              "the create opts carry the row's preset names")
+          (is (nil? (permissions/check (:ctx plain) a-call))
+              "a plain agent's call proceeds: no policy on its chain")
+          (is (= "no terminal is running — nobody can ask"
+                 (:reason (permissions/check (:ctx gated) a-call)))
+              (str "the gated agent asks — the row's preset is that agent's,"
+                   " and the composition's terminal approver has no terminal"))
+          (is (nil? (srce/get ctx :permissions))
+              "the policy row is the agent's, not the root's"))
         (finally (srce/dispose-subtree! ctx))))))
 
 (deftest the-question-shows-the-call-being-approved

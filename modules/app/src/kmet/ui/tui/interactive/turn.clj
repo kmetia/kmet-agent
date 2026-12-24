@@ -149,27 +149,9 @@
 ;; ─── Submit handler ────────────────────────────────────────────────────────
 
 (defn- record-bash-result!
-  "Record RESULT in the session the command started in: the live agent while
-   its branch is unchanged, else the captured outgoing session's log. A result
-   whose branch moved is dropped rather than written to the wrong branch."
-  [cs bash-session bash-leaf command result exclude-from-context?]
-  (if (runtime/remote? (:engine cs))
-    ;; The server owns the session log; never append to the local shadow.
-    (runtime/add-bash-result! (:engine cs) command result exclude-from-context?)
-    (let [live (runtime/live-session (:engine cs))]
-      (cond
-        (nil? bash-session)
-        (runtime/add-bash-result! (:engine cs) command result exclude-from-context?)
-
-        (not (identical? bash-session live))
-        (session/record-bash-result! bash-session command result
-                                     exclude-from-context?)
-
-        (= bash-leaf (some-> live :leaf-id deref))
-        (runtime/add-bash-result! (:engine cs) command result exclude-from-context?)
-
-        :else
-        (debug/log "bash result dropped after a branch move: " command)))))
+  "Record RESULT through the session protocol: the hub owns the session log."
+  [cs command result exclude-from-context?]
+  (runtime/add-bash-result! (:engine cs) command result exclude-from-context?))
 
 (defn- bash-pending?
   "True while the last bash future has not completed, including after a
@@ -198,9 +180,7 @@
 
       ;; Create the UI component
       ;; no :theme — the component subscribes to ui.subs/theme-sub (Stage 5)
-      (let [bash-session (runtime/live-session (:engine cs))
-            bash-leaf (some-> bash-session :leaf-id deref)
-            bash-comp (be/make-bash-execution
+      (let [bash-comp (be/make-bash-execution
                        :command command
                        :exclude-from-context? exclude-from-context?
                        ;; link to the chat-wide expansion toggle so ctrl+o
@@ -285,8 +265,7 @@
               ;; streaming so tool_use/tool_result ordering is preserved
               ;; (pi: recordBashResult queues pending bash messages, flushed
               ;; by run-agent-turn once the run settles)
-              (record-bash-result! cs bash-session bash-leaf command result
-                                   exclude-from-context?)
+              (record-bash-result! cs command result exclude-from-context?)
 
               ;; Move pending bash from pending container to chat (pi: pendingMessagesContainer)
               (when (runtime/turn-running? (:engine cs))
@@ -440,30 +419,26 @@
 (defn command-context
   "The slash-command handler context: :runtime is the engine handle, :ui the
    front end's command-UI value (interactive-command-ui), :frontend the
-   front-end kind, and :remote the client operations a remote handle answers
-   without a local agent."
+   front-end kind, and :remote the client operations every TUI handle answers
+   through the session protocol."
   [cs]
-  (let [engine (:engine cs)
-        engine (if (and (runtime/client-attached? engine)
-                        (not (runtime/remote? engine)))
-                 (assoc engine :request-compaction!
-                        #(runtime/request-compaction! engine %1 %2))
-                 engine)]
+  (let [engine (assoc (:engine cs)
+                      :request-compaction!
+                      #(runtime/request-compaction! (:engine cs) %1 %2))]
     {:runtime engine
      :ui (interactive-command-ui cs)
      :frontend :interactive
-     :remote (when (runtime/remote? engine)
-               {:continue! #(runtime/continue-run! engine)
-                :turn-running? #(runtime/turn-running? engine)
-                :compacting? #(runtime/compacting? engine)
-                :empty-context? #(boolean (some-> (runtime/session engine)
-                                                  session/get-branch
-                                                  empty?))
-                :session #(runtime/session engine)
-                :set-session-name! #(runtime/set-session-name! engine %)
-                :request-compaction! #(runtime/request-compaction! engine %1 %2)
-                :export! #(runtime/export-session! engine %)
-                :agent-ctx #(runtime/agent-ctx engine)})}))
+     :remote {:continue! #(runtime/continue-run! engine)
+              :turn-running? #(runtime/turn-running? engine)
+              :compacting? #(runtime/compacting? engine)
+              :empty-context? #(boolean (some-> (runtime/session engine)
+                                                session/get-branch
+                                                empty?))
+              :session #(runtime/session engine)
+              :set-session-name! #(runtime/set-session-name! engine %)
+              :request-compaction! #(runtime/request-compaction! engine %1 %2)
+              :export! #(runtime/export-session! engine %)
+              :agent-ctx #(runtime/agent-ctx engine)}}))
 
 (defn handle-submit [cs text]
   (let [trimmed (str/trim text)

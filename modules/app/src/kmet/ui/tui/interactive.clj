@@ -11,12 +11,10 @@
             [kmet.tui.theme :as th]
             [kmet.tui.timers :as timers]
             [kmet.app.config :as cfg]
-            [babashka.fs :as fs]
             [kmet.app.debug :as debug]
             [kmet.app.extensions.core :as extensions]
             [kmet.app.permissions :as permissions]
             [kmet.app.program-resume :as program-resume]
-            [kmet.app.session.core :as session]
             [kmet.ui.client :as runtime]
             [kmet.app.tools.registry :as tool-registry]
             [kmet.app.tools.util :as tool-util]
@@ -77,29 +75,11 @@
 (defn teardown-mode!
   "Best-effort release of everything that roots the mode after the TUI
    stopped (findings 2 and 10). Each step is isolated: a throw here must
-   not mask the original exception on the finally path. Order is the agent
-   (cancel, wait, dispose) → its subscription → the bash signal → the
-   extension surfaces → the tree → process-global roots. Idempotent, so a
-   second call is a no-op."
+   not mask the original exception on the finally path. Order is the
+   subscription (which detaches the client and leaves the hub run alive) →
+   the bash signal → the extension surfaces → the tree → process-global
+   roots. Idempotent, so a second call is a no-op."
   [cs]
-  (try (when-let [engine (:engine cs)]
-         ;; cancel an in-flight run and wait for it to settle before the
-         ;; listener goes: the registry's :dispose! releases the agent (and its
-         ;; child ctx), it does not wait for a run
-         (let [running? (runtime/turn-running? engine)]
-           (when (or running? (runtime/compacting? engine))
-             (runtime/abort! engine))
-           ;; the run releases the turn flag when it settles, so this waits on
-           ;; its future rather than on the flag
-           (when running?
-             ;; bounded like the old dispose!: a run whose tool future ignores
-             ;; the cancel must not park teardown forever
-             (deref (future ((:when-idle engine))) 2000 nil)))
-         (if-let [registry (:session-registry cs)]
-           ((:dispose! registry) @(:session-id cs))
-           (when-let [agents (:agents cs)]
-             ((:dispose! agents) engine))))
-       (catch Throwable _))
   (try (when-let [subscription (:event-subscription cs)]
          (runtime/unsubscribe! subscription))
        (catch Throwable _))
@@ -293,37 +273,7 @@
 
       ;; Apply command-line overrides
        (let [config (cfg/apply-cli-overrides config opts)
-             remote? (runtime/remote-service? (srce/get ctx :client))
-             ;; A remote run's session is opened by `connect-session!`; the
-             ;; server owns it, so there is no local session to resolve.
-             session (when-not remote?
-                       (cond
-                         (:session opts)
-                         (let [base-dir (cfg/get-session-dir config)
-                               path (session/resolve-session-path (:session opts) base-dir)]
-                           (if path
-                             (session/load-session path)
-                             (throw (ex-info (str "No session found matching '" (:session opts) "'")
-                                             {:type :kmet.app/unknown-session
-                                              :session (:session opts)}))))
-                         ;; --resume opens on a fresh landing session:
-                         ;; the layout attaches it before the picker opens,
-                         ;; and choosing a session switches away from it
-                         ;; (cancel keeps this new session).
-                         (:resume opts) (session/create-session
-                                         (state/ensure-cwd-session-dir
-                                          config (str (fs/cwd))))
-                         (:continue opts) (if-let [path (state/find-session config)]
-                                           ;; find-session returns the session
-                                           ;; file path — load it into a Session
-                                           ;; record so the context and chat can
-                                           ;; be restored below
-                                            (session/load-session path)
-                                           ;; pi: continueRecent — no session to
-                                           ;; continue → start a fresh one
-                                            (session/create-session (state/ensure-cwd-session-dir config (str (fs/cwd)))))
-                         :else (session/create-session (state/ensure-cwd-session-dir config (str (fs/cwd))))))
-             cs (layout/build-layout config session ctx opts)]
+             cs (layout/build-layout config ctx opts)]
          (reset! cs-ref cs)
          (reset! live-mode cs)
          (reset! tui-ref (:tui cs))
@@ -333,7 +283,7 @@
             (fn [] (state/ensure-session-dir (runtime/config (:engine cs))))
             (fn [path]
               (session-admin/switch-to-session! cs path))))
-         (when (and (:session opts) (not remote?))
+         (when (:session opts)
            (session-admin/prompt-missing-cwd!
             cs (:file (runtime/session (:engine cs)))))
         ;; start the UI before initializing extensions so session_start
@@ -396,7 +346,7 @@
                  (state/update-terminal-title! cs)))
              (catch Exception e
                (debug/log "terminal title: " e))))
-         (when (and (program-resume/token) (not remote?))
+         (when (program-resume/token)
            (program-resume/start-reporter!
             {:write! #(tui-hooks/write! (:tui cs) %)
              :config config

@@ -84,23 +84,26 @@ detaches it — the session and its run stay alive for the other client or a
 later reattach.
 
 The `:tui` profile keeps the minimal and terminal rows for its extension host
-and terminal surface, but with a server target it selects the remote role: the
-local session registry and in-process client rows stay out and the socket
-client mounts instead, so the server owns every session and agent and all
-session reads and writes go through the attached client. The client sends its full
-loaded config in the auth record's `:config` (merged over the server's
-settings for the session), along with `--model`, `--provider`, `--thinking`,
-prompt and session-dir overrides. The resulting creation options are stored in
-the session header, so a later load restores the same settings. Credentials
-remain the server process's; they are not part of the config.
+and terminal surface. It always opens its `:client` connection and resolves,
+creates or loads the session through the session protocol: locally the client
+is in-process over the process's registry, while with a server target the local
+session registry and in-process client rows stay out and the socket client
+mounts instead, so the server owns every session and agent. The same commands,
+session choices and auth record cross either transport; the connection world
+(`kmet.app.client.world`) turns the auth record into creation defaults. The
+client sends its full loaded config in the auth record's `:config` (merged over
+the server's settings for the session), along with `--model`, `--provider`,
+`--thinking`, prompt and session-dir overrides. The resulting creation options
+are stored in the session header, so a later load restores the same settings.
+Credentials remain the server process's; they are not part of the config.
 
-`--session <id|path>` is resolved on the server, `--continue` asks the
-server for this cwd's newest stored session, and `--resume` lists the
-server's sessions; the picker's rename and delete actions edit the server's
-log. `/export` writes on the server — the live agent supplies the system
-prompt and tools, and a relative path resolves there. `/reload` is local-only
-in a remote TUI: restart the server to reload its extensions, settings and
-resources. The same remote subset from
+`--session <id|path>` is resolved on the connection, `--continue` loads this
+cwd's newest stored session, and `--resume` lists the sessions; the picker's
+rename and delete actions go through the protocol. `/export` writes on the
+connection's side — the live agent supplies the system prompt and tools, and a
+relative path resolves there. `/reload` has no hub command yet; reloading a
+server's extensions, settings and resources still means restarting it. The
+same remote subset from
 [Remote clients are a subset](#remote-clients-are-a-subset) applies.
 
 ## The session commands
@@ -263,8 +266,8 @@ The socket carries the protocol records, but not every local-only surface:
   publishes one with the `:ui` command and its `:record` payload.
 - Built-in tool renderers live on the client; an extension-contributed
   renderer is local-only or must become data.
-- `/reload` is local-only: it has no server command, so a remote TUI names
-  the restart instead.
+- `/reload` has no hub command yet; reloading a server's extensions,
+  settings and resources still means restarting it.
 
 `kmet.app.client.socket/connect!` is the reference client for this subset.
 The receive side (`kmet.app.client.stream`) is shared with the in-process

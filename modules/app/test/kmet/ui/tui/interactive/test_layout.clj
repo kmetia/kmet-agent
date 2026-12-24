@@ -1,7 +1,8 @@
 (ns kmet.ui.tui.interactive.test-layout
   "Rendering plumbing: the dock generation gate and widget-area reactivity, and the
    editor's submit ordering (submitValue clears before onSubmit)."
-  (:require [clojure.test :as t :refer [deftest testing]]
+  (:require [babashka.fs :as fs]
+            [clojure.test :as t :refer [deftest testing]]
             [clojure.string :as str]
             [kmet.test-utils :as tu :refer [strip-ansi]]
             [kmet.tui.components.editor :as editor]
@@ -386,166 +387,157 @@
           (commands/clear-commands!)
           (tu/clear-extension-wiring!))))))
 
-(deftest test-a-registry-owned-session-attaches-the-client
-  (testing "with a session registry the layout adopts the session, ensures its
-            agent and attaches the client; the direct agents path is not used"
-    (let [adopted (atom nil)
-          ensured (atom nil)
-          attached (atom [])
-          ctx {:agents {:create! (fn [& _] (throw (ex-info "direct create used" {})))}
-               :sessionRegistry {:adopt! (fn [session opts]
-                                           (reset! adopted [session opts]))
-                                 :ensure! (fn [id]
-                                            (reset! ensured id)
-                                            {:id "agent-1" :cwd (atom "/p")})}
-               :client {:connect! (fn []
-                                    {:send! (fn [command]
-                                              (swap! attached conj command)
-                                              {:type :response
-                                               :command (:type command)
-                                               :success true})
-                                     :subscribe! (fn [& _] nil)
-                                     :close! (fn [])})}}
-          session {:id "s1"}]
-      (with-redefs [srce/get (fn [c k] (get c k))]
-        (let [{:keys [engine client-conn]}
-              (layout/connect-session! ctx session {} nil)]
-          (t/is (= session (first @adopted)))
-          (t/is (= "s1" @ensured))
-          (t/is (= "agent-1" (:id engine)))
-          (t/is (some? client-conn))
-          (t/is (= [{:type :attach :session "s1" :since 0}] @attached))
-          (t/is (identical? client-conn (:tui-client engine)))
-          (t/is (some? (:tui-state engine)))
-          (t/is (some? (:tui-session engine))))))))
+(defn- session-view-data
+  [id]
+  {:session {:id id :file (str "/s/" id ".ednl") :cwd (str (fs/cwd))}
+   :header {:type :session :id id :cwd (str (fs/cwd))}
+   :entries [] :leaf-id nil :count 0})
 
-(deftest test-a-failed-connect-unwinds-the-session
-  (testing "a failure after adoption and attach closes the client and disposes
-            the registry entry instead of leaving both alive"
-    (let [closed (atom false)
-          disposed (atom nil)
-          ctx {:agents {:create! (fn [& _]
-                                   (throw (ex-info "direct create used" {})))}
-               :sessionRegistry {:adopt! (fn [& _] nil)
-                                 :ensure! (fn [_]
-                                            (throw (ex-info "layout failed"
-                                                            {:type :boom})))
-                                 :dispose! (fn [id] (reset! disposed id))}
-               :client {:connect! (fn []
-                                    {:send! (fn [_]
-                                              {:type :response :success true})
-                                     :close! (fn [] (reset! closed true))})}}
-          session {:id "s1"}]
-      (with-redefs [srce/get (fn [c k] (get c k))]
-        (t/is (thrown? clojure.lang.ExceptionInfo
-                       (layout/connect-session! ctx session {} nil)))
-        (t/is (true? @closed) "the client attachment is closed")
-        (t/is (= "s1" @disposed) "the registry agent is disposed")))))
+(defn- protocol-conn
+  "A fake client connection: commands are recorded and answered by RESPOND."
+  [commands closed respond]
+  {:send! (fn [command]
+            (swap! commands conj command)
+            (respond command))
+   :close! (fn [] (swap! closed inc))})
 
-(deftest test-a-failed-connect-keeps-a-shared-agent
-  (testing "a failed attach must not dispose an agent another client still
-            has attached to the session"
-    (let [closed (atom false)
-          disposed (atom false)
-          ctx {:agents {:create! (fn [& _]
-                                   (throw (ex-info "direct create used" {})))}
-               :sessionRegistry {:adopt! (fn [& _] nil)
-                                 :ensure! (fn [_]
-                                            (throw (ex-info "layout failed"
-                                                            {:type :boom})))
-                                 :state (fn [_] {:attached 1})
-                                 :dispose! (fn [_] (reset! disposed true))}
-               :client {:connect! (fn []
-                                    {:send! (fn [_]
-                                              {:type :response :success true})
-                                     :close! (fn [] (reset! closed true))})}}
-          session {:id "s1"}]
+(deftest test-connect-session-opens-a-client-and-creates-the-session
+  (testing "the layout opens the composition's client with the run's auth world,
+            registers the session through the protocol and never touches a hub
+            registry or builds a local agent"
+    (let [auth (atom nil)
+          commands (atom [])
+          closed (atom 0)
+          conn (protocol-conn commands closed
+                              (fn [command]
+                                (case (:type command)
+                                  :get-session {:success true :data (session-view-data "s1")}
+                                  {:success true :data {:value {}}})))
+          ctx {:client {:connect! (fn [a] (reset! auth a) conn)}
+               :agents {:create! (fn [& _] (throw (ex-info "direct create used" {})))}
+               :sessionRegistry {:adopt! (fn [& _] (throw (ex-info "registry read" {})))
+                                 :ensure! (fn [& _] (throw (ex-info "registry read" {})))}}
+          config {:provider :test :model "m" :cwd "/p"}
+          {:keys [engine client-conn session]}
+          (with-redefs [srce/get (fn [c k] (get c k))]
+            (layout/connect-session! ctx config nil))]
+      (t/is (= config (:config @auth)))
+      (t/is (= (str (fs/cwd)) (:cwd @auth)))
+      (t/is (= {} (:create-opts @auth))
+            "the world folds :config into the creation options; the auth record carries it once")
+      (t/is (= [{:type :create-session} {:type :get-session :since 0}]
+               @commands))
+      (t/is (= "s1" (:id session)))
+      (t/is (identical? conn client-conn))
+      (t/is (identical? conn (:tui-client engine)))
+      (t/is (= "s1" (:id @(:session engine))))
+      (t/is (= 0 @closed)))))
+
+(deftest test-connect-session-routes-session-choices-through-the-client
+  (testing "--session resolves, --continue loads this cwd's newest session or
+            creates one, and every choice travels as a protocol command"
+    (let [commands (atom [])
+          conn (protocol-conn commands (atom 0)
+                              (fn [command]
+                                (case (:type command)
+                                  :list-sessions {:success true :data {:sessions
+                                                                       [{:path "/s/other.ednl" :cwd "/elsewhere"}
+                                                                        {:path "/s/new.ednl" :cwd (str (fs/cwd))}]}}
+                                  :get-session {:success true :data (session-view-data "s2")}
+                                  {:success true :data {:value {}}})))
+          ctx {:client {:connect! (fn [_] conn)}}
+          config {:cwd "/p"}]
       (with-redefs [srce/get (fn [c k] (get c k))]
-        (t/is (thrown? clojure.lang.ExceptionInfo
-                       (layout/connect-session! ctx session {} nil)))
-        (t/is (true? @closed) "the failed client is closed")
-        (t/is (false? @disposed) "the other client's agent is left alive")))))
+        (layout/connect-session! ctx config {:session "abc"})
+        (t/is (= {:type :resolve-session :path "abc"} (first @commands))))
+      (reset! commands [])
+      (with-redefs [srce/get (fn [c k] (get c k))]
+        (layout/connect-session! ctx config {:continue true})
+        (t/is (= [:list-sessions :load-session :get-session]
+                 (mapv :type @commands)))
+        (t/is (= "/s/new.ednl" (:path (second @commands)))
+              "the newest session for this cwd is loaded")))))
+
+(deftest test-continue-without-a-cwd-session-creates-one
+  (let [commands (atom [])
+        conn (protocol-conn commands (atom 0)
+                            (fn [command]
+                              (case (:type command)
+                                :list-sessions {:success true :data {:sessions []}}
+                                :get-session {:success true :data (session-view-data "s3")}
+                                {:success true :data {:value {}}})))
+        ctx {:client {:connect! (fn [_] conn)}}]
+    (with-redefs [srce/get (fn [c k] (get c k))]
+      (layout/connect-session! ctx {} {:continue true}))
+    (t/is (= [:list-sessions :create-session :get-session]
+             (mapv :type @commands)))))
+
+(deftest test-a-failed-session-command-closes-the-client
+  (testing "a refused session command closes the connection and touches no
+            hub registry entry"
+    (let [closed (atom 0)
+          conn (protocol-conn (atom []) closed
+                              (fn [_] {:success false :error "nope"}))
+          ctx {:client {:connect! (fn [_] conn)}
+               :sessionRegistry {:dispose! (fn [& _] (throw (ex-info "registry read" {})))}}]
+      (with-redefs [srce/get (fn [c k] (get c k))]
+        (t/is (thrown-with-msg? clojure.lang.ExceptionInfo #"session failed"
+                                (layout/connect-session! ctx {} nil))))
+      (t/is (= 1 @closed) "the client attachment is closed"))))
 
 (deftest test-build-layout-unwinds-a-post-connect-failure
-  (testing "a failure after the session is attached unwinds from the layout
-            itself, not only from interactive/run"
+  (testing "a failure after the client attached closes the connection,
+            detaching the session without disposing the hub's agent"
     (let [closed (atom false)
-          disposed (atom nil)
-          pieces {:registry {:state (fn [_] {:attached 0})
-                             :dispose! (fn [id] (reset! disposed id))}
-                  :client-conn {:close! (fn [] (reset! closed true))}
-                  :session-id "s1"}
+          pieces {:client-conn {:close! (fn [] (reset! closed true))}}
           impl (ns-resolve 'kmet.ui.tui.interactive.layout 'build-layout*)]
       (t/is (some? impl) "the layout body is resolvable")
-      (with-redefs-fn {impl (fn [_ _ _ _ cleanup]
+      (with-redefs-fn {impl (fn [_ _ _ cleanup]
                               (reset! cleanup pieces)
                               (throw (ex-info "layout failed" {:type :boom})))}
         #(t/is (thrown? clojure.lang.ExceptionInfo
-                        (layout/build-layout {} {} {} nil))))
-      (t/is (true? @closed) "the client is closed")
-      (t/is (= "s1" @disposed) "the registry agent is disposed"))))
+                        (layout/build-layout {} {} nil))))
+      (t/is (true? @closed) "the client is closed"))))
 
-(deftest test-a-composition-without-a-registry-keeps-the-direct-agent-path
+(deftest test-a-composition-without-a-client-is-refused
   (let [created (atom nil)
-        ctx {:agents {:create! (fn [_ opts]
-                                 (reset! created opts)
-                                 {:id "direct" :cwd (atom "/p")})}}]
+        ctx {:agents {:create! (fn [_ opts] (reset! created opts) {:id "direct"})}}]
     (with-redefs [srce/get (fn [c k] (get c k))]
-      (let [{:keys [engine client-conn]}
-            (layout/connect-session! ctx {:id "s1"} {} nil)]
-        (t/is (= "direct" (:id engine)))
-        (t/is (nil? client-conn))
-        (t/is (= "s1" (get-in @created [:session :id])))))))
+      (t/is (= :kmet.app/no-client
+               (try (layout/connect-session! ctx {} nil)
+                    (catch clojure.lang.ExceptionInfo e (:type (ex-data e)))))))
+    (t/is (nil? @created) "no local agent is built")))
 
-(deftest test-a-session-move-rekeys-the-registry-and-reattaches-the-client
-  (testing "install-live-session! moves the registry entry, the client's
-            attachment and the extension slot to the handle's new session"
-    (let [new-session {:id "new"}
-          sent (atom [])
-          rekeyed (atom nil)
+(deftest test-install-live-session-refreshes-the-shadow-without-hub-registry-ops
+  (testing "install-live-session! refreshes the shadow session and the extension
+            slot without rekeying a registry or sending detach/attach"
+    (let [commands (atom [])
           installed (atom nil)
-          registry {:rekey! (fn [old new]
-                              (reset! rekeyed [old new]))}
-          conn {:send! (fn [command]
-                         (swap! sent conj command)
-                         {:type :response :command (:type command)
-                          :success true
-                          :data {:session {:id "new"}
-                                 :header {}
-                                 :entries []
-                                 :leaf-id "l1"
-                                 :count 0}})}
-          engine {:session (fn [] new-session)
+          conn (protocol-conn commands (atom 0)
+                              (fn [_] {:success true
+                                       :data (session-view-data "new")}))
+          engine {:session (atom {:id "old"})
                   :tui-client conn
-                  :tui-session (atom nil)}
-          session-id (atom "old")
-          cs {:engine engine
-              :session-registry registry
-              :session-id session-id
-              :client-conn conn}]
+                  :tui-state (atom {:model "old"})
+                  :tui-session (atom {:record :old})}
+          cs {:engine engine :session-id (atom "old") :client-conn conn}]
       (with-redefs [extensions/install-session! (fn [session]
                                                   (reset! installed session))]
         (session-admin/install-live-session! cs)
-        (t/is (= ["old" "new"] [(first @rekeyed) (:id (second @rekeyed))]))
-        (t/is (= [{:type :detach :session "old"}
-                  {:type :attach :session "new" :since 0}]
-                 (filterv #(#{:detach :attach} (:type %)) @sent)))
-        (t/is (= "new" @session-id))
+        (t/is (every? #(= :get-session (:type %)) @commands)
+              "only the session view is fetched; no hub ops")
+        (t/is (= "new" (:id @(:session engine))))
+        (t/is (nil? @(:tui-state engine)))
+        (t/is (= "new" (get-in @(:tui-session engine) [:record :id])))
         (t/is (= "new" (:id @installed)))))))
 
 (deftest test-after-session-move-adopts-the-client-move
-  (testing "after-session-move! follows the client's rekey/reattach without
-            repeating it, drops both view caches and reinstalls the extension
-            slot"
-    (let [conn {:send! (fn [command]
-                         {:type :response :command (:type command)
-                          :success true
-                          :data {:session {:id "new"}
-                                 :header {}
-                                 :entries []
-                                 :leaf-id "l1"
-                                 :count 0}})}
-          engine {:session (fn [] {:id "new"})
+  (testing "after-session-move! follows the client's move, drops both view
+            caches and reinstalls the extension slot"
+    (let [conn (protocol-conn (atom []) (atom 0)
+                              (fn [_] {:success true
+                                       :data (session-view-data "new")}))
+          engine {:session (atom {:id "old"})
                   :tui-client conn
                   :tui-state (atom {:model "old"})
                   :tui-session (atom {:record :old})}

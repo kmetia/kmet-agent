@@ -9,9 +9,9 @@
    The transport rules live in `docs/serve.md`: the handshake and token, the
    auth world merged into `create-session`, the per-connection bounded lane and
    its `:stream-gap`, the session cap, the idle reaper, and the unix fallback."
-  (:require [babashka.fs :as fs]
-            [clojure.java.io :as io]
+  (:require [clojure.java.io :as io]
             [kmet.app.client :as client]
+            [kmet.app.client.world :as world]
             [kmet.app.config :as cfg]
             [kmet.app.extensions.core :as extensions]
             [kmet.app.invocation :as invocation]
@@ -370,64 +370,6 @@
   (swap! (:conns server) dissoc (:id conn))
   nil)
 
-(defn- absolute-cwd!
-  "AUTH's `:cwd`, absolutized, or nil when it named none. A cwd that is not a
-   directory is refused by name."
-  [auth]
-  (when-let [cwd (:cwd auth)]
-    (when-not (and (string? cwd)
-                   (fs/directory? cwd))
-      (throw (ex-info (str "a connection's :cwd must be an existing directory: "
-                           (pr-str cwd))
-                      {:type :kmet.app/bad-connection-cwd :cwd cwd})))
-    (str (fs/absolutize cwd))))
-
-(defn- auth-world
-  "The session creation defaults CONN's AUTH record brings. The invocation's
-   run overrides are the base; the connection's full loaded `:config` is
-   merged over the process settings, and its `:cwd` is absolutized. The
-   client's own `create-session` command may override any field."
-  [server auth]
-  (let [config (:config auth)]
-    (when (and (some? config) (not (map? config)))
-      (throw (ex-info "a connection's :config is a map of settings overrides"
-                      {:type :kmet.app/bad-connection-config :config config})))
-    (let [settings (merge (:settings server) config)
-          create-opts (cond-> (merge (:create-opts server) (invocation/create-opts auth))
-                        config (assoc :config settings))]
-      {:cwd (absolute-cwd! auth)
-       :dir (or (:session-dir create-opts)
-                (cfg/get-session-dir settings))
-       :create-opts create-opts})))
-
-(defn- apply-world
-  "COMMAND with CONN's auth defaults under it when it creates, starts or
-   resolves a session, and with the server's session root under a rename or
-   delete. The command's own fields win otherwise: a remote client that names
-   its world keeps it."
-  [conn command]
-  (if (map? command)
-    (let [{:keys [cwd dir create-opts]} @(:world conn)
-          type (:type command)
-          create? (= :create-session type)]
-      (cond-> command
-        (and (= :resolve-session type)
-             (nil? (:base-dir command))
-             (some? dir)) (assoc :base-dir dir)
-        ;; the session-admin operations write/delete on disk: the server's
-        ;; session root decides what they may touch, never the client
-        (and (#{:rename-session :delete-session} type)
-             (some? dir)) (assoc :base-dir dir)
-        (and (= :list-sessions type)
-             (nil? (:dir command))
-             (some? dir)) (assoc :dir dir)
-        (and create? (nil? (:cwd command)) (some? cwd)) (assoc :cwd cwd)
-        (and create? (nil? (:dir command)) (some? dir)) (assoc :dir dir)
-        (and (#{:create-session :new-session} type)
-             (some? create-opts)) (assoc :create-opts
-                                         (merge create-opts (:create-opts command)))))
-    command))
-
 (defn- detach-client!
   [server conn]
   (when-let [client @(:client conn)]
@@ -456,7 +398,7 @@
 (defn- execute-command!
   [server conn command]
   (when-let [client @(:client conn)]
-    (try ((:send! client) (apply-world conn command))
+    (try ((:send! client) (world/apply-world @(:world conn) command))
          (catch Throwable t
            (srce/log! (:scope server) :error "server command failed" t)))))
 
@@ -496,7 +438,9 @@
       (let [client ((:connect! (client/service (:registry server))))]
         ((:subscribe! client) "server" (fn [record] (send! conn record)))
         (reset! (:client conn) client)
-        (reset! (:world conn) (auth-world server command))
+        (reset! (:world conn) (world/auth-world {:settings (:settings server)
+                                                 :create-opts (:create-opts server)}
+                                                command))
         (swap! (:conns server) assoc (:id conn) conn)
         (concurrent/spawn (fn [] (run-commands! server conn)))
         (send! conn {:type :ready :client-id (:id client)})

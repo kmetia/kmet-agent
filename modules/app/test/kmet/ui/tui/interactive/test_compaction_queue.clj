@@ -27,6 +27,7 @@
             [kmet.ui.client :as ui-client]
             [kmet.ui.tui.footer-data-provider :as fdp]
             [kmet.app.config :as cfg]
+            [kmet.srce.core :as srce]
             [kmet.ui.tui.interactive.test-handle-support :as hs]
             [kmet.ui.tui.interactive.test-support :as support]))
 
@@ -374,11 +375,12 @@
             (regression: the async client stream erased the reply and left the
             footer on the pre-compaction entries)"
     (let [boot (hs/current)
-          config cfg/default-config
           dir (test-tmp/temp-dir! "compact-chat")
-          sess (session/create-session dir)
-          conn (layout/connect-session! (:ctx boot) sess config nil)
+          config (assoc cfg/default-config :session-dir dir)
+          conn (layout/connect-session! (:ctx boot) config nil)
           engine (:engine conn)
+          session-id (:id @(:session engine))
+          sess ((:session (srce/get (:ctx boot) :sessionRegistry)) session-id)
           ch (chat-history/make-chat-history :tool-fn (constantly nil))
           cs (hs/core-state engine {:chat-history ch
                                     :tui {:render-requested? (atom false)}
@@ -395,6 +397,7 @@
                               {:role :assistant
                                :content [{:type :text :text "hi"}]
                                :usage {:prompt_tokens 100 :completion_tokens 10}})
+        (ui-client/invalidate-session! engine)
         ;; Refresh the attached client's cached session view over the two
         ;; entries just written.
         (ui-client/invalidate-session! engine)

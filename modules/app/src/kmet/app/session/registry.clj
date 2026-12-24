@@ -27,6 +27,7 @@
             [kmet.app.debug :as debug]
             [kmet.app.events :as events]
             [kmet.app.permissions :as permissions]
+            [kmet.app.presets :as presets]
             [kmet.app.protocol :as protocol]
             [kmet.app.session.core :as session]
             [kmet.app.session.export :as session-export]
@@ -270,10 +271,13 @@
                              (locked (:lock entry)
                                      (fn []
                                        (or @(:handle entry)
-                                           (let [opts (-> (:create-opts entry)
-                                                          (dissoc :resume :cwd :session)
-                                                          (assoc :session
-                                                                 (session-of! entries sessions entry)))
+                                           (let [entry-opts (:create-opts entry)
+                                                 opts (cond-> (-> entry-opts
+                                                                  (dissoc :resume :cwd :session)
+                                                                  (assoc :session
+                                                                         (session-of! entries sessions entry)))
+                                                        (:presets entry-opts)
+                                                        (assoc :setup (presets/setup (:presets entry-opts))))
                                                  handle ((:create! agents) scope opts)]
                                              (reset! (:handle entry) handle)
                                              (reset! (:listener entry)
@@ -347,6 +351,9 @@
                                  (reset! (:last-active entry) (now-ms))
                                  handle)))))
          persistable-create-opts session/persistable-create-opts
+         merge-create-opts (fn [session create-opts]
+                             (merge (or (:create-opts (:header session)) {})
+                                    create-opts))
          stamp-create-opts (fn [session create-opts]
                              (if-let [opts (and (nil? (:create-opts (:header session)))
                                                 (persistable-create-opts create-opts))]
@@ -474,11 +481,11 @@
                                   :create-opts (persistable-create-opts create-opts)})]
                     (add-entry session create-opts)
                     session))
-       :load! (fn [path]
+       :load! (fn [path & [create-opts]]
                 (let [session ((:load sessions) path)]
-                  (add-entry session (or (:create-opts (:header session)) {}))
+                  (add-entry session (merge-create-opts session create-opts))
                   session))
-       :resolve! (fn [id-or-path base-dir]
+       :resolve! (fn [id-or-path base-dir & [create-opts]]
                    (let [entry (get @entries id-or-path)
                          session (or (when entry
                                        (session-of! entries sessions entry))
@@ -490,7 +497,7 @@
                        (throw (ex-info (str "unknown session: " (pr-str id-or-path))
                                        {:type :kmet.app/unknown-session
                                         :session id-or-path})))
-                     (add-entry session (or (:create-opts (:header session)) {}))
+                     (add-entry session (merge-create-opts session create-opts))
                      session))
        :rename-session! (fn [path name base-dir]
                           (let [path (session-path! path base-dir)

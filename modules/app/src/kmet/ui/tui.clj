@@ -20,15 +20,16 @@
    is what makes an `:ask-all` policy usable at a terminal (the minimal
    bundle's default denies because nobody could ask).
 
-   **The agent is the composition's.** `build-layout` creates the run's agent
-   through the composition's `:agents` registry (`:create!` with the resolved
-   session, the run config and the presets the row named), so a TUI run is a
-   handle like any other: its ctx is a child of the ctx the row mounted on, its
-   settings and session ops write that agent, and the registry lists it
-   (`:agent/created`). A **preset** — a bundle mounted per agent (7b-ii) — is
-   named by the row's config (`{:presets [:bundle/gated]}`) and mounted under
-   that child ctx before the agent exists; `:profile tui-ask` is the built-in
-   that names the gate.
+   **The client is the session's only access.** `build-layout` opens the
+   composition's `:client` connection and resolves, creates or loads the
+   run's session through the protocol (in-process over the local hub, or the
+   socket client attached to a server). The hub owns the live agent; the TUI
+   renders the records the client sends and never builds an agent or reads a
+   local registry. A **preset** — a bundle mounted per agent (7b-ii) — is
+   named by the row's config (`{:presets [:bundle/gated]}`); the
+   connection's creation options carry the names and the session registry
+   mounts them under the agent's child ctx before the agent exists
+   (`kmet.app.presets`), which is what `:profile tui-ask` names.
 
    **The invocation is the run's, and this row only maps it.** `-c`/
    `--continue`, `-r`/`--resume` and `--session <id>` arrive in the row's config

@@ -24,7 +24,6 @@
             [kmet.ui.client :as runtime]
             [kmet.app.keybindings :as app-kb]
             [kmet.app.packages :as packages]
-            [kmet.app.presets :as presets]
             [kmet.ui.tui.theme-controller :as theme-ctrl]
             [kmet.app.tools.registry :as tool-registry]
             [kmet.srce.core :as srce]
@@ -798,42 +797,30 @@
    :output-pad (cfg/get-output-pad config)))
 
 (defn create-opts
-  "The `:agents/create!` opts a TUI run hands its factory: the session the run
-   resolved, the run's config, and — when the mode row named any — the presets
-   mounted under the agent's child ctx before the agent exists (7b-ii's
-   `:setup`). A preset is named by the row's config (`{:presets
-   [:bundle/gated]}`, or one name without the vector), so a profile mounts a
-   per-agent world without code."
-  [config session opts]
-  (let [presets (:presets opts)
-        ;; a profile author's EDN may name one preset or a list; an empty list
-        ;; is "none". Anything else is a name `presets/setup` will mount (or
-        ;; fail on, named) — a raw `(seq :bundle/gated)` here would be a boot
-        ;; crash saying nothing.
-        presets (if (coll? presets) (seq presets) presets)]
-    (cond-> {:session session :config config}
-      presets (assoc :setup (presets/setup presets)))))
+  "The session creation options a TUI run sends through the client: the run's
+   config and — when the mode row named any — the preset names mounted under
+   the agent's child ctx. Presets stay data so the same command crosses either
+   transport; the session registry mounts them when it creates the agent. A
+   profile author's EDN may name one preset or a list; an empty list means
+   no presets."
+  [config opts]
+  (let [p (:presets opts)
+        presets (if (coll? p) (not-empty (vec p)) p)]
+    (cond-> {:config config}
+      presets (assoc :presets presets))))
 
 (defn unwind-session!
   "Release the session attachment CONNECT-SESSION! made when the layout
-   never became live: close the client (which detaches it) and dispose the
-   registry entry's agent only when no other client is attached. A failed
-   attach must not kill a session another client owns. Best-effort — the
+   never became live: close the client (which detaches it). Best-effort — the
    caller is already throwing the layout's failure, so a cleanup error must
-   not replace it."
-  [{:keys [registry client-conn session-id]}]
+   not replace it. Detach leaves the hub session alive for other clients."
+  [{:keys [client-conn]}]
   (when client-conn
     (try (runtime/close! client-conn) (catch Throwable _ nil)))
-  (when (and registry session-id)
-    (let [attached (try (some-> ((:state registry) session-id) :attached)
-                        (catch Throwable _ nil))]
-      (when (or (nil? attached)
-                (and (number? attached) (zero? attached)))
-        (try ((:dispose! registry) session-id) (catch Throwable _ nil)))))
   nil)
 
 (defn- newest-cwd-session
-  "The server's newest stored session in this cwd, or nil."
+  "The connection's newest stored session in this cwd, or nil."
   [conn]
   (let [response ((:send! conn) {:type :list-sessions})
         cwd (str (fs/cwd))
@@ -846,25 +833,23 @@
              (filter current?)
              first :path)))
 
-(defn- remote-session-command
-  "The command that registers the run's session on the server: resolve
-   `--session`, load the newest server session for `--continue` (or a local
-   file a direct caller passed), otherwise create."
-  [conn session opts]
+(defn- session-command
+  "The command that registers the run's session through the connection: resolve
+   `--session`, load the newest session for this cwd for `--continue`,
+   otherwise create (including the landing session `--resume` opens on)."
+  [conn opts]
   (cond
     (:session opts) {:type :resolve-session :path (:session opts)}
     (:continue opts) (if-let [path (newest-cwd-session conn)]
                        {:type :load-session :path path}
                        {:type :create-session})
-    (and session (:file session) (fs/exists? (:file session)))
-    {:type :load-session :path (:file session)}
     :else {:type :create-session}))
 
-(defn- remote-engine
-  "A TUI engine handle over a remote connection: the accessors that have no
+(defn- client-engine
+  "A TUI engine handle over an attached connection: the accessors that have no
    client command read the local ctx/config/cwd/session shadows, while every
-   protocol operation goes through the attached client. No local agent is
-   created."
+   protocol operation goes through the attached client. The TUI creates no
+   local agent."
   [ctx config session client-conn]
   {:ctx ctx
    :config (atom config)
@@ -872,126 +857,75 @@
                   (get-in session [:header :cwd])
                   (str (fs/cwd))))
    :session (atom session)
-   ;; set by a local move command and consumed by the gap handler, so the
-   ;; initiator does not replay the move twice (it also gets the gap)
+   ;; set by a move command and consumed by the gap handler, so the initiator
+   ;; does not replay the move twice (it also gets the gap)
    :session-move (atom nil)
-   :extension-runtime nil
    :tui-client client-conn
    :tui-state (atom nil)
    :tui-session (atom nil)
    :tui-resources (atom nil)})
 
-(defn- connect-remote-session!
-  "The attached path: no local registry or agent. Open the connection,
-   register the run's session on the server and return the engine handle."
-  [ctx client session config opts]
-  ;; The full loaded config travels, not a filtered remote-only subset: the
-  ;; server folds it into the session's creation options, and the header keeps
-  ;; it for a later load. Credentials are separate and stay on the server.
-  (let [conn (runtime/connect! client {:config config})]
+(defn- connection-auth
+  "The auth record every TUI connection sends: the run's loaded config, its
+   cwd and the session creation options. The socket handshake and the
+   in-process client consume the same fields through the connection world."
+  [config opts]
+  {:config config
+   :cwd (str (fs/cwd))
+   :create-opts (dissoc (create-opts config opts) :config)})
+
+(defn connect-session!
+  "Open the composition's `:client` connection, register the run's session
+   through the session protocol (resolve, continue or create) and return the
+   handle the TUI reads through. Both transports take the same path: the
+   client is the only access to sessions and agents, and the hub owns them.
+
+   Returns `:engine`, `:client-conn` and the effective `:session` view."
+  [ctx config opts]
+  (let [client (or (srce/get ctx :client)
+                   (throw (ex-info "the TUI needs a :client service on its ctx"
+                                   {:type :kmet.app/no-client
+                                    :ctx (:name ctx)})))
+        conn (runtime/connect! client (connection-auth config opts))]
     (try
-      (let [session (runtime/session-for-command!
-                     conn (remote-session-command conn session opts))]
-        {:agents nil
-         :registry nil
-         :engine (remote-engine ctx config session conn)
+      (let [session (runtime/session-for-command! conn (session-command conn opts))]
+        {:engine (client-engine ctx config session conn)
          :client-conn conn
          :session session})
       (catch Throwable t
         (try (runtime/close! conn) (catch Throwable _ nil))
         (throw t)))))
 
-(defn connect-session!
-  "Adopt SESSION in the composition's session registry, ensure its live agent
-   and attach the client when one is mounted. A remote client gets a handle
-   over the socket instead: the server owns the agent, and the layout keeps
-   only the local ctx/config/session shadows the extension host reads. A
-   composition with no registry keeps the direct `:agents/create!` path.
-
-   Returns the pieces the layout carries: `:agents`, `:registry`, `:engine`,
-   `:client-conn` and the effective `:session` (a remote create can replace
-   the local handle)."
-  [ctx session config opts]
-  (let [client (srce/get ctx :client)]
-    (if (runtime/remote-service? client)
-      (connect-remote-session! ctx client session config opts)
-      (let [agents (or (srce/get ctx :agents)
-                       (throw (ex-info "the TUI needs an :agents service on its ctx: mount a loop driver (`:agentLoop`)"
-                                       {:type :kmet.app/no-agents
-                                        :ctx (:name ctx)})))
-            agent-opts (create-opts config session opts)
-            registry (srce/get ctx :sessionRegistry)
-            session-id (:id session)
-            conn-atom (atom nil)]
-        (try
-          (when registry ((:adopt! registry) session agent-opts))
-          (let [client-conn (when (and registry client)
-                              (let [conn (runtime/connect! client)]
-                                (reset! conn-atom conn)
-                                (let [response (runtime/send! conn {:type :attach
-                                                                    :session session-id
-                                                                    :since 0})]
-                                  (when-not (:success response)
-                                    (throw (ex-info (str "client attach failed: "
-                                                         (:error response))
-                                                    {:type :kmet.app/client-attach-failed
-                                                     :session session-id
-                                                     :error (:error response)}))))
-                                conn))
-                state-view (when client-conn (atom nil))
-                engine (cond-> (if registry
-                                 ((:ensure! registry) session-id)
-                                 ((:create! agents) ctx agent-opts))
-                         state-view (assoc :tui-client client-conn
-                                           :tui-state state-view
-                                           :tui-session (atom nil)
-                                           :tui-resources (atom nil)))]
-            {:agents agents :registry registry :engine engine
-             :client-conn client-conn :session session})
-          (catch Throwable t
-            (unwind-session! {:registry registry
-                              :client-conn @conn-atom
-                              :session-id session-id})
-            (throw t)))))))
-
 (defn- build-layout*
   "The layout body behind `build-layout`. Create the TUI layout and return
    CoreState.
 
-   CTX is the ctx the agent runs on — the one whose `:tools`, `:sessions` and
-   `:systemPrompt` the run reads, and the scope `:agents` serves. It is the
-   required argument: the entry point passes the composition root it booted
-   for the `:profile tui` run. The tool lookup the chat history
-   renders with comes from that ctx, so the layout reaches for no registry of
-   its own.
+   CTX is the composition root the run reads its tool table and system prompt
+   from. It is the required argument: the entry point passes the composition
+   root it booted for the `:profile tui` run.
 
-   OPTS is the run's (`interactive/run`'s): the preset names a mode row gave
-   its agent are the only part this construction reads.
+   OPTS is the run's (`interactive/run`'s): the session choice and the preset
+   names a mode row gave its agent.
 
    CLEANUP is an atom that receives the connection pieces right after the
-   session is adopted and the client attached; `build-layout` uses it to
-   unwind a failure."
-  ([config session ctx opts cleanup]
+   client attached; `build-layout` uses it to unwind a failure."
+  ([config ctx opts cleanup]
    (let [;; Resolve model and provider from config
          provider (cfg/get-provider config)
          model (models/resolve-config-model config)
 
-        ;; The agent is the session registry's: the TUI adopts the resolved
-        ;; session and attaches as a client, so the session owns its live agent
-        ;; and the TUI renders the records it is sent. A composition without a
-        ;; registry keeps the older direct-to-`:agents` path (tests and embedders
-        ;; that mount only the driver). The process's skills and prompt templates
-        ;; load once, before the prompt is built from them.
+        ;; The client is the only access to the session: the hub owns the
+        ;; live agent and the TUI renders the records it is sent. The process's
+        ;; skills and prompt templates load once, before the prompt is built
+        ;; from them.
          _ (packages/load-resources!)
-         connection (connect-session! ctx session config opts)
-         session (or (:session connection) session)
-         {:keys [agents registry engine client-conn]} connection
-         _ (reset! cleanup {:registry registry
-                            :client-conn client-conn
-                            :session-id (:id session)})
+         connection (connect-session! ctx config opts)
+         session (:session connection)
+         {:keys [engine client-conn]} connection
+         _ (reset! cleanup {:client-conn client-conn})
          cwd-atom (:cwd engine)
          ;; The terminal is created only after the session is open, so a
-         ;; refused remote session cannot leave a terminal (or raw mode) behind.
+         ;; refused session cannot leave a terminal (or raw mode) behind.
          tui-term (term/create-terminal)
          t (tui/create-tui tui-term)
 
@@ -1074,10 +1008,8 @@
          cs (state/map->CoreState {:tui t
                                    :ctx ctx
                                    :engine engine
-                                   :session-registry registry
                                    :session-id (atom (:id session))
                                    :client-conn client-conn
-                                   :agents agents
                                   ;; the mode's one subscription to the agent's
                                   ;; events; teardown disposes it
                                    :event-subscription (atom nil)
@@ -1397,14 +1329,14 @@
 (defn build-layout
   "Create TUI layout and return CoreState.
 
-   A failure after the session is adopted and the client attached unwinds the
-   connection here: the client is closed and, when no other client is
-   attached, the registry agent is disposed."
-  ([config session ctx] (build-layout config session ctx nil))
-  ([config session ctx opts]
+   A failure after the client attached unwinds the connection here: the client
+   is closed, detaching the session; the hub keeps it alive for other
+   clients."
+  ([config ctx] (build-layout config ctx nil))
+  ([config ctx opts]
    (let [pieces (atom nil)]
      (try
-       (build-layout* config session ctx opts pieces)
+       (build-layout* config ctx opts pieces)
        (catch Throwable t
          (when-let [p @pieces]
            (unwind-session! p))

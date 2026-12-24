@@ -21,6 +21,7 @@
    is `kmet.app.client.stream`, shared with the socket client."
 
   (:require [kmet.app.client.stream :as stream]
+            [kmet.app.client.world :as world]
             [kmet.app.events :as events]
             [kmet.app.protocol :as protocol]
             [kmet.host.concurrent :as concurrent]
@@ -268,17 +269,21 @@
 
    :load-session
    (fn [command]
-     (attach-and-respond! client command :load-session
-                          ((:load! registry) (:path command))
-                          [:session-id :session-file :leaf-id :seq
-                           :replayed :truncated?]))
+     (let [loaded (if-let [opts (:create-opts command)]
+                    ((:load! registry) (:path command) opts)
+                    ((:load! registry) (:path command)))]
+       (attach-and-respond! client command :load-session loaded
+                            [:session-id :session-file :leaf-id :seq
+                             :replayed :truncated?])))
 
    :resolve-session
    (fn [command]
-     (attach-and-respond! client command :resolve-session
-                          ((:resolve! registry) (:path command) (:base-dir command))
-                          [:session-id :session-file :leaf-id :seq
-                           :replayed :truncated?]))
+     (let [resolved (if-let [opts (:create-opts command)]
+                      ((:resolve! registry) (:path command) (:base-dir command) opts)
+                      ((:resolve! registry) (:path command) (:base-dir command)))]
+       (attach-and-respond! client command :resolve-session resolved
+                            [:session-id :session-file :leaf-id :seq
+                             :replayed :truncated?])))
 
    :attach
    (fn [command]
@@ -543,16 +548,18 @@
    :get-tree (query client :get-tree (fn [id] {:tree ((:tree registry) id)}))})
 
 (defn- send!
-  "Serve COMMAND through the client's HANDLERS table. A malformed command and
-   a handler that throws are that command's failure, not the connection's."
+  "Serve COMMAND through the client's HANDLERS table under the connection's
+   world defaults. A malformed command and a handler that throws are that
+   command's failure, not the connection's."
   [client handlers command]
-  (try
-    (if-let [handler (get handlers (:type command))]
-      (handler command)
-      (fail! client command
-             (str "Unknown command: " (pr-str (:type command)))))
-    (catch Throwable t
-      (fail! client command (or (ex-message t) (str t))))))
+  (let [command (world/apply-world (:world @client) command)]
+    (try
+      (if-let [handler (get handlers (:type command))]
+        (handler command)
+        (fail! client command
+               (str "Unknown command: " (pr-str (:type command)))))
+      (catch Throwable t
+        (fail! client command (or (ex-message t) (str t)))))))
 
 (defn- request-answer
   "The scalar answer from a registry UI reply for REQUEST. A cancelled or
@@ -565,10 +572,11 @@
     (if (and (= :confirm (:kind request)) (nil? value)) false value)))
 
 (defn- client
-  [registry]
+  [registry world]
   (let [client (stream/state
                 {:id (str "client-" (random-uuid))
                  :registry registry
+                 :world world
                  :branch-summaries {}})
         handlers (command-handlers client registry)]
     (concurrent/spawn (fn [] (stream/listen! client)))
@@ -608,12 +616,17 @@
                (stream/close! client))}))
 
 (defn service
-  "The `:client` value: `:connect!` returns a fresh in-process client."
+  "The `:client` value: `:connect!` returns a fresh in-process client. The
+   optional auth map carries the run's config, cwd and creation options and
+   becomes the connection's world defaults, exactly as the socket handshake
+   does on the server."
   [registry]
   (when-not (fn? (:attach! registry))
     (throw (ex-info "a client needs the :sessionRegistry service"
                     {:type :kmet.app/incomplete-service :missing :sessionRegistry})))
-  {:connect! (fn [] (client registry))})
+  {:connect! (fn
+               ([] (client registry nil))
+               ([auth] (client registry (world/auth-world {} auth))))})
 
 (defn- serve
   "The `:client` row: the in-process transport over the session registry."

@@ -299,7 +299,17 @@ The **server** is this runtime over a socket (`kmet.app.modes.server`): a connec
 
 The **session-keyed runtime** (`:sessionRegistry`) lets a session own its live agent, `:seq` stream, pending questions and UI requests. Creating or loading a session does not create an agent; the first send/submit/steer does, `attach` subscribes and replays, `detach` leaves the run alive, and the reaper disposes an idle unattached agent without touching the log; a persisted session released from memory is reloaded on the next access, and its projection cache is dropped. A move onto an already-registered id merges entries and disposes the previous agent, so one session keeps at most one live agent; the local TUI role and the server profile mount this runtime.
 
-The TUI's attached client carries the session-state projection (`get-state`) and settings commands; `kmet.ui.client` is protocol-only and keeps no local-engine fallback. Stable fields are cached on the engine handle and invalidated by the records that can change them (`:model-select`, `:thinking-level-select`, `:session-start`, `:stream-gap`) or by the mutation, so repeated frame reads cost one request per change. Session moves, imports, exports, prompt rebuilds, and live reads/mutations are protocol commands; the in-process extension host stays local-only (services and callables, not EDN).
+The TUI's attached client carries the session-state projection (`get-state`) and
+settings commands; `kmet.ui.client` is protocol-only and keeps no local-engine
+fallback. Stable fields are cached on the engine handle and invalidated by the
+records that can change them (`:model-select`, `:thinking-level-select`,
+`:session-start`, `:stream-gap`) or by the mutation, so repeated frame reads
+cost one request per change. Session creation, resolution, moves, imports,
+exports, prompt rebuilds, and live reads/mutations are protocol commands in
+both roles; the in-process and socket transports share the connection-world
+defaults (`kmet.app.client.world`), so session creation and auth options take
+the same flow. The in-process extension host stays local-only (services and
+callables, not EDN).
 
 ## The event bus
 
@@ -909,11 +919,13 @@ the one live-agent owner. The first send, submit or steer creates the agent;
 `attach` subscribes and replays its `:seq` stream; `detach` leaves the run
 alive; the reaper disposes an idle unattached agent without touching the log
 and releases a reaped persisted session's in-memory copy for reload.
-The server serves the same registry connection by connection. The local `tui`
-role adopts its resolved session through the in-process client; with a server
-target the same profile selects the `:when :remote` rows — the socket client
-and no local registry — and opens/attaches the session through it, so several
-terminal clients can share one server session.
+The server serves the same registry connection by connection. The `tui`
+role always opens a `:client` connection and resolves, creates or loads its
+session through the protocol; locally that client is in-process over the
+composition's registry, and with a server target the `:when :remote` rows mount
+the socket client instead of the local hub, so several terminal clients can
+share one server session. The front end builds no agent and reads no registry
+or local engine handle; the client's connection is its only session access.
 `--resume` opens on an empty landing session (a new session that writes no
 log until its first assistant message) so the layout attaches a real session id before
 the picker opens; choosing a stored session switches the attachment to it and

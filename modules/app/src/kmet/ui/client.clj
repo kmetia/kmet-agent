@@ -82,17 +82,6 @@
       (throw (ex-info "engine has no attached client connection"
                       {:type ::no-client}))))
 
-(defn remote-service?
-  "Whether CLIENT is a remote transport service (the socket row), rather than
-   the in-process client over this process's registry."
-  [client]
-  (true? (:remote? client)))
-
-(defn remote?
-  "Whether ENGINE reads through a remote connection."
-  [engine]
-  (remote-service? (client-conn engine)))
-
 (def no-client
   "The value `request!` answers when no attached client can answer a UI
    request; the caller's local dialog surface answers instead."
@@ -213,9 +202,9 @@
   (mutate-nil! engine {:type :add-context-message :message message}))
 
 (defn agent-ctx
-  "The ctx local extensions run on: the root a remote TUI was booted on,
-   else the live agent's child ctx. Extension-host access stays local-only;
-   it is not EDN and has no protocol command."
+  "The ctx local extensions run on: the composition root the TUI was booted
+   on. Extension-host access stays local-only; it is not EDN and has no
+   protocol command."
   [engine]
   (:ctx engine))
 
@@ -284,8 +273,8 @@
      :thinking-level (:thinking-level view)}))
 
 (defn extension-runtime
-  "The local extension-host capabilities for ENGINE, or nil for a remote
-   engine whose agent lives on the server."
+  "The local extension-host capabilities for ENGINE, or nil on a client-bound
+   TUI handle."
   [engine]
   (:extension-runtime engine))
 
@@ -524,8 +513,8 @@
 (defn- move-command!
   "A session-moving command through the attached client. The client follows
    the move itself; the session cache is dropped because the moved session
-   replays from zero. A remote TUI marks the move so the reset gap does not
-   replay the same move a second time."
+   replays from zero. The TUI marks the move so the reset gap does not replay
+   the same move a second time."
   [engine command]
   (let [move (:session-move engine)
         conn (attached-conn engine)
@@ -540,11 +529,6 @@
       (invalidate-state! engine)
       (reset-session! engine)
       result)))
-
-(defn client-attached?
-  "Whether ENGINE reads and mutates through an attached client."
-  [engine]
-  (boolean (client-conn engine)))
 
 (defn new-session!
   "Start a new session. OPTS may carry `:create-opts`, persisted on the new
@@ -671,16 +655,16 @@
 
 ;; client: the session transport the TUI attaches through
 (defn connect!
-  "Open CLIENT. The two-arity form passes auth overrides (a remote run's
-   loaded config) to the transport."
+  "Open CLIENT. The two-arity form passes auth options — the run's config,
+   cwd and creation defaults — to the transport."
   ([client] ((:connect! client)))
   ([client auth] ((:connect! client) auth)))
 (defn send! [conn command] ((:send! conn) command))
 
 (defn session-from-view
   "Build the session map the TUI's reads expect from a `get-session` response's
-   data: id, file, header and the entry/leaf atoms. A remote session has no
-   local file to load, so the client's view is the front end's session."
+   data: id, file, header and the entry/leaf atoms. The client's view is the
+   front end's session; it reads no local file."
   [data]
   (view->record data))
 
@@ -699,7 +683,7 @@
   (let [response ((:send! conn) command)]
     (if (:success response)
       (session-from-view (session-view conn))
-      (throw (ex-info (str "remote session failed: " (:error response))
+      (throw (ex-info (str "session failed: " (:error response))
                       {:type :kmet.app/remote-session-failed
                        :command command
                        :error (:error response)})))))
@@ -714,13 +698,12 @@
           [:path]))
 
 (defn session-loaders
-  "The resume selector's loaders over a remote client, or nil for the local
-   engine. CWD is the project the current scope lists; the server's session
-   info carries its recorded cwd. The map also carries the remote rename and
-   delete operations so the selector edits the server's log, not a local
-   file."
+  "The resume selector's loaders over the attached client, or nil without a
+   connection. CWD is the project the current scope lists; the session info
+   carries its recorded cwd. The map also carries the rename and delete
+   operations so the selector edits the session log through the client."
   [engine cwd]
-  (when (and (remote? engine) (client-conn engine))
+  (when (client-conn engine)
     (let [conn (client-conn engine)
           list! (fn []
                   (let [response ((:send! conn) {:type :list-sessions})]

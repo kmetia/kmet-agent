@@ -1,7 +1,6 @@
 (ns kmet.ui.tui.interactive.test-handle-support
-  "A booted `:tui` composition and the handle its layout would create, for the
-   tests that must prove the mode over the real registry and not a stand-in
-   engine.
+  "A booted `:tui` composition and a live handle over it, for the tests that
+   must prove the mode over the real registry and not a stand-in engine.
 
    `with-boot` is the per-test fixture: one composition per test, torn down
    with the session tree it wrote (a boot owns its directory, so two boots in
@@ -317,13 +316,15 @@
                   (assoc handle :tui-client (direct-conn handle)))]
      (doseq [k [:config :cwd :turn-running?]
              :when (contains? opts k)]
-       (reset! (get handle k) (get opts k)))
+       (when-let [a (get handle k)]
+         (when (instance? clojure.lang.IAtom a)
+           (reset! a (get opts k)))))
    ;; the live session the handle answers is the state record's, the way a
    ;; switch replaces it (the `:session` thunk reads the record)
-     (when (contains? opts :session)
+     (when (and (contains? opts :session) (:agent-state handle))
        (reset! (:agent-state handle)
                (assoc @(:agent-state handle) :session (:session opts))))
-     (let [state @(:agent-state handle)]
+     (when-let [state (some-> (:agent-state handle) deref)]
        (doseq [k [:messages :model :provider :thinking :scoped-models :cfg
                   :compacting?]
                :when (contains? opts k)]

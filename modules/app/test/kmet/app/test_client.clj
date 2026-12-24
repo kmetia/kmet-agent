@@ -2,7 +2,8 @@
   "The in-process protocol client's conformance: commands are EDN maps,
    responses and event records are EDN maps, attach replays, a truncation gap
    precedes the replay, and a detached client owns no session."
-  (:require [clojure.edn :as edn]
+  (:require [babashka.fs :as fs]
+            [clojure.edn :as edn]
             [clojure.test :refer [deftest is]]
             [kmet.app.client :as client]
             [kmet.app.client.stream :as stream]
@@ -26,15 +27,21 @@
                                                 :seq 5}])})
         subscribers (atom {})
         next-id (atom 0)
+        last-create (atom nil)
+        last-resolve (atom nil)
         last-request (atom nil)
         emit! (fn [session record]
                 (doseq [[_ subscriber] (get @subscribers session)]
                   ((:send! subscriber) record)))]
-    {:create! (fn [{:keys [cwd]}]
+    {:create! (fn [opts]
+                (reset! last-create opts)
                 (let [id (str "s" (swap! next-id inc))
+                      cwd (:cwd opts)
                       session (fake-session id (str id ".ednl") cwd)]
                   (swap! sessions assoc id session)
                   session))
+     :last-create last-create
+     :last-resolve last-resolve
      :attach! (fn [id subscriber {:keys [since]}]
                 (when-not (get @sessions id)
                   (throw (ex-info "unknown session" {:session id})))
@@ -68,12 +75,13 @@
                       :model "m1" :thinking-level :off})
      :entries (fn [_id] [])
      :list (fn [_dir] (mapv #(select-keys % [:id :file :cwd]) (vals @sessions)))
-     :load! (fn [path]
+     :load! (fn [path & [_opts]]
               (let [id (str "load-" path)
                     session (fake-session id path "/tmp/loaded")]
                 (swap! sessions assoc id session)
                 session))
-     :resolve! (fn [path _base-dir]
+     :resolve! (fn [path base-dir & [opts]]
+                 (reset! last-resolve {:path path :base-dir base-dir :create-opts opts})
                  (let [id (str "resolved-" path)
                        session (fake-session id path "/tmp/resolved")]
                    (swap! sessions assoc id session)
@@ -181,6 +189,29 @@
     (is (every? #(= :response (:type %))
                 (filter :success ((:records c))))
         "responses are protocol records")))
+
+(deftest test-in-process-connection-applies-the-auth-world
+  (let [registry (fake-registry)
+        cwd (str (fs/cwd))
+        c ((:connect! (client/service registry))
+           {:config {:model "m" :session-dir "/tmp/sessions"}
+            :cwd cwd
+            :create-opts {:presets [:bundle/gated]}})
+        response ((:send! c) {:type :create-session :id "c1"})]
+    (is (true? (:success response)))
+    (let [opts @(:last-create registry)]
+      (is (= cwd (:cwd opts)))
+      (is (= "/tmp/sessions" (:dir opts)))
+      (is (= {:model "m" :session-dir "/tmp/sessions"}
+             (get-in opts [:create-opts :config])))
+      (is (= [:bundle/gated] (get-in opts [:create-opts :presets]))))
+    (let [resolved ((:send! c) {:type :resolve-session :id "r1" :path "abc"})
+          call @(:last-resolve registry)]
+      (is (true? (:success resolved)))
+      (is (= "/tmp/sessions" (:base-dir call)))
+      (is (= {:model "m" :session-dir "/tmp/sessions"}
+             (get-in call [:create-opts :config])))
+      (is (= [:bundle/gated] (get-in call [:create-opts :presets]))))))
 
 (deftest test-attach-replays-and-a-truncation-gap-comes-first
   (let [registry (fake-registry)

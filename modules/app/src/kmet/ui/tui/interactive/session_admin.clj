@@ -349,62 +349,28 @@
   (tui/tui-reset-screen-fill! (:tui cs)))
 
 (defn install-live-session!
-  "Point the process-wide extension session slot at the current session. On a
-   local run this also moves the session registry and client attachment; a
-   remote run's client has already followed the move, so only the local
-   extension slot and shadow session change. Returns nil."
+  "Refresh the TUI's shadow session and point the process-wide extension
+   session slot at the client's current session. The client follows its own
+   protocol moves; no local registry or agent is read. Returns nil."
   [cs]
   (let [engine (:engine cs)
-        remote? (runtime/remote? engine)
-        sess (runtime/front-end-session engine)
-        registry (:session-registry cs)
-        conn (:client-conn cs)
-        session-id (:session-id cs)
-        old-id (when session-id @session-id)
-        new-id (:id sess)]
-    (try
-      ;; A remote client follows its own moves and attachment; only the local
-      ;; shadow registry would be rekeyed here, and its stale agent is not
-      ;; what the remote session reads. The local path still owns both.
-      (when (and (not remote?) registry sess (not= old-id new-id))
-        (when conn
-          (runtime/send! conn {:type :detach :session old-id}))
-        ((:rekey! registry) old-id sess)
-        (when session-id
-          (reset! session-id new-id))
-        (when conn
-          (runtime/send! conn {:type :attach :session new-id :since 0})))
-      (runtime/invalidate-state! engine)
-      (runtime/reset-session! engine)
-      (when (and remote? sess (:session engine))
-        (reset! (:session engine) sess))
-      (finally
-        (extensions/install-session! sess)))))
-
-(defn refresh-after-move!
-  "Refresh the TUI's client caches and extension session slot after a
-   protocol session move. The client has already rekeyed and reattached; the
-   local extension slot and the view caches are this front end's."
-  [cs]
-  (let [engine (:engine cs)]
-    (runtime/invalidate-state! engine)
-    (runtime/reset-session! engine)
-    (let [sess (runtime/front-end-session engine)]
-      (when (and (runtime/remote? engine) (:session engine) sess)
-        (reset! (:session engine) sess))
-      (extensions/install-session! sess)))
+        _ (runtime/invalidate-state! engine)
+        sess (runtime/front-end-session engine)]
+    (when (and sess (instance? clojure.lang.IAtom (:session engine)))
+      (reset! (:session engine) sess))
+    (extensions/install-session! sess))
   nil)
 
 (defn adopt-gap!
-  "Adopt a reset stream gap's new session id on a remote TUI and resync the
-   transcript. The client that initiated the move follows its command
-   response; every other client learns the move only from the gap."
+  "Adopt a reset stream gap's new session id and resync the transcript. The
+   client that initiated the move follows its command response; every other
+   client learns the move only from the gap."
   [cs {:keys [session reset?]}]
   (let [engine (:engine cs)
         new-id session
         move (:session-move engine)
         marker (some-> move deref)]
-    (when (and reset? new-id (runtime/remote? engine))
+    (when (and reset? new-id)
       (cond
         ;; the gap beat the move command's response: the response path owns
         ;; the UI update, so record that it was seen and leave it there
@@ -420,7 +386,7 @@
           (when (not= old-id new-id)
             (when-let [session-id (:session-id cs)]
               (reset! session-id new-id))
-            (refresh-after-move! cs)
+            (install-live-session! cs)
             (when-let [sess (runtime/front-end-session engine)]
               (replay-session! cs sess true))
             true))))))
@@ -433,7 +399,7 @@
   (when-let [id (get-in result [:session :id])]
     (when-let [session-id (:session-id cs)]
       (reset! session-id id))
-    (refresh-after-move! cs))
+    (install-live-session! cs))
   nil)
 
 (defn- missing-session-cwd
@@ -546,13 +512,11 @@
    When its recorded cwd no longer exists, ask Continue/Fork/Cancel first
    (pi: MissingSessionCwdError, #11975): Continue switches with the current
    cwd, Fork copies the session into the current cwd and switches to the
-   copy, Cancel keeps the current session. The prompt is local-only — a
-   remote client already runs in the server's cwd. Returns the switched
-   session, or nil while the prompt is open (or on cancel)."
+   copy, Cancel keeps the current session. Returns the switched session, or
+   nil while the prompt is open (or on cancel)."
   ([cs path] (switch-to-session! cs path "Resumed session"))
   ([cs path verb]
-   (if-let [missing (when-not (runtime/remote? (:engine cs))
-                      (missing-session-cwd path))]
+   (if-let [missing (missing-session-cwd path)]
      (do
        (choose-missing-cwd! cs missing verb
                             #(switch-to-path! cs path verb)
@@ -565,10 +529,9 @@
    gone (startup --session): Continue keeps the current cwd (a no-op, the
    runtime already fell back to it), Fork copies the session into the current
    cwd and switches to it, and Cancel leaves the session open. No-op when the
-   cwd exists or the engine is remote."
+   cwd exists."
   [cs path]
-  (when-let [missing (when-not (runtime/remote? (:engine cs))
-                       (missing-session-cwd path))]
+  (when-let [missing (missing-session-cwd path)]
     (choose-missing-cwd!
      cs missing "Resume"
      (fn []
@@ -580,27 +543,23 @@
     nil))
 
 (defn restore-session!
-  "Restore a session into the UI and the agent: a local runtime owns the
-   swap (switch-session! — the session atom, the agent's in-memory context
-   rebuilt from the session branch, and the session-derived settings when
-   APPLY-SETTINGS?); a remote session already lives on the server, so this
-   replays its branch into the chat history without switching a local agent.
-   session_info entries are metadata — never rendered (pi: only message
+  "Restore SESS into the UI and the attached session. When SESS is not the
+   session the client is already attached to, the switch travels through the
+   session protocol first; otherwise the client's attachment is already on
+   it. session_info entries are metadata — never rendered (pi: only message
    entries are replayed on resume). When APPLY-SETTINGS? is true (startup
-   resume, /resume — pi: createAgentSession), the footer refreshes with the
-   applied model/thinking and a run-level --tools selection is re-applied:
-   the switch applies the session's own settings and clears the session tool
-   override, which is not the run's. Fork and clone pass false (pi:
-   navigateTree keeps the current agent state)."
+   resume, /resume — pi: createAgentSession), a run-level --tools selection
+   is re-applied: the switch applies the session's own settings and clears the
+   session tool override, which is not the run's. Fork and clone pass false
+   (pi: navigateTree keeps the current agent state)."
   [cs sess apply-settings?]
-  ;; A remote client's session already lives on the server; switching the
-  ;; local shadow agent would only apply the settings to an agent the remote
-  ;; run never reads.
-  (when-not (runtime/remote? (:engine cs))
-    ((:switch-session! (:engine cs)) sess {:apply-settings? apply-settings?}))
-  (when apply-settings?
-    (when-let [entries (:tools (runtime/config (:engine cs)))]
-      (runtime/apply-run-tools! (:engine cs) entries)))
+  (let [engine (:engine cs)
+        current (:id (runtime/session engine))]
+    (when (and (:id sess) current (not= (:id sess) current))
+      (runtime/switch-session! engine (:file sess)))
+    (when apply-settings?
+      (when-let [entries (:tools (runtime/config engine))]
+        (runtime/apply-run-tools! engine entries))))
   (install-live-session! cs)
   (replay-session! cs sess apply-settings?))
 
@@ -729,14 +688,11 @@
                          ;; confirmation and the replay. The command follows
                          ;; the move when a client is attached, so the
                          ;; caches/attachment are already refreshed.
-                         (let [client? (runtime/client-attached? (:engine cs))
-                               result (runtime/import-session! (:engine cs) (:source plan))]
+                         (let [result (runtime/import-session! (:engine cs) (:source plan))]
                            (if (:cancelled result)
                              (chat-history/chat-history-show-status! chat "Import cancelled")
                              (do
-                               (if client?
-                                 (after-session-move! cs result)
-                                 (install-live-session! cs))
+                               (after-session-move! cs result)
                                (sync-footer-model! cs)
                                (replay-session! cs (runtime/session (:engine cs)) true)
                                (chat-history/chat-history-show-status!
@@ -744,8 +700,7 @@
                                (tui/tui-request-render (:tui cs)))))
                          (catch Exception e
                            (import-failed! chat e))))]
-                 (if-let [missing (when-not (runtime/remote? (:engine cs))
-                                    (missing-session-cwd (:source plan)))]
+                 (if-let [missing (missing-session-cwd (:source plan))]
                    (show-missing-cwd-dialog!
                     cs missing
                     (fn [choice]
@@ -789,7 +744,7 @@
                                 :summary-result summary-result
                                 :label label
                                 :from-extension? from-extension?})
-      (refresh-after-move! cs)
+      (install-live-session! cs)
       (replay-branch! cs (runtime/session (:engine cs)))
       ;; pi: restore the user message only when the editor is empty — a draft
       ;; the user composing is not clobbered by navigation
