@@ -455,6 +455,16 @@
 
 (declare client-session)
 
+(defn- view->record
+  "Build the session map the TUI reads from a `get-session` response's data."
+  [{:keys [session header entries leaf-id]}]
+  {:id (:id session)
+   :file (:file session)
+   :header header
+   :entries (atom (vec entries))
+   :leaf-id (atom leaf-id)
+   :lock (Object.)})
+
 (defn- fetch-session!
   "Refetch SESSION-CACHE's suffix (or the whole session when CURRENT is nil)
    and return the client-side session map. Nil without a client or session."
@@ -464,25 +474,19 @@
                                   :since (or (:count current) 0)})]
     (when (:id session)
       (let [old (:record current)
-            same? (and old (= (:id old) (:id session)))
-            record (when-not (and old (not same?) (pos? (:count current 0)))
-                     (if same?
-                       (do (swap! (:entries old) into entries)
-                           (reset! (:leaf-id old) leaf-id)
-                           (assoc old :header header :file (:file session)))
-                       {:id (:id session)
-                        :file (:file session)
-                        :header header
-                        :entries (atom (vec entries))
-                        :leaf-id (atom leaf-id)
-                        :lock (Object.)}))]
-        (when-let [cache (:tui-session engine)]
-          (reset! cache (when record
-                          {:record record :count count :dirty? false})))
-        (if record
-          record
-          (do (when-let [cache (:tui-session engine)] (reset! cache nil))
-              (fetch-session! engine nil)))))))
+            same? (and old (= (:id old) (:id session)))]
+        (if (and old (not same?) (pos? (:count current 0)))
+          (do (reset-session! engine)
+              (fetch-session! engine nil))
+          (let [record (if same?
+                         (do (swap! (:entries old) into entries)
+                             (reset! (:leaf-id old) leaf-id)
+                             (assoc old :header header :file (:file session)))
+                         (view->record {:session session :header header
+                                        :entries entries :leaf-id leaf-id}))]
+            (when-let [cache (:tui-session engine)]
+              (reset! cache {:record record :count count :dirty? false}))
+            record))))))
 
 (defn- client-session [engine]
   (when (client-conn engine)
@@ -682,13 +686,8 @@
   "Build the session map the TUI's reads expect from a `get-session` response's
    data: id, file, header and the entry/leaf atoms. A remote session has no
    local file to load, so the client's view is the front end's session."
-  [{:keys [session header entries leaf-id]}]
-  {:id (:id session)
-   :file (:file session)
-   :header header
-   :entries (atom (vec entries))
-   :leaf-id (atom leaf-id)
-   :lock (Object.)})
+  [data]
+  (view->record data))
 
 (defn- session-view
   "CONN's session view (from zero), or a command failure."

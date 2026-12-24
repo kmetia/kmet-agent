@@ -135,47 +135,26 @@
 (defn- value [type v]
   (ok type {:value v}))
 
-(defn- deref-value [x]
-  (if (instance? clojure.lang.IDeref x) @x x))
-
-(defn- session-entries [sess]
-  (let [entries (deref-value (:entries sess))]
+(defn- session-entries [handle]
+  (let [entries (some-> (runtime/session handle) :entries deref)]
     (vec (if (sequential? entries) entries []))))
-
-(defn- safe-call [f]
-  (try (f) (catch Throwable _ nil)))
-
-(defn- partial-session-base
-  "The session summary for a test handle whose session is a bare map."
-  [handle sess]
-  (cond-> {:id (:id sess) :file (:file sess)
-           :cwd (or (:cwd sess) (safe-call #(runtime/cwd handle)))
-           :leaf-id (deref-value (:leaf-id sess))
-           :message-count (count (session-entries sess))}
-    (:name sess) (assoc :name (:name sess))))
 
 (defn- session-base [handle]
   (let [sess (runtime/session handle)]
-    (if (and sess (:entries sess) (:leaf-id sess))
-      (or (safe-call #(views/session-info sess))
-          (partial-session-base handle sess))
-      (when sess (partial-session-base handle sess)))))
+    (when (and sess (:entries sess) (:leaf-id sess))
+      (views/session-info sess))))
 
 (defn- handle-state [handle]
   (views/state (session-base handle)
                handle 1
-               (safe-call #(when-let [f (:status handle)] (f)))
+               (when-let [f (:status handle)] (f))
                {}))
 
 (defn- session-view [handle since]
-  (let [sess (runtime/session handle)
-        entries (session-entries sess)
-        n (min (max 0 (or since 0)) (count entries))]
-    {:session (or (session-base handle) {:id (:id sess) :file (:file sess)})
-     :header (:header sess)
-     :entries (subvec entries n)
-     :leaf-id (deref-value (:leaf-id sess))
-     :count (count entries)}))
+  (let [sess (runtime/session handle)]
+    (if (and sess (:entries sess) (:leaf-id sess))
+      (views/session-view sess since)
+      {:session nil :header nil :entries [] :leaf-id nil :count 0})))
 
 (defn- handle-command
   "Serve one client command over a real handle for UI tests that drive the
@@ -186,7 +165,7 @@
     :get-state (ok type (handle-state handle))
     :get-live-state (ok type (views/live-state handle))
     :get-session (ok type (session-view handle (:since command 0)))
-    :get-entries (ok type {:entries (session-entries (runtime/session handle))})
+    :get-entries (ok type {:entries (session-entries handle)})
     :get-tree (ok type {:tree (views/tree-view (runtime/session handle))})
     :get-active-tools (ok type (views/active-tools-view handle))
     :get-tools (ok type (views/tools-view handle))

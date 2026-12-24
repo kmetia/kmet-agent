@@ -437,6 +437,10 @@
              (mapv #(select-keys % [:role :content])
                    @(:messages-atom chat-history)))))))
 
+(defn- bare-session []
+  {:id "session" :file nil :header {}
+   :entries (atom []) :leaf-id (atom nil) :lock (Object.)})
+
 (deftest share-command-dispatches-auth-status
   (let [registered (atom {})]
     (with-redefs [commands/find-command (constantly nil)
@@ -444,13 +448,13 @@
                                                (swap! registered assoc (:name cmd) cmd))]
       (builtins/register-builtin-commands! {}))
     (doseq [[auth-status sess expected-content expected-shares]
-            [[:ok {:id "session"} nil 1]
+            [[:ok (bare-session) nil 1]
              [:ok nil "No active session." 0]
-             [:not-installed {:id "session"}
+             [:not-installed (bare-session)
               "GitHub CLI (gh) is not installed. Install it from https://cli.github.com/" 0]
-             [:not-logged-in {:id "session"}
+             [:not-logged-in (bare-session)
               "GitHub CLI is not logged in. Run 'gh auth login' first." 0]
-             [:timed-out {:id "session"}
+             [:timed-out (bare-session)
               "GitHub CLI did not respond (timed out)." 0]]]
       (testing (str "auth status " auth-status ", session " (some? sess))
         (let [shared (atom [])
@@ -477,7 +481,7 @@
       (let [shared (atom [])
             chat (chat-history/make-chat-history :tool-fn (tu/tool-fn))
             cs (hs/core-state (hs/new-handle)
-                              {:session {:id "session"}
+                              {:session (bare-session)
                                :chat-history chat
                                :status-current (atom {:kind :share})})]
         (with-redefs [builtins/gh-auth-status (constantly :ok)
