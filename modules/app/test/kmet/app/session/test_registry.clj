@@ -903,3 +903,23 @@
                                       (fn [] (reset! x (:id (extensions/get-session)))))
             (is (= (:id a) @x)
                 "an extension command's with-context binding reads its session")))))))
+
+(deftest test-pending-requests-are-bounded
+  (with-registry
+    {:max-pending 1}
+    (fn [{:keys [registry]}]
+      (let [s ((:create! registry) {:dir "dir" :cwd "/tmp/project"})
+            id (:id s)
+            seen (atom [])]
+        ((:attach! registry) id (subscriber "c1" seen) {:since 0})
+        (let [answer ((:request! registry) id {:kind :confirm})
+              request (first (filter #(= :ui-request (:type %)) @seen))]
+          (is (some? answer) "the first request is pending")
+          (is (nil? ((:request! registry) id {:kind :confirm}))
+              "a request past max-pending is refused without broadcasting")
+          (is (= 1 (count (filter #(= :ui-request (:type %)) @seen))))
+          (is (true? ((:respond! registry) id {:id (:id request)
+                                               :data {:confirmed true}})))
+          (is (= {:confirmed true} (deref answer 1000 :timeout)))
+          (is (some? ((:request! registry) id {:kind :confirm}))
+              "the slot is free again after resolution"))))))

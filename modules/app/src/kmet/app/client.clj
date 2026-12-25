@@ -679,6 +679,8 @@
         handlers (command-handlers client registry)]
     (concurrent/spawn (fn [] (stream/listen! client)))
     {:id (:id @client)
+     :protocol-version protocol/protocol-version
+     :capabilities protocol/protocol-capabilities
      :send! (fn [command] (send! client handlers command))
      :request! (fn [request]
                  (let [session (when (seq (:listeners @client))

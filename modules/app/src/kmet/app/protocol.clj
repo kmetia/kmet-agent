@@ -18,8 +18,198 @@
    this shape through the session registry; the rpc row remains
    connection-scoped (one agent per process) and adds no `:seq`. The skeleton
    and its conformance client pin the shape both consume; `docs/serve.md`
-   owns the connection rules."
+   owns the connection rules.
+
+   **Handshake and bounds.** `:hello`/`:ready` advertise `protocol-version`,
+   capabilities and `:limits`; `:auth` may offer a version and client
+   capabilities (unknown capabilities and record types are tolerated). Known
+   record shapes are validated by `project-record`, and `read-line-bounded` /
+   `encoded-line-size` enforce the advertised line and record bounds."
   (:require [clojure.edn :as edn]))
+
+(def protocol-version
+  "The protocol version this build speaks. A server advertises it in `:hello`
+   and `:ready`; a client may send it in `:auth` and an incompatible value is
+   refused."
+  1)
+
+(def max-line-bytes
+  "The largest inbound protocol line (in UTF-8 bytes) a connection accepts.
+   The server and the socket client advertise the same bound in their
+   handshakes and stop reading a line past it."
+  8388608)
+
+(def max-record-bytes
+  "The largest projected record (in UTF-8 bytes) either side puts on a wire.
+   A response that exceeds it becomes a correlated failure response; any other
+   record is dropped rather than written unbounded."
+  8388608)
+
+(def max-pending-requests
+  "How many unanswered approval/UI requests one session keeps pending. A
+   request past the bound is refused (the approval policy's no-approver answer
+   or the UI default) instead of growing the pending map without bound."
+  128)
+
+(def protocol-capabilities
+  "Protocol features a peer advertises. Unknown capabilities are ignored, so a
+   newer peer can add one without breaking an older reader."
+  #{:session-stream :ui-request :ui-output :ui-state :approvals
+    :extension-commands})
+
+(defn limits
+  "The protocol limits a peer advertises in its handshake. MAX-IN-FLIGHT-COMMANDS
+   is the connection's concurrency bound; the rest are protocol constants."
+  [{:keys [max-in-flight-commands]
+    :or {max-in-flight-commands 256}}]
+  {:max-line-bytes max-line-bytes
+   :max-record-bytes max-record-bytes
+   :max-pending-requests max-pending-requests
+   :max-in-flight-commands (long max-in-flight-commands)})
+
+(defn- utf8-char-bytes
+  "The UTF-8 byte length of one UTF-16 code unit, conservatively (a surrogate
+   pair counts as six rather than four — still a bound)."
+  [c]
+  (cond
+    (< c 0x80) 1
+    (< c 0x800) 2
+    (< c 0x10000) 3
+    :else 4))
+
+(defn- utf8-size
+  [s]
+  (reduce (fn [n c] (+ n (utf8-char-bytes (int c)))) 0 s))
+
+(defn read-line-bounded
+  "Read one LF-terminated line from RDR with at most MAX-BYTES UTF-8 bytes.
+   Returns nil at EOF with nothing read, `{:line s}` for a line, or
+   `{:error :line-too-long :max-bytes n}` when the bound is crossed. A CR
+   before LF is dropped, matching a buffered line reader."
+  [rdr max-bytes]
+  (let [sb (StringBuilder.)]
+    (loop [bytes 0]
+      (let [c (.read rdr)]
+        (cond
+          (neg? c) (when (pos? (.length sb)) {:line (str sb)})
+          (= c 10) {:line (str sb)}
+          (= c 13) (recur bytes)
+          :else
+          (let [n (+ bytes (utf8-char-bytes c))]
+            (if (> n max-bytes)
+              {:error :line-too-long :max-bytes max-bytes}
+              (do (.append sb (char c))
+                  (recur n)))))))))
+
+(defn encoded-line-size
+  "UTF-8 byte size of RECORD as one newline-terminated protocol line."
+  [record]
+  (utf8-size (str (pr-str record) \newline)))
+
+(defn discard-line
+  "Read and discard RDR until the next newline or EOF, without buffering."
+  [rdr]
+  (loop []
+    (let [c (.read rdr)]
+      (cond
+        (neg? c) nil
+        (= c 10) nil
+        :else (recur)))))
+
+(defn- record-too-large!
+  [record]
+  (when (> (utf8-size (pr-str record)) max-record-bytes)
+    (throw (ex-info (str "record exceeds max-record-bytes (" max-record-bytes ")")
+                    {:type ::record-too-large
+                     :max-record-bytes max-record-bytes}))))
+
+(defn- non-empty-string? [x]
+  (and (string? x) (seq x)))
+
+(defn- positive-int? [x]
+  (and (integer? x) (pos? x)))
+
+(defn- record-shape-error
+  "The shape error for a known protocol record, or nil. Unknown record types
+   are tolerated (nil): a newer peer may send one, and every consumer ignores
+   records it does not understand."
+  [record]
+  (case (:type record)
+    :response
+    (cond
+      (not (contains? record :command)) ":response requires :command"
+      (not (boolean? (:success record))) ":response requires boolean :success"
+      (and (false? (:success record))
+           (not (string? (:error record)))) ":response failure requires string :error"
+      :else nil)
+
+    :hello
+    (cond
+      (not (boolean? (:auth-required record))) ":hello requires boolean :auth-required"
+      (not (positive-int? (:protocol-version record))) ":hello requires :protocol-version"
+      (not (set? (:capabilities record))) ":hello requires :capabilities set"
+      (not (and (map? (:limits record))
+                (every? positive-int? (vals (:limits record)))))
+      ":hello requires positive :limits"
+      :else nil)
+
+    :ready
+    (cond
+      (not (non-empty-string? (:client-id record))) ":ready requires :client-id"
+      (not (positive-int? (:protocol-version record))) ":ready requires :protocol-version"
+      (not (set? (:capabilities record))) ":ready requires :capabilities set"
+      (not (set? (:client-capabilities record))) ":ready requires :client-capabilities set"
+      (not (and (map? (:limits record))
+                (every? positive-int? (vals (:limits record)))))
+      ":ready requires positive :limits"
+      :else nil)
+
+    :error
+    (when-not (or (string? (:error record))
+                  (contains? record :message))
+      ":error requires string :error (or a stream :message)")
+
+    :stream-gap
+    (cond
+      (and (not (true? (:reset? record)))
+           (not (and (integer? (:dropped record))
+                     (not (neg? (:dropped record))))))
+      ":stream-gap requires non-negative :dropped or :reset? true"
+      :else nil)
+
+    :request
+    (cond
+      (not (non-empty-string? (:id record))) ":request requires string :id"
+      (not (keyword? (:method record))) ":request requires keyword :method"
+      :else nil)
+
+    :ui-request
+    (cond
+      (not (non-empty-string? (:id record))) ":ui-request requires string :id"
+      (not (or (keyword? (:method record)) (keyword? (:kind record))))
+      ":ui-request requires keyword :method or :kind"
+      :else nil)
+
+    :request-resolved
+    (cond
+      (not (non-empty-string? (:id record))) ":request-resolved requires string :id"
+      (not (keyword? (:reason record))) ":request-resolved requires keyword :reason"
+      :else nil)
+
+    :ui-state
+    (cond
+      (not (map? (:statuses record))) ":ui-state requires map :statuses"
+      (not (map? (:widgets record))) ":ui-state requires map :widgets"
+      (not (contains? record :title)) ":ui-state requires :title"
+      :else nil)
+
+    nil))
+
+(defn shape-error
+  "The shape error for RECORD as a known protocol record, or nil when it is
+   valid or an unknown record type (unknown-record tolerance)."
+  [record]
+  (record-shape-error record))
 
 (def session-commands
   "The session-addressed commands the skeleton defines for the session
@@ -171,13 +361,20 @@
 
 (defn project-record
   "RECORD in its wire shape: a map with a `:type` whose nested values are
-   projected to EDN with `project-edn`. Throws ex-info with `:type
-   ::invalid-record` for a record that is not a typed map and `::non-edn` for a
-   value no wire can carry."
+   projected to EDN with `project-edn`, validated against the known record
+   shapes and bounded by `max-record-bytes`. Throws ex-info with `:type
+   ::invalid-record` (malformed envelope), `::invalid-record-shape` (known
+   record with a bad shape), `::non-edn`, or `::record-too-large`. Unknown
+   record types pass through as long as they project to EDN."
   [record]
-  (project-edn (typed-map record ::invalid-record
-                          "A protocol record must be an EDN map"
-                          "A protocol record requires a :type")))
+  (let [projected (project-edn (typed-map record ::invalid-record
+                                          "A protocol record must be an EDN map"
+                                          "A protocol record requires a :type"))]
+    (when-let [error (shape-error projected)]
+      (throw (ex-info error {:type ::invalid-record-shape
+                             :record-type (:type projected)})))
+    (record-too-large! projected)
+    projected))
 
 (defn wire-record
   "RECORD projected to EDN for the wire, or nil when it cannot cross (a
@@ -198,25 +395,37 @@
 
 (defn outbound-record
   "RECORD as the transport writes it. A valid record projects to EDN; a response
-   that cannot be projected becomes an EDN failure response carrying its EDN
-   `:command`/`:id`/`:session`, so a bad payload never writes an unreadable
-   line and the waiting client still gets its correlated answer. Any other
-   record that cannot be projected answers nil (the transport drops it)."
+   that cannot be projected or is over `max-record-bytes` becomes a correlated
+   EDN failure response carrying its EDN `:command`/`:id`/`:session`, so a bad
+   payload never writes an unreadable or unbounded line and the waiting client
+   still gets its correlated answer. Any other record that cannot be projected
+   answers nil (the transport drops it)."
   ([record] (outbound-record record "response is not EDN-safe"))
   ([record message]
-   (or (wire-record record)
+   (try
+     (project-record record)
+     (catch Throwable t
        (when (and (map? record) (= :response (:type record)))
-         (failure-response (:command record) (:id record) (:session record)
-                           message)))))
+         (let [reason (if (= ::record-too-large (:type (ex-data t)))
+                        (ex-message t)
+                        message)]
+           (failure-response (:command record) (:id record) (:session record)
+                             reason)))))))
 
 (defn project-command
-  "COMMAND projected to EDN-safe data; validates the map/:type envelope.
-   Throws ex-info with `:type ::invalid-command` for a malformed command and
-   `:type ::non-edn` for a value no wire can carry."
+  "COMMAND projected to EDN-safe data; validates the map/:type/keyword
+   envelope and the record-size bound. Throws ex-info with `:type
+   ::invalid-command` for a malformed command, `::non-edn` for a value no wire
+   can carry, and `::record-too-large` past `max-record-bytes`."
   [command]
-  (project-edn (typed-map command ::invalid-command
-                          "A command must be an EDN map"
-                          "A command record requires a :type")))
+  (let [projected (project-edn (typed-map command ::invalid-command
+                                          "A command must be an EDN map"
+                                          "A command record requires a :type"))]
+    (when-not (keyword? (:type projected))
+      (throw (ex-info "A command :type must be a keyword"
+                      {:type ::invalid-command :value (:type projected)})))
+    (record-too-large! projected)
+    projected))
 
 (defn project-ui-record
   "A UI RECORD projected to its wire shape: transport-owned keys (`:type`,

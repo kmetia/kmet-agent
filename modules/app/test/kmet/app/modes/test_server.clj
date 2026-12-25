@@ -22,6 +22,7 @@
             [kmet.app.modes.server :as server-mode]
             [kmet.app.session.core :as session]
             [kmet.app.packages :as packages]
+            [kmet.app.protocol :as protocol]
             [kmet.app.root :as root]
             [kmet.app.test-support :as support :refer [with-mode-run]]
             [kmet.host.concurrent :as concurrent]
@@ -148,7 +149,12 @@
                        (fn [] (.close socket)))
                       :socket socket)]
       (when read? ((:read! conn)))
-      (when auth? ((:send! conn) (merge {:type :auth :token token} auth)))
+      (when auth?
+        ((:send! conn) (merge {:type :auth
+                               :token token
+                               :protocol-version protocol/protocol-version
+                               :capabilities protocol/protocol-capabilities}
+                              auth)))
       conn)))
 
 (defn- listening-record
@@ -1493,3 +1499,79 @@
             (is (not-any? #(= :message-start (:type %)) @seen)
                 "a replay listener after a moved session sees no old-session records"))
           (finally ((:close! c))))))))
+
+(deftest handshake-advertises-version-capabilities-and-limits
+  (with-server
+    {:args ["--queue-depth" "5"]}
+    (fn [{:keys [conn! token]}]
+      (let [c (conn! {:auth? false})]
+        (is (support/wait-until #(seq ((:of-type c) :hello)))
+            "the server greets with :hello")
+        (let [hello (first ((:of-type c) :hello))]
+          (is (= protocol/protocol-version (:protocol-version hello)))
+          (is (= protocol/protocol-capabilities (:capabilities hello)))
+          (is (= 5 (get-in hello [:limits :max-in-flight-commands])))
+          (is (= protocol/max-line-bytes
+                 (get-in hello [:limits :max-line-bytes])))
+          (is (= protocol/max-record-bytes
+                 (get-in hello [:limits :max-record-bytes])))
+          (is (= protocol/max-pending-requests
+                 (get-in hello [:limits :max-pending-requests]))))
+        ((:send! c) {:type :auth
+                     :token token
+                     :protocol-version protocol/protocol-version
+                     :capabilities #{:session-stream :future-capability}})
+        (is (support/wait-until #(seq ((:of-type c) :ready))))
+        (let [ready (first ((:of-type c) :ready))]
+          (is (= protocol/protocol-version (:protocol-version ready)))
+          (is (= #{:session-stream} (:client-capabilities ready))
+              "unknown client capabilities are ignored")
+          (is (= protocol/protocol-capabilities (:capabilities ready)))
+          (is (= 5 (get-in ready [:limits :max-in-flight-commands]))))))))
+
+(deftest an-incompatible-protocol-version-is-refused
+  (with-server
+    (fn [{:keys [conn! token]}]
+      (let [c (conn! {:auth? false})]
+        (is (support/wait-until #(seq ((:of-type c) :hello))))
+        ((:send! c) {:type :auth :token token :protocol-version 999})
+        (is (support/wait-until #(seq ((:of-type c) :error))))
+        (is (str/includes? (str (:error (first ((:of-type c) :error))))
+                           "unsupported protocol version"))
+        (is (support/wait-until (:closed? c) 5000))))))
+
+(deftest malformed-auth-capabilities-are-refused
+  (with-server
+    (fn [{:keys [conn! token]}]
+      (let [c (conn! {:auth? false})]
+        (is (support/wait-until #(seq ((:of-type c) :hello))))
+        ((:send! c) {:type :auth :token token :capabilities "all"})
+        (is (support/wait-until #(seq ((:of-type c) :error))))
+        (is (str/includes? (str (:error (first ((:of-type c) :error))))
+                           ":capabilities"))))))
+
+(deftest an-oversized-line-is-refused-and-discarded
+  (with-redefs [protocol/max-line-bytes 512]
+    (with-server
+      (fn [{:keys [conn!]}]
+        (let [c (conn! {})]
+          (ready c)
+          (try
+            ((:send! c) {:type :noop
+                         :blob (apply str (repeat 600 "x"))})
+            (is (support/wait-until
+                 #(some (fn [r] (and (= :response (:type r))
+                                     (false? (:success r))))
+                        ((:records c))))
+                "the oversized line is answered with a failure")
+            (let [failure (first (filter #(and (= :response (:type %))
+                                               (false? (:success %)))
+                                         ((:records c))))]
+              (is (str/includes? (str (:error failure)) "max-line-bytes")))
+            (is (false? ((:closed? c))) "the connection stays usable")
+            ((:send! c) {:type :no-such-command :id "after"})
+            (is (support/wait-until
+                 #(some (fn [r] (and (= :response (:type r)) (= "after" (:id r))))
+                        ((:records c))))
+                "the next line is served normally")
+            (finally ((:close! c)))))))))

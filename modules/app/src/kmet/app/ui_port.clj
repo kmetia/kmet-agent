@@ -8,6 +8,13 @@
 
   (:require [kmet.app.protocol :as protocol]))
 
+(def output-capabilities
+  "The optional UI capabilities `record-port` emits protocol records for. A
+   provider wrapping a port advertises these; UI records never carry the
+   local-only component/theme/working-indicator capabilities."
+  #{:notify :set-status :set-widget :set-title :chat-info
+    :set-editor-text :paste-to-editor})
+
 (defn- write-ui-record!
   "WRITE RECORD as an extension UI record, with a fresh id."
   [write record]

@@ -65,6 +65,11 @@
    ABI's default."
   300000)
 
+(def provider-capabilities
+  "The optional UI capabilities the hub provider advertises: its dialog answer
+   plus every output method `ui-port/record-port` emits."
+  (conj ui-port/output-capabilities :dialogs))
+
 (defn- current-session-id
   "The session the current run belongs to, or nil outside a run."
   []
@@ -140,8 +145,7 @@
                                                  (or (:request-timeout-ms config)
                                                      default-ui-request-timeout-ms)
                                                  request))
-                        :capabilities #{:notify :set-status
-                                        :set-widget :set-title}))))
+                        :capabilities provider-capabilities))))
 
 (srce/defplugin ui
   {:name :hub-ui

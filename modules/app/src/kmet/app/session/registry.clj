@@ -219,11 +219,13 @@
    subscriber accepted the record; when none did, removes the pending entry
    and publishes a `:request-resolved :detached` record so replay never
    shows an unanswerable question. A non-EDN record is dropped and answers
-   nil."
-  [entry id pending raw max-records]
+   nil; a full pending map (MAX-PENDING) refuses a new request without
+   broadcasting it."
+  [entry id pending raw max-records max-pending]
   (locked (:lock entry)
           (fn []
-            (when (seq @(:subscribers entry))
+            (when (and (seq @(:subscribers entry))
+                       (< (count @(:pending entry)) max-pending))
               (when-let [record (record-stream! entry raw max-records)]
                 (swap! (:pending entry) assoc id (assoc pending :record record))
                 (if (pos? (broadcast! entry record))
@@ -387,8 +389,9 @@
    the `:sessions` log. OPTS may carry `:max-records` (the replay ring size)
    and `:projections` (the derived-state cache to forget on delete/rekey)."
   ([scope agents sessions] (service scope agents sessions {}))
-  ([scope agents sessions {:keys [max-records projections]
-                           :or {max-records default-max-records}}]
+  ([scope agents sessions {:keys [max-records max-pending projections]
+                           :or {max-records default-max-records
+                                max-pending protocol/max-pending-requests}}]
    (when-not (and (fn? (:create! agents)) (fn? (:dispose! agents)))
      (throw (ex-info "a session registry needs the :agents service"
                      {:type :kmet.app/incomplete-service :missing :agents})))
@@ -977,7 +980,7 @@
                        signal (:signal request)
                        asked? (publish-pending! entry id
                                                 {:answer answer :ui? false}
-                                                record max-records)]
+                                                record max-records max-pending)]
                    (if asked?
                      (loop []
                        (cond
@@ -1002,7 +1005,7 @@
                                   {:answer answer
                                    :ui? true
                                    :kind (:kind request)}
-                                  record max-records)]
+                                  record max-records max-pending)]
                      (when queued?
                        answer)))
        :respond! (fn [session-id record]

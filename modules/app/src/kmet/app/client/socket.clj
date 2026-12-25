@@ -161,21 +161,38 @@
                (contains? #{:ready :error} (:type record)))
       (deliver ready record))))
 
+(defn- validate-record!
+  [record]
+  (when-let [error (when (map? record) (protocol/shape-error record))]
+    (throw (ex-info (str "the server wrote an invalid record: " error)
+                    {:type :kmet.app/socket-bad-record
+                     :error error})))
+  record)
+
 (defn- read-loop!
   [state]
   (try
     (with-open [rdr (:in @state)]
       (loop []
-        (when-let [line (.readLine rdr)]
-          (let [record (try (edn/read-string line)
-                            (catch Throwable t
-                              (debug/log "socket client parse failed: " t)
-                              ::parse-error))]
-            (if (= ::parse-error record)
-              (throw (ex-info "the server wrote a non-EDN line"
-                              {:type :kmet.app/socket-bad-record}))
-              (handle-record! state record)))
-          (recur))))
+        (let [outcome (protocol/read-line-bounded rdr protocol/max-line-bytes)]
+          (cond
+            (:error outcome)
+            (throw (ex-info (str "the server line exceeds max-line-bytes ("
+                                 protocol/max-line-bytes ")")
+                            {:type :kmet.app/socket-bad-record}))
+
+            (some? (:line outcome))
+            (let [record (try (edn/read-string (:line outcome))
+                              (catch Throwable t
+                                (debug/log "socket client parse failed: " t)
+                                ::parse-error))]
+              (if (= ::parse-error record)
+                (throw (ex-info "the server wrote a non-EDN line"
+                                {:type :kmet.app/socket-bad-record}))
+                (handle-record! state (validate-record! record)))
+              (recur))
+
+            :else nil))))
     (catch Throwable t
       (when-not @(:closed? @state)
         (debug/log "socket client read failed: " t))))
@@ -184,6 +201,11 @@
 (defn- write-record!
   [state record]
   (let [record (protocol/project-edn record)
+        _ (when (> (protocol/encoded-line-size record) protocol/max-line-bytes)
+            (throw (ex-info (str "record exceeds max-line-bytes ("
+                                 protocol/max-line-bytes ")")
+                            {:type ::protocol/record-too-large
+                             :max-line-bytes protocol/max-line-bytes})))
         lock (:out-lock @state)]
     (locking lock
       (when @(:closed? @state)
@@ -269,6 +291,8 @@
 (defn- make-connection
   [state ready]
   {:id (:client-id ready)
+   :protocol-version (:protocol-version ready)
+   :capabilities (:client-capabilities ready)
    :send! (fn [command] (send-command! state command))
    ;; A remote renderer has its own dialog surface: the request cannot be
    ;; answered by this transport, so the caller's local fallback answers.
@@ -389,7 +413,11 @@
     (concurrent/spawn (fn [] (read-loop! state)))
     (concurrent/spawn (fn [] (stream/listen! state)))
     (try
-      (write-record! state (merge {:type :auth :token token} auth))
+      (write-record! state (merge {:type :auth
+                                   :token token
+                                   :protocol-version protocol/protocol-version
+                                   :capabilities protocol/protocol-capabilities}
+                                  auth))
       (let [answer (deref ready connect-timeout-ms ::timeout)]
         (cond
           (= ::timeout answer)

@@ -221,20 +221,33 @@
 
 (defn- read-lines!
   "Hand CONN's lines to the server's queue until the socket closes. This is the
-   thread the queue exists for: it parks in `readLine` and never touches the
-   kernel. The inbound budget pauses it when the connection already has
-   LIMIT lines/commands outstanding, applying backpressure instead of growing
-   the queue without bound."
+   thread the queue exists for: it parks in a read and never touches the kernel.
+   The inbound budget pauses it when the connection already has LIMIT
+   lines/commands outstanding, applying backpressure instead of growing the
+   queue without bound; a line over `protocol/max-line-bytes` is refused and
+   closes the connection."
   [q conn]
   (try
     (with-open [rdr (:in conn)]
       (loop []
-        (when-let [line (.readLine rdr)]
-          (when (acquire-inbound! conn)
-            (if (concurrent/put! q {:op :line :conn conn :line line})
-              (recur)
-              (do (release-inbound! conn)
-                  nil))))))
+        (let [outcome (protocol/read-line-bounded rdr protocol/max-line-bytes)]
+          (cond
+            (:error outcome)
+            (do (protocol/discard-line rdr)
+                (send! conn (protocol/failure
+                             :parse
+                             (str "line exceeds max-line-bytes ("
+                                  protocol/max-line-bytes ")")))
+                (recur))
+
+            (some? (:line outcome))
+            (when (acquire-inbound! conn)
+              (if (concurrent/put! q {:op :line :conn conn :line (:line outcome)})
+                (recur)
+                (do (release-inbound! conn)
+                    nil)))
+
+            :else nil))))
     (catch Throwable t
       (log-conn! conn :warn "server: connection read failed" t)))
   (concurrent/put! q {:op :close :conn conn})
@@ -290,6 +303,7 @@
                     :client (atom nil)
                     :world (atom nil)
                     :interactive? (atom false)
+                    :client-capabilities (atom nil)
                     :closing? (atom false)
                     :workers (atom 0)
                     :lanes {:commands (concurrent/queue)
@@ -386,25 +400,52 @@
       (refuse! server conn {:type :error :error "authentication failed"}))
 
     :else
-    (try
-      (let [client ((:connect! (client/service (:registry server))))]
-        ((:subscribe! client) "server" (fn [record] (send! conn record)))
-        (reset! (:client conn) client)
-        (reset! (:world conn) (world/auth-world {:settings (:settings server)
-                                                 :create-opts (:create-opts server)}
-                                                command))
-        (reset! (:interactive? conn) (true? (:interactive? command)))
-        (swap! (:conns server) assoc (:id conn) conn)
-        (swap! (:workers conn) + (count (:lanes conn)))
-        (doseq [lane (keys (:lanes conn))]
-          (concurrent/spawn (fn [] (run-lane! server conn lane))))
-        (send! conn {:type :ready :client-id (:id client)})
-        conn)
-      (catch Throwable t
+    (let [version (or (:protocol-version command) protocol/protocol-version)
+          requested (:capabilities command)]
+      (cond
+        (not= version protocol/protocol-version)
         (refuse! server conn
                  {:type :error
-                  :error (str "cannot create a client for this connection: "
-                              (or (ex-message t) (str t)))})))))
+                  :error (str "unsupported protocol version " (pr-str version)
+                              "; this server speaks " protocol/protocol-version)})
+
+        (and (some? requested)
+             (not (and (set? requested) (every? keyword? requested))))
+        (refuse! server conn
+                 {:type :error
+                  :error "auth :capabilities must be a set of keywords"})
+
+        :else
+        (try
+          (let [client ((:connect! (client/service (:registry server))))
+                accepted (if (some? requested)
+                           (set (filter protocol/protocol-capabilities requested))
+                           protocol/protocol-capabilities)]
+            ((:subscribe! client) "server" (fn [record] (send! conn record)))
+            (reset! (:client conn) client)
+            (reset! (:client-capabilities conn) accepted)
+            (reset! (:world conn) (world/auth-world {:settings (:settings server)
+                                                     :create-opts (:create-opts server)}
+                                                    command))
+            (reset! (:interactive? conn) (true? (:interactive? command)))
+            (swap! (:conns server) assoc (:id conn) conn)
+            (swap! (:workers conn) + (count (:lanes conn)))
+            (doseq [lane (keys (:lanes conn))]
+              (concurrent/spawn (fn [] (run-lane! server conn lane))))
+            (send! conn {:type :ready
+                         :client-id (:id client)
+                         :protocol-version protocol/protocol-version
+                         :capabilities protocol/protocol-capabilities
+                         :client-capabilities accepted
+                         :limits (protocol/limits
+                                  {:max-in-flight-commands
+                                   (:queue-depth server)})})
+            conn)
+          (catch Throwable t
+            (refuse! server conn
+                     {:type :error
+                      :error (str "cannot create a client for this connection: "
+                                  (or (ex-message t) (str t)))})))))))
 
 (defn- open-connection!
   "A freshly accepted socket: refused when the server is at its session cap,
@@ -419,7 +460,13 @@
                           "; all of them are in use")})
     (do
       (swap! (:conns server) assoc (:id conn) conn)
-      (send! conn (cond-> {:type :hello :auth-required true}
+      (send! conn (cond-> {:type :hello
+                           :auth-required true
+                           :protocol-version protocol/protocol-version
+                           :capabilities protocol/protocol-capabilities
+                           :limits (protocol/limits
+                                    {:max-in-flight-commands
+                                     (:queue-depth server)})}
                     (:transport server) (assoc :transport (:transport server))
                     (:port server) (assoc :port (:port server))
                     (:socket server) (assoc :socket (:socket server))))
@@ -432,10 +479,21 @@
    releases its inbound slot here; `run-lane!` releases it after a queued
    command finishes."
   [server conn line]
-  (let [{:keys [command error]} (protocol/parse-line line)]
+  (let [{:keys [command error]} (protocol/parse-line line)
+        shape-error (when-not error
+                      (try
+                        (protocol/project-command command)
+                        nil
+                        (catch Throwable t (ex-message t))))]
     (cond
       error (do (send! conn (protocol/parse-failure error))
                 (release-inbound! conn))
+
+      shape-error
+      (do (send! conn (protocol/failure
+                       (protocol/edn-part (when (map? command) (:type command)))
+                       shape-error))
+          (release-inbound! conn))
 
       (nil? @(:client conn)) (do (authenticate! server conn command)
                                  (release-inbound! conn))
@@ -642,6 +700,7 @@
                     :socket (:socket transport)
                     :token token
                     :max-sessions cap
+                    :queue-depth depth
                     :idle-timeout-ms idle-ms
                     :create-opts (invocation/create-opts config)
                     :settings (or (:config config) (cfg/load-config))

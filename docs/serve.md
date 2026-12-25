@@ -35,23 +35,51 @@ while closing the listener normally ends the loop quietly.
 A fresh connection is greeted before it is asked anything:
 
 ```clojure
-{:type :hello :auth-required true :transport :tcp :port 44731}
+{:type :hello :auth-required true :transport :tcp :port 44731
+ :protocol-version 1
+ :capabilities #{:session-stream :ui-request :ui-output :ui-state
+                 :approvals :extension-commands}
+ :limits {:max-line-bytes 8388608 :max-record-bytes 8388608
+          :max-pending-requests 128 :max-in-flight-commands 256}}
 ```
 
-The first record a client sends authenticates it:
+The first record a client sends authenticates it and offers its protocol
+version and capabilities:
 
 ```clojure
-{:type :auth :token "…"}
+{:type :auth :token "…" :protocol-version 1
+ :capabilities #{:session-stream :ui-request :ui-output :ui-state
+                 :approvals}}
 ```
 
-The answer is the connection's protocol client:
+The answer is the connection's protocol client, with the negotiated
+capabilities and the same limits:
 
 ```clojure
-{:type :ready :client-id "client-7d9070f3-…"}
+{:type :ready :client-id "client-7d9070f3-…" :protocol-version 1
+ :capabilities #{:session-stream :ui-request :ui-output :ui-state
+                 :approvals :extension-commands}
+ :client-capabilities #{:session-stream :ui-request :ui-output :ui-state
+                        :approvals}
+ :limits {:max-line-bytes 8388608 :max-record-bytes 8388608
+          :max-pending-requests 128 :max-in-flight-commands 256}}
 ```
 
 The auth record may also carry `:interactive? true`: a human-attended client
 the idle reaper never drops (the TUI sends it). It changes no command.
+
+Protocol version 1 is the only version this server speaks. An auth record
+with another `:protocol-version` is refused with an error and the connection
+closes; an omitted version means 1. Capabilities are advisory: a client lists
+what it understands, the server answers the known subset in
+`:client-capabilities`, and unknown capability keywords and unknown record
+types are ignored (tolerance) rather than refused. A command with a malformed
+envelope (not an EDN map, no keyword `:type`, or over the record bound) is
+answered with a failure response; an unknown command type is answered with
+`Unknown command`; both leave the connection usable. Known protocol record
+shapes are validated on both sides (a response needs boolean `:success` and,
+when false, string `:error`; request/UI records need string `:id`; hello/ready
+carry version, capability set and limits).
 
 The client starts detached: `create-session`, `load-session`,
 `resolve-session` or `attach` binds it to a session. A command before `:auth`
@@ -214,6 +242,22 @@ process's, by the phase-1 single-principal decision.
 | `--max-sessions <n>` | 8 | connections served at once; `0` is no cap. A connection past the cap is answered with an error and closed. |
 | `--queue-depth <n>` | 256 | records buffered per connection; also bounds unexecuted inbound commands (the reader pauses at the limit). |
 | `--idle-timeout <s>` | 1800 | a connection silent this long, with no run or compaction in flight, is released; `0` never reaps. |
+
+The handshake advertises the protocol bounds under `:limits`:
+
+- `:max-line-bytes` (8388608): an inbound line over this bound is discarded
+  through its newline and answered with a parse failure; the connection stays
+  open. The socket client applies the same bound while reading.
+- `:max-record-bytes` (8388608): a projected record over this bound is never
+  written; a response becomes a correlated failure response naming the bound,
+  any other record is dropped. Client `send!` refuses an oversized command
+  locally with a failure response.
+- `:max-pending-requests` (128 per session): an approval or UI request past
+  the pending bound is refused with the policy's no-approver answer (or the UI
+  default) instead of growing the pending map without bound.
+- `:max-in-flight-commands`: the connection's `--queue-depth`; the reader
+  pauses when that many inbound commands are outstanding, and the serial,
+  control and cancellation lanes each drain their own bound queue.
 
 Durations are measured on the monotonic clock
 (`kmet.host.concurrent/monotonic-ms`), and a run in flight is never reaped:

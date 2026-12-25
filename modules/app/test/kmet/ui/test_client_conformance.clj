@@ -232,7 +232,12 @@
                           (dissoc auth-record :type :token))]
                 (try
                   ((:subscribe! conn) "wire" write!)
-                  (write! {:type :ready :client-id (:id conn)})
+                  (write! {:type :ready
+                           :client-id (:id conn)
+                           :protocol-version protocol/protocol-version
+                           :capabilities protocol/protocol-capabilities
+                           :client-capabilities protocol/protocol-capabilities
+                           :limits (protocol/limits {})})
                   (loop []
                     (when-let [line (.readLine reader)]
                       ((:send! conn) (edn/read-string line))

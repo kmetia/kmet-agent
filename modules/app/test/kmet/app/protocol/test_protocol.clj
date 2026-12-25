@@ -4,7 +4,7 @@
    recovery from a stream gap."
   (:require [clojure.edn :as edn]
             [clojure.string :as str]
-            [clojure.test :refer [deftest is]]
+            [clojure.test :refer [deftest is testing]]
             [kmet.app.modes.rpc :as rpc]
             [kmet.app.protocol :as protocol]
             [kmet.app.protocol.test-support :as fake]
@@ -197,8 +197,15 @@
                    (protocol/success :attach {:session-id "session-1"})
                    "session-1")
                  (protocol/parse-failure "bad input")
-                 {:type :hello :auth-required true :transport :tcp :port 7331}
-                 {:type :ready :client-id "client-1"}
+                 {:type :hello :auth-required true :transport :tcp :port 7331
+                  :protocol-version protocol/protocol-version
+                  :capabilities protocol/protocol-capabilities
+                  :limits (protocol/limits {})}
+                 {:type :ready :client-id "client-1"
+                  :protocol-version protocol/protocol-version
+                  :capabilities protocol/protocol-capabilities
+                  :client-capabilities protocol/protocol-capabilities
+                  :limits (protocol/limits {})}
                  {:type :error :error "authentication failed"}
                  {:type :stream-gap :session "session-1" :dropped 2}
                  {:type :stream-gap :session "session-1" :reset? true}
@@ -395,3 +402,44 @@
     (is (every? #(= (edn/read-string (pr-str %)) %) @records)
         "every extension UI record round-trips as EDN")
     (is (every? #(= :ui-request (:type %)) @records))))
+
+(deftest test-handshake-limits-and-record-bounds
+  (let [limits (protocol/limits {:max-in-flight-commands 7})]
+    (is (= 7 (:max-in-flight-commands limits)))
+    (is (= protocol/max-line-bytes (:max-line-bytes limits)))
+    (is (= protocol/max-record-bytes (:max-record-bytes limits)))
+    (is (= protocol/max-pending-requests (:max-pending-requests limits))))
+  (with-redefs [protocol/max-record-bytes 16]
+    (let [big {:type :response :command :get-state :success true
+               :data {:blob (apply str (repeat 32 "x"))}}]
+      (is (= ::protocol/record-too-large
+             (try (protocol/project-record big)
+                  (catch clojure.lang.ExceptionInfo e (:type (ex-data e)))))))
+    (let [too-big {:type :response :command :get-state :id "r" :success true
+                   :data {:blob (apply str (repeat 32 "x"))}}
+          safe (protocol/outbound-record too-big)]
+      (is (= :response (:type safe)))
+      (is (false? (:success safe)))
+      (is (str/includes? (str (:error safe)) "max-record-bytes"))))
+  (testing "known record shapes are validated; unknown types are tolerated"
+    (is (= ::protocol/invalid-record-shape
+           (try (protocol/project-record {:type :hello :auth-required true})
+                (catch clojure.lang.ExceptionInfo e (:type (ex-data e))))))
+    (is (nil? (protocol/shape-error {:type :future-record :x 1}))
+        "an unknown record type passes the tolerance rule")
+    (is (map? (protocol/project-record {:type :future-record :x 1})))
+    (is (= {:type :future-record :x 1}
+           (edn/read-string (pr-str (protocol/project-record
+                                     {:type :future-record :x 1}))))))
+  (testing "a command type must be a keyword"
+    (is (thrown? clojure.lang.ExceptionInfo
+                 (protocol/project-command {:type "nope"})))))
+
+(deftest test-bounded-line-reader
+  (is (nil? (protocol/read-line-bounded (java.io.StringReader. "") 10)))
+  (is (= {:line "abc"}
+         (protocol/read-line-bounded (java.io.StringReader. "abc\nrest") 10)))
+  (is (= {:line "abc"}
+         (protocol/read-line-bounded (java.io.StringReader. "abc\r\n") 10)))
+  (is (= :line-too-long
+         (:error (protocol/read-line-bounded (java.io.StringReader. "abcdef\n") 5)))))

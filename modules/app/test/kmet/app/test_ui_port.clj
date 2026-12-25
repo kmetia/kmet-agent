@@ -5,6 +5,8 @@
   (:require [clojure.test :as t :refer [deftest testing]]
             [kmet.app.extensions.core :as ex]
             [kmet.app.front-end :as front-end]
+            [kmet.app.hub :as hub]
+            [kmet.app.ui-port :as ui-port]
             [kmet.test-utils :as tu]))
 
 (t/use-fixtures :each
@@ -89,3 +91,13 @@
       (fn []
         (t/is (nil? (deref (ex/ui-custom (fn [_ _ _ done] (done nil)) {})
                            100 ::timeout)))))))
+
+(deftest test-hub-ui-advertises-every-output-capability
+  (let [port (ui-port/record-port {} (fn [_] nil))]
+    (t/is (every? #(fn? (get port %)) ui-port/output-capabilities)
+          "record-port implements the whole advertised output set")
+    (t/is (every? #(contains? hub/provider-capabilities %)
+                  ui-port/output-capabilities)
+          "hub-ui advertises every output method it emits")
+    (t/is (contains? hub/provider-capabilities :dialogs)
+          "and its dialog capability")))
