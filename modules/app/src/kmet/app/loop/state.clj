@@ -1360,6 +1360,15 @@ Be precise and concise in your responses."}}]
   [agent models]
   (reset! (:scoped-models agent) (vec (distinct models))))
 
+(defn resolve-scoped-models
+  "Resolve CONFIG's :models patterns, or the enabled-models setting when it
+   has none, through the catalog. Returns {:models [Model ...] :warnings
+   [string ...]} or nil when no patterns are configured."
+  [config]
+  (when-let [patterns (or (seq (:models config))
+                          (seq (cfg/get-enabled-models config)))]
+    (resolver/resolve-model-scope-models patterns (models/get-models))))
+
 (defn init-scoped-models!
   "Seed the session scoped model list from the config at startup (pi:
    parsed.models ?? settingsManager.getEnabledModels → resolveModelScope at
@@ -1369,14 +1378,11 @@ Be precise and concise in your responses."}}]
    Nothing set leaves the list empty — cycling falls back to all available
    models and /model shows no scope toggle. Returns AGENT."
   [agent config]
-  (when-let [patterns (or (seq (:models config))
-                          (seq (cfg/get-enabled-models config)))]
-    (let [{:keys [models warnings]}
-          (resolver/resolve-model-scope-models patterns (models/get-models))]
-      (doseq [w warnings]
-        (binding [*out* *err*] (println "Warning:" w)))
-      (set-scoped-models!
-       agent (mapv (fn [m] (str (name (:provider m)) "/" (:id m))) models))))
+  (when-let [{:keys [models warnings]} (resolve-scoped-models config)]
+    (doseq [w warnings]
+      (binding [*out* *err*] (println "Warning:" w)))
+    (set-scoped-models! agent (mapv (fn [m] (str (name (:provider m)) "/" (:id m)))
+                                    models)))
   agent)
 
 (defn set-block-images!

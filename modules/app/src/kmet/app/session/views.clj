@@ -34,15 +34,33 @@
 
 (defn- model-view
   "A model record as a plain map (nil when the registry does not know it)."
-  [handle]
-  (when-let [m (runtime/model-record handle)]
-    (into {} m)))
+  [model-record]
+  (when model-record
+    (into {} model-record)))
+
+(defn- session-state
+  "The config-derived state a session has before its agent is created: the
+   model, provider, thinking level, scoped models and run options the session
+   would start with. A client reads the saved settings before the first
+   prompt creates the agent."
+  [create-opts]
+  (let [config (runtime/create-opts-config create-opts)
+        {:keys [provider model model-record thinking]}
+        (runtime/model-selection config nil)]
+    {:model model
+     :provider provider
+     :model-record (model-view model-record)
+     :thinking-level thinking
+     :scoped-models (runtime/config-scoped-models config)
+     :config config
+     :run-options (runtime/config-run-options config model-record)}))
 
 (defn state
   "The session's EDN state: BASE is the session summary, HANDLE is the live
    agent (nil before the first send), ATTACHED is the subscriber count and
    STATUS is the handle's run status. CREATE-OPTS supplies the config a
-   session-only entry still has."
+   session-only entry still has, from which the pre-agent state projects the
+   model, thinking level and run options the session starts with."
   [base handle attached status create-opts]
   (let [live (live? handle)]
     (merge base
@@ -52,7 +70,7 @@
              {:status status
               :model (runtime/model handle)
               :provider (runtime/provider handle)
-              :model-record (model-view handle)
+              :model-record (model-view (runtime/model-record handle))
               :thinking-level (runtime/thinking-level handle)
               :scoped-models (runtime/scoped-models handle)
               :config (or (runtime/config handle) (:config create-opts))
@@ -68,7 +86,7 @@
               :enabled-tool-names (vec (sort (or (runtime/enabled-tool-names handle) #{})))
               :active-tools (mapv #(select-keys % [:name :description])
                                   (runtime/active-tools handle))}
-             {:config (:config create-opts)}))))
+             (session-state create-opts)))))
 
 (defn session-view
   "SESSION as EDN for a client: its summary, header, entries after SINCE

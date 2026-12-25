@@ -53,6 +53,30 @@
   (binding [*out* *err*]
     (println "Warning:" message)))
 
+(defn resolve-create-opts
+  "CREATE-OPTS with the legacy CLI's `:model` pattern resolved against the
+   catalog: `provider/model[:thinking]`, the provider inferred when it is absent,
+   as `kmet --model` has always meant it. A pattern the catalog does not have
+   fails here by name — the legacy CLI prints the same error and exits 1 —
+   instead of becoming a run that dies inside its first request. OPTS may set
+   `:warn? false` to suppress the resolution warning (a read-only projection
+   that must not repeat it)."
+  ([opts] (resolve-create-opts opts nil))
+  ([opts {:keys [warn?] :or {warn? true}}]
+   (if-let [pattern (:model opts)]
+     (let [{:keys [provider model-id thinking-level warning error]}
+           (resolver/resolve-cli-model (:provider opts) pattern (models/get-models))]
+       (when error
+         (throw (ex-info error {:type :kmet.app/unknown-model :model pattern})))
+       (when (and warning warn?)
+         (warn! warning))
+       (cond-> opts
+         provider (assoc :provider provider)
+         model-id (assoc :model model-id)
+         (and thinking-level (nil? (:thinking opts)))
+         (assoc :thinking thinking-level)))
+     opts)))
+
 (defn resolve-overrides
   "OPTS with the legacy CLI's two model flags resolved against the catalog —
    after the process world loads, so an extension-registered provider is a
@@ -70,20 +94,7 @@
    exit 1, not a request that dies later with nothing to say. An invocation that named
    neither flag is returned untouched and never reads the catalog."
   [opts]
-  (let [opts (if (nil? (:model opts))
-               opts
-               (let [{:keys [provider model-id thinking-level warning error]}
-                     (resolver/resolve-cli-model (:provider opts) (:model opts)
-                                                 (models/get-models))]
-                 (when error
-                   (throw (ex-info error {:type :kmet.app/unknown-model
-                                          :model (:model opts)})))
-                 (when warning (warn! warning))
-                 (cond-> opts
-                   provider (assoc :provider provider)
-                   model-id (assoc :model model-id)
-                   (and thinking-level (nil? (:thinking opts)))
-                   (assoc :thinking thinking-level))))
+  (let [opts (resolve-create-opts opts)
         opts (if (nil? (:models opts))
                opts
                (let [{resolved :models warnings :warnings}

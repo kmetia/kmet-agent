@@ -19,11 +19,11 @@
             [kmet.app.eval :as eval-svc]
             [kmet.app.extensions.core :as extensions]
             [kmet.app.hooks :as hooks]
+            [kmet.app.invocation :as invocation]
             [kmet.app.loop :as loop]
             [kmet.app.loop.state :as loop-state]
             [kmet.app.packages :as packages]
             [kmet.app.permissions :as permissions]
-            [kmet.app.model-resolver :as resolver]
             [kmet.app.project-context :as context]
             [kmet.app.sandbox :as sandbox]
             [kmet.app.session.compaction :as manual]
@@ -97,9 +97,8 @@
   (when-not (fn? system-prompt-fn)
     (throw (ex-info "a run's state needs a prompt builder: name one (the ctx's :systemPrompt row, or a caller's own)"
                     {:type :kmet.app/no-system-prompt})))
-  (let [provider (or provider (cfg/get-provider config))
-        model (or model (models/resolve-config-model config))
-        model-rec (models/get-model provider model)
+  (let [{:keys [provider model model-record thinking]}
+        (runtime/model-selection config {:provider provider :model model})
         enabled-tool-names (when-let [resources (srce/get ctx :resources)]
                              (fn [] ((:enabled-names resources) :tool)))
         ;; the prompt's cwd line is the runtime cwd (the resumed session's,
@@ -110,18 +109,11 @@
                                                 :enabled-tool-names enabled-tool-names
                                                 :session session})
         system-prompt (apply system-prompt-fn (mapcat identity prompt-opts))
-        thinking (let [raw (:thinking config :off)]
-                   (if (:reasoning model-rec)
-                     (models/clamp-thinking-level model-rec raw)
-                     raw))
-        retry-settings (cfg/get-retry-settings config)
-        loop-guard-settings (cfg/get-loop-guard-settings config)
-        ;; select-keys omits an absent setting but keeps an explicit nil, so
-        ;; make-agent-state's own defaults survive an absent one
-        timeout-opts (select-keys config [:http-idle-timeout-ms :http-total-timeout-ms])
+        run-options (runtime/config-run-options config model-record)
         state (apply loop/make-agent-state
                      (mapcat identity
                              (merge
+                              run-options
                               {:model model
                                :provider provider
                                :system system-prompt
@@ -129,9 +121,6 @@
                                :system-prompt-fn system-prompt-fn
                                :session session
                                :enabled-tool-names enabled-tool-names
-                               :eval-only (cfg/get-eval-only config)
-                               :context-window (or (:context-window model-rec)
-                                                   (:context-window config))
                                :compact-reserve-tokens (or (:compact-reserve-tokens config)
                                                            16384)
                                :compact-model-overrides (:compact-model-overrides config)
@@ -139,29 +128,11 @@
                                (or (:reserve-tokens (cfg/get-branch-summary-settings config))
                                    16384)
                                :compact-token-threshold (:compact-token-threshold config)
-                               :auto-compact (get config :auto-compact true)
-                               :steering-mode (or (:steering-mode config) :all)
-                               :follow-up-mode (or (:follow-up-mode config) :one-at-a-time)
                                :keep-recent-tokens (or (:keep-recent-tokens config) 20000)
-                               :block-images (cfg/get-block-images config)
                                :thinking thinking
-                               ;; pi: retry settings (settings.edn :retry block —
-                               ;; enabled gates max-retries to 0)
-                               :max-retries (if (:enabled retry-settings)
-                                              (:max-retries retry-settings)
-                                              0)
-                               :base-delay-ms (:base-delay-ms retry-settings)
-                               :max-agent-delay-ms (:max-agent-delay-ms retry-settings)
-                               ;; Repeat-loop guard (kmet-specific): settings.edn
-                               ;; :loop-guard block — enabled gates threshold to 0
-                               :loop-guard-enabled (:enabled loop-guard-settings)
-                               :loop-guard-threshold (:threshold loop-guard-settings)
-                               :thinking-loop-guard-enabled
-                               (get config :thinking-loop-guard-enabled false)
                                :tool-hook extension-tool-hook
                                :flush-compaction-queue flush-compaction-queue
                                :on-event on-event}
-                              timeout-opts
                               agent-opts
                               ;; the state reads the ctx resolved above, so its
                               ;; tool table and the prompt's are the same table
@@ -186,26 +157,6 @@
     {:state state :cwd runtime-cwd}))
 
 ;; ── the handle ────────────────────────────────────────────────────────────
-
-(defn- resolve-create-opts
-  "CREATE-OPTS with the legacy CLI's `--model` pattern resolved against the
-   catalog: `provider/model[:thinking]`, the provider inferred when it is absent, as
-   `kmet --model` has always meant it. A pattern the catalog does not have fails
-   here by name — the legacy CLI prints the same error and exits 1 — instead
-   of becoming a run that dies inside its first request."
-  [opts]
-  (if-let [pattern (:model opts)]
-    (let [{:keys [provider model-id thinking-level warning error]}
-          (resolver/resolve-cli-model (:provider opts) pattern (models/get-models))]
-      (when error
-        (throw (ex-info error {:type :kmet.app/unknown-model :model pattern})))
-      (when warning
-        (binding [*out* *err*] (println "Warning:" warning)))
-      (cond-> opts
-        provider (assoc :provider provider)
-        model-id (assoc :model model-id)
-        (and thinking-level (nil? (:thinking opts))) (assoc :thinking thinking-level)))
-    opts))
 
 (defn- session-for
   "A fresh session for a new agent over LOG (the `:sessions` service), placed
@@ -657,7 +608,7 @@
                                  (fn [child opts]
                                    (let [config (-> (or (:config opts) (cfg/load-config))
                                                     (cfg/apply-cli-overrides
-                                                     (resolve-create-opts opts)))
+                                                     (invocation/resolve-create-opts opts)))
                                          session (or (some->> (:resume opts)
                                                               (resume-session log config))
                                                      (:session opts)

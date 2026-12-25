@@ -326,8 +326,8 @@
     ;; idempotent across retry attempts.
     (when-let [cs @cs-ref]
       (turn/set-terminal-progress! cs true)
-      ;; The first prompt creates the server agent; the pre-agent state view has
-      ;; no model, so refresh the footer from the now-live state.
+      ;; The first prompt creates the server agent; refresh the footer from the
+      ;; now-live state, the authoritative view once the agent exists.
       (sync-footer-model! cs)
       (when (and (runtime/turn-running? (:engine cs))
                  (nil? @(:anim-timer cs)))

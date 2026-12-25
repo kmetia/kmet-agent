@@ -11,6 +11,7 @@
             [kmet.app.session.runtime :as runtime]
             [kmet.app.sessions :as sessions]
             [kmet.app.test-support :as support]
+            [kmet.ai.models :as models]
             [kmet.test-tmp :as test-tmp]
             [kmet.host.concurrent :as concurrent]
             [kmet.srce.core :as srce]))
@@ -108,6 +109,32 @@
         (is (= {:config {:model "fake"}}
                (get-in s [:header :create-opts]))
             "the header keeps settings, not the session record or a setup fn")))))
+
+(deftest test-pre-agent-state-projects-creation-config
+  (with-registry
+    (fn [{:keys [registry]}]
+      (let [model {:id "m1" :provider :test-prov :reasoning true
+                   :thinking-level-map {:high "high" :max "max"}}]
+        (with-redefs [models/get-model (fn [provider id]
+                                         (when (and (= provider :test-prov)
+                                                    (= id "m1"))
+                                           model))]
+          (let [s ((:create! registry)
+                   {:dir "dir" :cwd "/tmp/project"
+                    :create-opts {:config {:provider :test-prov
+                                           :model "m1"
+                                           :thinking :max
+                                           :auto-compact false
+                                           :http-idle-timeout-ms 55000}}})
+                state ((:state registry) (:id s))]
+            (is (false? (:live? state)) "no agent is created to read the state")
+            (is (= "m1" (:model state)))
+            (is (= :test-prov (:provider state)))
+            (is (= :max (:thinking-level state))
+                "the saved thinking level is visible before the first prompt")
+            (is (= "m1" (:id (:model-record state))))
+            (is (= false (get-in state [:run-options :auto-compact])))
+            (is (= 55000 (get-in state [:run-options :http-idle-timeout-ms])))))))))
 
 (defn- subscriber
   [id seen]

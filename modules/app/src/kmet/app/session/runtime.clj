@@ -24,6 +24,7 @@
    [kmet.app.compaction :as agent-compact]
    [kmet.app.config :as cfg]
    [kmet.app.events :as events]
+   [kmet.app.invocation :as invocation]
    [kmet.app.loop.stages :as loop-stages]
    [kmet.app.loop.state :as loop-state]
    [kmet.app.model-resolver :as resolver]
@@ -317,6 +318,66 @@
   "The current provider keyword."
   [engine]
   @(:provider (agent-state engine)))
+
+(defn create-opts-config
+  "The config a session created from CREATE-OPTS starts from: its :config with
+   the create options' run overrides applied (including a :model pattern, as
+   the driver resolves it before building the agent state)."
+  [create-opts]
+  (let [create-opts (invocation/resolve-create-opts create-opts {:warn? false})
+        config (:config create-opts)
+        overrides (select-keys create-opts invocation/run-override-keys)]
+    (if (seq overrides)
+      (cfg/apply-cli-overrides config overrides)
+      config)))
+
+(defn model-selection
+  "The provider, model id, catalog Model record and clamped thinking level
+   CONFIG selects, with optional explicit PROVIDER/MODEL overrides. Shared by
+   the driver's agent state and the protocol's pre-agent state projection so
+   both see the same initial model and thinking level."
+  [config {:keys [provider model]}]
+  (let [provider (or provider (cfg/get-provider config))
+        model (or model (models/resolve-config-model config))
+        model-record (models/get-model provider model)
+        raw-thinking (:thinking config :off)]
+    {:provider provider
+     :model model
+     :model-record model-record
+     :thinking (if (:reasoning model-record)
+                 (models/clamp-thinking-level model-record raw-thinking)
+                 raw-thinking)}))
+
+(defn config-run-options
+  "The AgentState run-options cfg map CONFIG describes for MODEL-RECORD: retry
+   and loop-guard settings, queue modes, compaction flags, HTTP timeouts and
+   the context window. Mirrors what the driver passes to make-agent-state."
+  [config model-record]
+  (let [retry (cfg/get-retry-settings config)
+        loop-guard (cfg/get-loop-guard-settings config)]
+    {:max-retries (if (:enabled retry) (:max-retries retry) 0)
+     :base-delay-ms (:base-delay-ms retry)
+     :max-agent-delay-ms (:max-agent-delay-ms retry)
+     :http-idle-timeout-ms (get config :http-idle-timeout-ms 120000)
+     :http-total-timeout-ms (get config :http-total-timeout-ms 0)
+     :steering-mode (or (:steering-mode config) :all)
+     :follow-up-mode (or (:follow-up-mode config) :one-at-a-time)
+     :auto-compact (get config :auto-compact true)
+     :block-images (cfg/get-block-images config)
+     :eval-only (cfg/get-eval-only config)
+     :context-window (or (:context-window model-record)
+                         (:context-window config))
+     :loop-guard-enabled (:enabled loop-guard)
+     :loop-guard-threshold (:threshold loop-guard)
+     :thinking-loop-guard-enabled (get config :thinking-loop-guard-enabled false)}))
+
+(defn config-scoped-models
+  "The session's initial scoped-model ids for CONFIG (the driver's
+   init-scoped-models! seeds the live agent from the same resolution)."
+  [config]
+  (if-let [{:keys [models]} (when config (loop-state/resolve-scoped-models config))]
+    (mapv (fn [m] (str (name (:provider m)) "/" (:id m))) models)
+    []))
 
 (defn model-record
   "The resolved Model record for the current provider/model, or nil when
