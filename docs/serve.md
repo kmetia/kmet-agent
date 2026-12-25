@@ -402,8 +402,11 @@ The socket carries the protocol records, but not every local-only surface:
 - Direct extension widget mounting is local-only; extension UI travels as
   `:ui-request` stream records a client renders generically. A client
   publishes one with the `:ui` command and its `:record` payload.
-- Built-in tool renderers live on the client; an extension-contributed
-  renderer is local-only or must become data.
+- Renderer code does not cross the protocol. Extension-contributed message/
+  entry/tool renderers, markdown transformers and `ui-custom` factories are
+  hub-side extension code and unavailable to remote clients; clients render
+  built-in/default renderers from the EDN session entry, tool-call/result and
+  dialog shapes (`extension.md` § Renderers and custom UI data).
 - Front-end-only extension surfaces remain local: the local command catalog
   (autocomplete/help and extension-command lookup), CLI flags, contributed
   themes/keybindings/shortcuts, renderers, and the terminal widget/dialog

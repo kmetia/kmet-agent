@@ -51,6 +51,12 @@
    or the UI default) instead of growing the pending map without bound."
   128)
 
+(def dialog-kinds
+  "The UI request kinds a dialog can carry: confirm, select, input, editor and
+   the ABI's custom default. Unknown kinds are invalid; every answer uses the
+   kind's default when unanswered."
+  #{:confirm :select :input :editor :custom})
+
 (def protocol-capabilities
   "Protocol features a peer advertises. Unknown capabilities are ignored, so a
    newer peer can add one without breaking an older reader."
@@ -188,6 +194,8 @@
       (not (non-empty-string? (:id record))) ":ui-request requires string :id"
       (not (or (keyword? (:method record)) (keyword? (:kind record))))
       ":ui-request requires keyword :method or :kind"
+      (and (some? (:kind record)) (not (contains? dialog-kinds (:kind record))))
+      ":ui-request :kind is not a dialog kind"
       :else nil)
 
     :request-resolved

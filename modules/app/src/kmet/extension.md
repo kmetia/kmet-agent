@@ -1132,17 +1132,59 @@ compose yourself from the shared `kmet.tui.*` layer and mount with
 (`get-theme`/`get-all-themes`/`get-theme-by-name`/`get-current-theme`), not
 from the api.
 
+#### Renderers and custom UI data
+
+Protocol data is **client-rendered from EDN shapes**; extension renderer code
+is hub-side extension code and never crosses the wire.
+
+- **Custom entry** — `{:role :custom :custom-type keyword-or-string :data EDN}`.
+  An extension's entry renderer is not sent; a remote client receives the
+  entry shape and renders its default (or nothing when no default applies).
+- **Custom message** — `{:role :custom-message :custom-type … :content
+  string-or-text-blocks :display boolean :details EDN}`. `:display` gates the
+  chat box; `:details` is metadata and never enters LLM context.
+- **Tool call/result** — the assistant entry carries `:tool-calls [{:id :name
+  :arguments EDN}]`; the paired `:role :tool` entry carries `:tool-call-id`,
+  `:tool-name`, `:content`, `:is-error`, `:details` and `:truncation`. Clients
+  pick the built-in renderer by tool name and fall back to the default
+  renderer; `:details` carries structured facts (diffs, mutations, exit code).
+- **Dialogs and output** — a dialog request is `:ui-request {:id string :kind
+  :confirm|:select|:input|:editor|:custom …}`; the answer is the `:respond`
+  command (`:confirmed`, `:value` or `:cancelled`). An approval is `:request
+  {:method :ask :tool-name :args :call :reason}` answered by `:respond` with
+  `:data {:decision :allow|:deny :scope :once|:agent|:workspace}`. Output
+  methods (`:notify`, `:set-status`, `:set-widget`, `:set-title`, `:chat-info`,
+  `:set-editor-text`, `:paste-to-editor`) are EDN `:ui-request` records; the
+  answer shape for each kind is in [`docs/serve.md`](../../../../docs/serve.md).
+
+Custom entry `:data`, custom message `:content`/`:details` and every protocol
+record must be EDN-safe (plain maps, vectors, sets, scalars; no atoms,
+functions, promises or host objects). The session store projects custom data
+on append and throws `:kmet.app.session.store/non-edn-custom-entry` or
+`:non-edn-custom-message` otherwise; a non-EDN protocol record is refused or
+dropped before the wire.
+
+Extension-contributed renderers are Clojure functions — message and entry
+renderers (`register-message-renderer!`, `register-entry-renderer!`), markdown
+transformers, tool `:render-call`/`:render-result`/`:title` functions and
+`ui-custom` factories. They run only in the extension host that owns the
+session; a remote protocol client never receives them and renders the data
+shapes above with its built-in defaults. A local in-process TUI may use them
+because it shares the hub's process, but that is an in-process extension-host
+read, not a client-local extension runtime and not part of the protocol.
+
 #### What stays front-end local
 
 Session-affecting extensions and hooks live on the hub. Front-end-only
 extension surfaces remain local to a front end and are not carried to remote
 clients: the local command catalog and autocomplete/help lookup, CLI flags
 (`--ext-*` process argv), extension-contributed themes and keybindings/
-shortcuts, message/entry/tool renderers, and the local terminal widget/dialog
-capability map (`kmet.ui.tui.interactive.ui-registry`). An attached client
-mounts no extension host, so those reads degrade to the empty defaults; the
-hub still invokes extension commands, hooks and hub-owned session events with
-the session context bound.
+shortcuts, and the local terminal widget/dialog capability map
+(`kmet.ui.tui.interactive.ui-registry`). Extension renderer functions are
+hub-side code (see above) and likewise unavailable to remote clients. An
+attached client mounts no extension host, so those reads degrade to the empty
+defaults; the hub still invokes extension commands, hooks and hub-owned session
+events with the session context bound.
 
 ```clojure
 (ext/ui-set-status api "my-ext" "loaded")   ; footer status; nil clears

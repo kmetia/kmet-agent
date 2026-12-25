@@ -41,6 +41,12 @@ recomposition (open below).
 - **`:auth` is process-wide by decision** (phase 1 is one principal). A
   connection brings `:cwd` and its full loaded `:config`, not credentials;
   multi-tenancy later is `token → principal → child ctx`, above agents.
+- **Extension renderers are not protocol data.** Renderer functions (message,
+  entry, tool, markdown transformer, `ui-custom`) stay in the hub extension
+  host and are unavailable to remote clients; clients render EDN entry/tool/
+  dialog data with built-in defaults. Custom entry `:data` and custom message
+  `:content`/`:details` are projected to EDN at append, so session views stay
+  serializable.
 - **A teardown and a setup may both hand work back; the kernel never waits.**
   A disposer that cannot finish inline returns an undelivered promise and
   `dispose!` reports `:undoing [{:label :handle}]` for the lifetime owner to

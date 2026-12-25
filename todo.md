@@ -34,7 +34,7 @@ Direction: live sessions, agents, tools and session-affecting extensions belong 
 
 - [x] Define protocol version/capability negotiation before adding renderer/UI data: advertise protocol version and client capabilities in `:hello`/`:ready` (or an explicit capability command), specify unknown-record tolerance, validate record shapes, align advertised UI capabilities (`hub-ui` advertises fewer than `ui-port/record-port` emits), and bound protocol input/output (line/record sizes, pending requests, in-flight commands) with limits advertised in the handshake.
 - [x] Start real-server protocol conformance coverage with the protocol contract and grow it with each Phase 2 item: exercise every `client-commands` type (and representative error/non-EDN cases) against the real server/session registry; only ~15/71 command types currently appear in `test_server.clj`, and the fake-registry conformance test does not cover server wiring.
-- [ ] Make extension-contributed message/tool renderers and custom UI protocol data EDN-safe data or explicitly document them as unavailable to remote clients; stop treating extension renderers as client-local code. Define the data shapes for custom messages, entries, tool renderers and dialogs, and decide which are client-rendered versus hub-rendered.
+- [x] Make extension-contributed message/tool renderers and custom UI protocol data EDN-safe data or explicitly document them as unavailable to remote clients; stop treating extension renderers as client-local code. Define the data shapes for custom messages, entries, tool renderers and dialogs, and decide which are client-rendered versus hub-rendered.
 
 ### Extension UI output
 

@@ -797,3 +797,19 @@
         (extensions/unload-all-extensions!)
         (doseq [n ["sci" "js" "sj" "jolt" "jvm" "legacy" "bad" "expose"]]
           (fs/delete-tree (str "target/test-ext-loader-" n)))))))
+
+(t/deftest test-custom-session-data-must-be-edn-safe
+  (let [dir (test-tmp/temp-dir! "test-custom-edn-")
+        sess (session/create-session dir)]
+    (try
+      (t/is (thrown? Exception
+                     (session/append-custom-entry! sess :x {:bad (atom 1)})))
+      (t/is (thrown? Exception
+                     (session/append-custom-message-entry!
+                      sess :x "hi" true {:bad (fn [] nil)})))
+      (t/is (thrown? Exception
+                     (session/append-custom-message-entry!
+                      sess :x "hi" :not-a-boolean nil)))
+      (let [entry (session/append-custom-entry! sess :x {:items #{1 2}})]
+        (t/is (= {:items #{1 2}} (:data entry))))
+      (finally (fs/delete-tree dir)))))

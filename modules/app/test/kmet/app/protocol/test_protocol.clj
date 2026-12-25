@@ -353,3 +353,38 @@
          (protocol/read-line-bounded (java.io.StringReader. "abc\r\n") 10)))
   (is (= :line-too-long
          (:error (protocol/read-line-bounded (java.io.StringReader. "abcdef\n") 5)))))
+
+(deftest test-renderer-and-custom-ui-data-shapes
+  (let [shapes
+        [{:role :custom :custom-type :my-ext/panel
+          :data {:rows [{:label "x" :count 2}]}}
+         {:role :custom-message :custom-type :my-ext/note
+          :content [{:type :text :text "hello"}] :display true
+          :details {:source :ext}}
+         {:role :assistant :tool-calls [{:id "c1" :name "bash"
+                                         :arguments {:command "ls"}}]}
+         {:role :tool :tool-call-id "c1" :tool-name "bash"
+          :content "out" :is-error false
+          :details {:exit-code 0}}
+         {:type :ui-request :id "ui-1" :kind :select
+          :title "Pick" :options ["a" "b"]}
+         {:type :ui-request :id "ui-2" :method :notify
+          :message "hi" :notify-type :info}
+         {:type :respond :id "ui-1" :value "a"}]]
+    (doseq [shape shapes]
+      (let [projected (protocol/project-edn shape)]
+        (is (= shape projected)
+            (str "EDN-safe renderer/UI data: " (pr-str shape)))
+        (is (= projected (edn/read-string (pr-str projected)))))))
+  (testing "dialog kinds are validated"
+    (is (nil? (protocol/shape-error
+               {:type :ui-request :id "ui-1" :kind :confirm})))
+    (is (= ::protocol/invalid-record-shape
+           (try (protocol/project-record
+                 {:type :ui-request :id "ui-1" :kind :future-dialog})
+                (catch clojure.lang.ExceptionInfo e (:type (ex-data e)))))))
+  (testing "renderer code cannot cross the protocol as data"
+    (is (thrown? clojure.lang.ExceptionInfo
+                 (protocol/project-edn
+                  {:role :custom :custom-type :x
+                   :data {:render (fn [] nil)}})))))

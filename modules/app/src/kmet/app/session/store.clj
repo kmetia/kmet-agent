@@ -8,6 +8,7 @@
             [clojure.edn :as edn]
             [clojure.java.io :as io]
             [clojure.string :as str]
+            [kmet.app.protocol :as protocol]
             [kmet.app.session.schema :as session-schema]
             [kmet.host.fs :as kfs])
   (:import [java.io InputStreamReader]))
@@ -570,7 +571,13 @@
    context — extensions use them for durable state, read back with
    get-custom-entries on reload. Returns the entry."
   [session custom-type & [data]]
-  (append-entry session {:role :custom :custom-type custom-type :data data}))
+  (let [data (try (protocol/project-edn data)
+                  (catch Throwable t
+                    (throw (ex-info "custom entry data must be EDN-safe"
+                                    {:type ::non-edn-custom-entry
+                                     :custom-type custom-type}
+                                    t))))]
+    (append-entry session {:role :custom :custom-type custom-type :data data})))
 
 (defn append-custom-message-entry!
   "Append a custom_message entry that participates in LLM context (pi:
@@ -580,11 +587,24 @@
    TUI, :details is extension metadata not sent to the LLM. Returns the
    entry."
   [session custom-type content display & [details]]
-  (append-entry session {:role :custom-message
-                         :custom-type custom-type
-                         :content content
-                         :display display
-                         :details details}))
+  (when-not (or (nil? display) (boolean? display))
+    (throw (ex-info "custom message :display must be a boolean"
+                    {:type ::bad-custom-display :display display})))
+  (let [project! (fn [value what]
+                   (try (protocol/project-edn value)
+                        (catch Throwable t
+                          (throw (ex-info (str "custom message " what
+                                               " must be EDN-safe")
+                                          {:type ::non-edn-custom-message
+                                           :custom-type custom-type}
+                                          t)))))
+        content (project! content "content")
+        details (project! details "details")]
+    (append-entry session {:role :custom-message
+                           :custom-type custom-type
+                           :content content
+                           :display display
+                           :details details})))
 
 (defn get-custom-entries
   "All :custom entries of CUSTOM-TYPE along the active branch (pi:
