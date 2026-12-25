@@ -359,11 +359,11 @@
             (send! [handle msg opts]
               (let [handle (live handle)
                     images (when (map? msg) (:images msg))]
-                (if (seq images)
-                  ;; an image prompt starts a run or is refused by the handle:
-                  ;; nothing is ever queued with an image, so there is no
-                  ;; pending entry to fold (the user message itself is the
-                  ;; session log's), and a refusal must not leave one behind
+                (if (or (nil? msg) (seq images))
+                  ;; an image prompt starts a run or is refused by the handle;
+                  ;; nil is /continue, which resumes the existing context
+                  ;; without a queued message. Neither has a pending entry to
+                  ;; fold, and a refusal must not leave one behind.
                   (when-let [f (:send! handle)] (f msg opts))
                   (let [entry ((:enqueue! projections) (session! handle) msg opts)]
                     ;; the entry rides along: the driver is what knows when the

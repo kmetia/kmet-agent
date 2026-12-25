@@ -490,8 +490,10 @@
                 (release-inbound! conn))
 
       shape-error
-      (do (send! conn (protocol/failure
-                       (protocol/edn-part (when (map? command) (:type command)))
+      (do (send! conn (protocol/failure-response
+                       (when (map? command) (:type command))
+                       (when (map? command) (:id command))
+                       (when (map? command) (:session command))
                        shape-error))
           (release-inbound! conn))
 

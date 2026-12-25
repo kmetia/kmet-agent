@@ -17,10 +17,12 @@
             [clojure.string :as str]
             [clojure.test :refer [deftest is]]
             [kmet.app.client.socket :as socket-client]
+            [kmet.app.commands :as commands]
             [kmet.app.extensions.core :as extensions]
             [kmet.app.hub :as hub]
             [kmet.app.modes.server :as server-mode]
             [kmet.app.session.core :as session]
+            [kmet.ai.models :as models]
             [kmet.app.packages :as packages]
             [kmet.app.protocol :as protocol]
             [kmet.app.root :as root]
@@ -1575,3 +1577,233 @@
                         ((:records c))))
                 "the next line is served normally")
             (finally ((:close! c)))))))))
+
+(deftest every-client-command-is-served-by-the-real-server
+  (let [ext-name "conformance-ext"
+        agent-dir (test-tmp/temp-dir! "conformance-agent-")]
+    (try
+      (fs/create-dirs agent-dir)
+      (with-redefs [models/get-model
+                    (fn [provider id]
+                      (models/map->Model {:provider provider :id id
+                                          :reasoning true}))]
+        (with-server
+          {:args ["--agent-dir" agent-dir]}
+          (fn [server]
+            (commands/register-command!
+             {:name ext-name :description "conformance"
+              :extension-handler (fn [_ctx _args] :ok)})
+            (let [c (protocol-client server)
+                  sent (atom {})
+                  call (fn [type payload]
+                         (let [id (str "c-" (name type))
+                               command (merge {:type type :id id} payload)
+                               resp ((:send! c) command)]
+                           (swap! sent assoc type resp)
+                           (is (= :response (:type resp))
+                               (str type " answers with a response"))
+                           (is (= type (:command resp))
+                               (str type " is correlated"))
+                           (is (= (:id command) (:id resp))
+                               (str type " echoes its id"))
+                           (is (nil? (protocol/shape-error resp))
+                               (str type " has a valid response shape"))
+                           (is (not (str/includes? (str (:error resp))
+                                                   "Unknown command"))
+                               (str type " is wired on the real server"))
+                           resp))
+                  dir (str (support/sessions-dir))]
+              (try
+                (let [created (call :create-session {:dir dir :cwd (project-cwd)})
+                      sid (get-in created [:data :session-id])
+                      file (get-in created [:data :session-file])]
+                  (is (true? (:success created)))
+                  (call :attach {:session sid :since 0})
+                  (call :list-sessions {:dir dir})
+                  (call :prompt {:message "hello"})
+                  (wait-for-type c :agent-settled 30000)
+                  (let [entries (get-in (call :get-entries {}) [:data :entries])
+                        entry-id (or (:id (first entries)) "missing")
+                        state (get-in (call :get-state {}) [:data])
+                        provider (:provider state)
+                        model (:model state)
+                        thinking (:thinking-level state)
+                        stored (session/create-session
+                                (str (fs/path dir "stored"))
+                                {:cwd (project-cwd)})
+                        _ (session/append-entry stored
+                                                {:role :assistant :content "stored"})
+                        stored-path (:file stored)
+                        source (session/create-session
+                                (str (fs/path dir "source"))
+                                {:cwd (project-cwd)})
+                        _ (session/append-entry source
+                                                {:role :assistant :content "source"})
+                        source-path (:file source)
+                        other (session/create-session
+                               (str (fs/path dir "delete-me"))
+                               {:cwd (project-cwd)})
+                        _ (session/append-entry other
+                                                {:role :assistant :content "delete me"})
+                        other-path (:file other)
+                        export-path (str (fs/path dir "conformance-export.html"))]
+                    (call :get-live-state {})
+                    (call :get-system-prompt {})
+                    (call :get-active-tools {})
+                    (call :get-commands {:frontend :interactive})
+                    (call :get-tools {})
+                    (call :get-resources {})
+                    (call :get-session {:since 0})
+                    (call :get-tree {})
+                    (call :render-session-html {})
+                    (call :resume-command {:tty? true})
+                    (call :set-entry-label {:entry-id entry-id :label "cp"})
+                    (call :extension-command? {:message (str "/" ext-name)})
+                    (call :execute-extension-command {:message (str "/" ext-name " arg")})
+                    (call :session-start {:reason :startup})
+                    (call :session-shutdown {:reason :reload})
+                    (call :session-before-tree {:preparation {:target-id entry-id}})
+                    (call :user-bash {:command "ls" :cwd (project-cwd)
+                                      :exclude-from-context? true})
+                    (call :ui {:record {:method :notify :message "hi"
+                                        :notify-type :warning}})
+                    (call :respond {:id "missing" :data {:decision :allow}})
+                    (call :set-resource {:kind :tool :name "read"
+                                         :scope :global :value true})
+                    (call :set-active-tools {:names ["read" "bash"]})
+                    (call :add-context-message
+                          {:message {:role :user
+                                     :content [{:type :text :text "note"}]}})
+                    (call :add-bash-result {:shell-command "ls"
+                                            :result {:output "x" :exit-code 0}
+                                            :exclude-from-context true})
+                    (call :rebuild-system-prompt
+                          {:cwd (project-cwd) :custom-prompt "be brief"
+                           :append-prompt "cite" :prompt-guidelines ["g"]
+                           :context-files []})
+                    (when (and provider model)
+                      (call :set-model {:provider provider :model-id model})
+                      (call :switch-model {:provider provider :model-id model
+                                           :thinking-level thinking})
+                      (call :set-scoped-models
+                            {:models [(str (name provider) "/" model)]}))
+                    (call :cycle-model {:direction 1})
+                    (call :set-thinking-level {:level (or thinking :off)})
+                    (call :cycle-thinking-level {})
+                    (call :set-config {:config {:theme :dark}})
+                    (call :set-run-options {:options {:max-retries 2
+                                                      :loop-guard-enabled true}})
+                    (call :set-auto-compact {:enabled true})
+                    (call :set-steering-mode {:mode :all})
+                    (call :set-follow-up-mode {:mode :all})
+                    (call :set-block-images {:blocked? false})
+                    (call :set-http-idle-timeout {:ms 30000})
+                    (call :set-http-total-timeout {:ms 60000})
+                    (call :refresh-loop-stages {})
+                    (call :apply-run-tools {:entries []})
+                    (call :refresh-resources {:kinds [:tool :skill]})
+                    (call :branch-summary {:id "summary-1" :aborted? false
+                                           :entries [] :custom-instructions "short"
+                                           :replace-instructions? false})
+                    (call :abort-branch-summary {:request-id "summary-1"})
+                    (let [settled (count (filter #(= :agent-settled (:type %))
+                                                 ((:records c))))]
+                      (call :send {:message "next" :target :next-turn})
+                      (is (support/wait-until
+                           #(> (count (filter (fn [r]
+                                                (= :agent-settled (:type r)))
+                                              ((:records c))))
+                               settled)
+                           30000)
+                          "the send run settles"))
+                    (call :steer {:message "steer this"})
+                    (call :follow-up {:message "follow up"})
+                    (call :abort {})
+                    (call :clear-queues {})
+                    (let [settled (count (filter #(= :agent-settled (:type %))
+                                                 ((:records c))))]
+                      (call :continue {})
+                      (is (support/wait-until
+                           #(>= (count (filter (fn [r]
+                                                 (= :agent-settled (:type r)))
+                                               ((:records c))))
+                                (+ settled 1))
+                           30000)
+                          "continue runs and settles"))
+                    (call :queue-compaction-message {:message "compact later"
+                                                     :mode :follow-up})
+                    (call :abort-compaction {})
+                    (call :clear-compaction-queue {})
+                    (call :compact {:custom-instructions "keep" :keep-user-turns 2})
+                    (call :set-session-name {:name "Conformance"})
+                    (call :read-session-header {:path stored-path :base-dir dir})
+                    (call :rename-session {:path stored-path :name "Stored"
+                                           :base-dir dir})
+                    (call :export-session {:format :html :path export-path})
+                    (call :delete-session {:path other-path :base-dir dir})
+                    (call :new-session {})
+                    (call :switch-session {:path file})
+                    (call :resolve-session {:path stored-path :base-dir dir})
+                    (call :load-session {:path file})
+                    (call :import-session {:path source-path})
+                    (let [imported-entries (get-in (call :get-entries {}) [:data :entries])
+                          imported-entry (or (:id (first imported-entries)) "missing")]
+                      (call :fork {:entry-id imported-entry})
+                      (call :clone {})
+                      (call :branch-session {:target-leaf nil}))
+                    (call :detach {})
+                    (is (= protocol/client-commands (set (keys @sent)))
+                        (str "every client command was exercised; missing: "
+                             (remove (set (keys @sent)) protocol/client-commands)))
+                    (let [failed (keep (fn [[type resp]]
+                                         (when-not (:success resp)
+                                           [type (:error resp)]))
+                                       @sent)]
+                      (is (empty? failed)
+                          (str "unexpected failures: " (vec failed))))))
+                (finally
+                  (commands/unregister-command! ext-name)
+                  ((:close! c))))))))
+      (finally (commands/unregister-command! ext-name)))))
+
+(deftest real-server-protocol-error-cases
+  (with-server
+    (fn [{:keys [conn!]}]
+      (let [c (conn! {})]
+        (ready c)
+        (try
+          (let [attempt (fn [raw]
+                          (let [before (count ((:records c)))]
+                            ((:send! c) raw)
+                            (is (support/wait-until
+                                 #(> (count ((:records c))) before)
+                                 5000)
+                                "every error is answered")
+                            (last ((:records c)))))]
+            (let [r (attempt (atom 1))]
+              (is (= :response (:type r)))
+              (is (false? (:success r)))
+              (is (str/includes? (str (:error r)) "Failed to parse")))
+            (let [r (attempt "not-a-map")]
+              (is (false? (:success r)))
+              (is (str/includes? (str (:error r)) "EDN map")))
+            (let [r (attempt {:id "missing-type"})]
+              (is (false? (:success r)))
+              (is (= "missing-type" (:id r)))
+              (is (str/includes? (str (:error r)) ":type")))
+            (let [r (attempt {:type "bad" :id "bad-type"})]
+              (is (false? (:success r)))
+              (is (= "bad-type" (:id r)))
+              (is (str/includes? (str (:error r)) "keyword")))
+            (let [r (attempt {:type :no-such-command :id "unknown"})]
+              (is (false? (:success r)))
+              (is (= "unknown" (:id r)))
+              (is (str/includes? (str (:error r)) "Unknown command")))
+            (let [r (attempt {:type :get-state :id "still-open"})]
+              (is (= :response (:type r)))
+              (is (= :get-state (:command r)))
+              (is (= "still-open" (:id r)))
+              (is (= 1 (count (filter #(and (= :response (:type %))
+                                            (= "still-open" (:id %)))
+                                      ((:records c))))))))
+          (finally ((:close! c))))))))

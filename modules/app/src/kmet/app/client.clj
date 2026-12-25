@@ -415,7 +415,8 @@
                              (respond! client command
                                        (protocol/success
                                         :continue
-                                        {:disposition ((:send! registry) id nil {})})))))
+                                        {:disposition ((:send! registry)
+                                                       id nil {:target :next-turn})})))))
    :send (fn [command]
            (on-session client command
                        (fn [id]

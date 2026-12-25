@@ -169,3 +169,97 @@
                           (= :text (get-in record [:delta :type])))
                  (get-in record [:delta :content]))))
        (apply str)))
+
+(def command-samples
+  "One representative payload per protocol command, so the EDN guard covers
+   every command shape, not just the bare envelope."
+  {:list-sessions {:dir "/tmp/sessions"}
+   :create-session {:dir "/tmp/sessions" :cwd "/tmp/project"
+                    :create-opts {:model "fake/model"
+                                  :config {:theme :dark}}}
+   :load-session {:path "/tmp/sessions/a.ednl"
+                  :create-opts {:config {:theme :dark}}}
+   :resolve-session {:path "a.ednl" :base-dir "/tmp/sessions"
+                     :create-opts {:config {:theme :dark}}}
+   :attach {:session "session-1" :since 4}
+   :detach {}
+   :prompt {:message "hello" :expand? true
+            :images [{:data "AA" :mime-type "image/png"}]}
+   :steer {:message "steer this"}
+   :follow-up {:message "follow up"}
+   :abort {}
+   :continue {}
+   :send {:message "next" :target :next-turn}
+   :extension-command? {:message "/ext"}
+   :execute-extension-command {:message "/ext run"}
+   :session-start {:reason :resume}
+   :session-shutdown {:reason :reload}
+   :session-before-tree {:preparation {:target-id "e1"}}
+   :user-bash {:command "ls" :cwd "/tmp/project"
+               :exclude-from-context? false}
+   :get-state {}
+   :get-live-state {}
+   :get-system-prompt {}
+   :ui {:record {:method :notify :message "hi" :notify-type :warning}}
+   :get-entries {}
+   :get-session {:since 2}
+   :set-entry-label {:entry-id "e1" :label "checkpoint"}
+   :get-active-tools {}
+   :get-commands {:frontend :interactive}
+   :get-tools {}
+   :get-resources {}
+   :set-resource {:kind :tool :name "read" :scope :global :value true}
+   :set-active-tools {:names ["read" "bash"]}
+   :add-context-message {:message {:role :user :content "note"}}
+   :add-bash-result {:shell-command "ls" :result {:output "x" :exit-code 0}
+                     :exclude-from-context true}
+   :respond {:id "req-1" :data {:decision :allow :scope :workspace}}
+   :rebuild-system-prompt {:cwd "/tmp/project"
+                           :custom-prompt "be brief"
+                           :append-prompt "cite"
+                           :prompt-guidelines ["g"]
+                           :context-files [{:path "AGENTS.md" :content "rules"}]}
+   :import-session {:path "/tmp/other.ednl"}
+   :set-model {:provider :test :model-id "m1"}
+   :switch-model {:provider :test :model-id "m2" :thinking-level :high}
+   :cycle-model {:direction 1}
+   :set-thinking-level {:level :high}
+   :cycle-thinking-level {}
+   :set-config {:config {:theme :dark :model "fake/model"}}
+   :set-scoped-models {:models ["test/m1" "test/m2"]}
+   :set-run-options {:options {:max-retries 2 :loop-guard-enabled true}}
+   :set-auto-compact {:enabled true}
+   :set-steering-mode {:mode :all}
+   :set-follow-up-mode {:mode :all}
+   :set-block-images {:blocked? true}
+   :set-http-idle-timeout {:ms 30000}
+   :set-http-total-timeout {:ms 60000}
+   :refresh-loop-stages {}
+   :apply-run-tools {:entries [{:name "read" :description "Read a file"}]}
+   :refresh-resources {:kinds [:tool :skill]}
+   :branch-summary {:id "summary-1" :aborted? false
+                    :entries [{:id "e1" :role :user :content "hi"}]
+                    :custom-instructions "keep it short"
+                    :replace-instructions? false}
+   :abort-branch-summary {:request-id "summary-1"}
+   :clear-queues {}
+   :queue-compaction-message {:message "compact later" :mode :follow-up}
+   :abort-compaction {}
+   :clear-compaction-queue {}
+   :set-session-name {:name "My session"}
+   :rename-session {:path "/tmp/sessions/a.ednl" :name "renamed"}
+   :delete-session {:path "/tmp/sessions/b.ednl"}
+   :export-session {:format :html :path "/tmp/out.html"}
+   :new-session {:create-opts {:config {:theme :dark}}}
+   :fork {:entry-id "e1"}
+   :clone {}
+   :switch-session {:path "/tmp/sessions/a.ednl"}
+   :branch-session {:old-leaf "e1" :target-leaf "e2"
+                    :summary-result {:summary "summary"
+                                     :usage {:input 1 :output 2}}
+                    :label "checkpoint" :from-extension? false}
+   :compact {:custom-instructions "keep" :keep-user-turns 2}
+   :get-tree {}
+   :read-session-header {:path "a.ednl"}
+   :render-session-html {}
+   :resume-command {:tty? true}})
