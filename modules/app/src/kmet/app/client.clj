@@ -632,6 +632,7 @@
                          (if (= ::timeout value)
                            (do (when-let [respond! (:respond! registry)]
                                  (respond! {:id request-id
+                                            :cause :timeout
                                             :data {:cancelled true}}))
                                (protocol/ui-request-answer {:cancelled true} request))
                            (protocol/ui-request-answer value request)))

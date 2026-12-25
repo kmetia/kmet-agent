@@ -72,34 +72,43 @@
     (:id (session-fn))))
 
 (defn- await-ui-answer
-  "ANSWER's value, the request's ABI default on timeout or run cancellation."
+  "Wait for ANSWER: `{:value …}` from the ABI answer, or `{:value default
+   :cause :cancelled|:timeout}` when the run is cancelled or the deadline
+   passes."
   [answer timeout-ms request]
   (let [deadline (+ (concurrent/monotonic-ms) (long timeout-ms))
         signal (:signal request)
         default (extensions/ui-request-default (:kind request))]
     (loop []
       (cond
-        (realized? answer) (protocol/ui-request-answer @answer request)
-        (and signal @signal) default
-        (>= (concurrent/monotonic-ms) deadline) default
+        (realized? answer)
+        {:value (protocol/ui-request-answer @answer request)}
+
+        (and signal @signal)
+        {:value default :cause :cancelled}
+
+        (>= (concurrent/monotonic-ms) deadline)
+        {:value default :cause :timeout}
+
         :else (do (Thread/sleep 20) (recur))))))
 
 (defn- ui-request!
   "Ask the current run's session subscribers and wait for the dialog answer.
    The wait has a deadline and watches the run's cancel signal; an unanswered
    request takes the ABI default instead of parking the run forever and is
-   cleared from the registry's pending map so a cancelled or timed-out dialog
-   cannot retain its promise."
+   cleared from the registry's pending map with the cause so every attached
+   client dismisses its dialog."
   [registry timeout-ms request]
   (let [session (current-session-id)
         request-id (or (:id request) (str "ui-" (random-uuid)))
         request (assoc request :id request-id)
         answer (when session ((:request! registry) session request))]
     (if answer
-      (let [value (await-ui-answer answer timeout-ms request)]
-        (when-not (realized? answer)
+      (let [{:keys [value cause]} (await-ui-answer answer timeout-ms request)]
+        (when (and cause (not (realized? answer)))
           (when-let [respond! (:respond! registry)]
             (try (respond! {:id request-id
+                            :cause cause
                             :data {:cancelled true :value nil}})
                  (catch Throwable _ nil))))
         value)

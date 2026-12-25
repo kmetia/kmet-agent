@@ -472,7 +472,7 @@
             (is (= 1 (:seq (last @seen-b)))
                 "the merged stream starts at seq 1 after the reset")))))))
 
-(deftest test-ui-records-are-broadcast-and-not-replayed
+(deftest test-ui-records-are-broadcast-and-replayed
   (with-registry
     (fn [{:keys [registry]}]
       (let [s ((:create! registry) {:dir "dir" :cwd "/tmp/project"})
@@ -493,10 +493,12 @@
         (let [seen-again (atom [])
               attached ((:attach! registry) id (subscriber "c3" seen-again)
                                             {:since 0})]
-          (is (= [] @seen-again)
-              "a UI notification is not replayed on attach")
+          (is (= 1 (:replayed attached))
+              "a UI record is in the replay ring")
+          (is (= [:ui-request] (mapv :type @seen-again))
+              "a late subscriber replays the UI record")
           (is (= 1 (:seq attached))
-              "the cursor still names the last minted stream number"))))))
+              "the cursor names the last minted stream number"))))))
 
 (deftest test-ui-request-respond-round-trip
   (with-registry
@@ -527,11 +529,206 @@
                                  :data {:confirmed false}}))
               "a second answer changes nothing")
           (is (= {:confirmed true} @answer)
-              "the first answer resolves the request"))
+              "the first answer resolves the request")
+          (let [resolutions (filterv #(= :request-resolved (:type %)) @other)]
+            (is (= 1 (count resolutions))
+                "the resolution is published exactly once to every client")
+            (is (= (:id record) (:id (first resolutions))))
+            (is (= :answered (:reason (first resolutions))))
+            (is (= id (:session (first resolutions))))
+            (is (pos? (:seq (first resolutions))))))
         ((:detach! registry) id "c1")
         ((:detach! registry) id "c2")
         (is (nil? ((:request! registry) id {:kind :confirm}))
             "no subscriber means no request to wait for")))))
+
+(deftest test-ui-output-state-snapshot-reaches-a-late-subscriber
+  (with-registry
+    (fn [{:keys [registry]}]
+      (let [s ((:create! registry) {:dir "dir" :cwd "/tmp/project"})
+            id (:id s)]
+        ((:ui! registry) id {:method :set-status :status-key "k" :status-text "ready"})
+        ((:ui! registry) id {:method :set-status :status-key "gone" :status-text "x"})
+        ((:ui! registry) id {:method :set-status :status-key "gone" :status-text nil})
+        ((:ui! registry) id {:method :set-widget :widget-key "old" :widget-lines ["o"]})
+        ((:ui! registry) id {:method :set-widget :widget-key "old" :widget-lines nil})
+        ((:ui! registry) id {:method :set-widget :widget-key "w"
+                             :widget-lines ["a" "b"]
+                             :widget-placement :below-editor})
+        ((:ui! registry) id {:method :set-title :title "Title"})
+        (let [seen (atom [])
+              attached ((:attach! registry) id (subscriber "c1" seen) {:since 7})]
+          (is (= 7 (:seq attached)))
+          (is (= 0 (:replayed attached))
+              "a cursor at the head replays no stream records")
+          (is (= [{:type :ui-state :session id
+                   :statuses {"k" "ready"}
+                   :widgets {"w" {:lines ["a" "b"]
+                                  :placement :below-editor}}
+                   :title "Title"}]
+                 @seen)
+              "the late subscriber receives one snapshot of the stateful output")
+          (is (= (first @seen) (edn/read-string (pr-str (first @seen))))
+              "the snapshot is EDN"))
+        (let [seen (atom [])
+              attached ((:attach! registry) id (subscriber "c2" seen) {:since 0})]
+          (is (= 7 (:replayed attached))
+              "an old cursor replays the ring")
+          (is (= :ui-state (:type (last @seen))))
+          (is (= 8 (count @seen))
+              "the snapshot follows the replayed records"))))))
+
+(deftest test-a-pending-dialog-replays-to-a-late-subscriber
+  (with-registry
+    {:max-records 1}
+    (fn [{:keys [registry]}]
+      (let [s ((:create! registry) {:dir "dir" :cwd "/tmp/project"})
+            id (:id s)
+            seen (atom [])
+            late (atom [])
+            respond! (:respond! registry)]
+        ((:attach! registry) id (subscriber "c1" seen) {:since 0})
+        (let [answer ((:request! registry) id {:kind :confirm
+                                               :title "Proceed?"
+                                               :message "run it"})]
+          (is (some? answer))
+          ((:ui! registry) id {:method :notify :message "evicts the request"})
+          (let [attached ((:attach! registry) id (subscriber "c2" late) {:since 0})
+                request (first (filter #(= :ui-request (:type %)) @late))]
+            (is (= 2 (:replayed attached))
+                "the evicted pending request is replayed beside the retained record")
+            (is (= [1 2] (mapv :seq @late))
+                "the pending request keeps its stream position before the ring")
+            (is (some? request) "a late subscriber can answer the pending dialog")
+            (is (= "Proceed?" (:title request)))
+            (is (true? (respond! {:id (:id request)
+                                  :data {:confirmed true}})))
+            (is (= {:confirmed true} (deref answer 1000 :timeout)))))))))
+
+(deftest test-a-pending-ask-replays-and-survives-one-client-detaching
+  (with-registry
+    {:max-records 1}
+    (fn [{:keys [registry created]}]
+      (let [s ((:create! registry) {:dir "dir" :cwd "/tmp/project"})
+            id (:id s)
+            _ ((:ensure! registry) id)
+            ctx (:ctx (:handle (first @created)))
+            seen-a (atom [])
+            seen-b (atom [])]
+        ((:attach! registry) id (subscriber "a" seen-a) {:since 0})
+        (let [result (future ((:ask! registry) ctx {:tool-name "bash" :args {}}))]
+          (is (support/wait-until
+               (fn [] (some (fn [record] (= :request (:type record))) @seen-a))
+               5000)
+              "the first client sees the approval question")
+          ((:ui! registry) id {:method :notify :message "evicts the ask"})
+          (let [attached ((:attach! registry) id (subscriber "b" seen-b) {:since 0})]
+            (is (= 2 (:replayed attached)))
+            ((:detach! registry) id "a")
+            (let [request (first (filter (fn [record]
+                                           (= :request (:type record)))
+                                         @seen-b))]
+              (is (some? request)
+                  "a late-attaching client has the pending ask")
+              (is (= :ask (:method request)))
+              (is (true? ((:respond! registry)
+                          {:id (:id request) :data {:decision :allow}})))
+              (is (= :allow (:decision (deref result 5000 :timeout))))
+              (is (some (fn [record]
+                          (and (= :request-resolved (:type record))
+                               (= (:id request) (:id record))
+                               (= :answered (:reason record))))
+                        @seen-b)
+                  "the remaining client receives the resolution"))))))))
+
+(deftest test-detaching-the-last-client-dismisses-pending-questions
+  (with-registry
+    (fn [{:keys [registry]}]
+      (let [s ((:create! registry) {:dir "dir" :cwd "/tmp/project"})
+            id (:id s)
+            seen (atom [])]
+        ((:attach! registry) id (subscriber "c1" seen) {:since 0})
+        (let [answer ((:request! registry) id {:kind :confirm :title "Proceed?"})
+              request (first @seen)]
+          ((:detach! registry) id "c1")
+          (is (realized? answer)
+              "the detach answers the pending request with a deny")
+          (is (= :deny (:decision @answer)))
+          (let [late (atom [])
+                attached ((:attach! registry) id (subscriber "c2" late) {:since 0})
+                resolution (first (filter (fn [record]
+                                            (= :request-resolved (:type record)))
+                                          @late))]
+            (is (= 2 (:replayed attached))
+                "replay holds both the question and its dismissal")
+            (is (= (:id request) (:id resolution)))
+            (is (= :detached (:reason resolution)))
+            (is (false? ((:respond! registry)
+                         {:id (:id request) :data {:confirmed true}}))
+                "a dismissed question cannot be answered later")))))))
+
+(deftest test-respond-cause-marks-timeout-and-cancel-resolutions
+  (with-registry
+    (fn [{:keys [registry]}]
+      (let [s ((:create! registry) {:dir "dir" :cwd "/tmp/project"})
+            id (:id s)
+            seen (atom [])
+            other (atom [])]
+        ((:attach! registry) id (subscriber "c1" seen) {:since 0})
+        ((:attach! registry) id (subscriber "c2" other) {:since 0})
+        (let [answer ((:request! registry) id {:kind :input :title "Name?"})
+              request (first @seen)]
+          (is (true? ((:respond! registry)
+                      {:id (:id request)
+                       :cause :timeout
+                       :data {:cancelled true :value nil}})))
+          (is (= {:cancelled true :value nil} (deref answer 1000 :timeout)))
+          (is (some (fn [record]
+                      (and (= :request-resolved (:type record))
+                           (= :timeout (:reason record))))
+                    @seen)))
+        (let [answer ((:request! registry) id {:kind :confirm :title "Again?"})
+              request (last (filter (fn [record]
+                                      (= :ui-request (:type record)))
+                                    @other))]
+          (is (true? ((:respond! registry)
+                      {:id (:id request)
+                       :data {:confirmed false :cancelled true}})))
+          (is (= {:confirmed false :cancelled true}
+                 (deref answer 1000 :timeout)))
+          (is (some (fn [record]
+                      (and (= :request-resolved (:type record))
+                           (= (:id request) (:id record))
+                           (= :cancelled (:reason record))))
+                    @other)))))))
+
+(deftest test-a-cancelled-ask-publishes-its-dismissal
+  (with-registry
+    (fn [{:keys [registry created]}]
+      (let [s ((:create! registry) {:dir "dir" :cwd "/tmp/project"})
+            id (:id s)
+            _ ((:ensure! registry) id)
+            ctx (:ctx (:handle (first @created)))
+            signal (atom false)
+            seen (atom [])]
+        ((:attach! registry) id (subscriber "c1" seen) {:since 0})
+        (let [result (future ((:ask! registry) ctx {:tool-name "bash"
+                                                    :args {}
+                                                    :signal signal}))]
+          (is (support/wait-until
+               (fn [] (some (fn [record] (= :request (:type record))) @seen))
+               5000))
+          (reset! signal true)
+          (is (= :deny (:decision (deref result 5000 :timeout))))
+          (let [request (first (filter (fn [record]
+                                         (= :request (:type record)))
+                                       @seen))
+                resolution (first (filter (fn [record]
+                                            (= :request-resolved (:type record)))
+                                          @seen))]
+            (is (= (:id request) (:id resolution)))
+            (is (= :cancelled (:reason resolution))
+                "a cancelled run dismisses the pending question on every client")))))))
 
 (deftest test-reap-releases-a-persisted-session-and-reloads-it
   (let [base (test-tmp/temp-dir! "registry-release")
@@ -564,7 +761,12 @@
               (is (= 1 (count @(:entries reloaded)))
                   "the next access reloads the persisted log")
               (is (identical? reloaded ((:get log) id))
-                  "and tracks it in the log index again"))))))))
+                  "and tracks it in the log index again"))
+            (let [seen (atom [])
+                  attached ((:attach! registry) id
+                                                (subscriber "c1" seen) {:since 0})]
+              (is (= 0 (:replayed attached))
+                  "a reloaded session attaches with a fresh stream"))))))))
 
 (deftest test-delete-forgets-the-projection-cache
   (let [base (test-tmp/temp-dir! "registry-delete-proj")

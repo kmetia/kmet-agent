@@ -16,11 +16,15 @@
    replay cannot interleave with a live publish and a reaper cannot dispose an
    agent a send is starting.
 
-   Approvals and extension UI requests are per session. A question is
-   broadcast to every subscriber; the first answer settles it, and with no
-   subscriber the answer is the default deny (approvals) or no listener (UI
-   requests). That is the routing rule the socket transport and the in-process
-   client share."
+   Approvals and extension UI requests are per session. A question is a
+   stamped stream record in the replay ring and broadcast to every subscriber;
+   the first answer settles it and publishes a `:request-resolved` record to
+   every subscriber. A late attach replays pending questions that its cursor
+   has not seen (even if the ring evicted them) and a `:ui-state` snapshot of
+   the stateful extension output (statuses, widgets, title). With no subscriber
+   the answer is the default deny (approvals) or no listener (UI requests) and
+   the pending question is dismissed. That is the routing rule the socket
+   transport and the in-process client share."
   (:require [babashka.fs :as fs]
             [clojure.string :as str]
             [kmet.app.agents :as agent-registry]
@@ -59,10 +63,57 @@
   (.lock lock)
   (try (f) (finally (.unlock lock))))
 
+(defn- empty-output
+  "The starting stateful extension UI state of a session: keyed status and
+   widget records and the terminal title."
+  []
+  {:statuses {} :widgets {} :title nil})
+
+(defn- apply-output
+  "Apply a `:ui!` record's stateful method to OUTPUT: `:set-status` and
+   `:set-widget` keyed last-write-wins (nil clears the key), `:set-title` sets
+   the title. Transient methods (notify, chat-info, editor text) change no
+   state."
+  [output record]
+  (case (:method record)
+    :set-status
+    (let [k (:status-key record)
+          text (:status-text record)]
+      (if (nil? text)
+        (update output :statuses dissoc k)
+        (assoc-in output [:statuses k] text)))
+
+    :set-widget
+    (let [k (:widget-key record)
+          lines (:widget-lines record)]
+      (if (nil? lines)
+        (update output :widgets dissoc k)
+        (assoc-in output [:widgets k]
+                  (cond-> {:lines lines}
+                    (:widget-placement record)
+                    (assoc :placement (:widget-placement record))))))
+
+    :set-title
+    (assoc output :title (:title record))
+
+    output))
+
+(defn- output-snapshot
+  "The attach-time `:ui-state` record for OUTPUT, or nil when no stateful
+   output is set."
+  [output session-id]
+  (when (or (seq (:statuses output))
+            (seq (:widgets output))
+            (some? (:title output)))
+    (protocol/with-session
+      (assoc output :type :ui-state)
+      session-id)))
+
 (defn- entry-for
-  "A fresh session entry. `:seqs` feeds `protocol/stamp`; `:pending` holds the
-   approval questions and extension UI requests the session's subscribers may
-   answer."
+  "A fresh session entry. `:seqs` feeds `protocol/stamp`; `:pending` holds
+   the approval questions and extension UI requests the session's subscribers
+   may answer; `:ui-state` is the last stateful output (statuses, widgets,
+   title) a late subscriber receives as a snapshot."
   [sess create-opts]
   {:id (:id sess)
    :session sess
@@ -75,6 +126,7 @@
    :seqs (atom {})
    :records (atom [])
    :pending (atom {})
+   :ui-state (atom (empty-output))
    :last-active (atom (now-ms))})
 
 (defn- remember!
@@ -97,39 +149,118 @@
 (defn- broadcast!
   "Send RECORD to every subscriber. A failing subscriber is logged and
    dropped; one dead wire must not stop the session's other clients or the
-   run."
+   run. Returns how many subscribers accepted the record."
   [entry record]
-  (doseq [[id subscriber] @(:subscribers entry)]
-    (try
-      ((:send! subscriber) record)
-      (catch Throwable t
-        (debug/log "session registry: subscriber send failed (dropping " id "): " t)
-        (swap! (:subscribers entry) dissoc id))))
-  record)
+  (reduce (fn [delivered [id subscriber]]
+            (try
+              ((:send! subscriber) record)
+              (inc delivered)
+              (catch Throwable t
+                (debug/log "session registry: subscriber send failed (dropping " id "): " t)
+                (swap! (:subscribers entry) dissoc id)
+                delivered)))
+          0
+          @(:subscribers entry)))
+
+(defn- record-stream!
+  "Stamp RECORD as this session's next stream record, refresh ENTRY's
+   activity clock and keep it for replay; returns the stamped record. The
+   caller holds ENTRY's lock."
+  [entry record max-records]
+  (let [record (protocol/stamp record (:seqs entry) (:id entry))]
+    (reset! (:last-active entry) (now-ms))
+    (remember! entry record max-records)
+    record))
+
+(defn- emit!
+  "Stamp RECORD as this session's next stream record, keep it for replay and
+   send it to every subscriber. Returns the stamped record."
+  [entry record max-records]
+  (locked (:lock entry)
+          (fn []
+            (let [record (record-stream! entry record max-records)]
+              (broadcast! entry record)
+              record))))
 
 (defn- publish!
   "Stamp EVENT as this session's next stream record, keep it for replay and
    send it to every subscriber."
   [entry event max-records]
+  (emit! entry (wire/wire-event event) max-records))
+
+(defn- publish-pending!
+  "Publish RAW as a stamped pending question identified by ID (PENDING carries
+   the answer promise and UI flag). Registers it before broadcasting so an
+   answer racing the delivery is accepted. Returns true when at least one
+   subscriber accepted the record; when none did, removes the pending entry
+   and publishes a `:request-resolved :detached` record so replay never
+   shows an unanswerable question."
+  [entry id pending raw max-records]
   (locked (:lock entry)
           (fn []
-            (let [record (protocol/stamp (wire/wire-event event)
-                                         (:seqs entry) (:id entry))]
-              (reset! (:last-active entry) (now-ms))
-              (remember! entry record max-records)
-              (broadcast! entry record)
-              record))))
+            (when (seq @(:subscribers entry))
+              (let [record (record-stream! entry raw max-records)]
+                (swap! (:pending entry) assoc id (assoc pending :record record))
+                (if (pos? (broadcast! entry record))
+                  true
+                  (do
+                    (swap! (:pending entry) dissoc id)
+                    (emit! entry {:type :request-resolved
+                                  :id id
+                                  :reason :detached}
+                           max-records)
+                    false)))))))
+
+(defn- resolve-pending!
+  "Close pending question ID in ENTRY: remove it, publish a
+   `:request-resolved` record carrying REASON, and deliver ANSWER-FN's value
+   for the pending entry to the waiting caller. Returns true when this call
+   closed it, false when it was already resolved."
+  [entry id answer-fn reason max-records]
+  (locked (:lock entry)
+          (fn []
+            (let [[old _] (swap-vals! (:pending entry) dissoc id)]
+              (when-let [pending (get old id)]
+                (emit! entry {:type :request-resolved
+                              :id id
+                              :reason reason}
+                       max-records)
+                (deliver (:answer pending) (answer-fn pending))
+                true)))))
+
+(defn- pending-records
+  "Pending question records that SINCE has not seen and REPLAY does not
+   already carry: an evicted ask or dialog a late subscriber must still be
+   able to answer."
+  [entry replay since]
+  (let [replayed-ids (into #{}
+                           (comp (filter #(#{:request :ui-request} (:type %)))
+                                 (keep :id))
+                           replay)]
+    (->> @(:pending entry)
+         vals
+         (keep :record)
+         (filter (fn [record]
+                   (and (not (contains? replayed-ids (:id record)))
+                        (> (or (:seq record) 0) since))))
+         (sort-by :seq)
+         vec)))
 
 (defn- deny-pending!
-  "Answer every question the session still holds with a deny. Used when the
-   last subscriber detaches or the agent goes away: nobody can answer now, and
-   a run must not stay parked on a question nobody will see."
-  [entry]
+  "Answer every question ENTRY still holds with a deny and publish a
+   `:request-resolved` dismissal (REASON) for each, so replay and other
+   attached clients see the question closed. Used when the last subscriber
+   detaches, the session moves or its agent goes away: nobody can answer now,
+   and a run must not stay parked on a question nobody will see."
+  [entry max-records reason]
   (let [[old _] (swap-vals! (:pending entry) (constantly {}))]
-    (doseq [[_ {:keys [answer]}] old]
+    (doseq [[id {:keys [answer]}] old]
       (deliver answer {:decision :deny
-                       :reason "no client is attached to this session"}))
-    (count old)))
+                       :reason "no client is attached to this session"})
+      (emit! entry {:type :request-resolved
+                    :id id
+                    :reason reason}
+             max-records))))
 
 (defn- entry-by-ctx
   [entries ctx]
@@ -307,10 +438,11 @@
                                                             (-> e
                                                                 (assoc :session nil
                                                                        :session-file file
-                                                                       :records []
-                                                                       :seqs {}
+                                                                       :records (atom [])
+                                                                       :seqs (atom {})
                                                                        :listener nil
-                                                                       :pending {}))))
+                                                                       :pending (atom {})
+                                                                       :ui-state (atom (empty-output))))))
                                                  m)
                                                m)))
                                     (when @released?
@@ -322,7 +454,7 @@
                                   (fn []
                                     (when-let [handle (detach-handle! entry)]
                                       (dispose-handle! handle))
-                                    (deny-pending! entry)
+                                    (deny-pending! entry max-records :cancelled)
                                     (release-session! entry))))
          dispatch-op (fn [op ensure?]
                        (fn [id & args]
@@ -382,7 +514,9 @@
                                         :session-file (or (:file sess)
                                                           (:session-file base))
                                         :records (atom [])
-                                        :seqs (atom {}))
+                                        :seqs (atom {})
+                                        :pending (atom {})
+                                        :ui-state (atom (empty-output)))
                            (some? subscribers)
                            (assoc :subscribers (atom subscribers)))))
          ;; a move replaces the stream; an attached client's cursor belongs
@@ -397,7 +531,7 @@
          relocate-entry! (fn [entry old-id new-id session]
                            (locked (:lock entry)
                                    (fn []
-                                     (deny-pending! entry)
+                                     (deny-pending! entry max-records :cancelled)
                                      (let [moved (moved-entry entry new-id session nil)]
                                        ;; the listener closes over its entry map;
                                        ;; rebuild it or events keep the old id
@@ -414,10 +548,10 @@
                         ;; returned for disposal after that lock is released
                         (locked (:lock entry)
                                 (fn []
-                                  (deny-pending! entry)
+                                  (deny-pending! entry max-records :cancelled)
                                   (locked (:lock target)
                                           (fn []
-                                            (deny-pending! target)
+                                            (deny-pending! target max-records :cancelled)
                                             (let [source-handle @(:handle entry)
                                                   target-handle @(:handle target)
                                                   base (if (and (nil? source-handle)
@@ -650,16 +784,23 @@
                             (fn []
                               (let [records @(:records entry)
                                     replay (filterv #(> (:seq %) since) records)
-                                    first-seq (some-> records first :seq)]
+                                    first-seq (some-> records first :seq)
+                                    pending (pending-records entry replay since)
+                                    snapshot (output-snapshot @(:ui-state entry)
+                                                              (:id entry))]
                                 (swap! (:subscribers entry) assoc subscriber-id subscriber)
                                 (reset! (:last-active entry) (now-ms))
+                                (doseq [record pending]
+                                  ((:send! subscriber) record))
                                 (doseq [record replay]
                                   ((:send! subscriber) record))
+                                (when snapshot
+                                  ((:send! subscriber) snapshot))
                                 {:session (views/session-info
                                            (session-of! entries sessions entry))
                                  :seq (get @(:seqs entry) (:id entry) 0)
                                  :first-seq first-seq
-                                 :replayed (count replay)
+                                 :replayed (+ (count pending) (count replay))
                                  :truncated? (boolean
                                               (and first-seq
                                                    (< since (dec first-seq))))})))))
@@ -669,7 +810,7 @@
                             (fn []
                               (swap! (:subscribers entry) dissoc subscriber-id)
                               (when (empty? @(:subscribers entry))
-                                (deny-pending! entry))
+                                (deny-pending! entry max-records :detached))
                               nil))))
        :send! (dispatch-op :send! true)
        :submit! (dispatch-op :submit! true)
@@ -707,95 +848,70 @@
                (if-let [entry (entry-by-ctx entries ctx)]
                  (let [id (str "req-" (random-uuid))
                        answer (promise)
-                       record (protocol/with-session
-                                (cond-> {:type :request
-                                         :id id
-                                         :method :ask
-                                         :tool-name (:tool-name request)
-                                         :args (:args request)
-                                         :tool-call-id (:tool-call-id request)}
-                                  (:reason request) (assoc :reason (:reason request))
-                                  (:call request) (assoc :call (:call request)))
-                                (:id entry))
+                       record (cond-> {:type :request
+                                       :id id
+                                       :method :ask
+                                       :tool-name (:tool-name request)
+                                       :args (:args request)
+                                       :tool-call-id (:tool-call-id request)}
+                                (:reason request) (assoc :reason (:reason request))
+                                (:call request) (assoc :call (:call request)))
                        signal (:signal request)
-                       asked? (locked (:lock entry)
-                                      (fn []
-                                        (let [subscribers @(:subscribers entry)]
-                                          (when (seq subscribers)
-                                            (swap! (:pending entry) assoc id {:answer answer})
-                                            (let [delivered? (atom false)]
-                                              (doseq [[sub-id subscriber] subscribers]
-                                                (try
-                                                  ((:send! subscriber) record)
-                                                  (reset! delivered? true)
-                                                  (catch Throwable t
-                                                    (debug/log "session registry: ask send failed (dropping " sub-id "): " t)
-                                                    (swap! (:subscribers entry) dissoc sub-id))))
-                                              (if @delivered?
-                                                true
-                                                (do (swap! (:pending entry) dissoc id)
-                                                    false)))))))]
+                       asked? (publish-pending! entry id
+                                                {:answer answer :ui? false}
+                                                record max-records)]
                    (if asked?
-                     (let [verdict (loop []
-                                     (cond
-                                       (realized? answer) @answer
-                                       (and signal @signal) permissions/cancelled-answer
-                                       :else (do (Thread/sleep 20) (recur))))]
-                       (swap! (:pending entry) dissoc id)
-                       verdict)
+                     (loop []
+                       (cond
+                         (realized? answer) @answer
+                         (and signal @signal)
+                         (do
+                           (resolve-pending!
+                            entry id
+                            (constantly permissions/cancelled-answer)
+                            :cancelled max-records)
+                           @answer)
+                         :else (do (Thread/sleep 20) (recur))))
                      (permissions/no-approver ctx request)))
                  (permissions/no-approver ctx request)))
        :request! (fn [id request]
                    (let [entry (find-entry entries id)
                          request-id (or (:id request) (str "ui-" (random-uuid)))
                          answer (promise)
-                         record (protocol/stamp
-                                 (protocol/ui-request request request-id)
-                                 (:seqs entry) (:id entry))
-                         subscribers (locked (:lock entry)
-                                             (fn []
-                                               (when (seq @(:subscribers entry))
-                                                 (reset! (:last-active entry) (now-ms))
-                                                 (swap! (:pending entry) assoc request-id
-                                                        {:answer answer
-                                                         :ui? true
-                                                         :kind (:kind request)})
-                                                 (vals @(:subscribers entry)))))]
-                     (when (seq subscribers)
-                       (let [delivered? (atom false)]
-                         (doseq [subscriber subscribers]
-                           (try
-                             ((:send! subscriber) record)
-                             (reset! delivered? true)
-                             (catch Throwable t
-                               (debug/log "session registry: UI send failed (dropping " (:id subscriber) "): " t)
-                               (swap! (:subscribers entry) dissoc (:id subscriber)))))
-                         (if @delivered?
-                           answer
-                           (do (swap! (:pending entry) dissoc request-id)
-                               nil))))))
+                         record (protocol/ui-request request request-id)
+                         queued? (publish-pending!
+                                  entry request-id
+                                  {:answer answer
+                                   :ui? true
+                                   :kind (:kind request)}
+                                  record max-records)]
+                     (when queued?
+                       answer)))
        :respond! (fn [record]
                    (let [id (:id record)
                          data (or (:data record) record)
                          verdict (select-keys data [:decision :reason :scope])
-                         ui-answer (select-keys data [:value :confirmed :cancelled])]
+                         ui-answer (select-keys data [:value :confirmed :cancelled])
+                         cause (:cause record)
+                         reason (cond
+                                  (#{:answered :cancelled :timeout :detached} cause) cause
+                                  (true? (:cancelled data)) :cancelled
+                                  :else :answered)]
                      (boolean
                       (some (fn [[_ entry]]
-                              (let [[old _] (swap-vals! (:pending entry) dissoc id)
-                                    pending (get old id)]
-                                (when pending
-                                  (deliver (:answer pending)
-                                           (if (:ui? pending) ui-answer verdict))
-                                  true)))
+                              (when (contains? @(:pending entry) id)
+                                (resolve-pending!
+                                 entry id
+                                 (fn [pending] (if (:ui? pending) ui-answer verdict))
+                                 reason max-records)))
                             @entries))))
        :ui! (fn [id record]
               (let [entry (find-entry entries id)]
                 (locked (:lock entry)
                         (fn []
-                          (reset! (:last-active entry) (now-ms))
-                          (let [record (protocol/stamp (protocol/ui-request record)
-                                                       (:seqs entry) (:id entry))]
-                            (broadcast! entry record))))))}
+                          (let [record (protocol/ui-request record)]
+                            (swap! (:ui-state entry) apply-output record)
+                            (emit! entry record max-records))))))}
       setting-dispatch))))
 
 (defn- serve

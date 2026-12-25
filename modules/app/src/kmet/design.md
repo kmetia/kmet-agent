@@ -85,7 +85,9 @@ output call made inside a run (notify, status, widgets, titles) also becomes a
 a command handler or extension fiber with no `*agent-context*` session — still
 have no session context and fall back to the process front-end binding;
 per-session/per-agent output routing there stays open until the extension host
-has a per-session front-end binding.
+has a per-session front-end binding. Within a run, question and output records
+enter the session replay ring, a late attach replays pending questions and a
+`:ui-state` snapshot, and settlement publishes `:request-resolved`.
 
 ### 4. The script sandbox's evaluator, and process isolation
 

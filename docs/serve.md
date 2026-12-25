@@ -131,7 +131,10 @@ The command vocabulary is `kmet.app.protocol/client-commands`; the handlers are
   leaves tracking to its user. The stream is in memory, so a server restart is
   the same case and the log is authoritative;
 - `attach` with `:since` replays the session's stream after that cursor and
-  then goes live; a late listener can ask the reference client to replay its
+  then goes live. A still-pending approval or dialog whose record the cursor has
+  not seen is replayed even when the bounded ring evicted it, and a late
+  subscriber receives the current `:ui-state` snapshot when stateful extension
+  output is set; a late listener can ask the reference client to replay its
   record ring (`{:replay? true}`), and the TUI seam does so when the connection
   advertises `:replay-on-subscribe?`;
 - `detach` drops the attachment without touching the run.
@@ -241,10 +244,14 @@ answers `:ask`, the question travels the session's stream:
 {:type :respond :id "req-…" :data {:decision :allow}}
 ```
 
-The run blocks until the answer arrives — that is what a question means — so a
-client that cannot ask should keep the default approver. A connection that
-closes detaches; when it was the session's last subscriber, the registry
-answers its outstanding questions with a deny.
+The question is a stamped session-stream record in the replay ring, so a late
+client learns about a pending approval. The run blocks until the answer arrives
+— that is what a question means — so a client that cannot ask should keep the
+default approver. The first answer wins and publishes a resolution to every
+attached client; one client detaching while another is attached leaves the
+question open, and when the session's last subscriber detaches the registry
+answers its outstanding questions with a deny and publishes
+`:request-resolved` with `:reason :detached`.
 
 The *policy* is not mounted by the profile. Stack `:bundle/gated` (or patch
 `{:id :permissions :plugin kmet.app.permissions/permissions :config {:policy :ask-all}}`)
@@ -264,7 +271,33 @@ the client answers with `:respond`, exactly as the in-process TUI does:
 
 UI records are projected to EDN too: `:type`, `:id` and the live `:signal`
 control object belong to the registry, not the client, so they are replaced
-or dropped before the record enters the stream.
+or dropped before the record enters the stream. Every UI record — a dialog or an
+output call (`:notify`, `:set-status`, `:set-widget`, `:set-title`,
+`:chat-info`, `:set-editor-text`) — enters the replay ring like any other stream
+record.
+
+A pending dialog is replayed to a late subscriber whose cursor has not seen it,
+even when the ring evicted it. When a response, a timeout (`:cause :timeout` on `:respond`) or a
+cancellation (`:cancelled true`) settles a pending question, the registry
+publishes the resolution to every subscriber:
+
+```clojure
+{:type :request-resolved :id "ui-…" :reason :answered
+ :session "1a178f32cc6-34fbe4c1" :seq 43}
+```
+
+`:reason` is `:answered`, `:cancelled`, `:timeout` or `:detached` (the last
+subscriber left or the session moved); the record also enters the replay ring,
+so replay shows the question closed. Stateful output is tracked per session
+(keyed statuses and widgets, last write wins; nil clears a key) and a late
+subscriber receives one snapshot after the replayed records:
+
+```clojure
+{:type :ui-state :session "1a178f32cc6-34fbe4c1"
+ :statuses {"build" "ok"}
+ :widgets {"cost" {:lines ["$0.02"] :placement :below-editor}}
+ :title "kmet"}
+```
 
 The server waits for the answer with a deadline (five minutes by default,
 configurable as the `:hub-ui` row's `:request-timeout-ms`). A timeout or a
