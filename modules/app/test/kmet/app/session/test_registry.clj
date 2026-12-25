@@ -184,7 +184,8 @@
     (fn [{:keys [registry created listeners]}]
       (let [s ((:create! registry) {:dir "dir" :cwd "/tmp/project"})
             id (:id s)
-            seen (atom [])]
+            seen (atom [])
+            other (atom [])]
         ((:attach! registry) id (subscriber "c1" seen) {:since 0})
         (is (empty? @created) "attach creates no agent")
         ((:send! registry) id "hi" {})
@@ -193,16 +194,21 @@
           (publish! listeners handle {:type :message-start
                                       :message {:role :assistant :content []}})
           (publish! listeners handle {:type :agent-settled
-                                      :outcome :completed}))
-        (is (= [1 2] (map :seq @seen)))
-        (is (every? #(= id (:session %)) @seen))
-        ((:detach! registry) id "c1")
-        (is (some? ((:handle registry) id))
-            "detach leaves the agent alive")
-        (let [replayed (atom [])]
-          ((:attach! registry) id (subscriber "c2" replayed) {:since 1})
-          (is (= [2] (map :seq @replayed))
-              "attach replays only records after the cursor"))))))
+                                      :outcome :completed})
+          (is (= [1 2] (map :seq @seen)))
+          (is (every? #(= id (:session %)) @seen))
+          ((:attach! registry) id (subscriber "c2" other) {:since 1})
+          (is (= [2] (map :seq @other))
+              "a second subscriber replays from its own :since cursor")
+          ((:detach! registry) id "c1")
+          (is (some? ((:handle registry) id))
+              "detach leaves the agent alive")
+          (publish! listeners handle {:type :message-start
+                                      :message {:role :assistant :content []}})
+          (is (= [1 2] (map :seq @seen))
+              "the detached client sees no live record")
+          (is (= [2 3] (map :seq @other))
+              "the other client keeps receiving the session's broadcasts"))))))
 
 (deftest test-read-ops-do-not-create-an-agent
   (with-registry
@@ -470,17 +476,21 @@
     (fn [{:keys [registry]}]
       (let [s ((:create! registry) {:dir "dir" :cwd "/tmp/project"})
             id (:id s)
-            seen (atom [])]
-        ((:attach! registry) id (subscriber "c1" seen) {:since 0})
+            seen-a (atom [])
+            seen-b (atom [])]
+        ((:attach! registry) id (subscriber "c1" seen-a) {:since 0})
+        ((:attach! registry) id (subscriber "c2" seen-b) {:since 0})
         (let [record ((:ui! registry) id {:method :notify :message "hi"})]
           (is (= :ui-request (:type record)))
           (is (= id (:session record)))
           (is (string? (:id record)))
           (is (= 1 (:seq record)))
-          (is (= [record] @seen)
-              "an attached client renders the extension UI record"))
+          (is (= [record] @seen-a)
+              "an attached client renders the extension UI record")
+          (is (= [record] @seen-b)
+              "every attached client receives the broadcast"))
         (let [seen-again (atom [])
-              attached ((:attach! registry) id (subscriber "c2" seen-again)
+              attached ((:attach! registry) id (subscriber "c3" seen-again)
                                             {:since 0})]
           (is (= [] @seen-again)
               "a UI notification is not replayed on attach")
@@ -492,26 +502,33 @@
     (fn [{:keys [registry]}]
       (let [s ((:create! registry) {:dir "dir" :cwd "/tmp/project"})
             id (:id s)
-            seen (atom nil)
+            seen (atom [])
+            other (atom [])
             respond! (:respond! registry)]
-        ((:attach! registry) id
-                             {:id "c1"
-                              :send! (fn [record]
-                                       (reset! seen record)
-                                       (respond! {:id (:id record)
-                                                  :data {:confirmed true}}))}
-                             {:since 0})
-        (let [answer @((:request! registry) id {:kind :confirm
-                                                :title "Proceed?"
-                                                :message "run it"})]
-          (is (= {:confirmed true} answer) "the client's answer resolves the request")
-          (is (= :ui-request (:type @seen)))
-          (is (= id (:session @seen)))
-          (is (pos? (:seq @seen)) "the request is a stamped session record")
-          (is (= :confirm (:kind @seen)))
-          (is (= @seen (edn/read-string (pr-str @seen)))
-              "a request record round-trips as EDN"))
+        ((:attach! registry) id (subscriber "c1" seen) {:since 0})
+        ((:attach! registry) id (subscriber "c2" other) {:since 0})
+        (let [answer ((:request! registry) id {:kind :confirm
+                                               :title "Proceed?"
+                                               :message "run it"})
+              record (first @seen)]
+          (is (= [record] @other)
+              "both clients receive the same pending request")
+          (is (= :ui-request (:type record)))
+          (is (= id (:session record)))
+          (is (pos? (:seq record)) "the request is a stamped session record")
+          (is (= :confirm (:kind record)))
+          (is (= record (edn/read-string (pr-str record)))
+              "a request record round-trips as EDN")
+          (is (true? (respond! {:id (:id record)
+                                :data {:confirmed true}}))
+              "the first answer is accepted")
+          (is (false? (respond! {:id (:id record)
+                                 :data {:confirmed false}}))
+              "a second answer changes nothing")
+          (is (= {:confirmed true} @answer)
+              "the first answer resolves the request"))
         ((:detach! registry) id "c1")
+        ((:detach! registry) id "c2")
         (is (nil? ((:request! registry) id {:kind :confirm}))
             "no subscriber means no request to wait for")))))
 

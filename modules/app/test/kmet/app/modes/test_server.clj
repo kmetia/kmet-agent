@@ -206,6 +206,13 @@
                                               ((:records conn)))))
                        timeout-ms)))
 
+(defn- wait-for-type
+  "Wait until CONN has received a record of TYPE within TIMEOUT-MS."
+  ([conn type] (wait-for-type conn type 30000))
+  ([conn type timeout-ms]
+   (support/wait-until #(some (fn [r] (= type (:type r))) ((:records conn)))
+                       timeout-ms)))
+
 (defn- resync!
   ([conn] (resync! conn 10 5000))
   ([conn max-asks answer-wait-ms]
@@ -347,6 +354,48 @@
             (is (nil? ((:session c))) "detach drops the attachment"))
           (finally ((:close! c))))))))
 
+(deftest two-clients-keep-independent-stream-cursors
+  ;; Both clients attach to one session: a late client replays only the
+  ;; records after its own `:since` cursor, and once both are attached each
+  ;; receives the same live broadcast under the session's next sequence
+  ;; number.
+  (with-server
+    (fn [server]
+      (let [a (protocol-client server)
+            b (protocol-client server)
+            stream-seqs (fn [conn]
+                          (mapv :seq (filter :seq ((:records conn)))))]
+        (try
+          (let [sid (get-in (create-session! a) [:data :session-id])]
+            ((:send! a) {:type :prompt :id "p1" :message "first"})
+            (is (wait-for-type a :agent-settled)
+                "the first run settles")
+            (let [seqs (stream-seqs a)
+                  since (first seqs)
+                  after-first (last seqs)]
+              (is (true? (:success ((:send! b) {:type :attach :id "a1"
+                                                :session sid :since since}))))
+              (let [replayed (stream-seqs b)]
+                (is (= (filterv #(> % since) seqs) replayed)
+                    "the late client replays only records after its own cursor")
+                (is (seq replayed) "the replay is not empty"))
+              ((:send! a) {:type :prompt :id "p2" :message "second"})
+              (doseq [c [a b]]
+                (is (support/wait-until
+                     #(some (fn [r] (and (= :agent-settled (:type r))
+                                         (> (:seq r) after-first)))
+                            ((:records c)))
+                     30000)
+                    "both clients receive the live run's broadcast"))
+              (let [live-seqs (fn [conn]
+                                (filterv #(> % after-first)
+                                         (stream-seqs conn)))]
+                (is (= (live-seqs a) (live-seqs b))
+                    "the two clients share the same live stream"))))
+          (finally
+            ((:close! a))
+            ((:close! b))))))))
+
 (deftest a-socket-client-service-connects
   (with-server
     (fn [server]
@@ -476,6 +525,34 @@
                  10000))
             (finally
               ((:close! a))
+              ((:close! b)))))))))
+
+(deftest closing-a-client-leaves-the-run-alive-for-another
+  ;; A run belongs to the session, not the connection that asked: closing
+  ;; one client's socket detaches only that client, and the other attached
+  ;; client still sees the run settle.
+  (let [release (promise)]
+    (with-server
+      {:send-message (stalling release)}
+      (fn [server]
+        (let [a (protocol-client server)
+              b (protocol-client server)]
+          (try
+            (let [sid (get-in (create-session! a) [:data :session-id])]
+              (is (true? (:success ((:send! b) {:type :attach :id "a1"
+                                                :session sid :since 0})))
+                  "the second client attaches to the same session")
+              ((:send! a) {:type :prompt :id "p1" :message "stall"})
+              (is (wait-for-type b :turn-start 10000)
+                  "the second client sees the run start")
+              ((:close! a))
+              (deliver release :stop)
+              (is (wait-for-type b :agent-settled 10000)
+                  "the run settles after the first client's socket closed")
+              (is (true? (get-in ((:send! b) {:type :get-state :id "s1"})
+                                 [:data :live?]))
+                  "the session stays live and addressable"))
+            (finally
               ((:close! b)))))))))
 
 (deftest two-connections-hold-two-sessions
@@ -629,37 +706,52 @@
             (finally ((:close! c)))))))))
 
 (deftest an-approval-is-answered-by-the-client
-  ;; The policy asks, the registry sends the question to the session's
-  ;; subscribers, the client answers `:allow`, and the call runs.
+  ;; The policy asks, the registry sends the question to both subscribers,
+  ;; and the first answer wins: the call runs with `:allow` while the later
+  ;; denial changes nothing.
   (with-server
     {:send-message (tool-calling) :patch (ask-all!)}
     (fn [server]
-      (let [c (protocol-client server)]
+      (let [c (protocol-client server)
+            d (protocol-client server)
+            asked (fn [conn]
+                    (first (filter (fn [r] (= :request (:type r)))
+                                   ((:records conn)))))]
         (try
-          (create-session! c)
-          ((:send! c) {:type :prompt :id "p1" :message "run a tool"})
-          (is (support/wait-until #(seq (filter (fn [r] (= :request (:type r)))
-                                                ((:records c))))
-                                  20000)
-              "the policy asked, and the question reached the client")
-          (let [request (first (filter (fn [r] (= :request (:type r))) ((:records c))))]
-            (is (= :ask (:method request)))
-            (is (= "bash" (:tool-name request)))
-            (is (= "$ echo approved" (:call request))
-                "the hub resolves the tool call's one-line title for the client")
-            (is (string? (:session request)))
-            (is (true? (:success ((:send! c) {:type :respond :id (:id request)
-                                              :data {:decision :allow}}))))
-            (is (support/wait-until #(seq (filter (fn [r] (= :agent-settled (:type r)))
-                                                  ((:records c))))
-                                    30000)
-                "an approved call runs and its run settles")
-            (let [end (first (filter (fn [r] (= :tool-execution-end (:type r)))
-                                     ((:records c))))]
-              (is (some? end))
-              (is (false? (:is-error end)))
-              (is (str/includes? (pr-str (:result end)) "approved"))))
-          (finally ((:close! c))))))))
+          (let [sid (get-in (create-session! c) [:data :session-id])]
+            (is (true? (:success ((:send! d) {:type :attach :id "a2"
+                                              :session sid :since 0})))
+                "the second client attaches to the same session")
+            ((:send! c) {:type :prompt :id "p1" :message "run a tool"})
+            (is (support/wait-until #(and (asked c) (asked d)) 20000)
+                "the policy asked, and both clients saw the question")
+            (let [request (asked c)]
+              (is (= request (asked d))
+                  "both clients receive the same pending request")
+              (is (= :ask (:method request)))
+              (is (= "bash" (:tool-name request)))
+              (is (= "$ echo approved" (:call request))
+                  "the hub resolves the tool call's one-line title for the client")
+              (is (string? (:session request)))
+              (is (true? (get-in ((:send! c) {:type :respond :id (:id request)
+                                              :data {:decision :allow}})
+                                 [:data :answered]))
+                  "the first client's answer is accepted")
+              (is (false? (get-in ((:send! d) {:type :respond :id (:id request)
+                                               :data {:decision :deny}})
+                                  [:data :answered]))
+                  "the second answer changes nothing")
+              (doseq [client [c d]]
+                (is (wait-for-type client :agent-settled)
+                    "an approved call runs and its run settles"))
+              (let [end (first (filter (fn [r] (= :tool-execution-end (:type r)))
+                                       ((:records c))))]
+                (is (some? end))
+                (is (false? (:is-error end)))
+                (is (str/includes? (pr-str (:result end)) "approved")))))
+          (finally
+            ((:close! c))
+            ((:close! d))))))))
 
 (deftest a-slow-listener-gets-a-gap
   ;; The listener queue is bounded; a listener that stops draining loses the
