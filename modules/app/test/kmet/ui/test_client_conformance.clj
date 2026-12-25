@@ -65,11 +65,10 @@
    a loopback server."
   []
   (let [sessions (atom {})
-        session-order (atom [])
         subscribers (atom {})
         seqs (atom {})
         next-id (atom 0)
-        run-state (atom {:model "fake-model" :thinking-level :off})
+        thinking-level (atom :off)
         emit! (fn [id record]
                 (let [record (protocol/stamp record seqs id)]
                   (doseq [[_ subscriber] (get @subscribers id)]
@@ -85,7 +84,6 @@
                 (let [id (str "s" (swap! next-id inc))
                       sess (fake-session id cwd create-opts)]
                   (swap! sessions assoc id sess)
-                  (swap! session-order conj id)
                   sess))
      :attach! (fn [id subscriber {:keys [since]}]
                 (let [sess (get @sessions id)]
@@ -110,19 +108,19 @@
                  :attached (count (get @subscribers id))
                  :config (get-in sess [:create-opts :config])
                  :cwd (:cwd sess)
-                 :model (:model @run-state)
-                 :thinking-level (:thinking-level @run-state)
+                 :model "fake-model"
+                 :thinking-level @thinking-level
                  :run-options {}
                  :scoped-models []
                  :shell "bash"}))
      :tools (fn [_id] fake-tools)
-     :list (fn [_dir] (mapv (comp summary #(get @sessions %)) @session-order))
+     :list (fn [_dir] (mapv summary (vals @sessions)))
      :rename-session! (fn [_path name _base-dir] name)
      :delete-session! (fn [_path _base-dir] {:ok true :method :unlink})
      :session (fn [id] (get @sessions id))
      :handle (fn [_id] nil)
      :set-thinking-level! (fn [_id level]
-                            (swap! run-state assoc :thinking-level level)
+                            (reset! thinking-level level)
                             level)
      :ui! (fn [id record]
             (emit! id (protocol/ui-request record))
@@ -136,7 +134,6 @@
         config (:config auth)
         seqs (atom {})
         state (stream/state {:id "fake-client"
-                             :model "fake-model"
                              :thinking-level :off})
         deliver! (fn [record]
                    (let [record (protocol/with-session record (:session @state))]
@@ -168,7 +165,7 @@
                                :get-state
                                (ok {:config config
                                     :cwd cwd
-                                    :model (:model @state)
+                                    :model "fake-model"
                                     :thinking-level (:thinking-level @state)
                                     :run-options {}
                                     :scoped-models []
@@ -237,8 +234,9 @@
                   (finally
                     (try ((:close! conn)) (catch Throwable _ nil)))))
               (write! {:type :error :error "authenticate first"})))))
-      (catch Throwable _ nil))
-    (try (.close socket) (catch Throwable _ nil))
+      (catch Throwable _ nil)
+      (finally
+        (try (.close socket) (catch Throwable _ nil))))
     nil))
 
 (defn- start-server!
