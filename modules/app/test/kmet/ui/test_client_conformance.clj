@@ -286,7 +286,9 @@
     (let [registry (fake-registry)
           server (start-server! registry)]
       {:service (socket-client/service {:port (:port server)
-                                        :token "test-token"})
+                                        :token "test-token"
+                                        :connect-timeout-ms 5000
+                                        :command-timeout-ms 5000})
        :cleanup (:stop! server)})))
 
 ;; ─── the one TUI flow every transport runs ───────────────────────────────

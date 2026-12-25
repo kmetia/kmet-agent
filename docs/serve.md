@@ -282,8 +282,8 @@ sees a local `:stream-gap` before whatever survives.
 The built-in `tui` profile selects `kmet.app.client.socket/plugin` as
 `:client-socket` when a server target is given (config `:host`/`:port` or
 `:socket`, plus `:token`, `:auth`, optional `:session-id`/`:since`). A
-composition can also replace its `:client` row with that plugin. It provides the
-same connection shape as the in-process client and advertises
+composition can also replace its `:client` row with that plugin. Both
+clients provide the same connection shape and advertise
 `:replay-on-subscribe?`.
 
 ## Lifecycle
