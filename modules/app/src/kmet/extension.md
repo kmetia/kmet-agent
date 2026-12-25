@@ -1345,11 +1345,14 @@ records (`kmet.app.ui-port/record-port` wraps the hub provider's port):
 stream, in order with the event records and carrying the session's `:seq`.
 They are notifications, not replayable log entries, so an attach does not
 repeat them. `ui-set-widget` records only string lines, for the same reason
-RPC does. Client-side rendering of those output records is still partial: the
-TUI event handler answers dialog and approval records, and the local terminal
-capability map (`kmet.ui.tui.interactive.ui-registry`) remains as a
-front-end-only extension surface (widgets, shortcuts, local custom
-components) that no attached client publishes process-wide.
+RPC does. The TUI event handler applies every output method through its local
+terminal surface (`ui-notify`, `ui-set-status`, `ui-set-widget` lines,
+`ui-set-title`, `ui-chat-info`, `ui-set-editor-text`, `ui-paste-to-editor`); a
+replayed `:ui-state` snapshot replaces extension statuses/widgets and sets the
+title, and `:request-resolved` dismisses a dialog another client answered (or
+that timed out or detached). Output application, dialog timers and dismissal
+run without blocking the client listener, so a dialog can stay open while
+other records are processed.
 
 Dialog requests take the session stream's request/respond path: a session
 dialog is a stamped `:ui-request` carrying `:kind`, the TUI event handler (or

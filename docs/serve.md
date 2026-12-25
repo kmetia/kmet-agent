@@ -372,6 +372,14 @@ subscriber receives one snapshot after the replayed records:
  :title "kmet"}
 ```
 
+A client applies output records (`:notify`, `:set-status`, `:set-widget`,
+`:set-title`, `:chat-info`, `:set-editor-text`, `:paste-to-editor`) to its
+local surface, applies `:ui-state` as a replacement snapshot, and dismisses an
+open dialog on `:request-resolved` (another client's answer, timeout,
+cancellation or detach). Dialog mounting, output application and dismissal are
+non-blocking on the client listener, so a second client's answer or a gap can
+be processed while a dialog is open.
+
 The server waits for the answer with a deadline (five minutes by default,
 configurable as the `:hub-ui` row's `:request-timeout-ms`). A timeout or a
 cancelled run takes the ABI's default for the dialog kind, so a run is never

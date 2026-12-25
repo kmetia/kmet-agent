@@ -659,9 +659,10 @@
                                              {:success true
                                               :data {:cancel-signal @signal}})}}}
           handler ((var layout/make-agent-event-handler) {:cs-ref (atom cs)})]
-      (with-redefs [interactive-dialogs/choose! (fn [_ _ _ opts]
-                                                  (reset! captured opts)
-                                                  "Yes")]
+      (with-redefs [interactive-dialogs/mount-client-dialog!
+                    (fn [_cs _id _make opts]
+                      (reset! captured opts)
+                      nil)]
         (handler {:type :request :id "req-3" :method :ask
                   :tool-name "bash" :args {}})
         (let [opts @captured]
@@ -671,3 +672,58 @@
           (t/is (false? ((:cancelled? opts))))
           (reset! signal true)
           (t/is (true? ((:cancelled? opts)))))))))
+(deftest test-client-ui-output-and-dismissal-without-blocking
+  (testing "output records apply while a dialog is open, and
+            request-resolved dismisses it without responding"
+    (let [sent (atom [])
+          applied (atom [])
+          states (atom [])
+          closed (atom [])
+          cs {:client-conn {:send! (fn [command] (swap! sent conj command))}
+              :tui {:input-listeners (atom [])}
+              :engine {:ctx nil}
+              :extension-ui {:apply-record (fn [r] (swap! applied conj r))
+                             :apply-state (fn [r] (swap! states conj r))}}
+          handler ((var layout/make-agent-event-handler)
+                   {:cs-ref (atom cs)})]
+      (with-redefs [dock/mount! (fn [_ _] nil)
+                    dock/close-atom! (fn [_ _] (swap! closed conj :closed))
+                    tui/tui-request-render (fn [_] nil)]
+        (handler {:type :ui-request :id "dlg-1" :kind :confirm
+                  :title "Proceed?"})
+        (t/is (empty? @sent) "the dialog is mounted, not blocking")
+        (handler {:type :ui-request :id "out-1" :method :notify
+                  :message "working" :notify-type :info})
+        (handler {:type :ui-state :statuses {"build" "ok"}
+                  :widgets {} :title "kmet"})
+        (t/is (= [{:type :ui-request :id "out-1" :method :notify
+                   :message "working" :notify-type :info}]
+                 @applied))
+        (t/is (= [{:type :ui-state :statuses {"build" "ok"}
+                   :widgets {} :title "kmet"}]
+                 @states))
+        (handler {:type :request-resolved :id "dlg-1" :reason :answered})
+        (t/is (= [:closed] @closed) "the open dialog is dismissed")
+        (t/is (empty? @sent)
+              "a dialog answered elsewhere sends no second respond")))))
+
+(deftest test-client-dialog-mount-does-not-block-the-listener
+  (let [closed (atom 0)
+        sent (atom [])
+        cs {:client-conn {:send! (fn [command] (swap! sent conj command))}
+            :tui {:input-listeners (atom [])}
+            :engine {:ctx nil}}]
+    (with-redefs [dock/mount! (fn [_ _] nil)
+                  dock/close-atom! (fn [_ _] (swap! closed inc))
+                  tui/tui-request-render (fn [_] nil)]
+      (t/is (nil? (interactive-dialogs/answer-client!
+                   cs {:type :ui-request :id "d1" :kind :confirm
+                       :title "Proceed?"})))
+      (t/is (zero? @closed) "the dialog stays open after mount returns")
+      (t/is (empty? @sent))
+      (t/is (true? (interactive-dialogs/resolve-client-request!
+                    cs {:type :request-resolved :id "d1"
+                        :reason :answered})))
+      (t/is (= 1 @closed) "the resolution dismisses the dialog")
+      (t/is (empty? @sent)
+            "dismissal sends no second response"))))

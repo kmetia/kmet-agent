@@ -111,7 +111,9 @@
 
    "modules/app/src/kmet/ui/tui/interactive/dialogs.clj"
    {'pending-answers
-    "The dialogs the one terminal is waiting on. Teardown denies them, so a tool call never waits on a dialog nobody can answer."}})
+    "The dialogs the one terminal is waiting on. Teardown denies them, so a tool call never waits on a dialog nobody can answer."
+    'pending-client-dialogs
+    "The client-routed dialogs open on the one terminal, keyed by request id so request-resolved can dismiss them without blocking the client listener. Teardown dismisses them too."}})
 
 (defn- source-files
   "Every Clojure source file in SOURCE-ROOT, repo-relative and `/`-normalized."
@@ -145,7 +147,7 @@
 (deftest the-guard-sees-the-trees-it-guards
   (is (every? fs/directory? source-root)
       "every scanned tree exists — the guard cannot silently narrow")
-  (is (= 24 (count (mapcat (fn [[file cells]] (map (fn [n] [file n]) (keys cells)))
+  (is (= 25 (count (mapcat (fn [[file cells]] (map (fn [n] [file n]) (keys cells)))
                            process-cells)))
       "the ledger's own size; a cell added or removed updates the map")
   (testing "the scan finds the cells the ledger lists"

@@ -38,7 +38,7 @@ Direction: live sessions, agents, tools and session-affecting extensions belong 
 
 ### Extension UI output
 
-- [ ] Add per-session/per-agent extension UI output routing (`notify`, status, widgets, title, `chat-info`, `set-editor-text`/`paste-to-editor`). Output channels currently lack the run/session context and hit the single process front-end binding (`design.md` §3); route them to attached clients instead and handle every output method on the client (currently `dialogs/answer-client!` ignores all non-dialog records), consuming the replay/snapshot and dismissal records defined above. Dismissal and output processing must work while a dialog is open: `answer-client!`/`answer-approval!` currently block the client listener thread, so another client's answer, timeout or gap cannot be processed until the dialog closes.
+- [x] Add per-session/per-agent extension UI output routing (`notify`, status, widgets, title, `chat-info`, `set-editor-text`/`paste-to-editor`). Output channels currently lack the run/session context and hit the single process front-end binding (`design.md` §3); route them to attached clients instead and handle every output method on the client (currently `dialogs/answer-client!` ignores all non-dialog records), consuming the replay/snapshot and dismissal records defined above. Dismissal and output processing must work while a dialog is open: `answer-client!`/`answer-approval!` currently block the client listener thread, so another client's answer, timeout or gap cannot be processed until the dialog closes.
 
 ### Session world, reload and trust
 

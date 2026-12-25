@@ -2,6 +2,7 @@
   "The /theme command: the theme registry, the dock's generated theme pane, reload
    fixtures, and cleanup of contributed widgets."
   (:require [clojure.test :as t :refer [deftest testing]]
+            [clojure.string :as str]
             [kmet.app.events :as events]
             [kmet.test-utils :as tu]
             [kmet.app.debug :as debug]
@@ -501,3 +502,60 @@
         (finally
           (dispose-reload-fixture! fixture))))))
 
+(deftest test-client-output-records-apply-to-the-terminal
+  (let [ui (tui/create-tui nil)
+        ed (editor/make-editor)
+        ch (chat-history/make-chat-history)
+        above (atom {})
+        below (atom {})
+        ftr {:extension-statuses-atom (atom {})}
+        cs (assoc (hs/core-state (hs/new-handle)
+                                 {:tui ui
+                                  :current-editor-atom (atom ed)
+                                  :chat-history ch
+                                  :status-indicator (status-indicator/make-status-indicator)
+                                  :config cfg/default-config})
+                  :dock-stack (atom []))
+        registry (ui-registry/build-extension-ui-registry
+                  {:tui ui :cs cs}
+                  {:ftr ftr :ed ed :ch ch
+                   :fdp (fdp/make-footer-data-provider)
+                   :widgets-above-atom above
+                   :widgets-below-atom below}
+                  nil)
+        cs (assoc cs :extension-ui registry)
+        flashes (atom [])]
+    (with-redefs [tui/tui-flash! (fn [_ message & opts]
+                                   (swap! flashes conj [message opts]))
+                  tui/tui-request-render (fn [_] nil)]
+      (ui-registry/apply-record!
+       cs {:type :ui-request :id "o" :method :notify
+           :message "hi" :notify-type :info})
+      (t/is (= ["hi"] (mapv first @flashes)))
+      (ui-registry/apply-record!
+       cs {:type :ui-request :id "s" :method :set-status
+           :status-key "k" :status-text "ok"})
+      (t/is (= {"k" "ok"} @(:extension-statuses-atom ftr)))
+      (ui-registry/apply-record!
+       cs {:type :ui-request :id "w" :method :set-widget
+           :widget-key "w" :widget-lines ["line"]
+           :widget-placement :below-editor})
+      (t/is (contains? @below "w"))
+      (ui-registry/apply-record!
+       cs {:type :ui-request :id "c" :method :chat-info
+           :label "L" :content "body"})
+      (t/is (some #(= :info (:role %)) @(:messages-atom ch)))
+      (ui-registry/apply-record!
+       cs {:type :ui-request :id "e" :method :set-editor-text
+           :text "draft"})
+      (t/is (= "draft" (editor/editor-get-text ed)))
+      (ui-registry/apply-record!
+       cs {:type :ui-request :id "p" :method :paste-to-editor
+           :text "more"})
+      (t/is (str/includes? (editor/editor-get-text ed) "more"))
+      (ui-registry/apply-state!
+       cs {:type :ui-state :statuses {"k" "new"} :widgets {}
+           :title "T"})
+      (t/is (= {"k" "new"} @(:extension-statuses-atom ftr)))
+      (t/is (empty? @above))
+      (t/is (empty? @below)))))

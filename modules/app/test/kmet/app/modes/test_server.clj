@@ -1807,3 +1807,47 @@
                                             (= "still-open" (:id %)))
                                       ((:records c))))))))
           (finally ((:close! c))))))))
+
+(deftest extension-output-channels-publish-session-records
+  (let [prev-root (root/reset-root!)]
+    (try
+      (with-server
+        (fn [server]
+          (let [c (protocol-client server)
+                d (protocol-client server)]
+            (try
+              (let [sid (get-in (create-session! c) [:data :session-id])]
+                (binding [extensions/*agent-context* (hub-extension-context sid)]
+                  (extensions/ui-call :notify "n" :info)
+                  (extensions/ui-call :set-status "k" "v")
+                  (extensions/ui-call :set-widget "w" ["a" "b"]
+                                      {:placement :below-editor})
+                  (extensions/ui-call :set-title "T")
+                  (extensions/ui-call :chat-info "L" "body")
+                  (extensions/ui-call :set-editor-text "draft")
+                  (extensions/ui-call :paste-to-editor "more"))
+                (is (support/wait-until
+                     #(= 7 (count (filter (fn [r]
+                                            (and (= :ui-request (:type r))
+                                                 (:method r)))
+                                          ((:records c)))))
+                     5000)
+                    "every output method becomes a ui-request record")
+                (is (= #{:notify :set-status :set-widget :set-title
+                         :chat-info :set-editor-text :paste-to-editor}
+                       (set (keep :method ((:records c))))))
+                (is (true? (:success
+                            ((:send! d) {:type :attach :id "a2"
+                                         :session sid :since 0}))))
+                (is (support/wait-until
+                     #(some (fn [r] (= :ui-state (:type r)))
+                            ((:records d)))
+                     5000))
+                (let [snapshot (first (filter #(= :ui-state (:type %))
+                                              ((:records d))))]
+                  (is (= {"k" "v"} (:statuses snapshot)))
+                  (is (= {:lines ["a" "b"] :placement :below-editor}
+                         (get-in snapshot [:widgets "w"])))
+                  (is (= "T" (:title snapshot)))))
+              (finally ((:close! c)) ((:close! d)))))))
+      (finally (root/restore-root! prev-root)))))

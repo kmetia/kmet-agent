@@ -204,7 +204,7 @@
         _ (when (> (protocol/encoded-line-size record) protocol/max-line-bytes)
             (throw (ex-info (str "record exceeds max-line-bytes ("
                                  protocol/max-line-bytes ")")
-                            {:type ::protocol/record-too-large
+                            {:type :kmet.app.protocol/record-too-large
                              :max-line-bytes protocol/max-line-bytes})))
         lock (:out-lock @state)]
     (locking lock

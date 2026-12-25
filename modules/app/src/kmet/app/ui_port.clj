@@ -36,6 +36,10 @@
   (let [set-editor-text (fn [text]
                           (record! base write :set-editor-text
                                    {:method :set-editor-text :text text}
+                                   [text]))
+        paste-to-editor (fn [text]
+                          (record! base write :paste-to-editor
+                                   {:method :paste-to-editor :text text}
                                    [text]))]
     (assoc base
            :notify (fn [message type & opts]
@@ -72,4 +76,4 @@
                                    label (assoc :label label))
                                  [label content]))
            :set-editor-text set-editor-text
-           :paste-to-editor set-editor-text)))
+           :paste-to-editor paste-to-editor)))

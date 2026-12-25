@@ -27,13 +27,86 @@
   ;; Promises for dialogs currently on screen; mode teardown denies them all.
   (atom #{}))
 
+(defonce ^:private pending-client-dialogs
+  ;; Open client-routed dialogs keyed by request id: {:cs :dismiss!}. The
+  ;; listener thread mounts and returns; request-resolved records dismiss them.
+  (atom {}))
+
 (defn deny-pending!
   "Answer every dialog still waiting with nil, so a stopped mode never parks a
    caller forever. Returns nil."
   []
+  (let [pending @pending-client-dialogs]
+    (reset! pending-client-dialogs {})
+    (doseq [[_ {:keys [dismiss!]}] pending]
+      (try (dismiss!) (catch Throwable _ nil))))
   (doseq [p @pending-answers]
     (deliver p nil))
   nil)
+
+(defn dismiss-all!
+  "Dismiss every client-routed dialog open for CS without responding. Used when
+   the transport closes or the session stream resets. Returns nil."
+  [cs]
+  (doseq [[id handle] @pending-client-dialogs]
+    (when (identical? cs (:cs handle))
+      (swap! pending-client-dialogs dissoc id)
+      (try ((:dismiss! handle)) (catch Throwable _ nil))))
+  nil)
+
+(defn resolve-client-request!
+  "Dismiss CS's dialog for RECORD's request id without sending a response: the
+   request was answered elsewhere, timed out, was cancelled or detached."
+  [cs record]
+  (when-let [id (:id record)]
+    (when-let [handle (get @pending-client-dialogs id)]
+      (when (identical? cs (:cs handle))
+        (swap! pending-client-dialogs dissoc id)
+        (try ((:dismiss! handle)) (catch Throwable _ nil))
+        true))))
+
+(declare abandon-on-cancel!)
+
+(defn mount-client-dialog!
+  "Mount MAKE's dialog on CS for request ID without blocking. ANSWER! delivers
+   the dialog value to ON-ANSWER (which sends the protocol response), while a
+   dismissal closes the dialog without responding. Returns the handle."
+  [cs id make {:keys [on-answer on-close] :as opts}]
+  (let [dlg-atom (atom nil)
+        result (promise)
+        settled? (atom false)
+        watcher (atom nil)
+        cleanup! (fn []
+                   (some-> @watcher timers/cancel!)
+                   (try (dock/close-atom! cs dlg-atom) (catch Throwable _ nil))
+                   (when on-close
+                     (try (on-close) (catch Throwable _ nil)))
+                   (swap! pending-client-dialogs dissoc id)
+                   (swap! pending-answers disj result))
+        finish! (fn [value send?]
+                  (when (compare-and-set! settled? false true)
+                    (cleanup!)
+                    (deliver result value)
+                    (when (and send? on-answer)
+                      (try (on-answer value)
+                           (catch Throwable t
+                             (debug/log "extension UI response failed: " t))))))
+        answer! (fn [value] (finish! value true))]
+    (swap! pending-answers conj result)
+    (swap! pending-client-dialogs assoc id
+           {:cs cs
+            :dismiss! (fn [] (finish! nil false))})
+    (try
+      (let [dlg (make answer!)]
+        (reset! dlg-atom dlg)
+        (dock/mount! cs dlg)
+        (tui/tui-request-render (:tui cs))
+        (when-not @settled?
+          (reset! watcher (abandon-on-cancel! opts answer!))))
+      (catch Throwable t
+        (finish! nil false)
+        (throw t)))
+    {:result result}))
 
 (defn- abandon-on-cancel!
   "Arm the watcher that answers an open dialog with OPTS' `:abandon` once its
@@ -159,29 +232,65 @@
         (debug/log "UI response failed: " t))))
   nil)
 
+(defn- client-dialog-maker
+  "The terminal dialog factory for REQUEST's kind, or nil when the kind has no
+   terminal surface (the caller answers its default immediately)."
+  [request]
+  (case (:kind request)
+    :confirm (fn [answer!]
+               (widgets/make-selector-dialog (dialog-title request)
+                                             ["Yes" "No"] answer!
+                                             #(answer! nil)
+                                             (th/get-current-theme)))
+    :select (let [options (vec (:options request))
+                  labels (mapv #(str (if (map? %) (:label %) %)) options)]
+              (fn [answer!]
+                (widgets/make-selector-dialog
+                 (dialog-title request) labels
+                 (fn [chosen] (answer! (selected-value options chosen)))
+                 #(answer! nil) (th/get-current-theme))))
+    :input (fn [answer!]
+             (widgets/make-input-dialog
+              (dialog-title request) answer! #(answer! nil)
+              (th/get-current-theme)
+              (or (:prefill request) (:value request))))
+    nil))
+
 (defn answer-client!
-  "Answer a `:ui-request` dialog record through CS's terminal and send its
-   `:respond` command. Non-dialog records (extension output) are ignored.
-   Returns the answer."
+  "Mount a `:ui-request` dialog record on CS's terminal and return immediately —
+   the client listener stays free for another client's answer, a timeout, a gap
+   or an output record while the dialog is open. Answering later sends the
+   `:respond` command; `resolve-client-request!` dismisses it. A non-dialog
+   output record is ignored here (the client applies it). Returns nil."
   [cs request]
-  (when (and (:id request) (dialog-kinds (:kind request)))
-    (let [kind (:kind request)]
-      (try
-        (let [answer (answer-dialog! cs request)
-              response (if (= kind :confirm)
-                         {:type :respond :id (:id request)
-                          :confirmed (= "Yes" answer)
-                          :cancelled (nil? answer)}
-                         {:type :respond :id (:id request)
-                          :value answer
-                          :cancelled (nil? answer)})]
-          (send-response! cs response)
-          answer)
-        (catch Throwable t
-          (debug/log "extension UI dialog failed: " t)
-          (send-response! cs {:type :respond :id (:id request)
-                              :cancelled true :value nil})
-          nil)))))
+  (let [id (:id request)
+        kind (:kind request)]
+    (when (and id (contains? dialog-kinds kind)
+               (not (get @pending-client-dialogs id)))
+      (if-let [make (client-dialog-maker request)]
+        (try
+          (mount-client-dialog!
+           cs id make
+           {:on-answer (fn [answer]
+                         (send-response!
+                          cs
+                          (if (= :confirm kind)
+                            {:type :respond :id id
+                             :confirmed (= "Yes" answer)
+                             :cancelled (nil? answer)}
+                            {:type :respond :id id
+                             :value answer
+                             :cancelled (nil? answer)})))})
+          nil
+          (catch Throwable t
+            (debug/log "extension UI dialog failed: " t)
+            (send-response! cs {:type :respond :id id
+                                :cancelled true :value nil})
+            nil))
+        (do (send-response! cs {:type :respond :id id
+                                :cancelled true :value nil})
+            nil)))
+    nil))
 
 (def ask-choices
   "What a permission `:ask` can be answered with at the terminal. The labels are
@@ -297,34 +406,58 @@
              (catch Throwable _ false))))))
 
 (defn answer-approval!
-  "Answer an approval `:request` record (`:method :ask`) through CS's terminal
-   and send its `:respond` command carrying the verdict data. Returns the
-   verdict map, or nil for a record that is not an approval question."
+  "Mount an approval `:request` record (`:method :ask`) on CS's terminal
+   and return immediately; the listener stays free while the dialog is
+   open. The first terminal answer sends its `:respond` verdict data;
+   `resolve-client-request!` dismisses the dialog. Returns nil (also for a
+   record that is not an approval question)."
   ([cs request] (answer-approval! cs request nil))
   ([cs request opts]
-   (when (and (:id request) (= :ask (:method request)))
-     (let [opts (or opts {})
-           signal (:signal request)
-           cancelled? (when (nil? signal) (client-cancel-predicate cs))
-           opts (cond
-                  signal
-                  (assoc opts :signal signal
-                         :abandon (or (:abandon opts)
-                                      permissions/cancelled-answer))
+   (let [id (:id request)]
+     (when (and id (= :ask (:method request))
+                (not (get @pending-client-dialogs id)))
+       (let [opts (or opts {})
+             signal (:signal request)
+             cancelled? (when (nil? signal) (client-cancel-predicate cs))
+             opts (cond
+                    signal
+                    (assoc opts :signal signal
+                           :abandon (or (:abandon opts)
+                                        permissions/cancelled-answer))
 
-                  (and cancelled? (not (:cancelled? opts)))
-                  (assoc opts :cancelled? cancelled?
-                         :abandon (or (:abandon opts)
-                                      permissions/cancelled-answer))
+                    (and cancelled? (not (:cancelled? opts)))
+                    (assoc opts :cancelled? cancelled?
+                           :abandon (or (:abandon opts)
+                                        permissions/cancelled-answer))
 
-                  :else opts)
-           verdict (try
-                     (approval-data
-                      (ask-choice! cs (:ctx (:engine cs)) request opts))
-                     (catch Throwable t
-                       (debug/log "approval dialog failed: " t)
-                       permissions/cancelled-answer))]
-       (send-response! cs {:type :respond
-                           :id (:id request)
-                           :data verdict})
-       verdict))))
+                    :else opts)
+             tui (:tui cs)
+             listener (:listener opts)
+             listen? (and listener (:input-listeners tui))]
+         (when listen? (tui/tui-add-input-listener tui listener))
+         (try
+           (mount-client-dialog!
+            cs id
+            (fn [answer!]
+              (widgets/make-selector-dialog
+               (ask-title (:ctx (:engine cs)) request) ask-choices
+               answer! #(answer! nil) (th/get-current-theme)))
+            (assoc opts
+                   :on-close (when listen?
+                               #(tui/tui-remove-input-listener tui listener))
+                   :on-answer (fn [answer]
+                                (send-response!
+                                 cs
+                                 {:type :respond
+                                  :id id
+                                  :data (approval-data (ask-answer answer))}))))
+           nil
+           (catch Throwable t
+             (when listen?
+               (try (tui/tui-remove-input-listener tui listener)
+                    (catch Throwable _ nil)))
+             (debug/log "approval dialog failed: " t)
+             (send-response! cs {:type :respond :id id
+                                 :data permissions/cancelled-answer})
+             nil)))
+       nil))))

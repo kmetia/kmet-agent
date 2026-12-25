@@ -84,6 +84,15 @@
   [component]
   (cda/dispose-component! component))
 
+(defn- widget-lines-tree
+  "Protocol widget records carry plain string lines; compile them to the
+   simple stacked text tree the local widget capability accepts."
+  [lines]
+  (into [:container {}]
+        (map (fn [line]
+               [:text {:padding-x 1 :padding-y 0} (str line)]))
+        lines))
+
 (defn- make-extension-widget-component
   "Widget content forms (pi: renderWidgets' map values):
    - hiccup element tree → compiled once to a stamped component (spliceable
@@ -348,14 +357,18 @@
          :set-widget (fn [key content options]
                        (let [placement (or (:placement options) :above-editor)
                              m (if (= :below-editor placement) widgets-below-atom widgets-above-atom)
-                             existing (get @m key)]
+                             existing (or (get @widgets-above-atom key)
+                                          (get @widgets-below-atom key))]
                          ;; pi: removeExisting disposes the old widget on
                          ;; replace AND remove — skipping :remove would leak
                          ;; its cleanups. Duck-typed maps carry :dispose;
-                         ;; compiled trees are IComponents.
+                         ;; compiled trees are IComponents. Clear both
+                         ;; placements so a cleared record without a placement
+                         ;; removes a below-editor widget too.
                          (when existing
                            (dispose-dialog-component! existing))
-                         (swap! m dissoc key)
+                         (swap! widgets-above-atom dissoc key)
+                         (swap! widgets-below-atom dissoc key)
                          (when content
                            (swap! m assoc key
                                   (make-extension-widget-component t content)))
@@ -722,6 +735,44 @@
                         (fn [record]
                           (when-let [conn (:client-conn cs)]
                             (runtime/ui! conn record))))
+        apply-output! (fn [record]
+                        (case (:method record)
+                          :notify ((:notify registry) (:message record)
+                                                      (:notify-type record))
+                          :set-status ((:set-status registry)
+                                       (:status-key record)
+                                       (:status-text record))
+                          :set-widget (let [lines (:widget-lines record)]
+                                        ((:set-widget registry)
+                                         (:widget-key record)
+                                         (when lines (widget-lines-tree lines))
+                                         {:placement (:widget-placement record)}))
+                          :set-title ((:set-title registry) (:title record))
+                          :chat-info ((:chat-info registry) (:label record)
+                                                            (:content record))
+                          :set-editor-text ((:set-editor-text registry)
+                                            (:text record))
+                          :paste-to-editor ((:paste-to-editor registry)
+                                            (:text record))
+                          nil))
+        apply-state! (fn [{:keys [statuses widgets title]}]
+                       (when ftr
+                         (doseq [k (keys @(:extension-statuses-atom ftr))]
+                           ((:set-status registry) k nil))
+                         (doseq [[k v] statuses]
+                           ((:set-status registry) k v)))
+                       (doseq [[m placement]
+                               [[widgets-above-atom :above-editor]
+                                [widgets-below-atom :below-editor]]
+                               :when m
+                               k (keys @m)]
+                         ((:set-widget registry) k nil {:placement placement}))
+                       (doseq [[k v] widgets]
+                         ((:set-widget registry) k (widget-lines-tree (:lines v))
+                                                 {:placement (:placement v)}))
+                       (when (some? title)
+                         ((:set-title registry) title))
+                       nil)
         context-sink (fn [msg] (runtime/add-context-message! (:engine cs) msg))
         entry-sink (fn [entry]
                      (when-let [rendered (session-admin/run-entry-renderer
@@ -736,4 +787,22 @@
     ;; is published on its own handle and travels its `*agent-context*` binding.
     (assoc ui-record-port
            :context-sink context-sink
-           :entry-sink entry-sink)))
+           :entry-sink entry-sink
+           :apply-record apply-output!
+           :apply-state apply-state!)))
+
+(defn apply-record!
+  "Apply a non-dialog extension `:ui-request` output record (notify, status,
+   widget, title, chat-info, editor text/paste) to CS's local terminal UI."
+  [cs record]
+  (when-let [apply! (get-in cs [:extension-ui :apply-record])]
+    (apply! record))
+  nil)
+
+(defn apply-state!
+  "Apply a `:ui-state` snapshot to CS's local terminal UI, replacing extension
+   statuses and widgets and setting the title."
+  [cs record]
+  (when-let [apply! (get-in cs [:extension-ui :apply-state])]
+    (apply! record))
+  nil)

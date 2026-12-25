@@ -697,7 +697,17 @@
 
       :ui-request
       (when-let [cs @(:cs-ref deps)]
-        (interactive-dialogs/answer-client! cs evt))
+        (if (:kind evt)
+          (interactive-dialogs/answer-client! cs evt)
+          (ui-registry/apply-record! cs evt)))
+
+      :ui-state
+      (when-let [cs @(:cs-ref deps)]
+        (ui-registry/apply-state! cs evt))
+
+      :request-resolved
+      (when-let [cs @(:cs-ref deps)]
+        (interactive-dialogs/resolve-client-request! cs evt))
 
       :request
       (when-let [cs @(:cs-ref deps)]
@@ -706,6 +716,8 @@
 
       :stream-gap
       (when-let [cs @(:cs-ref deps)]
+        (when (:reset? evt)
+          (interactive-dialogs/dismiss-all! cs))
         (session-admin/adopt-gap! cs evt))
 
       :error
@@ -718,6 +730,7 @@
       ;; The socket client's read loop ended unexpectedly: show the loss in
       ;; the transcript instead of leaving the TUI silently unusable.
       (when-let [cs @(:cs-ref deps)]
+        (interactive-dialogs/dismiss-all! cs)
         (let [message (or (:error evt) "the connection to the server closed")]
           (turn/on-agent-error cs message)
           (chat-history/chat-history-show-status!
@@ -1322,20 +1335,22 @@
       ;; ExpandableText fns on first render)
        (state/update-footer! cs)
 
-      ;; Extension UI registry (pi: ExtensionUIContext) — installed after the
-      ;; layout is live so extensions can drive the UI from event handlers
-       (ui-registry/build-extension-ui-registry {:tui t :cs cs}
-                                                {:ed ed :ftr ftr :hdr hdr :ch ch
-                                                 :sp1 sp1 :fdp fdp
-                                                 :header-container header-container
-                                                 :widgets-above-atom widgets-above-atom
-                                                 :widgets-below-atom widgets-below-atom}
-                                                tc)
-
-      ;; Expose the fully-built CoreState to the agent on-event handler (for
-      ;; :status events) — after the layout assocs so the status
-      ;; indicator/container and theme controller are present
-       (reset! cs-ref cs)
+      ;; Extension UI registry (pi: ExtensionUIContext) — the local terminal
+      ;; output/component surface; the event handler applies session stream
+      ;; `:ui-request`/`:ui-state` records through it. Kept on CoreState so
+      ;; record handlers resolve it without a process-wide extension binding.
+       (let [extension-ui (ui-registry/build-extension-ui-registry
+                           {:tui t :cs cs}
+                           {:ed ed :ftr ftr :hdr hdr :ch ch
+                            :sp1 sp1 :fdp fdp
+                            :header-container header-container
+                            :widgets-above-atom widgets-above-atom
+                            :widgets-below-atom widgets-below-atom}
+                           tc)]
+         ;; Expose the fully-built CoreState to the agent on-event handler (for
+         ;; :status events) — after the layout assocs so the status
+         ;; indicator/container and theme controller are present
+         (reset! cs-ref (assoc cs :extension-ui extension-ui)))
 
       ;; The loop's events on this agent's ctx are the front end's stream
       ;; (pi: the TUI session's event handlers): streaming deltas, the run's
