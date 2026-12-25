@@ -10,6 +10,7 @@
             [clojure.test :refer [deftest is testing]]
             [kmet.app.client :as client]
             [kmet.app.client.socket :as socket-client]
+            [kmet.app.client.stream :as stream]
             [kmet.app.protocol :as protocol]
             [kmet.app.test-support :as support]
             [kmet.host.concurrent :as concurrent]
@@ -70,8 +71,7 @@
         next-id (atom 0)
         run-state (atom {:model "fake-model" :thinking-level :off})
         emit! (fn [id record]
-                (let [seq (get (swap! seqs update id (fnil inc 0)) id)
-                      record (assoc record :session id :seq seq)]
+                (let [record (protocol/stamp record seqs id)]
                   (doseq [[_ subscriber] (get @subscribers id)]
                     ((:send! subscriber) record))
                   record))
@@ -134,28 +134,19 @@
   [auth]
   (let [cwd (:cwd auth)
         config (:config auth)
-        state (atom {:session nil
-                     :records []
-                     :listeners {}
-                     :model "fake-model"
-                     :thinking-level :off
-                     :seq 0})
+        seqs (atom {})
+        state (stream/state {:id "fake-client"
+                             :model "fake-model"
+                             :thinking-level :off})
+        deliver! (fn [record]
+                   (let [record (protocol/with-session record (:session @state))]
+                     (stream/adopt-gap! state record)
+                     (stream/deliver! state record)
+                     record))
         emit! (fn [record]
-                (let [seq (inc (:seq @state))
-                      record (cond-> (assoc record :seq seq)
-                               (:session @state) (assoc :session (:session @state)))]
-                  (swap! state assoc :seq seq)
-                  (swap! state update :records conj record)
-                  (doseq [[_ listener] (:listeners @state)]
-                    (listener record))
-                  record))
-        subscribe! (fn [id listener replay?]
-                     (when replay?
-                       (doseq [record (:records @state)]
-                         (listener record)))
-                     (swap! state assoc-in [:listeners id] listener)
-                     nil)]
-    {:id "fake-client"
+                (deliver! (protocol/stamp record seqs (:session @state))))]
+    (concurrent/spawn (fn [] (stream/listen! state)))
+    {:id (:id @state)
      :replay-on-subscribe? true
      :send! (fn [command]
               (let [type (:type command)
@@ -201,23 +192,21 @@
                   (emit! {:type :message-start}))
                 (when (= :ui type)
                   (emit! (protocol/ui-request (:record command))))
-                (emit! (cond-> response
-                         (:id command) (assoc :id (:id command))))))
+                (deliver! (protocol/correlated response (:id command)))))
      :request! (fn [_request] protocol/no-listener)
      :records (fn [] (:records @state))
      :session (fn [] (:session @state))
      :subscribe! (fn
-                   ([id listener] (subscribe! id listener false))
+                   ([id listener] (stream/subscribe! state id listener false))
                    ([id listener {:keys [replay?]}]
-                    (subscribe! id listener (boolean replay?))))
-     :unsubscribe! (fn [id]
-                     (swap! state update :listeners dissoc id)
-                     nil)
+                    (stream/subscribe! state id listener replay?)))
+     :unsubscribe! (fn [id] (stream/unsubscribe! state id))
      :ui! (fn [record]
             (emit! (protocol/ui-request record))
             nil)
      :close! (fn []
-               (swap! state assoc :session nil :listeners {})
+               (stream/close! state)
+               (swap! state assoc :session nil)
                nil)}))
 
 ;; ─── a loopback server bridging the socket client to the fake registry ───
