@@ -13,8 +13,9 @@
    and a write is an error. The in-process extension host (its ctx and runtime
    capabilities) stays local-only by design, because it is not EDN.
 
-   The require guard (`kmet.ui.test-client-guard`) fails when a TUI namespace
-   adds a direct engine require again."
+   The require guard (`kmet.ui.test-client-guard`) holds the explicit
+   shared/client-local allowlist and fails when a TUI namespace adds a direct
+   server-runtime require or an unlisted engine namespace again."
   (:require [babashka.fs :as fs]
             [kmet.ai.models :as models]
             [kmet.app.debug :as debug]
@@ -698,6 +699,19 @@
                                  :format (or format :html)
                                  :path path})
           [:path]))
+
+(defn read-session-header
+  "The header of the stored session at PATH on the connection's side, or nil
+   when there is no such session or it cannot be read."
+  [engine path]
+  (:header (client-data engine {:type :read-session-header :path path})))
+
+(defn resume-command
+  "The shell text that resumes the attached session when TTY? is true; nil
+   otherwise or when the session has no persisted file."
+  [engine tty?]
+  (:value (command-data! engine {:type :resume-command
+                                 :tty? (boolean tty?)})))
 
 (defn session-loaders
   "The resume selector's loaders over the attached client, or nil without a

@@ -177,6 +177,8 @@
                                  (ok {:value (:level command)}))
                                :list-sessions
                                (ok {:sessions [(session-summary "s1" "s1.ednl" cwd)]})
+                               :read-session-header (ok {:header nil})
+                               :resume-command (ok {:value nil})
                                :rename-session
                                (ok {:value (:name command)})
                                :delete-session
@@ -330,6 +332,8 @@
                                         [:data :answered])
                 request-fallback (ui-client/request!
                                   engine {:kind :confirm :title "Proceed?"})
+                session-header (ui-client/read-session-header engine "s1.ednl")
+                resume-command (ui-client/resume-command engine false)
                 event-types (->> @seen
                                  (map :type)
                                  (filter #{:message-start :ui-request})
@@ -356,6 +360,8 @@
                           :ui-request-sequenced? (pos? (or (:seq ui-request) 0))
                           :respond-unknown respond-unknown
                           :request-fallback request-fallback
+                          :session-header session-header
+                          :resume-command resume-command
                           :contract (zipmap connection-methods
                                             (map #(some? (get conn %))
                                                  connection-methods))
@@ -398,6 +404,8 @@
                   :ui-request-sequenced? true
                   :respond-unknown false
                   :request-fallback ui-client/no-client
+                  :session-header nil
+                  :resume-command nil
                   :contract connection-contract
                   :replay-on-subscribe? true
                   :detached? true}]

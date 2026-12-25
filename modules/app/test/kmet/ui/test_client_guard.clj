@@ -1,5 +1,6 @@
 (ns kmet.ui.test-client-guard
-  "Guard: the TUI talks to the engine through `kmet.ui.client`, not through
+  "Guard: the TUI talks to the engine through `kmet.ui.client`, or through the
+   explicit shared/client-local allowlist held below, never through
    server-runtime, hub or concrete transport namespaces; the client seam
    itself is protocol-only, and neither UI sources nor the seam import
    host-specific socket classes. The in-process and socket clients are
@@ -53,6 +54,62 @@
   '#{babashka.fs kmet.ai.models kmet.app.debug kmet.app.model-resolver
      kmet.app.protocol})
 
+(def ^:private allowed-require-prefixes
+  "Layers UI code may require without a per-namespace entry: standard
+   libraries, the UI toolkits, the generic host/net libraries and the shared
+   app helpers."
+  ["clojure." "babashka." "kmet.tui." "kmet.reakt." "kmet.hikap."
+   "kmet.ui." "kmet.host." "kmet.net." "kmet.app.libs."])
+
+(def ^:private ui-shared-requires
+  "Engine-side namespaces UI code may require directly. Every entry is a
+   documented shared library or client-local surface, never server runtime:
+
+   - pure/model/helper libraries: models, usage, compaction helpers, logging,
+     model resolution, the session storage facade and its projections, skill
+     blocks, the UI port and the kernel API;
+   - client-local config/input/terminal libraries: config, keybindings,
+     child env, program resume, packages and local resource loaders;
+   - the local extension host (docs/architecture.md: local-only by design);
+   - shared command definitions and host-side tool/process libraries,
+     including interactive bash and the auth/model-config file libraries.
+
+   Session lists, headers, resume commands and exports go through
+   `kmet.ui.client`; the server-runtime namespaces stay forbidden below."
+  '#{kmet.ai.auth
+     kmet.ai.model-config
+     kmet.ai.models
+     kmet.ai.usage
+     kmet.app.child-env
+     kmet.app.commands
+     kmet.app.commands.builtins
+     kmet.app.compaction.core
+     kmet.app.config
+     kmet.app.debug
+     kmet.app.extensions.core
+     kmet.app.extensions.layers
+     kmet.app.extensions.rows
+     kmet.app.keybindings
+     kmet.app.model-resolver
+     kmet.app.packages
+     kmet.app.permissions
+     kmet.app.program-resume
+     kmet.app.project-context
+     kmet.app.prompts
+     kmet.app.resources
+     kmet.app.root
+     kmet.app.session.core
+     kmet.app.skill-block
+     kmet.app.skills
+     kmet.app.tools.bash
+     kmet.app.tools.bash-executor
+     kmet.app.tools.bash-output
+     kmet.app.tools.registry
+     kmet.app.tools.shell
+     kmet.app.tools.util
+     kmet.app.ui-port
+     kmet.srce.core})
+
 (def ^:private socket-import-prefixes
   "Host-specific socket packages neither UI code nor the client seam imports."
   ["java.net" "java.nio.channels" "javax.net"])
@@ -96,6 +153,25 @@
               :when (seq forbidden)]
         (is false (str f " requires " (vec (sort forbidden))
                        " — use kmet.ui.client instead"))))))
+
+(defn- disallowed-requires
+  "Required namespaces of PATH outside the shared allowlist."
+  [path]
+  (remove (fn [dep]
+            (or (some #(str/starts-with? (str dep) %) allowed-require-prefixes)
+                (contains? ui-shared-requires dep)))
+          (required-kmet path)))
+
+(deftest test-every-ui-require-is-explicitly-allowed
+  (testing "UI namespaces require only the shared allowlist or the UI layers"
+    (let [files (ui-source-files)]
+      (is (seq files) "no UI sources scanned")
+      (doseq [f files
+              :let [extra (disallowed-requires f)]
+              :when (seq extra)]
+        (is false (str f " requires " (vec (sort extra))
+                       " — route it through kmet.ui.client or add it to "
+                       "ui-shared-requires with its reason"))))))
 
 (deftest test-the-client-seam-is-protocol-only
   (testing "kmet.ui.client requires no server-runtime or socket internals"

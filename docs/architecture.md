@@ -313,10 +313,12 @@ connection-world defaults (`kmet.app.client.world`) and the receive-side
 contract (records, listeners, replay-on-subscribe, reset gaps), so session
 creation and auth options take the same flow and either transport sits behind
 `:client`.
-`kmet.ui.test-client-guard` keeps UI namespaces free of server-runtime and
-concrete socket-transport namespaces, and `kmet.ui.test-client-conformance`
-runs the same TUI flow over a fake, in-process and socket connection. The
-in-process extension host stays local-only (services and callables, not EDN).
+`kmet.ui.test-client-guard` holds an explicit allowlist of shared/client-local
+namespaces UI code may require and keeps server-runtime, hub and concrete
+socket-transport namespaces out; session lists, headers, resume commands and
+exports cross the client seam. `kmet.ui.test-client-conformance` runs the same
+TUI flow over a fake, in-process and socket connection. The in-process
+extension host stays local-only (services and callables, not EDN).
 
 ## The event bus
 
@@ -1054,7 +1056,7 @@ document are:
 | `kmet.test-http-boundary` | kmet's own source uses `kmet.net.http`; no other namespace requires `babashka.http-client` or spawns `curl` |
 | `kmet.app.test-process-state` | every remaining process cell has a written reason, checked both directions |
 | `kmet.app.test-submit-guard` | structural kernel calls only from the owner's side |
-| `kmet.ui.test-client-guard` | UI sources and the client seam require no server-runtime or concrete socket transport and import no host-specific socket classes |
+| `kmet.ui.test-client-guard` | UI sources require only the explicit shared/client-local allowlist and no server runtime, hub or concrete socket transport; the client seam is protocol-only; neither imports host-specific socket classes |
 | `bb check-catalog` | `docs/composition.md` matches the built-in composition |
 | `bb check-bundled-extensions` | every `extensions/` artifact matches its manifest and layout |
 

@@ -26,6 +26,8 @@
             [kmet.app.protocol :as protocol]
             [kmet.host.concurrent :as concurrent]
             [kmet.app.session.lifecycle :as lifecycle]
+            [kmet.app.session.listing :as listing]
+            [kmet.app.session.resume :as session-resume]
             [kmet.app.session.runtime :as runtime]
             [kmet.app.session.submission :as submission]
             [kmet.app.session.tree :as session-tree]
@@ -545,6 +547,23 @@
               (setting! client command :request-compaction!
                         [(:custom-instructions command)
                          {:keep-user-turns (:keep-user-turns command)}]))
+   :read-session-header
+   (fn [command]
+     (respond! client command
+               (protocol/success :read-session-header
+                                 {:header (listing/read-session-header
+                                           (:path command))})))
+   :resume-command
+   (fn [command]
+     (on-session client command
+                 (fn [id]
+                   (let [sess ((:session registry) id)
+                         config (:config ((:state registry) id))]
+                     (respond! client command
+                               (protocol/success
+                                :resume-command
+                                {:value (session-resume/format-resume-command
+                                         sess config (:tty? command))}))))))
    :get-tree (query client :get-tree (fn [id] {:tree ((:tree registry) id)}))})
 
 (defn- send!

@@ -13,6 +13,7 @@
             [kmet.app.session.core :as session]
             [kmet.app.session.export :as session-export]
             [kmet.app.session.runtime :as runtime]
+            [kmet.app.libs.path :as path]
             [kmet.app.inspect :as inspect]))
 
 (defn- out
@@ -104,7 +105,7 @@
 (defn- handle-export
   [{:keys [ui remote] engine :runtime} args]
   (let [sess (if remote ((:session remote)) (runtime/session engine))
-        arg (session-export/parse-path-argument args)
+        arg (path/parse-path-argument args)
         arg-lower (str/lower-case (or arg ""))]
     (cond
       (nil? sess)

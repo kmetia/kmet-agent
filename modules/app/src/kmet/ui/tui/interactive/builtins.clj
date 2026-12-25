@@ -20,7 +20,6 @@
             [kmet.ai.models :as models]
             [kmet.app.session.core :as session]
             [kmet.ui.client :as runtime]
-            [kmet.app.session.export :as session-export]
             [kmet.app.commands :as commands]
             [kmet.app.commands.builtins :as runtime-commands]
             [kmet.app.extensions.core :as extensions]
@@ -231,12 +230,11 @@
     (catch Exception _ :not-installed)))
 
 (defn- share-session!
-  "Export the current session to a temp HTML file and create a secret gist
-   (pi: handleShareCommand). Runs on a future with a spinner status
-   indicator; the chat reply carries the gist URL."
+  "Export the current session to a temp HTML file on the connection and
+   create a secret gist (pi: handleShareCommand). Runs on a future with a
+   spinner status indicator; the chat reply carries the gist URL."
   [cs]
-  (let [sess (runtime/session (:engine cs))
-        chat (:chat-history cs)
+  (let [chat (:chat-history cs)
         indicator (spinner/make-spinner :text "Creating gist" :active true)
         done (promise)]
     (status/show-status-indicator! cs :share indicator)
@@ -249,7 +247,7 @@
                                 (System/getProperty "java.io.tmpdir"))
                     tmp (fs/create-temp-file {:prefix "kmet-share-" :suffix ".html" :dir tmp-dir})]
                 (try
-                  (session-export/export-to-html! sess {:path (str tmp)})
+                  (runtime/export-session! (:engine cs) {:format :html :path (str tmp)})
                   (let [p (proc/process ["gh" "gist" "create" "--public=false" (str tmp)]
                                         {:out :string :err :string
                                          :in (fs/file (if process/windows-os? "NUL" "/dev/null"))

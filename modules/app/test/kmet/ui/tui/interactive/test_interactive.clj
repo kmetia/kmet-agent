@@ -58,7 +58,6 @@
             [kmet.tui.timers :as timers]
             [babashka.fs :as fs]
             [babashka.process :as proc]
-            [kmet.app.session.export :as session-export]
             [clojure.string :as str]
             [kmet.app.session.runtime :as runtime]
             [kmet.ui.tui.interactive.test-handle-support :as hs]
@@ -506,7 +505,7 @@
         (with-redefs [proc/process
                       (fn [& _]
                         (future {:exit 0 :out "https://gist.example\n" :err ""}))
-                      session-export/export-to-html! (fn [& _] nil)
+                      ui-client/export-session! (fn [& _] nil)
                       tui/tui-request-render
                       (fn [_]
                         (reset! render-requested? true)
@@ -1412,7 +1411,7 @@
                                (ui-client/session (:engine (:cs @seen))))
                         (reset! (:stopped? t) true))
                       tui/tui-stop (fn [_] nil)
-                      state/format-resume-command (fn [_ _] nil)
+                      state/format-resume-command (fn [_] nil)
                       process/kill-tracked-children! (fn [] nil)
                       session-selector/show-resume-selector
                       (fn [cs _ on-select]
@@ -1443,7 +1442,7 @@
         (is (= :alive (extensions/ui-call :probe))
             "sanity: the registry is installed")
         (with-redefs [session/resolve-session-path (fn [_ _] "target/fake-session.jsonl")
-                      state/format-resume-command (fn [_ _] nil)
+                      state/format-resume-command (fn [_] nil)
                       session/load-session (fn [_] sess)
                       layout/build-layout (fn [_ _ctx _opts]
                                             {:tui tui-stub

@@ -17,6 +17,8 @@
             [kmet.app.protocol :as protocol]
             [kmet.app.session.core :as session]
             [kmet.app.session.export :as session-export]
+            [kmet.app.session.listing :as listing]
+            [kmet.app.session.resume :as session-resume]
             [kmet.app.session.runtime :as runtime]
             [kmet.app.session.submission :as submission]
             [kmet.app.session.tree :as session-tree]
@@ -221,6 +223,12 @@
     :extension-command?
     (ok type {:extension-command?
               (submission/extension-command? (:message command))})
+    :read-session-header
+    (ok type {:header (listing/read-session-header (:path command))})
+    :resume-command
+    (value type (session-resume/format-resume-command
+                 (runtime/session handle) (runtime/config handle)
+                 (:tty? command)))
     :export-session
     (let [path (if (= :ednl (:format command))
                  (session-export/export-to-ednl!

@@ -26,7 +26,7 @@
             [kmet.net.http :as http]
             [kmet.tui.terminal-image :as timg]
             [kmet.app.session.core :as session]
-            [kmet.app.session.export :as session-export]
+            [kmet.app.libs.path :as path]
             [kmet.app.session.lifecycle :as lifecycle]
             [kmet.app.session.runtime :as runtime]
             [kmet.app.skills :as skills]
@@ -96,7 +96,7 @@
   (testing "pi: getPathCommandArgument (shared with /export) — quotes are
             stripped, trailing arguments ignored, an unterminated quote is
             no argument at all"
-    (let [parse (var session-export/parse-path-argument)]
+    (let [parse (var path/parse-path-argument)]
       (t/is (nil? (parse "")))
       (t/is (nil? (parse "   ")))
       (t/is (= "a.ednl" (parse "a.ednl")))
@@ -628,7 +628,7 @@
   (testing "a quoted but empty path argument reads as none (pi:
             getPathCommandArgument) — /export falls back to its default and
             /import to its usage line instead of resolving the process cwd"
-    (let [parse (var session-export/parse-path-argument)]
+    (let [parse (var path/parse-path-argument)]
       (t/is (nil? (parse "")))
       (t/is (nil? (parse "   ")))
       (t/is (nil? (parse "\"\"")))

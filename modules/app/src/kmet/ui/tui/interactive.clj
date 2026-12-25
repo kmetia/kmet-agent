@@ -278,7 +278,7 @@
                   (program-resume/stop-reporter!))))))
          (tui/tui-start (:tui cs))
          (process/kill-tracked-children!)
-         (when-let [resume (state/format-resume-command (runtime/session (:engine cs)) config)]
+         (when-let [resume (state/format-resume-command (:engine cs))]
            (println (str (th/dim "To resume this session:") " " resume)))
          (:tui cs))
        (catch Exception e

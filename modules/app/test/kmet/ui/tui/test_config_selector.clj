@@ -9,8 +9,7 @@
             [kmet.tui.protocols :as protocols]
             [kmet.ui.tui.config-selector :as sut]
             [kmet.ui.tui.dock :as dock]
-            [kmet.ui.tui.grouped-selector :as grouped]
-            [kmet.srce.core :as srce]))
+            [kmet.ui.tui.grouped-selector :as grouped]))
 
 (def ^:private base-rows
   "The resources the fake catalog serves, with whether each is selected when
@@ -188,44 +187,30 @@
 
 (deftest resource-items-form-provider-groups
   (let [service (fake-service (atom {}))
-        items (#'sut/items service :project nil)]
+        items (#'sut/items service :project)]
     (testing "the catalog items carry their [type name] identity"
       (is (= [[:tool "bash"] [:tool "read"] [:skill "review"]]
              (mapv :id items)))
       (is (= "tool/bash" (:label (first items))))
       (is (= [:tool "bash"] (:id (#'sut/row (first (:tool base-rows))))))))
   (testing "groups are providers with type/name rows inside"
-    (let [groups (#'sut/groups (#'sut/items (fake-service (atom {})) :project nil))]
+    (let [groups (#'sut/groups (#'sut/items (fake-service (atom {})) :project))]
       (is (= ["Built-in tools" "ext/review"] (mapv :label groups)))
       (is (= [["tool/bash" "tool/read"] ["skill/review"]]
              (mapv #(mapv :label (:items %)) groups))))))
 
-(deftest verb-catalog-reads-the-eval-service
-  (let [ctx (srce/root {:name :test-config-verbs})
-        conn {:send! (fn [_]
-                       {:type :response :command :get-state
-                        :success true :data {:cwd "/tmp/project"}})}
-        engine {:ctx ctx
-                :cwd (atom "/tmp/project")
-                :tui-client conn}]
-    (srce/provide! ctx :eval
-                   {:verbs (fn [opts]
-                             {"core/read" {:name "core/read"
-                                           :display-name "read"
-                                           :options opts}})})
-    (is (= {:cwd "/tmp/project"}
-           (:options (get (#'sut/verb-catalog engine) "core/read"))))))
-
-(deftest verb-items-use-the-simple-name-inside-the-provider-group
-  (let [service (fake-service (atom {}))
-        verbs {"core/read" {:name "core/read"
-                            :display-name "read"
-                            :provider {:kind :builtin :id :verb/builtin}}
-               "ext.mcp/call" {:name "ext.mcp/call"
-                               :display-name "mcp/call"
-                               :provider {:kind :extension
-                                          :id :ext/mcp-adapter}}}
-        items (#'sut/items service :project verbs)
+(deftest verb-items-come-from-the-client-resource-service
+  (let [base (fake-service (atom {}))
+        verb-rows [{:type :verb :name "core/read" :display-name "read"
+                    :provider {:kind :builtin :id :verb/builtin}}
+                   {:type :verb :name "ext.mcp/call" :display-name "mcp/call"
+                    :provider {:kind :extension :id :ext/mcp-adapter}}]
+        service (assoc base :catalog
+                       (fn [kind]
+                         (if (= :verb kind)
+                           verb-rows
+                           ((:catalog base) kind))))
+        items (#'sut/items service :project)
         verb-items (filterv #(= :verb (:type %)) items)
         groups (#'sut/groups items)
         group (fn [label] (first (filter #(= label (:label %)) groups)))]

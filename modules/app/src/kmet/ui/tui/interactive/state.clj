@@ -7,7 +7,6 @@
             [babashka.fs :as fs]
             [kmet.app.config :as cfg]
             [kmet.app.session.core :as session]
-            [kmet.app.session.resume :as session-resume]
             [kmet.ui.client :as runtime]
             [kmet.app.keybindings :as app-kb]
             [kmet.ui.tui.key-hint :as key-hint]
@@ -100,21 +99,13 @@
         true))
     true))
 
-(defn find-session
-  "Most recent session for the current cwd (pi: continueRecent →
-   findMostRecentSession — header-based discovery in the cwd-encoded dir;
-   legacy headerless sessions and other-cwd files are excluded, no fallback).
-   Used by --continue so the current project's last session is resumed.
-   CONFIG is the loaded config map."
-  [config]
-  (session/find-recent-session (ensure-session-dir config) (str (fs/cwd))))
-
 (defn format-resume-command
-  "The shell-text resume command for SESS (pi formatResumeCommand), or nil
-   when there is nothing to resume. The argv also feeds the OSC 7577 reporter
-   (`kmet.app.session.resume/resume-args`)."
-  [sess config]
-  (session-resume/format-resume-command sess config))
+  "The shell-text resume command for ENGINE's session, or nil when stdout is
+   not a terminal or the session has no persisted file. The session file and
+   layout check on the connection's side; only the terminal check is local."
+  [engine]
+  (when (host/stdout-tty?)
+    (runtime/resume-command engine true)))
 
 ;; ─── Core state ────────────────────────────────────────────────────────────
 

@@ -24,7 +24,6 @@
             [kmet.app.resources :as resources]
             [kmet.ui.client :as runtime]
             [kmet.tui.theme :as th]
-            [kmet.srce.core :as srce]
             [kmet.tui.core :as tui]
             [kmet.tui.utils :as u]
             [kmet.ui.tui.dock :as dock]
@@ -41,24 +40,14 @@
 
 (defn- items
   "Every available resource of every type plus the stored-but-unavailable
-   entries for SCOPE, in display order. VERBS is the eval service's
-   name -> {:display-name :provider} catalog; nil leaves the verb rows out."
-  [service scope verbs]
-  (let [verbs (or verbs {})]
-    (vec (concat
-          (mapcat (fn [kind]
-                    (concat (map row ((:catalog service) kind))
-                            (map row ((:unavailable service) kind scope))))
-                  [:tool :skill :prompt])
-          (map row (resources/external-catalog :verb (vals verbs)))
-          (map row (resources/external-unavailable :verb scope (keys verbs)))))))
-
-(defn- verb-catalog
-  "The current eval sandbox's available verbs for ENGINE's cwd, or nil when
-   the composition mounted no :eval service."
-  [engine]
-  (when-let [eval-service (some-> (runtime/agent-ctx engine) (srce/get :eval))]
-    ((:verbs eval-service) {:cwd (runtime/cwd engine)})))
+   entries for SCOPE, in display order. The service's catalog carries the
+   eval sandbox verbs too, so the selector reads one projected snapshot
+   instead of reaching into a local eval service."
+  [service scope]
+  (vec (mapcat (fn [kind]
+                 (concat (map row ((:catalog service) kind))
+                         (map row ((:unavailable service) kind scope))))
+               [:tool :skill :prompt :verb])))
 
 (defn- provider-group
   "The group heading for a resource's provider: its extension id, the
@@ -235,7 +224,7 @@
      :size-ref (when tui (tui/tui-terminal-size-ref tui))
      :request-render! (when tui #(tui/tui-request-render tui true))
      :on-close #(dock/close-atom! cs frame-atom)
-     :read (fn [scope] (items service scope (verb-catalog (:engine cs))))
+     :read (fn [scope] (items service scope))
      :groups groups
      :filter-match query-match?
      :item-identity :id

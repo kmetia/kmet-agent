@@ -10,8 +10,7 @@
             [kmet.tui.components.editor :as editor]
             [kmet.tui.components.container :as container]
             [kmet.app.session.core :as session]
-            [kmet.app.session.export :as session-export]
-            [kmet.app.session.listing :as listing]
+            [kmet.app.libs.path :as path]
             [kmet.ui.client :as runtime]
             [kmet.ui.tui.chat-history :as chat-history]
             [kmet.ui.tui.bash-execution :as be]
@@ -428,13 +427,13 @@
   nil)
 
 (defn- missing-session-cwd
-  "The recorded cwd of the session file at PATH when the directory no longer
-   exists, else nil (pi: getMissingSessionCwdIssue). Reads the header only —
-   the switch itself loads the session. An unreadable file has no opinion."
-  [path]
-  (when-let [header (and path
-                         (fs/exists? path)
-                         (listing/read-session-header path))]
+  "The recorded cwd of the session file at SESSION-PATH when the directory no
+   longer exists, else nil (pi: getMissingSessionCwdIssue). The header is read
+   on the connection's side; the switch itself loads the session. An unreadable
+   file has no opinion."
+  [cs session-path]
+  (when-let [header (and session-path
+                         (runtime/read-session-header (:engine cs) session-path))]
     (let [recorded (:cwd header)]
       (when (and (seq (str recorded))
                  (nil? (session/session-cwd {:header header})))
@@ -541,7 +540,7 @@
    nil while the prompt is open (or on cancel)."
   ([cs path] (switch-to-session! cs path "Resumed session"))
   ([cs path verb]
-   (if-let [missing (missing-session-cwd path)]
+   (if-let [missing (missing-session-cwd cs path)]
      (do
        (choose-missing-cwd! cs missing verb
                             #(switch-to-path! cs path verb)
@@ -556,7 +555,7 @@
    cwd and switches to it, and Cancel leaves the session open. No-op when the
    cwd exists."
   [cs path]
-  (when-let [missing (missing-session-cwd path)]
+  (when-let [missing (missing-session-cwd cs path)]
     (choose-missing-cwd!
      cs missing "Resume"
      (fn []
@@ -682,7 +681,7 @@
    createRuntime."
   [cs args]
   (let [chat (:chat-history cs)
-        path-arg (session-export/parse-path-argument args)]
+        path-arg (path/parse-path-argument args)]
     (cond
       (nil? path-arg)
       (import-error! chat "Usage: /import <path>")
@@ -725,7 +724,7 @@
                                (tui/tui-request-render (:tui cs)))))
                          (catch Exception e
                            (import-failed! chat e))))]
-                 (if-let [missing (missing-session-cwd (:source plan))]
+                 (if-let [missing (missing-session-cwd cs (:source plan))]
                    (show-missing-cwd-dialog!
                     cs missing
                     (fn [choice]

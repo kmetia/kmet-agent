@@ -55,7 +55,7 @@
     :clear-queues :queue-compaction-message :abort-compaction
     :clear-compaction-queue :set-session-name :rename-session :delete-session
     :export-session :new-session :fork
-    :clone :switch-session :branch-session :compact :get-tree})
+    :clone :switch-session :branch-session :compact :get-tree :read-session-header :resume-command})
 
 (def no-listener
   "The answer a transport's `:request!` gives when no attached client can

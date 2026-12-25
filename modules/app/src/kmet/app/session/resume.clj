@@ -68,8 +68,13 @@
 
 (defn format-resume-command
   "The resume command as shell text for the user to copy, or nil when there is
-   nothing to resume or stdout is not a terminal."
-  [sess config]
-  (when (host/stdout-tty?)
-    (when-let [args (resume-args sess config)]
-      (str/join " " (map quote-if-needed args)))))
+   nothing to resume or stdout is not a terminal. The 3-arity takes TTY? from
+   a protocol client instead of reading the server's own stdout."
+  ([sess config]
+   (when (host/stdout-tty?)
+     (format-resume-command sess config true)))
+  ([sess config tty?]
+   (when tty?
+     (when-let [args (resume-args sess config)]
+       (str/join " " (map quote-if-needed args))))))
+

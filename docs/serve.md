@@ -141,7 +141,9 @@ the resume selector (an outside path is refused, and a live or attached
 session cannot be deleted); prompts and queues are `prompt`,
 `steer`, `follow-up`, `abort`, `continue` and `send`; reads include `get-state`,
 `get-live-state`, `get-session`, `get-entries`, `get-tree`, `get-tools`,
-`get-resources` and `get-commands`; `export-session` takes `:format`
+`get-resources` and `get-commands`, plus `read-session-header` (a stored
+session header by path) and `resume-command` (the shell resume text for a
+client-supplied TTY state); `export-session` takes `:format`
 (`:html`/`:ednl`) and `:path` and writes the file on the server; settings and
 session moves are the same commands the TUI's `kmet.ui.client` sends.
 `list-sessions` takes a `:dir`; `create-session` takes `:dir`, `:cwd` and
