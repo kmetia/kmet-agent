@@ -47,7 +47,9 @@
 (defn apply-world
   "COMMAND with WORLD's defaults under it when it creates, starts, loads or
    resolves a session, and with the session root under a rename or delete.
-   The command's own fields win; a nil world leaves COMMAND untouched."
+   A new-session without an explicit :cwd starts in the connection's :cwd —
+   the client's folder. The command's own fields win; a nil world leaves
+   COMMAND untouched."
   [world command]
   (if-not (map? command)
     command
@@ -65,7 +67,8 @@
         (and (= :list-sessions type)
              (nil? (:dir command))
              (some? dir)) (assoc :dir dir)
-        (and create? (nil? (:cwd command)) (some? cwd)) (assoc :cwd cwd)
+        (and (#{:create-session :new-session} type)
+             (nil? (:cwd command)) (some? cwd)) (assoc :cwd cwd)
         (and create? (nil? (:dir command)) (some? dir)) (assoc :dir dir)
         (and (#{:create-session :new-session :load-session :resolve-session} type)
              (some? create-opts))

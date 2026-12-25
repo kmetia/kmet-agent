@@ -25,6 +25,7 @@
             [kmet.app.extensions.core :as extensions]
             [kmet.app.extensions.rows :as extension-rows]
             [kmet.app.keybindings :as app-kb]
+            [kmet.app.libs.path :as path]
             [kmet.app.packages :as packages]
             [kmet.app.prompts :as prompts]
             [kmet.app.root :as root]
@@ -411,7 +412,11 @@
    (register-builtin-command!
     {:name "new"
      :description "Start a new session"
-     :handler (fn [cs _] (session-admin/handle-new-session cs))})
+     :argument-hint "[folder]"
+     :get-argument-completions
+     (fn [prefix]
+       (path/folder-completions (str (fs/cwd)) prefix))
+     :handler (fn [cs args] (session-admin/handle-new-session cs args))})
    (register-builtin-command!
     {:name "resume"
      :description "Browse past sessions"

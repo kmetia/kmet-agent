@@ -534,13 +534,14 @@
       result)))
 
 (defn new-session!
-  "Start a new session. OPTS may carry `:create-opts`, persisted on the new
-   session's header."
+  "Start a new session. OPTS may carry `:cwd` (the folder the new session
+   starts in) and `:create-opts` (persisted on the new session's header)."
   ([engine] (new-session! engine nil))
-  ([engine opts]
+  ([engine {:keys [cwd create-opts]}]
    (move-command! engine
                   (cond-> {:type :new-session}
-                    opts (assoc :create-opts opts)))))
+                    create-opts (assoc :create-opts create-opts)
+                    cwd (assoc :cwd cwd)))))
 
 (defn fork!
   "Fork at ENTRY-ID and follow the fork."

@@ -200,7 +200,7 @@ file) and it applies on the next start.
 | `/units` | List the process's unit tree — one flat line per ctx and per mounted plugin fiber, with its state, what it injects and provides, its effect labels, and what a pending fiber waits for or why a failed one failed |
 | `/login [provider\|base#label]` | Configure provider auth — API key, or OAuth: Copilot device-code, Codex browser/device, Anthropic & OpenRouter browser PKCE. A `base#label` reference creates a second account alias when needed (see [Providers](providers.md#multiple-accounts)) |
 | `/logout [provider]` | Remove stored provider credentials |
-| `/new` | Start a new session |
+| `/new [folder]` | Start a new session in `folder` (resolved against the client folder, with directory completion) or in the client folder when omitted |
 | `/resume` | Browse past sessions |
 | `/continue` | Continue where the agent left off (e.g. after a network error) |
 | `/followup <message>` | Queue a follow-up message (like Alt+Enter) |
@@ -224,8 +224,11 @@ session file — pi's JSONL sessions are not importable.
 Sessions record their working directory: resuming or importing a session from
 another project moves the runtime there — tools resolve relative paths in it,
 the system prompt's `<cwd>` section and the footer pwd follow,
-path completion completes there, and new sessions land in that project's
-sessions dir (pi: `createRuntime`'s cwd). A recorded directory that no longer
+path completion completes there, and a session created in that project
+uses its sessions dir (pi: `createRuntime`'s cwd). `/new` itself starts in the
+client folder — the directory kmet was launched in — unless its optional folder
+argument names another directory (resolved against the client folder); a
+resumed session's project is not inherited. A recorded directory that no longer
 exists keeps the current one. The other project's *configuration* is not part
 of that move: `.kmet/settings.edn`, project context files (AGENTS.md/CLAUDE.md),
 project-scoped extensions/skills/prompts/themes and project packages stay with

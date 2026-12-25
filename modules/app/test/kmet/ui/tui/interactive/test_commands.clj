@@ -1,7 +1,9 @@
 (ns kmet.ui.tui.interactive.test-commands
   "Interactive slash commands: the builtin auth pair, /thinking, /continue, the
    status indicator's model swap, /scoped-models and /settings, and /followup."
-  (:require [clojure.test :as t :refer [deftest testing]]
+  (:require [babashka.fs :as fs]
+            [clojure.test :as t :refer [deftest testing]]
+            [kmet.test-tmp :as test-tmp]
             [kmet.test-utils :as tu]
             [clojure.string :as str]
             [kmet.tui.components.editor :as editor]
@@ -35,6 +37,26 @@
 (t/use-fixtures :each hs/with-boot tu/with-clean-app-registries)
 
 ;; ─── Builtin auth commands (Phase 3) ───────────────────────────────────────
+
+(deftest test-new-command-has-folder-completions
+  (testing "/new advertises [folder] and completes matching directories from
+            the client folder"
+    (commands/clear-commands!)
+    ((var builtins/register-builtin-commands!) cfg/default-config)
+    (let [c (commands/find-command "new")
+          dir (test-tmp/temp-dir! "test-new-completion-")]
+      (fs/create-dirs (fs/path dir "alpha"))
+      (fs/create-dirs (fs/path dir "beta"))
+      (fs/write-lines (fs/path dir "alpha.txt") ["file"])
+      (t/is (some? c) "new registered")
+      (t/is (= "[folder]" (:argument-hint c)))
+      (t/is (some? (:get-argument-completions c)))
+      (with-redefs [fs/cwd (constantly dir)]
+        (t/is (= [{:value "alpha/" :label "alpha/"}]
+                 ((:get-argument-completions c) "al")))
+        (t/is (= [{:value "alpha/" :label "alpha/"}
+                  {:value "beta/" :label "beta/"}]
+                 ((:get-argument-completions c) "")))))))
 
 (deftest test-builtin-login-logout-registered
   (testing "login/logout are real builtins inside register-builtin-commands!

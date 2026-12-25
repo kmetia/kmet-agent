@@ -398,22 +398,28 @@
   sess)
 
 (defn- command-new-session
-  "Start a fresh session in the runtime cwd (pi: new-session). The agent keeps
-   serving; the client learns the new session here and through the session
-   events. `:was-running` is read before the move, which is what a client needs
-   to know the run it had in flight was settled."
-  [{:keys [agents handle] :as state} _command]
-  (let [was-running (runtime/turn-running? handle)
-        opts (when-let [config (runtime/config handle)]
-               {:create-opts {:config config}})
-        result ((:new-session! agents) handle opts)]
-    (if (:cancelled result)
-      (ok :new-session {:cancelled true})
-      (let [sess (after-move state (:session result))]
-        (ok :new-session {:cancelled false
-                          :session-id (:id sess)
-                          :session-file (:file sess)
-                          :was-running was-running})))))
+  "Start a fresh session in the runtime cwd, or in the optional :cwd folder
+   (pi: new-session). The agent keeps serving; the client learns the new
+   session here and through the session events. `:was-running` is read before
+   the move, which is what a client needs to know the run it had in flight was
+   settled."
+  [{:keys [agents handle] :as state} command]
+  (let [cwd (:cwd command)]
+    (if (and (some? cwd)
+             (or (not (string? cwd)) (str/blank? cwd)))
+      (failed :new-session "new-session :cwd must be a non-empty string")
+      (let [was-running (runtime/turn-running? handle)
+            opts (cond-> (when-let [config (runtime/config handle)]
+                           {:create-opts {:config config}})
+                   cwd (assoc :cwd cwd))
+            result ((:new-session! agents) handle opts)]
+        (if (:cancelled result)
+          (ok :new-session {:cancelled true})
+          (let [sess (after-move state (:session result))]
+            (ok :new-session {:cancelled false
+                              :session-id (:id sess)
+                              :session-file (:file sess)
+                              :was-running was-running})))))))
 
 (defn- command-switch-session
   "Load a stored session and switch to it (pi: switch-session) — the wire's

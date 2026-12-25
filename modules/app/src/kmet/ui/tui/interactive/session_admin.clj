@@ -596,44 +596,86 @@
   (install-live-session! cs)
   (replay-session! cs sess apply-settings?))
 
+(defn- new-session-folder
+  "The folder a /new invocation starts in: ARGS' parsed folder argument
+   resolved against the client's folder, or the client folder itself when
+   absent. Returns {:folder path} or {:error message}."
+  [args]
+  (let [client-folder (str (fs/cwd))
+        arg (path/parse-path-argument (or args ""))
+        folder (path/resolve-folder client-folder arg)]
+    (cond
+      (not (fs/exists? folder))
+      {:error (str "Folder does not exist: " folder)}
+
+      (not (fs/directory? folder))
+      {:error (str "Not a directory: " folder)}
+
+      :else {:folder folder})))
+
+(defn- report-new-session-failure!
+  "Show MESSAGE for a failed /new and request a render."
+  [cs message]
+  (chat-history/show-warning! (:chat-history cs) message)
+  (when-let [tui (:tui cs)] (tui/tui-request-render tui)))
+
+(defn- finish-new-session!
+  "Apply the chat/editor cleanup and confirmation for a completed /new move."
+  [cs result]
+  (after-session-move! cs result)
+  (when (:was-running result)
+    (status/stop-anim-timer! cs)
+    (status/clear-status-indicator! cs))
+  (chat-history/chat-history-clear! (:chat-history cs))
+  (be/dispose-pending-bash! @(:pending-bash-components cs))
+  (container/container-clear (:pending-messages-container cs))
+  ;; the runtime's switch-session! already dropped the compaction queue
+  ;; (pi: compactionQueuedMessages = [])
+  ;; Re-attach the PendingMessages component — container-clear removes
+  ;; every child (queued steering/follow-up display included), and the
+  ;; display must keep rendering for messages queued after /new
+  (when-let [pm (:pending-messages-comp cs)]
+    (container/container-add-child (:pending-messages-container cs) pm))
+  (reset! (:pending-bash-components cs) [])
+  (tui/editor-set-text! @(:current-editor-atom cs) "")
+  (state/update-footer! cs)
+  (state/update-terminal-title! cs)
+  ;; the cleared transcript is a structural shrink: re-baseline the
+  ;; screen fill (see replay-session!)
+  (tui/tui-reset-screen-fill! (:tui cs))
+  (chat-history/chat-history-add-message! (:chat-history cs)
+                                          {:role :assistant :content "Started a new session."}))
+
 (defn handle-new-session
-  "Pi: handleClearCommand → runtimeHost.newSession. The runtime owns the
+  "Pi: handleClearCommand → runtimeHost.newSession. The optional folder
+   argument places the new session there (resolved against the client's
+   folder); without one it starts in the client folder. The runtime owns the
    switch (the before/shutdown/start events, settling the in-flight turn
-   and compaction, and creating the fresh session in the runtime cwd); the
+   and compaction, and creating the fresh session in that folder); the
    mode lets a running bash command bind its result to the OUTGOING
    session instead of waiting for it, then clears the chat,
    pending container, bash widgets, compaction queue, and editor (pi:
    editor.setText(\"\"))."
-  [cs]
-  (let [engine (:engine cs)
-        opts (or (:create-opts (:header (runtime/front-end-session engine)))
-                 (when-let [config (runtime/config engine)] {:config config}))
-        result (runtime/new-session! engine
-                                     (when opts {:create-opts opts}))]
-    (when-not (:cancelled result)
-      (after-session-move! cs result)
-      (when (:was-running result)
-        (status/stop-anim-timer! cs)
-        (status/clear-status-indicator! cs))
-      (chat-history/chat-history-clear! (:chat-history cs))
-      (be/dispose-pending-bash! @(:pending-bash-components cs))
-      (container/container-clear (:pending-messages-container cs))
-      ;; the runtime's switch-session! already dropped the compaction queue
-      ;; (pi: compactionQueuedMessages = [])
-      ;; Re-attach the PendingMessages component — container-clear removes
-      ;; every child (queued steering/follow-up display included), and the
-      ;; display must keep rendering for messages queued after /new
-      (when-let [pm (:pending-messages-comp cs)]
-        (container/container-add-child (:pending-messages-container cs) pm))
-      (reset! (:pending-bash-components cs) [])
-      (tui/editor-set-text! @(:current-editor-atom cs) "")
-      (state/update-footer! cs)
-      (state/update-terminal-title! cs)
-      ;; the cleared transcript is a structural shrink: re-baseline the
-      ;; screen fill (see replay-session!)
-      (tui/tui-reset-screen-fill! (:tui cs))
-      (chat-history/chat-history-add-message! (:chat-history cs)
-                                              {:role :assistant :content "Started a new session."}))))
+  ([cs] (handle-new-session cs ""))
+  ([cs args]
+   (let [engine (:engine cs)
+         {:keys [folder error]} (new-session-folder args)]
+     (if error
+       (report-new-session-failure! cs error)
+       (let [create-opts (or (:create-opts (:header (runtime/front-end-session engine)))
+                             (when-let [config (runtime/config engine)] {:config config}))
+             result (try
+                      (runtime/new-session! engine
+                                            (cond-> {:cwd folder}
+                                              create-opts (assoc :create-opts create-opts)))
+                      (catch Exception e
+                        (debug/log "/new failed: " e)
+                        (report-new-session-failure!
+                         cs (str "Failed to start a new session: "
+                                 (or (ex-message e) (str e))))
+                        nil))]
+         (when (and result (not (:cancelled result)))
+           (finish-new-session! cs result)))))))
 
 ;; ─── Import (/import — pi: handleImportCommand) ───────────────────────────
 

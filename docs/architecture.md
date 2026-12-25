@@ -945,7 +945,9 @@ alive; the reaper disposes an idle unattached agent without touching the log
 and releases a reaped persisted session's in-memory copy for reload.
 The server serves the same registry connection by connection. The single `:tui`
 profile always opens a `:client` connection and resolves, creates or loads its
-session through the protocol. With no target that client is in-process over the
+session through the protocol. The TUI sends its launch folder as the
+connection's `:cwd`, which is also the default for `:new-session`; a `/new`
+folder argument overrides it. With no target that client is in-process over the
 composition's registry, whose `:hub-ui` and `:approvals` rows send dialogs and
 permission asks to the session's subscribers; with a server target the
 `:when :remote` rows mount the socket client instead of the local hub, so

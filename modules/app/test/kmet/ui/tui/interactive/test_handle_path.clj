@@ -10,13 +10,17 @@
    stand-in `Engine` would pass even if the handle's op were missing, so this
    one creates through `:agents` and reads the registry afterwards: one agent,
    one new session."
-  (:require [clojure.string :as str]
+  (:require [babashka.fs :as fs]
+            [clojure.string :as str]
             [clojure.test :as t :refer [deftest is testing]]
             [kmet.app.extensions.core :as extensions]
             [kmet.app.session.runtime :as runtime]
             [kmet.tui.components.editor :as editor]
             [kmet.ui.tui.interactive.session-admin :as session-admin]
+            [kmet.app.config :as cfg]
             [kmet.app.events :as events]
+            [kmet.app.session.core :as session]
+            [kmet.test-tmp :as test-tmp]
             [kmet.test-utils :as tu]
             [kmet.ui.tui.interactive.test-handle-support :as hs]))
 
@@ -89,4 +93,50 @@
             "the local handle did not create a second session")
         (is (some #(= "Started a new session." (:content %))
                   @(:messages-atom (:chat-history cs))))
+        (finally (tu/clear-listeners! (hs/events-ctx handle)))))))
+
+(deftest new-session-folder-argument
+  (testing "/new <folder> starts the session in that folder, and bare /new
+            returns to the client folder rather than the previous session's"
+    (let [{:keys [handle]} (hs/create-handle! (hs/current))
+          cs (hs/core-state handle)
+          folder (str (fs/normalize (fs/absolutize
+                                     (test-tmp/temp-dir! "test-new-folder-"))))
+          client-folder (str (fs/normalize (fs/absolutize (fs/cwd))))
+          sessions-dir (cfg/get-session-dir (runtime/config handle))]
+      (try
+        (session-admin/handle-new-session cs folder)
+        (let [sess (runtime/session handle)]
+          (is (= folder (get-in sess [:header :cwd]))
+              "the explicit folder is the new session's cwd")
+          (is (= folder (runtime/cwd handle))
+              "the runtime follows the new session's folder")
+          (is (= (str (fs/canonicalize
+                       (session/session-dir-for-cwd sessions-dir folder)))
+                 (str (fs/canonicalize (fs/parent (:file sess)))))
+              "the file lands in the folder's sessions directory"))
+        (session-admin/handle-new-session cs)
+        (let [sess (runtime/session handle)]
+          (is (= client-folder (get-in sess [:header :cwd]))
+              "bare /new defaults to the client folder")
+          (is (= client-folder (runtime/cwd handle))))
+        (finally (tu/clear-listeners! (hs/events-ctx handle)))))))
+
+(deftest new-session-invalid-folder-warns
+  (testing "a missing or non-directory folder warns and creates no session"
+    (let [{:keys [handle]} (hs/create-handle! (hs/current))
+          cs (hs/core-state handle)
+          old-session (runtime/session handle)
+          dir (test-tmp/temp-dir! "test-new-invalid-")
+          missing (str (fs/path dir "absent"))
+          file (str (fs/create-file (fs/path dir "file.txt")))]
+      (try
+        (doseq [bad [missing file]]
+          (session-admin/handle-new-session cs bad)
+          (is (= old-session (runtime/session handle))
+              "the active session is unchanged")
+          (is (some #(and (= :warning (:role %))
+                          (str/includes? (:content %) (fs/file-name bad)))
+                    @(:messages-atom (:chat-history cs)))
+              "the warning names the rejected folder"))
         (finally (tu/clear-listeners! (hs/events-ctx handle)))))))

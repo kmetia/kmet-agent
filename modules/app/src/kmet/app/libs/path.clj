@@ -81,3 +81,51 @@
                       (if ws (subs args 0 ws) args)))]
         (when (seq (str/trim (str token))) token)))))
 
+(defn resolve-folder
+  "Resolve a /new folder argument ARG against BASE: nil or blank returns
+   BASE, a leading ~ expands to home, and a relative path joins BASE. The
+   result is an absolute, normalized directory string."
+  [base arg]
+  (let [base (str base)
+        arg (some-> arg str str/trim)
+        path (if (str/blank? arg)
+               base
+               (let [expanded (fs/expand-home arg)]
+                 (if (fs/absolute? expanded)
+                   (str expanded)
+                   (str (fs/path base expanded)))))]
+    (str (fs/normalize (fs/absolutize path)))))
+
+(defn folder-completions
+  "Autocomplete items for a folder argument typed as PREFIX, resolving
+   relative paths against BASE. Lists only directories, with a trailing / on
+   the value and label; ~/, absolute, ./, and ../ forms keep their typed
+   prefix, and a value containing whitespace is quoted. Returns nil when no
+   directory matches."
+  [base prefix]
+  (let [base (str base)
+        prefix (or prefix "")
+        quoted? (str/starts-with? prefix "\"")
+        raw (if quoted? (subs prefix 1) prefix)
+        raw (if (fs/windows?) (str/replace raw "\\" "/") raw)
+        raw (if (= raw "~") "~/" raw)
+        slash (str/last-index-of raw "/")
+        dir-part (if slash (subs raw 0 (inc slash)) "")
+        name-prefix (if slash (subs raw (inc slash)) raw)
+        search-dir (resolve-folder base dir-part)
+        entries (try (fs/list-dir search-dir)
+                     (catch Exception _ nil))
+        lower-prefix (str/lower-case name-prefix)
+        items (->> entries
+                   (filter fs/directory?)
+                   (map fs/file-name)
+                   (filter #(str/starts-with? (str/lower-case %) lower-prefix))
+                   (sort-by str/lower-case)
+                   (mapv (fn [name]
+                           (let [path (str dir-part name "/")
+                                 value (if (or quoted? (str/includes? path " "))
+                                         (str "\"" path "\"")
+                                         path)]
+                             {:value value :label (str name "/")}))))]
+    (when (seq items) items)))
+

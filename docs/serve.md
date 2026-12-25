@@ -159,7 +159,9 @@ session moves are the same commands the TUI's `kmet.ui.client` sends.
 `list-sessions` takes a `:dir`; `create-session` takes `:dir`, `:cwd` and
 `:create-opts`. `:dir` is the session root: the created file lives in its
 cwd-encoded subdirectory for `:cwd`, the same layout the engine and resume hint
-use.
+use. `new-session` takes optional `:cwd` and `:create-opts`: without `:cwd` it
+starts in the connection's `:cwd` (the client folder), and `:create-opts` are
+persisted on the new session's header.
 
 ## The world a connection brings
 
@@ -168,7 +170,7 @@ that do not pass their own values to `create-session`:
 
 | Field | Meaning |
 |---|---|
-| `:cwd` | the directory the session's agent runs in: relative paths, the shell and the tool layer all resolve there |
+| `:cwd` | the directory the session's agent runs in: relative paths, the shell and the tool layer all resolve there; also the default folder for `new-session` when it names none |
 | `:config` | the client's full loaded settings, merged over the process's loaded settings |
 | `:model`, `:provider`, `:thinking`, `:models`, `:system-prompt`, `:append-system-prompt`, `:session-dir` | the per-run overrides `--model` and friends set for one run |
 
@@ -181,7 +183,7 @@ that do not pass their own values to `create-session`:
 A relative `:cwd` resolves against the server's working directory. A `:cwd`
 that is not an existing directory is refused rather than turned into an agent
 whose every tool call resolves against a path nobody meant. The client's own
-`create-session` fields win over the auth defaults. Skills and prompt templates
+`create-session` and `new-session` fields win over the auth defaults. Skills and prompt templates
 load once at server startup from the server's working directory and agent dir; a
 session's `:cwd` selects its working directory but does not load that project's
 `.kmet/skills` or `.kmet/prompts`.

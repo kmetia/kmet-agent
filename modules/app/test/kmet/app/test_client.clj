@@ -7,8 +7,10 @@
             [clojure.test :refer [deftest is]]
             [kmet.app.client :as client]
             [kmet.app.client.stream :as stream]
+            [kmet.app.client.world :as world]
             [kmet.app.protocol :as protocol]
-            [kmet.app.session.core :as session]))
+            [kmet.app.session.core :as session]
+            [kmet.test-tmp :as test-tmp]))
 
 (defn- fake-session
   "A session-shaped map with the atoms the EDN summary reads."
@@ -31,6 +33,7 @@
         last-create (atom nil)
         last-resolve (atom nil)
         last-request (atom nil)
+        last-new-session (atom nil)
         emit! (fn [session record]
                 (doseq [[_ subscriber] (get @subscribers session)]
                   ((:send! subscriber) record)))]
@@ -43,6 +46,7 @@
                   session))
      :last-create last-create
      :last-resolve last-resolve
+     :last-new-session last-new-session
      :attach! (fn [id subscriber {:keys [since]}]
                 (when-not (get @sessions id)
                   (throw (ex-info "unknown session" {:session id})))
@@ -130,7 +134,8 @@
      :rekey! (fn [old-id session]
                (swap! sessions (fn [m] (-> m (dissoc old-id) (assoc (:id session) session))))
                (:id session))
-     :new-session! (fn [_id & _]
+     :new-session! (fn [_id & [opts]]
+                     (reset! last-new-session opts)
                      (let [id (str "s" (swap! next-id inc))
                            session (fake-session id (str id ".ednl") "/tmp/new")]
                        (swap! sessions assoc id session)
@@ -343,6 +348,25 @@
       ((:ui! c) {:method :notify :message "after move"})
       (is (= :ui-request (:type (last ((:records c)))))
           "the client is subscribed to the moved session"))))
+
+(deftest test-new-session-carries-cwd-and-defaults-to-client-folder
+  (let [registry (fake-registry)
+        cwd (test-tmp/temp-dir! "test-client-folder-")
+        c ((:connect! (client/service registry)) {:cwd cwd})]
+    ((:send! c) {:type :create-session :id "c1" :dir "dir"})
+    ((:send! c) {:type :new-session :id "n1"})
+    (is (= {:cwd cwd} @(:last-new-session registry))
+        "new-session without :cwd defaults to the connection's client folder")
+    ((:send! c) {:type :new-session :id "n2" :cwd cwd
+                 :create-opts {:model "m"}})
+    (is (= {:cwd cwd :create-opts {:model "m"}}
+           @(:last-new-session registry))
+        "explicit cwd and create-opts reach the session move")
+    (is (= {:type :new-session :cwd "/client"}
+           (world/apply-world {:cwd "/client"} {:type :new-session})))
+    (is (= {:type :new-session :cwd "/explicit"}
+           (world/apply-world {:cwd "/client"}
+                              {:type :new-session :cwd "/explicit"})))))
 
 (deftest test-switch-session-loads-the-path-and-follows-it
   (let [registry (fake-registry)

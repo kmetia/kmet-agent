@@ -541,7 +541,10 @@
                                       :context-files :prompt-guidelines])]))
    :new-session (fn [command]
                   (move! client command :new-session!
-                         (when-let [opts (:create-opts command)] [opts])))
+                         (let [opts (cond-> (select-keys command [:cwd])
+                                      (seq (:create-opts command))
+                                      (assoc :create-opts (:create-opts command)))]
+                           (when (seq opts) [opts]))))
    :import-session (fn [command]
                      (move! client command :import-session! [(:path command)]))
    :fork (fn [command] (move! client command :fork! [(:entry-id command)]))

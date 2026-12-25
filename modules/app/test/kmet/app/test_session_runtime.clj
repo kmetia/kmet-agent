@@ -429,6 +429,35 @@
         (is (empty? (rt/pending-compaction handle))
             "the deferred request is dropped before the settle")))))
 
+(deftest test-new-session-uses-given-folder
+  (testing "new-session! places the session in an explicit existing folder and
+            rejects a missing one before changing the live session"
+    (let [folder (str (fs/normalize (fs/absolutize
+                                     (test-tmp/temp-dir! "test-new-session-folder-"))))
+          missing (str (fs/path folder "missing"))]
+      (with-handle
+        (fn [handle _]
+          (let [old-id (:id (rt/session handle))]
+            (is (thrown-with-msg? clojure.lang.ExceptionInfo
+                                  #"existing directory"
+                                  ((:new-session! handle) {:cwd missing}))
+                "a missing folder is named, not created")
+            (is (thrown-with-msg? clojure.lang.ExceptionInfo
+                                  #"non-empty path"
+                                  ((:new-session! handle) {:cwd "  "}))
+                "a blank folder is refused instead of resolving to the process cwd")
+            (is (= old-id (:id (rt/session handle)))
+                "the rejected folder leaves the session where it was")
+            (let [sess (:session ((:new-session! handle) {:cwd folder}))]
+              (is (= folder (get-in sess [:header :cwd])))
+              (is (= folder (rt/cwd handle))
+                  "the runtime follows the new session's folder"))
+            (let [sess (:session ((:new-session! handle)
+                                  {:cwd folder
+                                   :create-opts {:model "m"}}))]
+              (is (= {:model "m"} (get-in sess [:header :create-opts]))
+                  "creation options still persist on the new header"))))))))
+
 (deftest test-http-timeout-setters
   (with-handle
     (fn [handle _]

@@ -155,7 +155,7 @@ reports whatever it reads at that moment — `:idle false` while the run unwinds
 
 | Command | Fields | Response data |
 |---|---|---|
-| `new-session` | — | `{:cancelled bool :session-id ... :session-file ... :was-running bool}` |
+| `new-session` | `:cwd` (optional folder) | `{:cancelled bool :session-id ... :session-file ... :was-running bool}` |
 | `get-state` | — | model, provider, thinking level, queue modes, `:turn-running?`, `:compacting?`, `:last-outcome`, pending count, session summary (`:message-count` counts message entries, as pi's does) |
 | `get-messages` | — | `{:messages [...]}` (the live model context) |
 | `get-last-assistant-text` | — | `{:text ...}` |

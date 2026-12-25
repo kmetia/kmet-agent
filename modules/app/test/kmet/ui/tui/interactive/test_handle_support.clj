@@ -235,7 +235,8 @@
                   (runtime/session handle) (:path command))
                  ((:export-html! handle) (select-keys command [:path])))]
       (ok type {:path path}))
-    :new-session (value type ((:new-session! handle) (:create-opts command)))
+    :new-session (value type ((:new-session! handle)
+                              (not-empty (select-keys command [:create-opts :cwd]))))
     :fork (value type ((:fork! handle) (:entry-id command)))
     :clone (value type ((:clone! handle)))
     :switch-session (value type ((:resume-session! handle) (:path command)))

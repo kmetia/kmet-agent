@@ -18,10 +18,12 @@
    moves whichever holds it."
   (:require
    [babashka.fs :as fs]
+   [clojure.string :as str]
    [kmet.app.config :as cfg]
    [kmet.app.debug :as debug]
    [kmet.app.events :as events]
    [kmet.app.extensions.core :as extensions]
+   [kmet.app.libs.path :as path]
    [kmet.app.loop :as agent]
    [kmet.app.loop.state :as loop-state]
    [kmet.app.session.compaction :as manual]
@@ -238,8 +240,28 @@
                      switch-settle-ms "ms"))))
     was-running))
 
+(defn- new-session-folder
+  "Resolve and validate the :cwd option of a new session: nil when absent,
+   else an absolute existing directory. A blank or non-directory path throws
+   :kmet.app/bad-session-cwd before any session-changing side effects."
+  [cwd]
+  (when (some? cwd)
+    (let [requested (str cwd)
+          folder (path/resolve-folder (str (fs/cwd)) requested)]
+      (cond
+        (str/blank? requested)
+        (throw (ex-info "new session folder must be a non-empty path"
+                        {:type :kmet.app/bad-session-cwd :cwd cwd}))
+
+        (not (fs/directory? folder))
+        (throw (ex-info (str "new session folder is not an existing directory: " folder)
+                        {:type :kmet.app/bad-session-cwd :cwd folder}))
+
+        :else folder))))
+
 (defn new-session!
-  "Start a fresh session in the runtime cwd (pi: runtimeHost.newSession):
+  "Start a fresh session in the runtime cwd, or in the opts :cwd folder when
+   given (validated as an existing directory) (pi: runtimeHost.newSession):
    emit :session-before-switch (extensions may cancel), settle the in-flight
    turn/compaction (dropping a compaction deferred for the outgoing
    session), emit :session-shutdown, create and switch to the new
@@ -250,8 +272,9 @@
    outgoing session. Returns {:session new} | {:cancelled true}; the front
    end owns UI cleanup (chat, editors, bash widgets)."
   ([engine] (new-session! engine nil))
-  ([engine {:keys [before-settle install! create-opts]}]
-   (let [previous-file (:file (runtime/session engine))]
+  ([engine {:keys [before-settle install! create-opts cwd]}]
+   (let [folder (new-session-folder cwd)
+         previous-file (:file (runtime/session engine))]
      (if (extension-cancelled? (runtime/agent-ctx engine)
                                {:type :session-before-switch
                                 :reason :new
@@ -270,7 +293,7 @@
            (events/emit! (runtime/agent-ctx engine)
                          {:type :session-shutdown :reason :new
                           :target-session-file previous-file})
-           (let [cwd (runtime/cwd engine)
+           (let [cwd (or folder (runtime/cwd engine))
                  sessions-dir (cfg/get-session-dir (runtime/config engine))
                  new-session (session/create-session
                               (runtime/ensure-cwd-session-dir sessions-dir cwd)
