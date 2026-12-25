@@ -94,6 +94,20 @@
               (is (empty? (extensions/registered-extensions))
                   "disposing the row unloads the extension it loaded"))))))))
 
+(deftest an-extension-row-is-local-only
+  (extensions/clear-extensions!)
+  (let [path (probe!)]
+    (with-installed [path]
+      (fn []
+        (let [booted (runtime/boot (composed {:plugin :ext/probe_ext})
+                                   {:role :remote})]
+          (try
+            (is (empty? (extensions/registered-extensions))
+                "an attached client mounts no extension row")
+            (is (some #(= :ext/probe_ext (:id %)) (:skipped booted))
+                "the extension row is skipped by role")
+            (finally (runtime/shutdown! booted))))))))
+
 (deftest an-installed-extension-loads-only-when-a-row-names-it
   (extensions/clear-extensions!)
   (let [path (probe!)]

@@ -14,6 +14,12 @@
     (is (not (contains? (:profiles table) :tui-remote))
         "the single :tui profile replaced the remote variant")
     (is (contains? (:bundles table) :bundle/minimal))
+    (testing "only logger and world are shared in minimal"
+      (let [rows (:rows (sklop/bundle table :bundle/minimal))]
+        (is (= #{:logger :world}
+               (set (mapv :id (remove :when rows)))))
+        (is (every? #(= :local (:when %)) (filter :when rows))
+            "every hub/runtime row is :when :local")))
     (is (= [{:id :permissions :plugin 'kmet.app.permissions/permissions
              :config {:policy :ask-all}}]
            (:rows (sklop/bundle table :bundle/gated)))

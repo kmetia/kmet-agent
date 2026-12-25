@@ -968,8 +968,9 @@
                     :image-width-cells (cfg/get-image-width-cells config)})
         ;; no :theme — message components subscribe to ui.subs/theme-sub
         ;; themselves (Stage 5)
-         tool-fn (let [tools (srce/get ctx :tools)]
-                   (fn [name] (tool-registry/get-tool tools name)))
+         tool-fn (if-let [tools (srce/get ctx :tools)]
+                   (fn [name] (tool-registry/get-tool tools name))
+                   (constantly nil))
          ch (make-app-chat-history config cwd-atom tool-fn)
          pending-tool-comps (atom {})  ;; Pi: pendingTools Map (tool-call-id → comp)
          cs-ref (atom nil)             ;; CoreState, filled after layout (for :status events)

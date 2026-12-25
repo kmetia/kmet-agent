@@ -35,31 +35,31 @@ its layers; this page is what the build ships.
 |---|---|---|---|---|---|
 | `:logger` | `kmet.app.debug/plugin` |  |  |  |  |
 | `:world` | `kmet.app.world/plugin` |  | `world` |  | defer |
-| `:extensions` | `kmet.app.extensions/plugin` |  |  |  |  |
-| `:events` | `kmet.app.events/plugin` |  | `events` |  |  |
-| `:tools` | `kmet.app.registries/tools` |  | `tools` |  |  |
-| `:tool/read` | `kmet.app.tools.read/plugin` | `tools` |  |  |  |
-| `:tool/write` | `kmet.app.tools.write/plugin` | `tools` |  |  |  |
-| `:tool/edit` | `kmet.app.tools.edit/plugin` | `tools` |  |  |  |
-| `:tool/bash` | `kmet.app.tools.bash/plugin` | `tools` |  |  |  |
-| `:tool/codemode` | `kmet.app.tools.codemode/plugin` | `tools` |  |  | default-enabled?=false |
-| `:tool/eval` | `kmet.app.eval.plugin/plugin` | `commands`, `tools` |  |  | default-enabled?=false |
-| `:tool/tool_search` | `kmet.app.tools.search/plugin` | `tools` |  |  |  |
-| `:commands` | `kmet.app.registries/commands` |  | `commands` |  |  |
-| `:prompts` | `kmet.app.registries/prompts` |  | `prompts` |  |  |
-| `:skills` | `kmet.app.registries/skills` |  | `skills` |  |  |
-| `:resources` | `kmet.app.resources/plugin` | `prompts`, `skills`, `tools` | `resources` |  |  |
-| `:system-prompt` | `kmet.app.system-prompt/plugin` | `resources`, `skills` | `system-prompt` |  |  |
-| `:session-persistence` | `kmet.app.session.backend/plugin` |  | `sessionPersistence` |  |  |
-| `:sessions` | `kmet.app.sessions/plugin` | `sessionPersistence` | `sessions` |  |  |
-| `:projections` | `kmet.app.projections/plugin` | `sessions` | `projections` |  |  |
-| `:agents` | `kmet.app.agents/plugin` | `projections` | `agents` |  |  |
-| `:retry-policy` | `kmet.app.loop.stages/retry-policy-row` |  | `retry-policy` |  |  |
-| `:loop-guard` | `kmet.app.loop.stages/loop-guard-row` |  | `loop-guard` |  |  |
-| `:llm` | `kmet.app.llm/plugin` |  | `llm` |  |  |
-| `:compactor/llm` | `kmet.app.compaction.llm/plugin` | `llm` | `llm` |  |  |
-| `:compaction` | `kmet.app.compaction/plugin` | `llm`, `vcc` | `compaction` |  |  |
-| `:agent-loop` | `kmet.app.loop.driver/plugin` | `agents`, `projections`, `sessions`, `system-prompt` |  |  |  |
+| `:extensions` | `kmet.app.extensions/plugin` |  |  |  | when=:local |
+| `:events` | `kmet.app.events/plugin` |  | `events` |  | when=:local |
+| `:tools` | `kmet.app.registries/tools` |  | `tools` |  | when=:local |
+| `:tool/read` | `kmet.app.tools.read/plugin` | `tools` |  |  | when=:local |
+| `:tool/write` | `kmet.app.tools.write/plugin` | `tools` |  |  | when=:local |
+| `:tool/edit` | `kmet.app.tools.edit/plugin` | `tools` |  |  | when=:local |
+| `:tool/bash` | `kmet.app.tools.bash/plugin` | `tools` |  |  | when=:local |
+| `:tool/codemode` | `kmet.app.tools.codemode/plugin` | `tools` |  |  | default-enabled?=false when=:local |
+| `:tool/eval` | `kmet.app.eval.plugin/plugin` | `commands`, `tools` |  |  | default-enabled?=false when=:local |
+| `:tool/tool_search` | `kmet.app.tools.search/plugin` | `tools` |  |  | when=:local |
+| `:commands` | `kmet.app.registries/commands` |  | `commands` |  | when=:local |
+| `:prompts` | `kmet.app.registries/prompts` |  | `prompts` |  | when=:local |
+| `:skills` | `kmet.app.registries/skills` |  | `skills` |  | when=:local |
+| `:resources` | `kmet.app.resources/plugin` | `prompts`, `skills`, `tools` | `resources` |  | when=:local |
+| `:system-prompt` | `kmet.app.system-prompt/plugin` | `resources`, `skills` | `system-prompt` |  | when=:local |
+| `:session-persistence` | `kmet.app.session.backend/plugin` |  | `sessionPersistence` |  | when=:local |
+| `:sessions` | `kmet.app.sessions/plugin` | `sessionPersistence` | `sessions` |  | when=:local |
+| `:projections` | `kmet.app.projections/plugin` | `sessions` | `projections` |  | when=:local |
+| `:agents` | `kmet.app.agents/plugin` | `projections` | `agents` |  | when=:local |
+| `:retry-policy` | `kmet.app.loop.stages/retry-policy-row` |  | `retry-policy` |  | when=:local |
+| `:loop-guard` | `kmet.app.loop.stages/loop-guard-row` |  | `loop-guard` |  | when=:local |
+| `:llm` | `kmet.app.llm/plugin` |  | `llm` |  | when=:local |
+| `:compactor/llm` | `kmet.app.compaction.llm/plugin` | `llm` | `llm` |  | when=:local |
+| `:compaction` | `kmet.app.compaction/plugin` | `llm`, `vcc` | `compaction` |  | when=:local |
+| `:agent-loop` | `kmet.app.loop.driver/plugin` | `agents`, `projections`, `sessions`, `system-prompt` |  |  | when=:local |
 | `:approvals` | `kmet.app.permissions/approvals` |  | `approvals` |  | when=:local |
 
 ### `:bundle/terminal`
@@ -76,31 +76,31 @@ its layers; this page is what the build ships.
 |---|---|---|---|---|---|
 | `:logger` | `kmet.app.debug/plugin` |  |  |  |  |
 | `:world` | `kmet.app.world/plugin` |  | `world` |  | defer |
-| `:extensions` | `kmet.app.extensions/plugin` |  |  |  |  |
-| `:events` | `kmet.app.events/plugin` |  | `events` |  |  |
-| `:tools` | `kmet.app.registries/tools` |  | `tools` |  |  |
-| `:tool/read` | `kmet.app.tools.read/plugin` | `tools` |  |  |  |
-| `:tool/write` | `kmet.app.tools.write/plugin` | `tools` |  |  |  |
-| `:tool/edit` | `kmet.app.tools.edit/plugin` | `tools` |  |  |  |
-| `:tool/bash` | `kmet.app.tools.bash/plugin` | `tools` |  |  |  |
-| `:tool/codemode` | `kmet.app.tools.codemode/plugin` | `tools` |  |  | default-enabled?=false |
-| `:tool/eval` | `kmet.app.eval.plugin/plugin` | `commands`, `tools` |  |  | default-enabled?=false |
-| `:tool/tool_search` | `kmet.app.tools.search/plugin` | `tools` |  |  |  |
-| `:commands` | `kmet.app.registries/commands` |  | `commands` |  |  |
-| `:prompts` | `kmet.app.registries/prompts` |  | `prompts` |  |  |
-| `:skills` | `kmet.app.registries/skills` |  | `skills` |  |  |
-| `:resources` | `kmet.app.resources/plugin` | `prompts`, `skills`, `tools` | `resources` |  |  |
-| `:system-prompt` | `kmet.app.system-prompt/plugin` | `resources`, `skills` | `system-prompt` |  |  |
-| `:session-persistence` | `kmet.app.session.backend/plugin` |  | `sessionPersistence` |  |  |
-| `:sessions` | `kmet.app.sessions/plugin` | `sessionPersistence` | `sessions` |  |  |
-| `:projections` | `kmet.app.projections/plugin` | `sessions` | `projections` |  |  |
-| `:agents` | `kmet.app.agents/plugin` | `projections` | `agents` |  |  |
-| `:retry-policy` | `kmet.app.loop.stages/retry-policy-row` |  | `retry-policy` |  |  |
-| `:loop-guard` | `kmet.app.loop.stages/loop-guard-row` |  | `loop-guard` |  |  |
-| `:llm` | `kmet.app.llm/plugin` |  | `llm` |  |  |
-| `:compactor/llm` | `kmet.app.compaction.llm/plugin` | `llm` | `llm` |  |  |
-| `:compaction` | `kmet.app.compaction/plugin` | `llm`, `vcc` | `compaction` |  |  |
-| `:agent-loop` | `kmet.app.loop.driver/plugin` | `agents`, `projections`, `sessions`, `system-prompt` |  |  |  |
+| `:extensions` | `kmet.app.extensions/plugin` |  |  |  | when=:local |
+| `:events` | `kmet.app.events/plugin` |  | `events` |  | when=:local |
+| `:tools` | `kmet.app.registries/tools` |  | `tools` |  | when=:local |
+| `:tool/read` | `kmet.app.tools.read/plugin` | `tools` |  |  | when=:local |
+| `:tool/write` | `kmet.app.tools.write/plugin` | `tools` |  |  | when=:local |
+| `:tool/edit` | `kmet.app.tools.edit/plugin` | `tools` |  |  | when=:local |
+| `:tool/bash` | `kmet.app.tools.bash/plugin` | `tools` |  |  | when=:local |
+| `:tool/codemode` | `kmet.app.tools.codemode/plugin` | `tools` |  |  | default-enabled?=false when=:local |
+| `:tool/eval` | `kmet.app.eval.plugin/plugin` | `commands`, `tools` |  |  | default-enabled?=false when=:local |
+| `:tool/tool_search` | `kmet.app.tools.search/plugin` | `tools` |  |  | when=:local |
+| `:commands` | `kmet.app.registries/commands` |  | `commands` |  | when=:local |
+| `:prompts` | `kmet.app.registries/prompts` |  | `prompts` |  | when=:local |
+| `:skills` | `kmet.app.registries/skills` |  | `skills` |  | when=:local |
+| `:resources` | `kmet.app.resources/plugin` | `prompts`, `skills`, `tools` | `resources` |  | when=:local |
+| `:system-prompt` | `kmet.app.system-prompt/plugin` | `resources`, `skills` | `system-prompt` |  | when=:local |
+| `:session-persistence` | `kmet.app.session.backend/plugin` |  | `sessionPersistence` |  | when=:local |
+| `:sessions` | `kmet.app.sessions/plugin` | `sessionPersistence` | `sessions` |  | when=:local |
+| `:projections` | `kmet.app.projections/plugin` | `sessions` | `projections` |  | when=:local |
+| `:agents` | `kmet.app.agents/plugin` | `projections` | `agents` |  | when=:local |
+| `:retry-policy` | `kmet.app.loop.stages/retry-policy-row` |  | `retry-policy` |  | when=:local |
+| `:loop-guard` | `kmet.app.loop.stages/loop-guard-row` |  | `loop-guard` |  | when=:local |
+| `:llm` | `kmet.app.llm/plugin` |  | `llm` |  | when=:local |
+| `:compactor/llm` | `kmet.app.compaction.llm/plugin` | `llm` | `llm` |  | when=:local |
+| `:compaction` | `kmet.app.compaction/plugin` | `llm`, `vcc` | `compaction` |  | when=:local |
+| `:agent-loop` | `kmet.app.loop.driver/plugin` | `agents`, `projections`, `sessions`, `system-prompt` |  |  | when=:local |
 | `:approvals` | `kmet.app.permissions/approvals` |  | `approvals` |  | when=:local |
 | `:ui` | `kmet.ui.headless/plugin` |  | `ui` |  |  |
 | `:mode-print` | `kmet.app.modes.print/plugin` | `agents`, `ui` |  |  | mode prompt session-lifecycle |
@@ -111,31 +111,31 @@ its layers; this page is what the build ships.
 |---|---|---|---|---|---|
 | `:logger` | `kmet.app.debug/plugin` |  |  |  |  |
 | `:world` | `kmet.app.world/plugin` |  | `world` |  | defer |
-| `:extensions` | `kmet.app.extensions/plugin` |  |  |  |  |
-| `:events` | `kmet.app.events/plugin` |  | `events` |  |  |
-| `:tools` | `kmet.app.registries/tools` |  | `tools` |  |  |
-| `:tool/read` | `kmet.app.tools.read/plugin` | `tools` |  |  |  |
-| `:tool/write` | `kmet.app.tools.write/plugin` | `tools` |  |  |  |
-| `:tool/edit` | `kmet.app.tools.edit/plugin` | `tools` |  |  |  |
-| `:tool/bash` | `kmet.app.tools.bash/plugin` | `tools` |  |  |  |
-| `:tool/codemode` | `kmet.app.tools.codemode/plugin` | `tools` |  |  | default-enabled?=false |
-| `:tool/eval` | `kmet.app.eval.plugin/plugin` | `commands`, `tools` |  |  | default-enabled?=false |
-| `:tool/tool_search` | `kmet.app.tools.search/plugin` | `tools` |  |  |  |
-| `:commands` | `kmet.app.registries/commands` |  | `commands` |  |  |
-| `:prompts` | `kmet.app.registries/prompts` |  | `prompts` |  |  |
-| `:skills` | `kmet.app.registries/skills` |  | `skills` |  |  |
-| `:resources` | `kmet.app.resources/plugin` | `prompts`, `skills`, `tools` | `resources` |  |  |
-| `:system-prompt` | `kmet.app.system-prompt/plugin` | `resources`, `skills` | `system-prompt` |  |  |
-| `:session-persistence` | `kmet.app.session.backend/plugin` |  | `sessionPersistence` |  |  |
-| `:sessions` | `kmet.app.sessions/plugin` | `sessionPersistence` | `sessions` |  |  |
-| `:projections` | `kmet.app.projections/plugin` | `sessions` | `projections` |  |  |
-| `:agents` | `kmet.app.agents/plugin` | `projections` | `agents` |  |  |
-| `:retry-policy` | `kmet.app.loop.stages/retry-policy-row` |  | `retry-policy` |  |  |
-| `:loop-guard` | `kmet.app.loop.stages/loop-guard-row` |  | `loop-guard` |  |  |
-| `:llm` | `kmet.app.llm/plugin` |  | `llm` |  |  |
-| `:compactor/llm` | `kmet.app.compaction.llm/plugin` | `llm` | `llm` |  |  |
-| `:compaction` | `kmet.app.compaction/plugin` | `llm`, `vcc` | `compaction` |  |  |
-| `:agent-loop` | `kmet.app.loop.driver/plugin` | `agents`, `projections`, `sessions`, `system-prompt` |  |  |  |
+| `:extensions` | `kmet.app.extensions/plugin` |  |  |  | when=:local |
+| `:events` | `kmet.app.events/plugin` |  | `events` |  | when=:local |
+| `:tools` | `kmet.app.registries/tools` |  | `tools` |  | when=:local |
+| `:tool/read` | `kmet.app.tools.read/plugin` | `tools` |  |  | when=:local |
+| `:tool/write` | `kmet.app.tools.write/plugin` | `tools` |  |  | when=:local |
+| `:tool/edit` | `kmet.app.tools.edit/plugin` | `tools` |  |  | when=:local |
+| `:tool/bash` | `kmet.app.tools.bash/plugin` | `tools` |  |  | when=:local |
+| `:tool/codemode` | `kmet.app.tools.codemode/plugin` | `tools` |  |  | default-enabled?=false when=:local |
+| `:tool/eval` | `kmet.app.eval.plugin/plugin` | `commands`, `tools` |  |  | default-enabled?=false when=:local |
+| `:tool/tool_search` | `kmet.app.tools.search/plugin` | `tools` |  |  | when=:local |
+| `:commands` | `kmet.app.registries/commands` |  | `commands` |  | when=:local |
+| `:prompts` | `kmet.app.registries/prompts` |  | `prompts` |  | when=:local |
+| `:skills` | `kmet.app.registries/skills` |  | `skills` |  | when=:local |
+| `:resources` | `kmet.app.resources/plugin` | `prompts`, `skills`, `tools` | `resources` |  | when=:local |
+| `:system-prompt` | `kmet.app.system-prompt/plugin` | `resources`, `skills` | `system-prompt` |  | when=:local |
+| `:session-persistence` | `kmet.app.session.backend/plugin` |  | `sessionPersistence` |  | when=:local |
+| `:sessions` | `kmet.app.sessions/plugin` | `sessionPersistence` | `sessions` |  | when=:local |
+| `:projections` | `kmet.app.projections/plugin` | `sessions` | `projections` |  | when=:local |
+| `:agents` | `kmet.app.agents/plugin` | `projections` | `agents` |  | when=:local |
+| `:retry-policy` | `kmet.app.loop.stages/retry-policy-row` |  | `retry-policy` |  | when=:local |
+| `:loop-guard` | `kmet.app.loop.stages/loop-guard-row` |  | `loop-guard` |  | when=:local |
+| `:llm` | `kmet.app.llm/plugin` |  | `llm` |  | when=:local |
+| `:compactor/llm` | `kmet.app.compaction.llm/plugin` | `llm` | `llm` |  | when=:local |
+| `:compaction` | `kmet.app.compaction/plugin` | `llm`, `vcc` | `compaction` |  | when=:local |
+| `:agent-loop` | `kmet.app.loop.driver/plugin` | `agents`, `projections`, `sessions`, `system-prompt` |  |  | when=:local |
 | `:approvals` | `kmet.app.permissions/approvals` |  | `approvals` |  | when=:local |
 | `:ui` | `kmet.ui.headless/plugin` |  | `ui` |  |  |
 | `:mode-rpc` | `kmet.app.modes.rpc/plugin` | `agents`, `ui` |  |  | mode |
@@ -146,31 +146,31 @@ its layers; this page is what the build ships.
 |---|---|---|---|---|---|
 | `:logger` | `kmet.app.debug/plugin` |  |  |  |  |
 | `:world` | `kmet.app.world/plugin` |  | `world` |  | defer |
-| `:extensions` | `kmet.app.extensions/plugin` |  |  |  |  |
-| `:events` | `kmet.app.events/plugin` |  | `events` |  |  |
-| `:tools` | `kmet.app.registries/tools` |  | `tools` |  |  |
-| `:tool/read` | `kmet.app.tools.read/plugin` | `tools` |  |  |  |
-| `:tool/write` | `kmet.app.tools.write/plugin` | `tools` |  |  |  |
-| `:tool/edit` | `kmet.app.tools.edit/plugin` | `tools` |  |  |  |
-| `:tool/bash` | `kmet.app.tools.bash/plugin` | `tools` |  |  |  |
-| `:tool/codemode` | `kmet.app.tools.codemode/plugin` | `tools` |  |  | default-enabled?=false |
-| `:tool/eval` | `kmet.app.eval.plugin/plugin` | `commands`, `tools` |  |  | default-enabled?=false |
-| `:tool/tool_search` | `kmet.app.tools.search/plugin` | `tools` |  |  |  |
-| `:commands` | `kmet.app.registries/commands` |  | `commands` |  |  |
-| `:prompts` | `kmet.app.registries/prompts` |  | `prompts` |  |  |
-| `:skills` | `kmet.app.registries/skills` |  | `skills` |  |  |
-| `:resources` | `kmet.app.resources/plugin` | `prompts`, `skills`, `tools` | `resources` |  |  |
-| `:system-prompt` | `kmet.app.system-prompt/plugin` | `resources`, `skills` | `system-prompt` |  |  |
-| `:session-persistence` | `kmet.app.session.backend/plugin` |  | `sessionPersistence` |  |  |
-| `:sessions` | `kmet.app.sessions/plugin` | `sessionPersistence` | `sessions` |  |  |
-| `:projections` | `kmet.app.projections/plugin` | `sessions` | `projections` |  |  |
-| `:agents` | `kmet.app.agents/plugin` | `projections` | `agents` |  |  |
-| `:retry-policy` | `kmet.app.loop.stages/retry-policy-row` |  | `retry-policy` |  |  |
-| `:loop-guard` | `kmet.app.loop.stages/loop-guard-row` |  | `loop-guard` |  |  |
-| `:llm` | `kmet.app.llm/plugin` |  | `llm` |  |  |
-| `:compactor/llm` | `kmet.app.compaction.llm/plugin` | `llm` | `llm` |  |  |
-| `:compaction` | `kmet.app.compaction/plugin` | `llm`, `vcc` | `compaction` |  |  |
-| `:agent-loop` | `kmet.app.loop.driver/plugin` | `agents`, `projections`, `sessions`, `system-prompt` |  |  |  |
+| `:extensions` | `kmet.app.extensions/plugin` |  |  |  | when=:local |
+| `:events` | `kmet.app.events/plugin` |  | `events` |  | when=:local |
+| `:tools` | `kmet.app.registries/tools` |  | `tools` |  | when=:local |
+| `:tool/read` | `kmet.app.tools.read/plugin` | `tools` |  |  | when=:local |
+| `:tool/write` | `kmet.app.tools.write/plugin` | `tools` |  |  | when=:local |
+| `:tool/edit` | `kmet.app.tools.edit/plugin` | `tools` |  |  | when=:local |
+| `:tool/bash` | `kmet.app.tools.bash/plugin` | `tools` |  |  | when=:local |
+| `:tool/codemode` | `kmet.app.tools.codemode/plugin` | `tools` |  |  | default-enabled?=false when=:local |
+| `:tool/eval` | `kmet.app.eval.plugin/plugin` | `commands`, `tools` |  |  | default-enabled?=false when=:local |
+| `:tool/tool_search` | `kmet.app.tools.search/plugin` | `tools` |  |  | when=:local |
+| `:commands` | `kmet.app.registries/commands` |  | `commands` |  | when=:local |
+| `:prompts` | `kmet.app.registries/prompts` |  | `prompts` |  | when=:local |
+| `:skills` | `kmet.app.registries/skills` |  | `skills` |  | when=:local |
+| `:resources` | `kmet.app.resources/plugin` | `prompts`, `skills`, `tools` | `resources` |  | when=:local |
+| `:system-prompt` | `kmet.app.system-prompt/plugin` | `resources`, `skills` | `system-prompt` |  | when=:local |
+| `:session-persistence` | `kmet.app.session.backend/plugin` |  | `sessionPersistence` |  | when=:local |
+| `:sessions` | `kmet.app.sessions/plugin` | `sessionPersistence` | `sessions` |  | when=:local |
+| `:projections` | `kmet.app.projections/plugin` | `sessions` | `projections` |  | when=:local |
+| `:agents` | `kmet.app.agents/plugin` | `projections` | `agents` |  | when=:local |
+| `:retry-policy` | `kmet.app.loop.stages/retry-policy-row` |  | `retry-policy` |  | when=:local |
+| `:loop-guard` | `kmet.app.loop.stages/loop-guard-row` |  | `loop-guard` |  | when=:local |
+| `:llm` | `kmet.app.llm/plugin` |  | `llm` |  | when=:local |
+| `:compactor/llm` | `kmet.app.compaction.llm/plugin` | `llm` | `llm` |  | when=:local |
+| `:compaction` | `kmet.app.compaction/plugin` | `llm`, `vcc` | `compaction` |  | when=:local |
+| `:agent-loop` | `kmet.app.loop.driver/plugin` | `agents`, `projections`, `sessions`, `system-prompt` |  |  | when=:local |
 | `:approvals` | `kmet.app.permissions/approvals` |  | `approvals` |  | when=:local |
 | `:ui` | `kmet.ui.headless/plugin` |  | `ui` |  |  |
 | `:permissions` | `kmet.app.permissions/permissions` |  | `permissions` | {:policy :ask-all} |  |
@@ -182,31 +182,31 @@ its layers; this page is what the build ships.
 |---|---|---|---|---|---|
 | `:logger` | `kmet.app.debug/plugin` |  |  |  |  |
 | `:world` | `kmet.app.world/plugin` |  | `world` |  | defer |
-| `:extensions` | `kmet.app.extensions/plugin` |  |  |  |  |
-| `:events` | `kmet.app.events/plugin` |  | `events` |  |  |
-| `:tools` | `kmet.app.registries/tools` |  | `tools` |  |  |
-| `:tool/read` | `kmet.app.tools.read/plugin` | `tools` |  |  |  |
-| `:tool/write` | `kmet.app.tools.write/plugin` | `tools` |  |  |  |
-| `:tool/edit` | `kmet.app.tools.edit/plugin` | `tools` |  |  |  |
-| `:tool/bash` | `kmet.app.tools.bash/plugin` | `tools` |  |  |  |
-| `:tool/codemode` | `kmet.app.tools.codemode/plugin` | `tools` |  |  | default-enabled?=false |
-| `:tool/eval` | `kmet.app.eval.plugin/plugin` | `commands`, `tools` |  |  | default-enabled?=false |
-| `:tool/tool_search` | `kmet.app.tools.search/plugin` | `tools` |  |  |  |
-| `:commands` | `kmet.app.registries/commands` |  | `commands` |  |  |
-| `:prompts` | `kmet.app.registries/prompts` |  | `prompts` |  |  |
-| `:skills` | `kmet.app.registries/skills` |  | `skills` |  |  |
-| `:resources` | `kmet.app.resources/plugin` | `prompts`, `skills`, `tools` | `resources` |  |  |
-| `:system-prompt` | `kmet.app.system-prompt/plugin` | `resources`, `skills` | `system-prompt` |  |  |
-| `:session-persistence` | `kmet.app.session.backend/plugin` |  | `sessionPersistence` |  |  |
-| `:sessions` | `kmet.app.sessions/plugin` | `sessionPersistence` | `sessions` |  |  |
-| `:projections` | `kmet.app.projections/plugin` | `sessions` | `projections` |  |  |
-| `:agents` | `kmet.app.agents/plugin` | `projections` | `agents` |  |  |
-| `:retry-policy` | `kmet.app.loop.stages/retry-policy-row` |  | `retry-policy` |  |  |
-| `:loop-guard` | `kmet.app.loop.stages/loop-guard-row` |  | `loop-guard` |  |  |
-| `:llm` | `kmet.app.llm/plugin` |  | `llm` |  |  |
-| `:compactor/llm` | `kmet.app.compaction.llm/plugin` | `llm` | `llm` |  |  |
-| `:compaction` | `kmet.app.compaction/plugin` | `llm`, `vcc` | `compaction` |  |  |
-| `:agent-loop` | `kmet.app.loop.driver/plugin` | `agents`, `projections`, `sessions`, `system-prompt` |  |  |  |
+| `:extensions` | `kmet.app.extensions/plugin` |  |  |  | when=:local |
+| `:events` | `kmet.app.events/plugin` |  | `events` |  | when=:local |
+| `:tools` | `kmet.app.registries/tools` |  | `tools` |  | when=:local |
+| `:tool/read` | `kmet.app.tools.read/plugin` | `tools` |  |  | when=:local |
+| `:tool/write` | `kmet.app.tools.write/plugin` | `tools` |  |  | when=:local |
+| `:tool/edit` | `kmet.app.tools.edit/plugin` | `tools` |  |  | when=:local |
+| `:tool/bash` | `kmet.app.tools.bash/plugin` | `tools` |  |  | when=:local |
+| `:tool/codemode` | `kmet.app.tools.codemode/plugin` | `tools` |  |  | default-enabled?=false when=:local |
+| `:tool/eval` | `kmet.app.eval.plugin/plugin` | `commands`, `tools` |  |  | default-enabled?=false when=:local |
+| `:tool/tool_search` | `kmet.app.tools.search/plugin` | `tools` |  |  | when=:local |
+| `:commands` | `kmet.app.registries/commands` |  | `commands` |  | when=:local |
+| `:prompts` | `kmet.app.registries/prompts` |  | `prompts` |  | when=:local |
+| `:skills` | `kmet.app.registries/skills` |  | `skills` |  | when=:local |
+| `:resources` | `kmet.app.resources/plugin` | `prompts`, `skills`, `tools` | `resources` |  | when=:local |
+| `:system-prompt` | `kmet.app.system-prompt/plugin` | `resources`, `skills` | `system-prompt` |  | when=:local |
+| `:session-persistence` | `kmet.app.session.backend/plugin` |  | `sessionPersistence` |  | when=:local |
+| `:sessions` | `kmet.app.sessions/plugin` | `sessionPersistence` | `sessions` |  | when=:local |
+| `:projections` | `kmet.app.projections/plugin` | `sessions` | `projections` |  | when=:local |
+| `:agents` | `kmet.app.agents/plugin` | `projections` | `agents` |  | when=:local |
+| `:retry-policy` | `kmet.app.loop.stages/retry-policy-row` |  | `retry-policy` |  | when=:local |
+| `:loop-guard` | `kmet.app.loop.stages/loop-guard-row` |  | `loop-guard` |  | when=:local |
+| `:llm` | `kmet.app.llm/plugin` |  | `llm` |  | when=:local |
+| `:compactor/llm` | `kmet.app.compaction.llm/plugin` | `llm` | `llm` |  | when=:local |
+| `:compaction` | `kmet.app.compaction/plugin` | `llm`, `vcc` | `compaction` |  | when=:local |
+| `:agent-loop` | `kmet.app.loop.driver/plugin` | `agents`, `projections`, `sessions`, `system-prompt` |  |  | when=:local |
 | `:approvals` | `kmet.app.hub/approvals` | `sessionRegistry` | `approvals` |  | when=:local |
 | `:session-registry` | `kmet.app.session.registry/plugin` | `agents`, `sessions` | `sessionRegistry` |  |  |
 | `:hub-ui` | `kmet.app.hub/ui` | `sessionRegistry` | `ui` |  |  |
@@ -218,38 +218,38 @@ its layers; this page is what the build ships.
 |---|---|---|---|---|---|
 | `:logger` | `kmet.app.debug/plugin` |  |  |  |  |
 | `:world` | `kmet.app.world/plugin` |  | `world` |  | defer |
-| `:extensions` | `kmet.app.extensions/plugin` |  |  |  |  |
-| `:events` | `kmet.app.events/plugin` |  | `events` |  |  |
-| `:tools` | `kmet.app.registries/tools` |  | `tools` |  |  |
-| `:tool/read` | `kmet.app.tools.read/plugin` | `tools` |  |  |  |
-| `:tool/write` | `kmet.app.tools.write/plugin` | `tools` |  |  |  |
-| `:tool/edit` | `kmet.app.tools.edit/plugin` | `tools` |  |  |  |
-| `:tool/bash` | `kmet.app.tools.bash/plugin` | `tools` |  |  |  |
-| `:tool/codemode` | `kmet.app.tools.codemode/plugin` | `tools` |  |  | default-enabled?=false |
-| `:tool/eval` | `kmet.app.eval.plugin/plugin` | `commands`, `tools` |  |  | default-enabled?=false |
-| `:tool/tool_search` | `kmet.app.tools.search/plugin` | `tools` |  |  |  |
-| `:commands` | `kmet.app.registries/commands` |  | `commands` |  |  |
-| `:prompts` | `kmet.app.registries/prompts` |  | `prompts` |  |  |
-| `:skills` | `kmet.app.registries/skills` |  | `skills` |  |  |
-| `:resources` | `kmet.app.resources/plugin` | `prompts`, `skills`, `tools` | `resources` |  |  |
-| `:system-prompt` | `kmet.app.system-prompt/plugin` | `resources`, `skills` | `system-prompt` |  |  |
-| `:session-persistence` | `kmet.app.session.backend/plugin` |  | `sessionPersistence` |  |  |
-| `:sessions` | `kmet.app.sessions/plugin` | `sessionPersistence` | `sessions` |  |  |
-| `:projections` | `kmet.app.projections/plugin` | `sessions` | `projections` |  |  |
-| `:agents` | `kmet.app.agents/plugin` | `projections` | `agents` |  |  |
-| `:retry-policy` | `kmet.app.loop.stages/retry-policy-row` |  | `retry-policy` |  |  |
-| `:loop-guard` | `kmet.app.loop.stages/loop-guard-row` |  | `loop-guard` |  |  |
-| `:llm` | `kmet.app.llm/plugin` |  | `llm` |  |  |
-| `:compactor/llm` | `kmet.app.compaction.llm/plugin` | `llm` | `llm` |  |  |
-| `:compaction` | `kmet.app.compaction/plugin` | `llm`, `vcc` | `compaction` |  |  |
-| `:agent-loop` | `kmet.app.loop.driver/plugin` | `agents`, `projections`, `sessions`, `system-prompt` |  |  |  |
+| `:extensions` | `kmet.app.extensions/plugin` |  |  |  | when=:local |
+| `:events` | `kmet.app.events/plugin` |  | `events` |  | when=:local |
+| `:tools` | `kmet.app.registries/tools` |  | `tools` |  | when=:local |
+| `:tool/read` | `kmet.app.tools.read/plugin` | `tools` |  |  | when=:local |
+| `:tool/write` | `kmet.app.tools.write/plugin` | `tools` |  |  | when=:local |
+| `:tool/edit` | `kmet.app.tools.edit/plugin` | `tools` |  |  | when=:local |
+| `:tool/bash` | `kmet.app.tools.bash/plugin` | `tools` |  |  | when=:local |
+| `:tool/codemode` | `kmet.app.tools.codemode/plugin` | `tools` |  |  | default-enabled?=false when=:local |
+| `:tool/eval` | `kmet.app.eval.plugin/plugin` | `commands`, `tools` |  |  | default-enabled?=false when=:local |
+| `:tool/tool_search` | `kmet.app.tools.search/plugin` | `tools` |  |  | when=:local |
+| `:commands` | `kmet.app.registries/commands` |  | `commands` |  | when=:local |
+| `:prompts` | `kmet.app.registries/prompts` |  | `prompts` |  | when=:local |
+| `:skills` | `kmet.app.registries/skills` |  | `skills` |  | when=:local |
+| `:resources` | `kmet.app.resources/plugin` | `prompts`, `skills`, `tools` | `resources` |  | when=:local |
+| `:system-prompt` | `kmet.app.system-prompt/plugin` | `resources`, `skills` | `system-prompt` |  | when=:local |
+| `:session-persistence` | `kmet.app.session.backend/plugin` |  | `sessionPersistence` |  | when=:local |
+| `:sessions` | `kmet.app.sessions/plugin` | `sessionPersistence` | `sessions` |  | when=:local |
+| `:projections` | `kmet.app.projections/plugin` | `sessions` | `projections` |  | when=:local |
+| `:agents` | `kmet.app.agents/plugin` | `projections` | `agents` |  | when=:local |
+| `:retry-policy` | `kmet.app.loop.stages/retry-policy-row` |  | `retry-policy` |  | when=:local |
+| `:loop-guard` | `kmet.app.loop.stages/loop-guard-row` |  | `loop-guard` |  | when=:local |
+| `:llm` | `kmet.app.llm/plugin` |  | `llm` |  | when=:local |
+| `:compactor/llm` | `kmet.app.compaction.llm/plugin` | `llm` | `llm` |  | when=:local |
+| `:compaction` | `kmet.app.compaction/plugin` | `llm`, `vcc` | `compaction` |  | when=:local |
+| `:agent-loop` | `kmet.app.loop.driver/plugin` | `agents`, `projections`, `sessions`, `system-prompt` |  |  | when=:local |
 | `:approvals` | `kmet.app.hub/approvals` | `sessionRegistry` | `approvals` |  | when=:local |
 | `:ui` | `kmet.ui.tui/provider-plugin` |  | `approvals`, `ui` |  | when=:remote |
 | `:session-registry` | `kmet.app.session.registry/plugin` | `agents`, `sessions` | `sessionRegistry` |  | when=:local |
 | `:hub-ui` | `kmet.app.hub/ui` | `sessionRegistry` | `ui` |  | when=:local |
 | `:client` | `kmet.app.client/plugin` | `sessionRegistry` | `client` |  | when=:local |
 | `:client-socket` | `kmet.app.client.socket/plugin` |  | `client` |  | defer when=:remote |
-| `:mode-tui` | `kmet.ui.tui/plugin` | `system-prompt`, `tools` |  |  | mode session-lifecycle |
+| `:mode-tui` | `kmet.ui.tui/plugin` |  |  |  | mode session-lifecycle |
 
 ### `:tui-ask`
 
@@ -257,37 +257,37 @@ its layers; this page is what the build ships.
 |---|---|---|---|---|---|
 | `:logger` | `kmet.app.debug/plugin` |  |  |  |  |
 | `:world` | `kmet.app.world/plugin` |  | `world` |  | defer |
-| `:extensions` | `kmet.app.extensions/plugin` |  |  |  |  |
-| `:events` | `kmet.app.events/plugin` |  | `events` |  |  |
-| `:tools` | `kmet.app.registries/tools` |  | `tools` |  |  |
-| `:tool/read` | `kmet.app.tools.read/plugin` | `tools` |  |  |  |
-| `:tool/write` | `kmet.app.tools.write/plugin` | `tools` |  |  |  |
-| `:tool/edit` | `kmet.app.tools.edit/plugin` | `tools` |  |  |  |
-| `:tool/bash` | `kmet.app.tools.bash/plugin` | `tools` |  |  |  |
-| `:tool/codemode` | `kmet.app.tools.codemode/plugin` | `tools` |  |  | default-enabled?=false |
-| `:tool/eval` | `kmet.app.eval.plugin/plugin` | `commands`, `tools` |  |  | default-enabled?=false |
-| `:tool/tool_search` | `kmet.app.tools.search/plugin` | `tools` |  |  |  |
-| `:commands` | `kmet.app.registries/commands` |  | `commands` |  |  |
-| `:prompts` | `kmet.app.registries/prompts` |  | `prompts` |  |  |
-| `:skills` | `kmet.app.registries/skills` |  | `skills` |  |  |
-| `:resources` | `kmet.app.resources/plugin` | `prompts`, `skills`, `tools` | `resources` |  |  |
-| `:system-prompt` | `kmet.app.system-prompt/plugin` | `resources`, `skills` | `system-prompt` |  |  |
-| `:session-persistence` | `kmet.app.session.backend/plugin` |  | `sessionPersistence` |  |  |
-| `:sessions` | `kmet.app.sessions/plugin` | `sessionPersistence` | `sessions` |  |  |
-| `:projections` | `kmet.app.projections/plugin` | `sessions` | `projections` |  |  |
-| `:agents` | `kmet.app.agents/plugin` | `projections` | `agents` |  |  |
-| `:retry-policy` | `kmet.app.loop.stages/retry-policy-row` |  | `retry-policy` |  |  |
-| `:loop-guard` | `kmet.app.loop.stages/loop-guard-row` |  | `loop-guard` |  |  |
-| `:llm` | `kmet.app.llm/plugin` |  | `llm` |  |  |
-| `:compactor/llm` | `kmet.app.compaction.llm/plugin` | `llm` | `llm` |  |  |
-| `:compaction` | `kmet.app.compaction/plugin` | `llm`, `vcc` | `compaction` |  |  |
-| `:agent-loop` | `kmet.app.loop.driver/plugin` | `agents`, `projections`, `sessions`, `system-prompt` |  |  |  |
+| `:extensions` | `kmet.app.extensions/plugin` |  |  |  | when=:local |
+| `:events` | `kmet.app.events/plugin` |  | `events` |  | when=:local |
+| `:tools` | `kmet.app.registries/tools` |  | `tools` |  | when=:local |
+| `:tool/read` | `kmet.app.tools.read/plugin` | `tools` |  |  | when=:local |
+| `:tool/write` | `kmet.app.tools.write/plugin` | `tools` |  |  | when=:local |
+| `:tool/edit` | `kmet.app.tools.edit/plugin` | `tools` |  |  | when=:local |
+| `:tool/bash` | `kmet.app.tools.bash/plugin` | `tools` |  |  | when=:local |
+| `:tool/codemode` | `kmet.app.tools.codemode/plugin` | `tools` |  |  | default-enabled?=false when=:local |
+| `:tool/eval` | `kmet.app.eval.plugin/plugin` | `commands`, `tools` |  |  | default-enabled?=false when=:local |
+| `:tool/tool_search` | `kmet.app.tools.search/plugin` | `tools` |  |  | when=:local |
+| `:commands` | `kmet.app.registries/commands` |  | `commands` |  | when=:local |
+| `:prompts` | `kmet.app.registries/prompts` |  | `prompts` |  | when=:local |
+| `:skills` | `kmet.app.registries/skills` |  | `skills` |  | when=:local |
+| `:resources` | `kmet.app.resources/plugin` | `prompts`, `skills`, `tools` | `resources` |  | when=:local |
+| `:system-prompt` | `kmet.app.system-prompt/plugin` | `resources`, `skills` | `system-prompt` |  | when=:local |
+| `:session-persistence` | `kmet.app.session.backend/plugin` |  | `sessionPersistence` |  | when=:local |
+| `:sessions` | `kmet.app.sessions/plugin` | `sessionPersistence` | `sessions` |  | when=:local |
+| `:projections` | `kmet.app.projections/plugin` | `sessions` | `projections` |  | when=:local |
+| `:agents` | `kmet.app.agents/plugin` | `projections` | `agents` |  | when=:local |
+| `:retry-policy` | `kmet.app.loop.stages/retry-policy-row` |  | `retry-policy` |  | when=:local |
+| `:loop-guard` | `kmet.app.loop.stages/loop-guard-row` |  | `loop-guard` |  | when=:local |
+| `:llm` | `kmet.app.llm/plugin` |  | `llm` |  | when=:local |
+| `:compactor/llm` | `kmet.app.compaction.llm/plugin` | `llm` | `llm` |  | when=:local |
+| `:compaction` | `kmet.app.compaction/plugin` | `llm`, `vcc` | `compaction` |  | when=:local |
+| `:agent-loop` | `kmet.app.loop.driver/plugin` | `agents`, `projections`, `sessions`, `system-prompt` |  |  | when=:local |
 | `:approvals` | `kmet.app.hub/approvals` | `sessionRegistry` | `approvals` |  | when=:local |
 | `:ui` | `kmet.ui.tui/provider-plugin` |  | `approvals`, `ui` |  | when=:remote |
 | `:session-registry` | `kmet.app.session.registry/plugin` | `agents`, `sessions` | `sessionRegistry` |  | when=:local |
 | `:hub-ui` | `kmet.app.hub/ui` | `sessionRegistry` | `ui` |  | when=:local |
 | `:client` | `kmet.app.client/plugin` | `sessionRegistry` | `client` |  | when=:local |
-| `:mode-tui` | `kmet.ui.tui/plugin` | `system-prompt`, `tools` |  | {:presets [:bundle/gated]} | mode session-lifecycle |
+| `:mode-tui` | `kmet.ui.tui/plugin` |  |  | {:presets [:bundle/gated]} | mode session-lifecycle |
 
 ## Tools
 

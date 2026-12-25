@@ -12,7 +12,10 @@
 ;; anything; a plain run boots it (kmet.app.runtime).
 {:bundles
  {:bundle/minimal
-  {:rows [;; The kernel's logger service: every `srce/log!` (a listener failure, a
+  {:rows [;; Only `:logger` and the deferred `:world` mount in both roles. Every
+          ;; hub/runtime row below is `:when :local`; an attached client (`:remote`)
+          ;; mounts no hub, tool/registry services or extension host.
+          ;; The kernel's logger service: every `srce/log!` (a listener failure, a
           ;; refused registration, a churn warning) reports through it, and
           ;; nothing else in the composition names one. First, so everything
           ;; mounted after it can be reported.
@@ -29,9 +32,11 @@
           ;; a run's hooks resolve. No service key: the binding is the effect.
           ;; No resource registries either — installing an extension is still kmet1's,
           ;; and those registries' loaders move with the modes (landing 5).
-          {:id :extensions :plugin kmet.app.extensions/plugin}
-          {:id :events :plugin kmet.app.events/plugin}
-          {:id :tools :plugin kmet.app.registries/tools}
+          ;; Local-only: an attached client mounts no extension host or `:ext/…`
+          ;; rows; its front-end extension reads degrade to the empty defaults.
+          {:id :extensions :plugin kmet.app.extensions/plugin :when :local}
+          {:id :events :plugin kmet.app.events/plugin :when :local}
+          {:id :tools :plugin kmet.app.registries/tools :when :local}
           ;; The tool rows: one per model-facing tool, named `:tool/<name>` — the
           ;; model's own spelling of the tool, so `--dump-config` prints a row
           ;; whose id is the name the model calls, and a patch targets it
@@ -48,70 +53,70 @@
           ;; until a selection names it: `registry/default-tool-names` is the
           ;; bundle without those rows, so codemode and eval opt out while
           ;; /config and /tools can still enable them.
-          {:id :tool/read :plugin kmet.app.tools.read/plugin}
-          {:id :tool/write :plugin kmet.app.tools.write/plugin}
-          {:id :tool/edit :plugin kmet.app.tools.edit/plugin}
-          {:id :tool/bash :plugin kmet.app.tools.bash/plugin}
+          {:id :tool/read :plugin kmet.app.tools.read/plugin :when :local}
+          {:id :tool/write :plugin kmet.app.tools.write/plugin :when :local}
+          {:id :tool/edit :plugin kmet.app.tools.edit/plugin :when :local}
+          {:id :tool/bash :plugin kmet.app.tools.bash/plugin :when :local}
           {:id :tool/codemode :plugin kmet.app.tools.codemode/plugin
-           :default-enabled? false}
+           :default-enabled? false :when :local}
           {:id :tool/eval :plugin kmet.app.eval.plugin/plugin
-           :default-enabled? false}
-          {:id :tool/tool_search :plugin kmet.app.tools.search/plugin}
-          {:id :commands :plugin kmet.app.registries/commands}
-          {:id :prompts :plugin kmet.app.registries/prompts}
-          {:id :skills :plugin kmet.app.registries/skills}
+           :default-enabled? false :when :local}
+          {:id :tool/tool_search :plugin kmet.app.tools.search/plugin :when :local}
+          {:id :commands :plugin kmet.app.registries/commands :when :local}
+          {:id :prompts :plugin kmet.app.registries/prompts :when :local}
+          {:id :skills :plugin kmet.app.registries/skills :when :local}
           ;; Resource selection over the three registries above: availability
           ;; from what this composition and its extensions mounted, selection
           ;; from the scoped :resources settings. Eval verbs have no registry
           ;; provider; /config supplies their availability and the eval
           ;; sandbox reads `selected?`/`selected-names`. The service never
           ;; mounts or prunes a provider.
-          {:id :resources :plugin kmet.app.resources/plugin}
+          {:id :resources :plugin kmet.app.resources/plugin :when :local}
           ;; The prompt builder a driver hands its state (7a): the app's pure
           ;; builder over the skills registry above. What a prompt is *about*
           ;; stays the caller's — only it knows which agent it is building for.
-          {:id :system-prompt :plugin kmet.app.system-prompt/plugin}
+          {:id :system-prompt :plugin kmet.app.system-prompt/plugin :when :local}
           ;; The session log and its storage backend: EDNL files, one log per
           ;; context. :sessions injects :sessionPersistence, so the pair is
           ;; active whichever order the rows mount in.
-          {:id :session-persistence :plugin kmet.app.session.backend/plugin}
-          {:id :sessions :plugin kmet.app.sessions/plugin}
+          {:id :session-persistence :plugin kmet.app.session.backend/plugin :when :local}
+          {:id :sessions :plugin kmet.app.sessions/plugin :when :local}
           ;; Derived state over the log: the durable inbox (a queued message is
           ;; a log fact, not a second in-memory list), the turn boundaries and
           ;; the token meter. The registry below rides on it: sending is an
           ;; append, and the driver that creates agents is the loop's (:agentLoop
           ;; at landing 7), so `create!` has no factory until one mounts.
-          {:id :projections :plugin kmet.app.projections/plugin}
-          {:id :agents :plugin kmet.app.agents/plugin}
+          {:id :projections :plugin kmet.app.projections/plugin :when :local}
+          {:id :agents :plugin kmet.app.agents/plugin :when :local}
           ;; The loop's two stages as rows (kmet.app.loop.stages): the retry
           ;; decision and the repeat-loop guard. Each provides its service from
           ;; the mount site's scope, so the loop and every agent ctx see what is
           ;; mounted; a profile replaces a stage by naming another plugin under
           ;; the same id, and the row's :config is the stage's config.
-          {:id :retry-policy :plugin kmet.app.loop.stages/retry-policy-row}
-          {:id :loop-guard :plugin kmet.app.loop.stages/loop-guard-row}
+          {:id :retry-policy :plugin kmet.app.loop.stages/retry-policy-row :when :local}
+          {:id :loop-guard :plugin kmet.app.loop.stages/loop-guard-row :when :local}
           ;; Model access as a service (kmet.app.llm): the loop's completion and
           ;; the compaction summarizer call the contract, this row provides the
           ;; builtin (kmet.ai.llm), and a profile replaces model access by
           ;; naming another plugin under the same id. Per-call state (provider,
           ;; model, thinking) rides the request, so the row takes no :config.
-          {:id :llm :plugin kmet.app.llm/plugin}
+          {:id :llm :plugin kmet.app.llm/plugin :when :local}
           ;; The core compactor strategy. The :compaction row injects it and
           ;; also resolves the optional :compactor/vcc service: the opt-in VCC
           ;; extension provides it app-wide, and when present it is the
           ;; default compactor. No :config — the cut budgets are top-level
           ;; settings, not composition.
-          {:id :compactor/llm :plugin kmet.app.compaction.llm/plugin}
+          {:id :compactor/llm :plugin kmet.app.compaction.llm/plugin :when :local}
           ;; Compaction as a service (kmet.app.compaction): the loop and the
           ;; session handle call the contract, the row provides the orchestrator
           ;; over the injected compactors, and a profile replaces it by naming
           ;; another plugin under the same id. The budgets stay settings keys,
           ;; so the row takes no :config.
-          {:id :compaction :plugin kmet.app.compaction/plugin}
+          {:id :compaction :plugin kmet.app.compaction/plugin :when :local}
           ;; The loop as the driver (7a): it registers the :agents factory, so
           ;; create! publishes a runnable agent — a state over the agent's ctx,
           ;; its own session, and the :systemPrompt row's builder.
-          {:id :agent-loop :plugin kmet.app.loop.driver/plugin}
+          {:id :agent-loop :plugin kmet.app.loop.driver/plugin :when :local}
           ;; The delivery seam for a permission `:ask`. The policy itself is
           ;; NOT here: a policy decides per agent, so it mounts on the agent's
           ;; ctx (the kernel forbids a child shadowing a service its ancestor
@@ -165,9 +170,11 @@
   ;; The single profile serves both runs: the `:when` rows select by the
   ;; invocation's target. With no --port/--socket the process hosts the session
   ;; hub — the registry, its dialog routing and its approvals — and the
-  ;; in-process client; with a server target the hub rows stay out and the
-  ;; deferred socket client attaches. The same mode and protocol path run in
-  ;; both cases; the terminal provider is only an attached client's local surface.
+  ;; in-process client; with a server target every hub/extension row stays out
+  ;; and the client mounts only the shared logger/world, the terminal provider,
+  ;; the deferred socket client and this mode. The same mode and protocol path
+  ;; run in both cases; the terminal provider is the attached client's local
+  ;; surface.
   {:bundles [[:bundle/minimal {}] [:bundle/terminal {}]]
    :rows [{:id :session-registry :plugin kmet.app.session.registry/plugin
            :when :local}

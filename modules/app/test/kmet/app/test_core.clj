@@ -778,8 +778,12 @@
             "a server target leaves the hub out")
         (is (str/includes? out "deferred: :world :client-socket")
             "the socket client waits for the entry's invocation")
-        (is (str/includes? out "skipped: :approvals :session-registry :hub-ui :client")
-            "the local hub rows are named as skipped"))
+        (is (str/includes? out "skipped: :extensions :events :tools")
+            "the hub runtime and extension host rows are skipped")
+        (is (str/includes? out ":approvals :session-registry :hub-ui :client")
+            "the local hub rows are named as skipped")
+        (is (not (str/includes? out "[:app :tools]"))
+            "no hub tool registry mounts on an attached client"))
       (finally (io/delete-file path true)))))
 
 (deftest dump-config-refuses-an-unknown-row-role

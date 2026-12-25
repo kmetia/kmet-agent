@@ -294,6 +294,12 @@
   []
   (:registry (services)))
 
+(defn- bound-handle
+  "The bound extension-host registry handle, or nil when no composition
+   owns the host (an attached client mounts no extension host)."
+  []
+  (when @services* (handle)))
+
 (defn resources
   "The bound registry for KIND (:commands, :prompts, :skills) — an extension's
    contributed resources. An owner that installs no extensions binds none, and
@@ -454,8 +460,18 @@
   (registry/register! (handle) :kmet/entry-renderer custom-type
                       renderer owner))
 
-(defn get-entry-renderer [custom-type]
-  (registry/entry (handle) :kmet/entry-renderer custom-type))
+(defn- registered-renderer
+  "The renderer registered for CUSTOM-TYPE under TAG, or nil when none
+   is registered or no local extension host is mounted."
+  [tag custom-type]
+  (when-let [h (bound-handle)]
+    (registry/entry h tag custom-type)))
+
+(defn get-entry-renderer
+  "The renderer registered for CUSTOM-TYPE, or nil when none is
+   registered or no local extension host is mounted."
+  [custom-type]
+  (registered-renderer :kmet/entry-renderer custom-type))
 
 (defn register-message-renderer!
   "Register OWNER's renderer for a custom MESSAGE type (extension api:
@@ -464,8 +480,11 @@
   (registry/register! (handle) :kmet/message-renderer custom-type
                       renderer owner))
 
-(defn get-message-renderer [custom-type]
-  (registry/entry (handle) :kmet/message-renderer custom-type))
+(defn get-message-renderer
+  "The renderer registered for CUSTOM-TYPE, or nil when none is
+   registered or no local extension host is mounted."
+  [custom-type]
+  (registered-renderer :kmet/message-renderer custom-type))
 
 (defn register-tool-hook!
   "Register OWNER's tool hook (extension api: on-tool): (fn [op next]) → the
@@ -518,15 +537,17 @@
   "Apply the registered markdown transformers to MARKDOWN in registration
    order (pi: applyMarkdownTransformers); a transformer that throws is
    skipped and the chain continues with the current markdown. CTX:
-   {:message-type :user|:assistant :is-streaming bool :available-width int}."
+   {:message-type :user|:assistant :is-streaming bool :available-width int}.
+   MARKDOWN unchanged when no local extension host is mounted."
   [markdown ctx]
-  (reduce (fn [acc t]
-            (try
-              (let [r (t acc ctx)]
-                (if (string? r) r acc))
-              (catch Exception _ acc)))
-          markdown
-          (hooks-of :markdown-transformer)))
+  (let [hooks (when (bound-handle) (hooks-of :markdown-transformer))]
+    (reduce (fn [acc t]
+              (try
+                (let [r (t acc ctx)]
+                  (if (string? r) r acc))
+                (catch Exception _ acc)))
+            markdown
+            hooks)))
 
 ;; ─── CLI flags (extension api: register-flag! / get-flag) ─────────────────
 
@@ -603,14 +624,16 @@
   takes (:mode, :has-ui, :ui), plus an optional :runtime capability map (the
   selected agent's `kmet.app.session.runtime/extension-runtime`) installed
   with bind-runtime-capabilities!, so a command handler or extension fiber
-  acts on the agent this front end serves. The capability map is also
-  registered under [:app :ui] (`:kmet/ui-port`) so a listing can show who holds
-  the port; the process binding stays the read path. A later port-only swap
-  (`set-ui-registry!`) updates the binding, not the registration. Disposal is
-  the front end's own: the next surface to bind replaces it, and
-  `unbind-extensions!` restores the headless defaults. Returns nil."
+  acts on the agent this front end serves. When a local extension host is
+  bound, the capability map is also registered under [:app :ui]
+  (`:kmet/ui-port`) so a listing can show who holds the port; the process
+  binding stays the read path. A later port-only swap (`set-ui-registry!`)
+  updates the binding, not the registration. Disposal is the front end's
+  own: the next surface to bind replaces it, and `unbind-extensions!`
+  restores the headless defaults. Returns nil."
   [{:keys [ui runtime] :as surface}]
-  (registry/register! (handle) :kmet/ui-port :port (or ui {}) [:app :ui])
+  (when-let [h (bound-handle)]
+    (registry/register! h :kmet/ui-port :port (or ui {}) [:app :ui]))
   (bind-extensions! surface)
   (when (contains? surface :runtime)
     (bind-runtime-capabilities! (or runtime {})))

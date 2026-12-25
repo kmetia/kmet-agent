@@ -207,8 +207,10 @@ layers compose leniently and heal retired extension rows, while explicit
 `--patch` files stay strict. Five non-composition row keys are read by the
 entry and the runtime: `:mode`, `:prompt`, `:session-lifecycle`, `:defer` and
 `:when` — the composition role: `:local` hosts the session hub, `:remote`
-attaches to a server. A **preset** mounts a bundle under one agent's child ctx
-via the `:agents` factory's `:setup` seam.
+attaches to a server. Extension rows are local-only and refused with another
+role; `:bundle/minimal` gates every hub/runtime row to `:local`, leaving only
+`:logger` and the deferred `:world` shared. A **preset** mounts a bundle under
+one agent's child ctx via the `:agents` factory's `:setup` seam.
 Extensions are composition-only: only `:ext/<id>` rows load, `/reload` remounts
 them with the same config, and an extension's own `:rows` provide only into its
 fiber.
@@ -249,7 +251,7 @@ must appear here.
 | `:shell` `:sandbox` | the agent's shell options; the realm names a script's tool calls are blocked from | provided per agent by the agents factory; a preset row that mounts first wins |
 | `:eval` | `{:eval! :ensure! :drop! :move! :reload! :library :live :active? :help :index-text :index :describe :manifest :sources :source-commands :verbs :refresh-verbs! :failures :dispose!}` — the agent's persistent script environment over the global and cwd eval libraries, one per session; `:manifest` is the prompt listing that never builds an environment | provided per agent by the agents factory (`kmet.app.eval/value`); a preset row that mounts first wins |
 | `:ui` | the capability service (`kmet.app.ui`) | `kmet.ui.headless/plugin`; `kmet.app.hub/ui` routes dialogs through the session registry and is bound as the server's extension front-end surface; `kmet.ui.tui/provider-plugin` mounts for an attached client's local surfaces |
-| `:extensions` | no service: the row binds the host's services (registry handle, ctx, resource ops, owner sweep) and publishes `process-handle` | `kmet.app.extensions/plugin` |
+| `:extensions` | no service: the row binds the host's services (registry handle, ctx, resource ops, owner sweep) and publishes `process-handle`; `:when :local` (an attached client mounts no extension host) | `kmet.app.extensions/plugin` |
 
 The `:llm` value stays one operation: `kmet.app.llm/send-message` attaches the
 app's convertToLlm (`kmet.app.loop.message/to-llm-messages`) to each request as
@@ -947,8 +949,13 @@ session through the protocol. With no target that client is in-process over the
 composition's registry, whose `:hub-ui` and `:approvals` rows send dialogs and
 permission asks to the session's subscribers; with a server target the
 `:when :remote` rows mount the socket client instead of the local hub, so
-several terminal clients can share one server session. The TUI event handler is
-the same either way: it consumes `:ui-request` and approval `:request` records
+several terminal clients can share one server session. Every hub runtime row
+and the extension host are `:when :local`; an attached client mounts only the
+shared logger/world, the terminal provider, the deferred socket client and
+the mode, with extension rows skipped by role and no local extension runtime
+(front-end extension reads degrade to the empty defaults). The TUI event
+handler is the same either way: it consumes `:ui-request` and approval
+`:request` records
 and answers with `:respond`. The front end builds no agent and reads no
 registry or local engine handle; the client's connection is its only session
 access.

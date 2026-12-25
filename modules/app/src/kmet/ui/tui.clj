@@ -4,10 +4,10 @@
 
    The mode's tree moved here at 5l-iii, so a run is the app's own front end:
    the row mounts `kmet.ui.tui.interactive` over the composition the entry
-   booted, the run reads the composition's `:tools`, `:sessions` and
-   `:systemPrompt` rows through the ctx it is given, and the startup a
-   *process* world needs — catalogs, config, extension packages — arrives
-   as the config the entry loads into this tree before mounting the row
+   booted, the run reads the composition's `:tools` row through the ctx it is
+   given when one is present (custom tool renderers; otherwise built-ins), and
+   the startup a *process* world needs — catalogs, config, extension packages —
+   arrives as the config the entry loads into this tree before mounting the row
    (`kmet.app.world`, 5l-ii); themes are loaded here by `load-themes!`,
    because only the TUI reads them.
 
@@ -91,9 +91,9 @@
    never be delivered."
   [ctx config on-result]
   (try
-    ;; the composition's ctx, not a process root: the run's tool table, system
-    ;; prompt and session log are the ones the profile mounted, and the config
-    ;; is the world the entry loaded into that same tree
+    ;; the composition's ctx, not a process root: a local run's hub services
+    ;; and an attached client's :client connection live under it, and the
+    ;; config is the world the entry loaded into that same tree
     (load-themes!)
     (interactive/run (:config config) (run-opts config) ctx)
     (on-result {:exit 0})
@@ -120,11 +120,12 @@
       (throw (ex-info (str "the TUI mode needs the entry's loaded world: "
                            "kmet --profile tui")
                       {:type :kmet.app/no-world})))
-    ;; the app scope: the row's own ctx is a mount site, and every lookup the
-    ;; run makes (:tools, :sessions, :skills) walks up from the scope it was
-    ;; given. The function is resolved here, while the mount is running, so the
-    ;; future starts what the mount saw: a redefinition in force around the
-    ;; mount (`with-redefs` in a test) covers the hand-off, never a later one.
+    ;; the app scope: the row's own ctx is a mount site, and the run's
+    ;; lookups (:client, and :tools when a local composition mounts it) walk
+    ;; up from the scope it was given. The function is resolved here, while
+    ;; the mount is running, so the future starts what the mount saw: a
+    ;; redefinition in force around the mount (`with-redefs` in a test) covers
+    ;; the hand-off, never a later one.
     (let [run run-tui!]
       (future (run (:parent ctx) config on-result))
       nil)))
@@ -152,8 +153,7 @@
 
 (srce/defplugin plugin
   {:name :mode-tui
-   ;; the run's agent reads these from the ctx it is created on (`create!`'s
-   ;; child ctx, a descendant of this mount site): declare them so a composition
-   ;; that patched one out fails at the mount instead of at the first prompt
-   :inject [:tools :system-prompt]
+   ;; no hub service dependency: the mode reads sessions through its attached
+   ;; client, and an attached client mounts no hub runtime; a local run uses
+   ;; :tools for custom tool renderers when present and built-ins otherwise.
    :apply serve})

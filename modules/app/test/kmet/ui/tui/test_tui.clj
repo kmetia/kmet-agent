@@ -20,9 +20,8 @@
 (deftest the-row-is-the-tui-mode
   (is (= :mode-tui (:name tui/plugin))
       "the name is what a failed mount reports and what --dump-state shows")
-  (is (= [:tools :system-prompt] (:inject tui/plugin))
-      "the ctx services the run reads are declared, so a composition that patched
-       one out fails at the mount rather than at the first prompt"))
+  (is (nil? (:inject tui/plugin))
+      "the mode injects no hub services: an attached client mounts none"))
 
 (deftest the-terminal-provider-answers-the-ui-contract
   (is (= tui/provider (ui/check :ui/terminal tui/provider))
@@ -58,6 +57,9 @@
         (is (fn? (get-in ui [:port :request]))
             "the row publishes the ABI port, so a mode can bind it")
         (is (fn? (:ask! approvals)))
+        (is (some? (srce/get ctx :tools)) "the in-process hub mounts its tools")
+        (is (some #(= :extensions (:name %)) (srce/fibers ctx))
+            "and the local extension host")
         (is (= {:decision :deny
                 :reason "no approval channel is mounted — this run cannot ask"}
                ((:ask! approvals) ctx {:tool-name "bash"}))))
@@ -65,13 +67,16 @@
   (let [booted (runtime/boot (core/compose-config {:profile :tui})
                              {:role :remote})]
     (try
-      (let [ctx (:ctx booted)
-            ui (srce/get ctx :ui)
-            approvals (srce/get ctx :approvals)]
-        (is (= :terminal (:kind ui)))
+      (let [ctx (:ctx booted)]
+        (is (= :terminal (:kind (srce/get ctx :ui))))
         (is (= {:decision :deny
                 :reason "no terminal is running — nobody can ask"}
-               ((:ask! approvals) ctx {:tool-name "bash"}))))
+               ((:ask! (srce/get ctx :approvals)) ctx {:tool-name "bash"})))
+        (doseq [service [:tools :events :sessions :sessionRegistry]]
+          (is (nil? (srce/get ctx service))
+              (str "no hub " service " mounts")))
+        (is (not-any? #(= :extensions (:name %)) (srce/fibers ctx))
+            "an attached client mounts no extension host"))
       (finally (runtime/shutdown! booted)))))
 
 (deftest a-diagnostic-mount-starts-nothing

@@ -1302,7 +1302,9 @@ directly. The extension
 context/runtime functions themselves are the in-process host — they carry
 services and callables, not EDN — so a remote client never receives them; its
 extension commands run in the engine, and their output is the data records
-above.
+above. An attached client's composition mounts no `:extensions` row and no
+`:ext/…` rows: session-affecting extensions live on the hub, and front-end
+extension hooks and renderers degrade to the empty defaults.
 
 #### Tag aliases — named tag-level components
 

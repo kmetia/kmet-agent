@@ -81,6 +81,22 @@
                   (catch Exception e (:type (ex-data e)))))
           "disposing the last one unbinds: a host with no owner is a named error"))))
 
+(deftest an-attached-client-degrades-extension-reads-without-a-host
+  (with-restored-host
+    (fn []
+      (let [previous (extensions/front-end-surface)]
+        (try
+          (is (= "hi" (extensions/apply-markdown-transformers "hi" {}))
+              "markdown passes through when no local extension host is mounted")
+          (is (nil? (extensions/get-entry-renderer "probe")))
+          (is (nil? (extensions/get-message-renderer "probe")))
+          (is (nil? (extensions/install-front-end!
+                     {:mode :interactive :has-ui true
+                      :ui {:notify (fn [_ _] :notified)}})))
+          (is (= :interactive (extensions/extension-mode)))
+          (is (= :notified (extensions/ui-call :notify "hi" :info)))
+          (finally (extensions/bind-extensions! previous)))))))
+
 (deftest an-extensions-command-is-the-compositions-command
   ;; 5l-ii's publisher gate: the row publishes the composition's registry as the
   ;; process handle and binds the resource operations the host calls, so a

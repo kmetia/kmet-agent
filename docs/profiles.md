@@ -28,7 +28,20 @@ the session hub and mounts the `:local` rows (`:session-registry`, `:hub-ui`,
 `:approvals`, and the in-process `:client`), while a server target mounts the
 socket client, leaves the hub rows out, and selects `:remote`. The `server`
 profile hosts the hub even when `--port` names its listener, so it stays
-`:local`. A row without `:when` mounts in both roles.
+`:local`. A row without `:when` mounts in both roles (extension rows are the
+local-only exception below).
+
+In `:bundle/minimal` every hub/runtime row — the extension host, event bus,
+tools and tool rows, commands/prompts/skills/resources, system prompt, session
+log, agents, loop, compaction, and approvals — is `:when :local`; only
+`:logger` and the deferred `:world` mount in both roles. `:ext/…` extension
+rows are local-only too: an explicit `:when :remote` on one is refused, and the
+`:remote` role skips them. An attached client therefore mounts no hub runtime
+and no local extension runtime; its rows are the shared world/logger, the
+terminal provider, the deferred socket client and the mode. Front-end
+extension reads in the TUI degrade to the empty defaults (no local markdown
+transformers, renderers or extension host registrations); session-affecting
+extensions live on the hub.
 
 The single `tui` profile uses this to run the same terminal front end and
 protocol path over either transport: no target mounts the in-process client,

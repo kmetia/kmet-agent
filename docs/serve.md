@@ -86,12 +86,15 @@ first client that responds. `q`/the TUI's exit closes the connection and
 detaches it — the session and its run stay alive for the other client or a
 later reattach.
 
-The `:tui` profile keeps the minimal and terminal rows for its extension host
-and terminal surface. It always opens its `:client` connection and resolves,
-creates or loads the session through the session protocol: with no target the
-in-process client talks to the process's own session registry, while a server
-target mounts the socket client and leaves the local hub rows out, so the
-server owns every session and agent. The same commands,
+The `:tui` profile's attached client mounts only the shared `:logger` and
+deferred `:world`, the terminal provider, the deferred socket client and the
+mode: every hub runtime row and the extension host are `:when :local`, and
+`:ext/…` rows are local-only, so the server owns every session, agent and
+session-affecting extension. It always opens its `:client` connection and
+resolves, creates or loads the session through the session protocol: with no
+target the in-process client talks to the process's own session registry,
+while a server target mounts the socket client and leaves the local hub rows
+out. The same commands,
 session choices and auth record cross either transport; the connection world
 (`kmet.app.client.world`) turns the auth record into creation defaults. The
 client sends its full loaded config in the auth record's `:config` (merged over
@@ -320,8 +323,11 @@ The socket carries the protocol records, but not every local-only surface:
   dialog surface, and `kmet.ui.client/request!` falls back to it when the
   transport has no answer.
 - The in-process extension host is local-only by design — it carries services
-  and functions, not EDN. Remote extension commands run in the engine and
-  return data records.
+  and functions, not EDN. An attached client's composition mounts no
+  `:extensions` row and no `:ext/…` rows; its front-end extension hooks and
+  renderers degrade to the empty defaults, while session-affecting extensions
+  live on the hub and remote extension commands run in the engine and return
+  data records.
 - Direct extension widget mounting is local-only; extension UI travels as
   `:ui-request` stream records a client renders generically. A client
   publishes one with the `:ui` command and its `:record` payload.

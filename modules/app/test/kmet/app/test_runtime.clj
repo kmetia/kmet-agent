@@ -236,7 +236,18 @@
                                    :plugin {:name :bad :apply (fn [_ _] nil)}}]})
             (catch Exception e e))]
     (is (= :kmet.app/bad-row-role (:type (ex-data e))))
-    (is (= :bad (:id (ex-data e))))))
+    (is (= :bad (:id (ex-data e)))))
+  (is (= :kmet.app/bad-row-role
+         (error-type #(runtime/validate-roles!
+                       [{:id :ext/probe :plugin :ext/probe :when :remote}])))
+      "an extension row is local-only")
+  (let [remote (runtime/boot {:rows [{:id :ext/probe :plugin :ext/probe}]}
+                             {:role :remote})]
+    (try
+      (is (= [] (:fibers remote)))
+      (is (= [:ext/probe] (mapv :id (:skipped remote)))
+          "an attached client skips extension rows")
+      (finally (runtime/shutdown! remote)))))
 
 ;; ── the submission point ──────────────────────────────────────────────────
 

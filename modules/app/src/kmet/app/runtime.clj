@@ -251,22 +251,37 @@
 (def roles
   "The composition roles a run can select: `:local` hosts the session hub with
    the in-process client, `:remote` attaches the front end to a server. A row
-   declares its role with `:when`; a row without `:when` mounts in every role."
+   declares its role with `:when`; a row without `:when` mounts in every role
+   except an extension row (`:ext/…`), which is local-only."
   #{:local :remote})
 
+(defn- extension-row?
+  "Whether ROW names an installed extension (`:ext/<id>` source). Extension
+   rows are local-only: an attached client mounts no extension host."
+  [row]
+  (extension-rows/source? (:plugin row)))
+
 (defn- check-role!
-  "Throw :kmet.app/bad-row-role unless ROLE is one of `roles`. ROW, when
-   given, is the row whose `:when` named ROLE."
+  "Throw :kmet.app/bad-row-role unless ROLE is one of `roles` or an
+   extension ROW names `:local`. ROW, when given, is the row whose `:when`
+   named ROLE."
   [role row]
   (when-not (contains? roles role)
     (throw (ex-info (str "unknown composition role " (pr-str role)
                          (when row (str " on row " (pr-str (:id row)))))
                     (cond-> {:type :kmet.app/bad-row-role :role role}
-                      row (assoc :id (:id row)))))))
+                      row (assoc :id (:id row))))))
+  (when (and (extension-row? row) (not= :local role))
+    (throw (ex-info (str "an extension row is local-only (:when :local): "
+                         (pr-str (:id row)))
+                    {:type :kmet.app/bad-row-role
+                     :role role
+                     :id (:id row)}))))
 
 (defn validate-roles!
   "Throw :kmet.app/bad-row-role when any ROW's `:when` is outside
-   `roles`; returns ROWS."
+   `roles` or an extension row declares a role other than `:local`;
+   returns ROWS."
   [rows]
   (doseq [row rows
           :when (:when row)]
@@ -276,8 +291,10 @@
 (defn- row-in-role?
   "Whether ROW mounts in ROLE; `validate-roles!` checked its `:when`."
   [row role]
-  (let [declared (:when row)]
-    (or (nil? declared) (= declared role))))
+  (if (extension-row? row)
+    (= role :local)
+    (let [declared (:when row)]
+      (or (nil? declared) (= declared role)))))
 
 (defn boot
   "Mount COMPOSED's rows under a fresh root ctx and return `{:ctx :fibers
@@ -295,8 +312,10 @@
 
    `{:role :local|:remote}` selects the rows whose `:when` names that role; the
    default is `:local`. A row whose `:when` names another role is left out
-   entirely — neither mounted nor deferred, and returned in `:skipped`. A row
-   without `:when` mounts in every role.
+   entirely — neither mounted nor deferred, and returned in `:skipped`. An
+   extension row (`:ext/…` source) is local-only: `:remote` skips it and
+   `validate-roles!` refuses any other declared role. A row without `:when`
+   mounts in every role otherwise.
 
    `{:diagnose? true}` returns the same map with the mounted-but-inactive rows
    in `:failed` instead of throwing: a diagnostic that cannot show the tree
