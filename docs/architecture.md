@@ -299,7 +299,7 @@ switches) and the session lifecycle (`new-session!`, `resume-session!`,
 `:cwd`, `:turn-running?`, the queue atoms); every mutator is a registry op, so
 a front end never reaches the driver.
 
-The **server** is this runtime over a socket (`kmet.app.modes.server`): a connection becomes a protocol client over `:sessionRegistry`, with `kmet.app.protocol/client-commands` as its command table. Connection rules — token, world, lane/gap, approvals, dialogs, limits — live in [`serve.md`](serve.md).
+The **server** is this runtime over a socket (`kmet.app.modes.server`): a connection becomes a protocol client over `:sessionRegistry`, with `kmet.app.protocol/client-commands` as its command table. Each connection serves commands on three lanes — serial, session controls, and cancellation/response — so a long command does not block session moves, aborts or replies. Connection rules — token, world, lane/gap, approvals, dialogs, limits — live in [`serve.md`](serve.md).
 
 The **session-keyed runtime** (`:sessionRegistry`) lets a session own its live agent, `:seq` stream, replay ring, pending questions and UI output state. Creating or loading a session does not create an agent; the first send/submit/steer does, `attach` subscribes and replays the stream plus pending questions and a stateful UI snapshot, `detach` leaves the run alive, and the reaper disposes an idle unattached agent without touching the log; a persisted session released from memory is reloaded on the next access, and its projection cache is dropped. A move onto an already-registered id merges entries and disposes the previous agent, so one session keeps at most one live agent; an in-process `:tui` run and the server profile mount this runtime.
 
@@ -317,7 +317,12 @@ creation and auth options take the same flow and either transport sits behind
 `:client`. Every command payload is projected to EDN (`kmet.app.protocol`)
 before dispatch and `:ui-request` records are projected before they enter a
 session stream, so live control objects such as abort atoms and functions never
-cross the protocol.
+cross the protocol. Outbound records are projected too: a non-EDN response
+becomes a correlated failure response, a non-EDN stream record is dropped
+before it enters the ring or a wire, and an unexpected socket end reaches
+listeners as a `:transport-closed` record. `:respond` is scoped to the attached
+session and requires an attachment; an attachment change or reset gap clears
+the receive ring for the next replay.
 `kmet.ui.test-client-guard` holds an explicit allowlist of shared namespaces
 plus documented Phase 2 local gaps UI code may require and keeps
 server-runtime, hub and concrete socket-transport namespaces out; session lists, headers, resume commands and

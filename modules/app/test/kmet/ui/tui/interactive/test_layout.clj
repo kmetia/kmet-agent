@@ -13,6 +13,7 @@
             [kmet.ui.tui.interactive.auth :as ia]
             [kmet.ui.tui.interactive.dialogs :as interactive-dialogs]
             [kmet.ui.tui.interactive.layout :as layout]
+            [kmet.ui.tui.interactive.turn :as turn]
             [kmet.ui.tui.interactive.session-admin :as session-admin]
             [kmet.ui.tui.interactive.ui-registry :as ui-registry]
             [kmet.app.commands :as commands]
@@ -611,6 +612,23 @@
                          :title "Proceed?"})))
         (t/is (= [{:type :respond :id "req-1" :cancelled true :value nil}]
                  @sent))))))
+
+(deftest test-a-transport-closed-record-surfaces-in-the-tui
+  (testing "the socket client's transport-closed record surfaces in the transcript"
+    (let [calls (atom [])
+          cs {:chat-history ::ch :tui ::tui}
+          handler ((var layout/make-agent-event-handler) {:cs-ref (atom cs)})]
+      (with-redefs [turn/on-agent-error (fn [_ msg]
+                                          (swap! calls conj [:error msg]))
+                    chat-history/chat-history-show-status!
+                    (fn [_ msg] (swap! calls conj [:status msg]))
+                    tui/tui-request-render
+                    (fn [_] (swap! calls conj [:render]))]
+        (handler {:type :transport-closed :error "gone"})
+        (t/is (= [[:error "gone"]
+                  [:status "Connection lost — restart to reattach"]
+                  [:render]]
+                 @calls))))))
 
 (deftest test-a-client-approval-request-mounts-a-dialog-and-responds
   (testing "an approval request record is answered through the client with

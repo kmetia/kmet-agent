@@ -159,6 +159,31 @@
                               "ui-1"))
       "a UI request projects to EDN and drops transport-owned keys"))
 
+(deftest test-outbound-records-project-or-become-edn-failures
+  (let [valid {:type :response :id "r1" :command :get-state
+               :session "s1" :success true :data {:model "m"}}]
+    (is (= valid (protocol/outbound-record valid))
+        "an EDN-safe record crosses unchanged")
+    (is (= valid (edn/read-string (pr-str (protocol/outbound-record valid))))))
+  (let [bad-response {:type :response :id "r2" :command :get-tree
+                      :session "s1" :success true
+                      :data {:tree [(atom 1)]}}
+        safe (protocol/outbound-record bad-response)]
+    (is (= :response (:type safe)))
+    (is (= :get-tree (:command safe)))
+    (is (= "r2" (:id safe)))
+    (is (= "s1" (:session safe)))
+    (is (false? (:success safe)))
+    (is (string? (:error safe)))
+    (is (= safe (edn/read-string (pr-str safe)))
+        "a non-EDN response becomes a correlated EDN failure"))
+  (is (nil? (protocol/outbound-record {:type :stream-gap :session (atom :s)}))
+      "a non-EDN stream record is dropped")
+  (is (= ::protocol/invalid-record
+         (try (protocol/project-record [])
+              (catch clojure.lang.ExceptionInfo e (:type (ex-data e)))))
+      "a record must be a typed map"))
+
 (deftest test-every-record-shape-round-trips
   (let [seqs (atom {})
         stamp #(protocol/stamp (protocol/ui-request %1 %2) seqs "session-1")

@@ -50,6 +50,9 @@ The answer is the connection's protocol client:
 {:type :ready :client-id "client-7d9070f3-…"}
 ```
 
+The auth record may also carry `:interactive? true`: a human-attended client
+the idle reaper never drops (the TUI sends it). It changes no command.
+
 The client starts detached: `create-session`, `load-session`,
 `resolve-session` or `attach` binds it to a session. A command before `:auth`
 is refused by name (`authenticate first`), a wrong token is refused
@@ -120,7 +123,13 @@ The command vocabulary is `kmet.app.protocol/client-commands`; the handlers are
 - a command is one EDN map with `:type` and an optional `:id`; its
   payload is projected to EDN-safe data and a live control object (an atom,
   function or host object) is refused with a failure response;
-- its response repeats `:id` and names the session when it has one;
+- its response repeats `:id` and names the session when it has one. Outbound
+  records are projected and validated the same way: a non-EDN response becomes
+  a correlated failure response and a non-EDN stream record is dropped, so an
+  unreadable line never reaches the wire or tears the connection down;
+- `respond` requires an attached session and is scoped to it: a pending id in
+  the attached session is answered, an id pending in another session answers
+  `:answered false`, and a command naming another `:session` is refused;
 - a run's events are stream records carrying `:session` and a monotonic
   `:seq`;
 - a session move (a rekey or merge) replaces the stream: `:seq` restarts and
@@ -139,7 +148,9 @@ The command vocabulary is `kmet.app.protocol/client-commands`; the handlers are
   subscriber receives the current `:ui-state` snapshot when stateful extension
   output is set; a late listener can ask the reference client to replay its
   record ring (`{:replay? true}`), and the TUI seam does so when the connection
-  advertises `:replay-on-subscribe?`;
+  advertises `:replay-on-subscribe?`. An attachment change or reset
+  `:stream-gap` clears the receive ring, so a later replay listener never sees
+  the previous session's records;
 - `detach` drops the attachment without touching the run.
 
 The session lifecycle commands are `create-session`, `load-session`,
@@ -203,7 +214,9 @@ process's, by the phase-1 single-principal decision.
 Durations are measured on the monotonic clock
 (`kmet.host.concurrent/monotonic-ms`), and a run in flight is never reaped:
 only a quiet, idle connection is, and an unreadable session state is treated as
-busy rather than reaped. Releasing a connection detaches its client;
+busy rather than reaped. A connection whose `:auth` carried `:interactive? true`
+(the TUI sets it) is never idle-reaped: a human may leave it silent for longer
+than the timeout. Releasing a connection detaches its client;
 the registry's reaper then disposes an idle unattached agent without touching
 the session log, releases a persisted session's in-memory log and cache (the
 next access reloads it from disk), and drops an idle session that never wrote
@@ -214,10 +227,16 @@ to reattach to.
 
 A session's records are offered to the connection's bounded lane and written by
 one writer thread, so a client that stops reading costs its own buffer and
-never the run. Command handling is serial per connection on that connection's
-own worker, so one client's blocking command does not queue behind another
-connection. When the lane is full the **oldest** record is dropped and
-counted; the next record is preceded by a gap:
+never the run. Command handling runs on three lanes per connection: a serial
+command worker, a session-control lane (`create-session`, `load-session`,
+`resolve-session`, `attach`, `detach`, session moves) and a cancellation and
+response lane (`abort`, `abort-branch-summary`, `abort-compaction`, queue
+clears, `respond`). A blocking command therefore holds neither another
+connection nor the same connection's controls: `:abort-branch-summary` reaches
+a running `:branch-summary`, and a disconnect cancels the client's in-flight
+branch summary. Closing the connection drops queued commands and releases the
+connection when its lanes finish. When the lane is full the **oldest** record
+is dropped and counted; the next record is preceded by a gap:
 
 ```clojure
 {:type :stream-gap :dropped 1180 :session "1a178f32cc6-34fbe4c1"}
@@ -252,11 +271,12 @@ answers `:ask`, the question travels the session's stream:
 The question is a stamped session-stream record in the replay ring, so a late
 client learns about a pending approval. The run blocks until the answer arrives
 — that is what a question means — so a client that cannot ask should keep the
-default approver. The first answer wins and publishes a resolution to every
-attached client; one client detaching while another is attached leaves the
-question open, and when the session's last subscriber detaches the registry
-answers its outstanding questions with a deny and publishes
-`:request-resolved` with `:reason :detached`.
+default approver. The same `:respond` scoping applies here: a client answers
+only a pending question of the session it is attached to. The first answer wins
+and publishes a resolution to every attached client; one client detaching while
+another is attached leaves the question open, and when the session's last
+subscriber detaches the registry answers its outstanding questions with a deny
+and publishes `:request-resolved` with `:reason :detached`.
 
 The *policy* is not mounted by the profile. Stack `:bundle/gated` (or patch
 `{:id :permissions :plugin kmet.app.permissions/permissions :config {:policy :ask-all}}`)
@@ -356,7 +376,14 @@ The session and its live agent stay alive until the registry reaps an idle
 unattached agent. A reaped persisted session is released from memory and
 reloaded on the next access. The session log is EDN on disk, so a client that
 wants a session to outlive its socket keeps the session id and reattaches
-later.
+later. An unexpected socket end delivers one `{:type :transport-closed :error
+"the connection to the server closed"}` record to the client's listeners before
+the lane closes (the TUI shows it in the transcript and names restart as the
+reattach path), and pending commands fail with `:kmet.app/socket-closed`.
+There is no transparent reconnect: a new connection attaches with `attach` and
+its `:since` cursor (the socket client service accepts `:session-id` and
+`:since` at connect time) or resumes from the session log; a reset gap is
+handled as above.
 
 The server serves until its stdin closes — how a parent process stops one —
 then releases the connections it still holds and exits 0.

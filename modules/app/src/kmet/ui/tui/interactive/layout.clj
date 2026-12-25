@@ -714,6 +714,16 @@
       (when-let [cs @(:cs-ref deps)]
         (turn/on-agent-error cs (:message evt)))
 
+      :transport-closed
+      ;; The socket client's read loop ended unexpectedly: show the loss in
+      ;; the transcript instead of leaving the TUI silently unusable.
+      (when-let [cs @(:cs-ref deps)]
+        (let [message (or (:error evt) "the connection to the server closed")]
+          (turn/on-agent-error cs message)
+          (chat-history/chat-history-show-status!
+           (:chat-history cs) "Connection lost — restart to reattach")
+          (tui/tui-request-render (:tui cs))))
+
       ;; Remaining vocabulary events need no UI action: streaming deltas are
       ;; :message-update (on-message), message finalization + the idle
       ;; transition happen on :agent-settled (on-run-lifecycle), errors
@@ -886,11 +896,14 @@
 
 (defn- connection-auth
   "The auth record every TUI connection sends: the run's loaded config, its
-   cwd and the session creation options. The socket handshake and the
-   in-process client consume the same fields through the connection world."
+   cwd, the session creation options and the interactive marker that keeps the
+   server's idle reaper from dropping a human-attended client. The socket
+   handshake and the in-process client consume the same fields through the
+   connection world."
   [config opts]
   {:config config
    :cwd (str (fs/cwd))
+   :interactive? true
    :create-opts (dissoc (create-opts config opts) :config)})
 
 (defn connect-session!

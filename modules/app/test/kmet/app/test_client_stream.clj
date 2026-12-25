@@ -104,10 +104,27 @@
 (deftest test-a-reset-gap-adopts-the-new-session
   (let [s (state)]
     (swap! s assoc :session "old")
+    (stream/deliver! s {:type :event :n 1})
     (testing "a transport gap changes nothing"
       (stream/adopt-gap! s {:type :stream-gap :dropped 2 :session "other"})
-      (is (= "old" (:session @s))))
-    (testing "a reset gap is a session move"
+      (is (= "old" (:session @s)))
+      (is (= [1] (mapv :n (:records @s)))))
+    (testing "a reset gap is a session move and clears the ring"
       (stream/adopt-gap! s {:type :stream-gap :dropped 0 :reset? true
                             :session "new"})
-      (is (= "new" (:session @s))))))
+      (is (= "new" (:session @s)))
+      (is (empty? (:records @s))
+          "a later replay listener cannot see the previous session's records"))
+    (testing "an explicit attachment reset clears the ring too"
+      (stream/deliver! s {:type :event :n 2})
+      (stream/reset-session! s)
+      (is (empty? (:records @s))))))
+
+(deftest test-a-refused-attach-restores-the-previous-snapshot
+  (let [s (state)]
+    (stream/deliver! s {:type :event :n 1})
+    (stream/reset-session! s)
+    (is (empty? (:records @s)))
+    (stream/restore-session! s {:session "s1" :records [{:type :event :n 1}]})
+    (is (= "s1" (:session @s)))
+    (is (= [1] (mapv :n (:records @s))))))

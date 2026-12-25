@@ -84,21 +84,31 @@
     (when ok? session)))
 
 (defn- send!
-  "RECORD on CONN's wire. The write is an **offer**, never a write: the lane is
-   bounded and the writer thread is the only thread that touches the socket, so
-   a run's thread can hand over a record for a client that stopped reading and
-   go on with its turn."
+  "RECORD on CONN's wire after projecting it to EDN. The write is an **offer**,
+   never a write: the lane is bounded and the writer thread is the only thread
+   that touches the socket, so a run's thread can hand over a record for a
+   client that stopped reading and go on with its turn. A non-EDN command
+   response is replaced by an EDN failure by `protocol/outbound-record`; any
+   other record that cannot cross is dropped, never written as an unreadable
+   line or allowed to tear the connection down."
   [conn record]
   (when-not @(:dead? conn)
-    (concurrent/offer! (:outq conn) record))
+    (if-let [record (protocol/outbound-record record)]
+      (concurrent/offer! (:outq conn) record)
+      (log-conn! conn :warn "server: dropping a non-EDN stream record" nil)))
   nil)
 
 (defn- write-record!
-  "CONN's writer puts RECORD on the socket; false when the socket is gone."
+  "CONN's writer puts RECORD on the socket; false when the socket is gone. The
+   record is projected to EDN here too: a record that cannot cross is skipped
+   rather than written as an unreadable line or closing a healthy connection."
   [conn record]
   (try
-    (out/record! (:out conn) record)
-    true
+    (if-let [record (protocol/wire-record record)]
+      (do (out/record! (:out conn) record)
+          true)
+      (do (log-conn! conn :warn "server: skipped a non-EDN record before writing" nil)
+          true))
     (catch Throwable t
       (reset! (:dead? conn) true)
       (log-conn! conn :debug "server: connection write failed" t)
@@ -231,12 +241,47 @@
   (concurrent/put! q {:op :close :conn conn})
   nil)
 
+(def ^:private cancel-commands
+  "Commands that cancel or answer in-flight work. They run on their own lane,
+   so `:abort-branch-summary` reaches a running `:branch-summary` and a
+   `:respond` is never parked behind the command it answers."
+  #{:abort :abort-branch-summary :abort-compaction :clear-queues
+    :clear-compaction-queue :respond :detach})
+
+(def ^:private control-commands
+  "Session-binding and session-moving commands. They run on their own lane so
+   an attach or session move does not queue behind a blocking command."
+  #{:create-session :load-session :resolve-session :attach :new-session
+    :switch-session :import-session :fork :clone :branch-session})
+
+(defn- command-lane
+  "The lane COMMAND is served on: cancels and responses, session controls, or
+   the connection's serial command worker."
+  [command]
+  (let [type (:type command)]
+    (cond
+      (contains? cancel-commands type) :cancels
+      (contains? control-commands type) :controls
+      :else :commands)))
+
+(defn- lane-queue
+  [conn lane]
+  (get-in conn [:lanes lane]))
+
+(defn- close-lanes!
+  "Close every command lane. Buffered commands stay readable but a closing
+   connection skips them; each worker releases its inbound slot as it drains."
+  [conn]
+  (doseq [q (vals (:lanes conn))]
+    (concurrent/close! q))
+  nil)
+
 (defn- connection
   "The server's view of one accepted client: the transport's streams and close,
-   its lane, the writer thread that drains it, and the clock the reaper reads.
-   The client value comes at authentication; the writer and the event listener
-   hold this map from before it exists, so the value is shared through an
-   atom."
+   its three command lanes (serial, session controls, cancellation/response),
+   the writer thread that drains its wire, and the clock the reaper reads. The
+   client value comes at authentication; the writer and the event listener hold
+   this map from before it exists, so the value is shared through an atom."
   [accepted depth log!]
   (let [conn (assoc accepted
                     :id (str (random-uuid))
@@ -245,7 +290,12 @@
                     :released? (atom false)
                     :client (atom nil)
                     :world (atom nil)
-                    :commands (concurrent/queue)
+                    :interactive? (atom false)
+                    :closing? (atom false)
+                    :workers (atom 0)
+                    :lanes {:commands (concurrent/queue)
+                            :controls (concurrent/queue)
+                            :cancels (concurrent/queue)}
                     :outq (concurrent/bounded-queue depth)
                     :inbound-limit (max 1 (long depth))
                     :in-flight (atom 0)
@@ -258,7 +308,7 @@
    finishes what it has and closes the socket."
   [server conn record]
   (send! conn record)
-  (concurrent/close! (:commands conn))
+  (close-lanes! conn)
   (concurrent/close! (:outq conn))
   (swap! (:conns server) dissoc (:id conn))
   nil)
@@ -272,14 +322,14 @@
 
 (defn- release-connection!
   "Release CONN once: detach its client, close its lanes and socket. Runs on
-   the connection's own worker when commands are in flight, so a close cannot
-   race a session move that is still attaching."
+   the connection's last worker, so a close cannot race a command still using
+   the client."
   [server conn]
   (when (compare-and-set! (:released? conn) false true)
     (reset! (:dead? conn) true)
     (swap! (:conns server) dissoc (:id conn))
     (detach-client! server conn)
-    (concurrent/close! (:commands conn))
+    (close-lanes! conn)
     (concurrent/close! (:outq conn))
     ;; the lane's writer closes the socket when it drains, but a writer parked in
     ;; a write to a client that stopped reading would never get there
@@ -295,23 +345,33 @@
          (catch Throwable t
            (srce/log! (:scope server) :error "server command failed" t)))))
 
-(defn- run-commands!
-  "Serve CONN's commands serially. One connection's blocking command (a
-   branch summary, a session move waiting for settle) does not stop another
-   connection's commands."
+(defn- finish-lane!
+  "One worker is done; the last worker releases CONN."
   [server conn]
+  (when (zero? (swap! (:workers conn) dec))
+    (release-connection! server conn)))
+
+(defn- run-lane!
+  "Serve CONN's LANE serially. The three lanes are independent: a blocking
+   serial command does not stop cancellation, response or session-move
+   controls. A closing connection drops queued commands; each still releases
+   the inbound slot it took."
+  [server conn lane]
   (loop []
-    (let [item (concurrent/take! (:commands conn))]
-      (if (or (= concurrent/closed item) (= :close item))
-        (release-connection! server conn)
-        (do (execute-command! server conn item)
-            (release-inbound! conn)
-            (recur))))))
+    (let [item (concurrent/take! (lane-queue conn lane))]
+      (if (= concurrent/closed item)
+        (finish-lane! server conn)
+        (do
+          (when-not @(:closing? conn)
+            (execute-command! server conn item))
+          (release-inbound! conn)
+          (recur))))))
 
 (defn- authenticate!
   "CONN's first record: an `:auth` carrying the process's token creates the
    protocol client and answers `:ready`; every other first record is a refusal
-   and a close."
+   and a close. The auth record's `:interactive?` marks a human-attended client
+   the idle reaper leaves alone."
   [server conn command]
   (cond
     (not= :auth (:type command))
@@ -334,8 +394,11 @@
         (reset! (:world conn) (world/auth-world {:settings (:settings server)
                                                  :create-opts (:create-opts server)}
                                                 command))
+        (reset! (:interactive? conn) (true? (:interactive? command)))
         (swap! (:conns server) assoc (:id conn) conn)
-        (concurrent/spawn (fn [] (run-commands! server conn)))
+        (swap! (:workers conn) + (count (:lanes conn)))
+        (doseq [lane (keys (:lanes conn))]
+          (concurrent/spawn (fn [] (run-lane! server conn lane))))
         (send! conn {:type :ready :client-id (:id client)})
         conn)
       (catch Throwable t
@@ -365,9 +428,10 @@
 
 (defn- serve-line!
   "One line from a known connection. Before `:ready` only an `:auth` is
-   served; after it every record is one of the protocol clients' commands.
-   A line not turned into a queued command releases its inbound slot here;
-   `run-commands!` releases it after a queued command finishes."
+   served; after it every record is one of the protocol clients' commands,
+   queued on the lane its type names. A line not turned into a queued command
+   releases its inbound slot here; `run-lane!` releases it after a queued
+   command finishes."
   [server conn line]
   (let [{:keys [command error]} (protocol/parse-line line)]
     (cond
@@ -377,22 +441,21 @@
       (nil? @(:client conn)) (do (authenticate! server conn command)
                                  (release-inbound! conn))
 
-      (concurrent/put! (:commands conn) command) nil
+      (concurrent/put! (lane-queue conn (command-lane command)) command) nil
       :else (release-inbound! conn)))
   nil)
 
 (defn- close-connection!
-  "Forget CONN now and let its worker release it after the command in flight.
-   The client detaches immediately: a run waiting on the client's answer must
-   not wait behind the command that is parked. A connection with no client (or
-   no worker) is released here."
+  "Forget CONN now and end its lanes. The client detaches immediately, which
+   cancels its in-flight blocking work so a worker waiting on it finishes;
+   the last worker then releases the connection. A connection with no worker is
+   released here."
   [conn server]
   (swap! (:conns server) dissoc (:id conn))
+  (reset! (:closing? conn) true)
   (detach-client! server conn)
-  (if (and (some? @(:client conn))
-           (not @(:released? conn))
-           (concurrent/put! (:commands conn) :close))
-    nil
+  (if (pos? @(:workers conn))
+    (close-lanes! conn)
     (release-connection! server conn)))
 
 ;; ── the reaper ────────────────────────────────────────────────────────────
@@ -412,10 +475,12 @@
 
 (defn- idle?
   "Has CONN been silent past the idle timeout, with no work of its own that a
-   human is waiting on? A run or a compaction keeps its connection alive, and a
-   failed session or state lookup is treated as busy rather than reaped."
+   human is waiting on? An `:interactive?` client is never reaped, a run or a
+   compaction keeps its connection alive, and a failed session or state lookup
+   is treated as busy rather than reaped."
   [server conn now]
   (and (pos? (:idle-timeout-ms server))
+       (not (true? (some-> (:interactive? conn) deref)))
        (>= (- now @(:last-seen conn)) (:idle-timeout-ms server))
        (let [{:keys [ok? session]} (session-lookup conn)]
          (cond
@@ -518,7 +583,7 @@
           (if (concurrent/put! q {:op :open :conn conn})
             (do (concurrent/spawn (fn [] (read-lines! q conn)))
                 (recur accept-retry-initial-ms))
-            (do (concurrent/close! (:commands conn))
+            (do (close-lanes! conn)
                 (concurrent/close! (:outq conn))
                 (try ((:close! conn)) (catch Throwable _ nil)))))))))
 

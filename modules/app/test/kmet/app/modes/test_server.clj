@@ -61,6 +61,29 @@
       (when-let [on-done (:on-done opts)] (on-done :stop))
       :done)))
 
+(def ^:private branch-entry
+  "One user entry for a branch-summary request."
+  {:role :user :content [{:type :text :text "hello"}]})
+
+(defn- branch-summary-command
+  [id]
+  {:type :branch-summary :id id
+   :entries [branch-entry]
+   :replace-instructions? false})
+
+(defn- announced-stalling
+  "A `stalling` stub that delivers STARTED when called and records the call's
+   completion signal in SIGNAL's atom when given, for cancellation tests."
+  ([started release] (announced-stalling started release nil))
+  ([started release signal]
+   (fn [opts]
+     (when signal (reset! signal (:signal opts)))
+     (deliver started true)
+     (future
+       (deref release 30000 :timeout)
+       (when-let [on-done (:on-done opts)] (on-done :stop))
+       :done))))
+
 (defn- flooding
   "A `send-message` stub that streams CHUNKS text deltas and then settles."
   [done chunks]
@@ -843,7 +866,8 @@
         unanswered {:request! (fn [_session req]
                                 (reset! sent req)
                                 pending)
-                    :respond! (fn [record]
+                    :respond! (fn [session record]
+                                (is (= "s1" session))
                                 (reset! cancelled record)
                                 true)}]
     (binding [extensions/*agent-context* {:session (fn [] {:id "s1"})}]
@@ -1151,6 +1175,10 @@
                                      (:reset? r)
                                      (= new-id (:session r))))
                         ((:records b))))
+              (is (not-any? (fn [r] (and (:session r)
+                                         (not= new-id (:session r))))
+                            ((:records b)))
+                  "the moved client's ring holds no previous-session records")
               (let [state ((:send! b) {:type :get-state :id "s2"})]
                 (is (true? (:success state)))
                 (is (= new-id (get-in state [:data :id]))))
@@ -1313,3 +1341,141 @@
       (reset! (:released? conn) true)
       (is (false? (acquire! conn))
           "a released connection never admits another inbound line"))))
+
+(deftest a-server-sanitizes-outbound-records
+  (let [outq (concurrent/bounded-queue 4)
+        conn {:dead? (atom false) :outq outq :log! (fn [_ _ _])}]
+    (#'server-mode/send!
+     conn {:type :response :id "r1" :command :get-tree :success true
+           :session "s1" :data {:bad (atom 1)}})
+    (let [record (concurrent/take! outq)]
+      (is (= :response (:type record)))
+      (is (= :get-tree (:command record)))
+      (is (= "r1" (:id record)))
+      (is (= "s1" (:session record)))
+      (is (false? (:success record)))
+      (is (= record (edn/read-string (pr-str record)))
+          "a non-EDN response becomes a correlated EDN failure"))
+    (#'server-mode/send! conn {:type :public-extension-event :bad (fn [] 1)})
+    (#'server-mode/send! conn {:type :ui-request :id "ui-1"
+                               :method :notify :message "ok"})
+    (let [record (concurrent/take! outq)]
+      (is (= :ui-request (:type record))
+          "a non-EDN stream record is dropped and the next one still writes"))
+    (let [out (java.io.StringWriter.)
+          wire {:out out :dead? (atom false) :log! (fn [& _])}]
+      (is (true? (#'server-mode/write-record!
+                  wire {:type :public-extension-event :bad (atom 1)})))
+      (is (str/blank? (str out))
+          "the writer never writes an unreadable line")
+      (is (true? (#'server-mode/write-record! wire {:type :event :ok true})))
+      (is (= {:type :event :ok true} (edn/read-string (str out))))))
+  (with-server
+    (fn [server]
+      (let [c (protocol-client server)]
+        (try
+          (create-session! c)
+          (let [seen (atom [])]
+            ((:subscribe! c) "loss" #(swap! seen conj %))
+            ((:stop! server))
+            (is (support/wait-until
+                 #(some (fn [record] (= :transport-closed (:type record))) @seen)
+                 5000)
+                "an unexpected server close surfaces to the client listener"))
+          (finally ((:close! c))))))))
+
+(deftest controls-are-served-while-a-branch-summary-blocks-on-the-same-connection
+  (let [started (promise)
+        release (promise)]
+    (with-server
+      {:send-message (announced-stalling started release)}
+      (fn [server]
+        (let [c (protocol-client server)]
+          (try
+            (create-session! c)
+            (let [summary (future
+                            ((:send! c)
+                             (branch-summary-command "bs1")))
+                  send! (fn [command timeout-ms]
+                          (deref (future ((:send! c) command))
+                                 timeout-ms ::timeout))]
+              (is (true? (deref started 5000 false))
+                  "the branch summary call started")
+              (doseq [[command label]
+                      [[{:type :abort :id "ab1"}
+                        "abort is served while branch-summary blocks the serial lane"]
+                       [{:type :new-session :id "move"}
+                        "a session move is served while branch-summary blocks"]
+                       [{:type :abort-branch-summary :id "ab2" :request-id "bs1"}
+                        "abort-branch-summary reaches the running summary"]]]
+                (let [answer (send! command 1500)]
+                  (is (map? answer) label)
+                  (is (true? (:success answer)))))
+              (let [answer (deref summary 5000 ::timeout)]
+                (is (map? answer))
+                (is (true? (:success answer)))
+                (is (= {:aborted true} (get-in answer [:data :value])))))
+            (finally
+              (deliver release :stop)
+              ((:close! c)))))))))
+
+(deftest a-disconnect-cancels-a-running-branch-summary
+  (let [started (promise)
+        captured (atom nil)
+        release (promise)]
+    (with-server
+      {:send-message (announced-stalling started release captured)}
+      (fn [server]
+        (let [c (protocol-client server)]
+          (try
+            (create-session! c)
+            (future
+              (try ((:send! c)
+                    (branch-summary-command "bs-disconnect"))
+                   (catch Throwable _ ::closed)))
+            (is (true? (deref started 5000 false)))
+            ((:close! c))
+            (is (support/wait-until
+                 #(when-let [signal @captured] @signal)
+                 5000)
+                "closing the socket cancels the in-flight branch summary")
+            (finally (deliver release :stop))))))))
+
+(deftest an-interactive-connection-is-not-reaped
+  (with-server
+    {:args ["--idle-timeout" "1"]}
+    (fn [{:keys [conn!]}]
+      (let [c (conn! {:auth {:interactive? true}})]
+        (try
+          (ready c)
+          (Thread/sleep 1800)
+          (is (not ((:closed? c)))
+              "an interactive client is not dropped for being idle")
+          ((:send! c) {:type :list-sessions :id "alive"})
+          (is (support/wait-until
+               #(some (fn [record] (= "alive" (:id record))) ((:records c)))
+               2000)
+              "the interactive connection still serves commands")
+          (finally ((:close! c))))))))
+
+(deftest a-remote-move-resets-the-replay-ring
+  (with-server
+    (fn [server]
+      (let [c (protocol-client server)]
+        (try
+          (create-session! c)
+          ((:send! c) {:type :prompt :id "p1" :message "first"})
+          (is (support/wait-until
+               #(some (fn [record] (= :agent-settled (:type record)))
+                      ((:records c)))
+               30000))
+          (is (some #(= :message-start (:type %)) ((:records c))))
+          ((:send! c) {:type :new-session :id "n1"})
+          (is (support/wait-until
+               #(some (fn [record] (= "n1" (:id record))) ((:records c)))
+               5000))
+          (let [seen (atom [])]
+            ((:subscribe! c) "after-move" #(swap! seen conj %) {:replay? true})
+            (is (not-any? #(= :message-start (:type %)) @seen)
+                "a replay listener after a moved session sees no old-session records"))
+          (finally ((:close! c))))))))

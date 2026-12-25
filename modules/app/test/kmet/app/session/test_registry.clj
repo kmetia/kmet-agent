@@ -320,11 +320,9 @@
               "both subscribers see the question")
           (let [request (first @requests)]
             (is (= id (:session request)))
-            (is (true? ((:respond! registry)
-                        {:id (:id request) :data {:decision :allow}}))
+            (is (true? ((:respond! registry) id {:id (:id request) :data {:decision :allow}}))
                 "the first answer is accepted")
-            (is (false? ((:respond! registry)
-                         {:id (:id request) :data {:decision :deny}}))
+            (is (false? ((:respond! registry) id {:id (:id request) :data {:decision :deny}}))
                 "a second answer changes nothing")
             (is (= :allow (:decision (deref result 5000 :timeout)))
                 "the run sees the first answer, not the later denial")))))))
@@ -522,11 +520,9 @@
           (is (= :confirm (:kind record)))
           (is (= record (edn/read-string (pr-str record)))
               "a request record round-trips as EDN")
-          (is (true? (respond! {:id (:id record)
-                                :data {:confirmed true}}))
+          (is (true? (respond! id {:id (:id record) :data {:confirmed true}}))
               "the first answer is accepted")
-          (is (false? (respond! {:id (:id record)
-                                 :data {:confirmed false}}))
+          (is (false? (respond! id {:id (:id record) :data {:confirmed false}}))
               "a second answer changes nothing")
           (is (= {:confirmed true} @answer)
               "the first answer resolves the request")
@@ -601,8 +597,7 @@
                 "the pending request keeps its stream position before the ring")
             (is (some? request) "a late subscriber can answer the pending dialog")
             (is (= "Proceed?" (:title request)))
-            (is (true? (respond! {:id (:id request)
-                                  :data {:confirmed true}})))
+            (is (true? (respond! id {:id (:id request) :data {:confirmed true}})))
             (is (= {:confirmed true} (deref answer 1000 :timeout)))))))))
 
 (deftest test-a-pending-ask-replays-and-survives-one-client-detaching
@@ -631,8 +626,7 @@
               (is (some? request)
                   "a late-attaching client has the pending ask")
               (is (= :ask (:method request)))
-              (is (true? ((:respond! registry)
-                          {:id (:id request) :data {:decision :allow}})))
+              (is (true? ((:respond! registry) id {:id (:id request) :data {:decision :allow}})))
               (is (= :allow (:decision (deref result 5000 :timeout))))
               (is (some (fn [record]
                           (and (= :request-resolved (:type record))
@@ -663,8 +657,7 @@
                 "replay holds both the question and its dismissal")
             (is (= (:id request) (:id resolution)))
             (is (= :detached (:reason resolution)))
-            (is (false? ((:respond! registry)
-                         {:id (:id request) :data {:confirmed true}}))
+            (is (false? ((:respond! registry) id {:id (:id request) :data {:confirmed true}}))
                 "a dismissed question cannot be answered later")))))))
 
 (deftest test-respond-cause-marks-timeout-and-cancel-resolutions
@@ -678,10 +671,7 @@
         ((:attach! registry) id (subscriber "c2" other) {:since 0})
         (let [answer ((:request! registry) id {:kind :input :title "Name?"})
               request (first @seen)]
-          (is (true? ((:respond! registry)
-                      {:id (:id request)
-                       :cause :timeout
-                       :data {:cancelled true :value nil}})))
+          (is (true? ((:respond! registry) id {:id (:id request) :cause :timeout :data {:cancelled true :value nil}})))
           (is (= {:cancelled true :value nil} (deref answer 1000 :timeout)))
           (is (some (fn [record]
                       (and (= :request-resolved (:type record))
@@ -691,9 +681,7 @@
               request (last (filter (fn [record]
                                       (= :ui-request (:type record)))
                                     @other))]
-          (is (true? ((:respond! registry)
-                      {:id (:id request)
-                       :data {:confirmed false :cancelled true}})))
+          (is (true? ((:respond! registry) id {:id (:id request) :data {:confirmed false :cancelled true}})))
           (is (= {:confirmed false :cancelled true}
                  (deref answer 1000 :timeout)))
           (is (some (fn [record]
@@ -830,5 +818,48 @@
       (is (= "kmet" (first args)))
       (is (= (:id s) (last args))
           "the resume argv names the stored session"))))
+
+(deftest test-respond-is-scoped-to-its-session
+  (with-registry
+    (fn [{:keys [registry]}]
+      (let [a ((:create! registry) {:dir "dir" :cwd "/tmp/project"})
+            b ((:create! registry) {:dir "dir" :cwd "/tmp/project"})
+            a-id (:id a)
+            b-id (:id b)
+            seen (atom [])]
+        ((:attach! registry) a-id (subscriber "c1" seen) {:since 0})
+        (let [answer ((:request! registry) a-id {:kind :confirm :title "Proceed?"})
+              request (first @seen)]
+          (is (false? ((:respond! registry) b-id
+                                            {:id (:id request) :data {:confirmed true}}))
+              "a client attached to another session cannot answer the request")
+          (is (not (realized? answer))
+              "the pending request stays open for its own session")
+          (is (true? ((:respond! registry) a-id
+                                           {:id (:id request) :data {:confirmed true}}))
+              "the session that owns the request can answer it")
+          (is (= {:confirmed true} (deref answer 1000 :timeout)))
+          (is (false? ((:respond! registry) "unknown-session"
+                                            {:id (:id request) :data {:confirmed false}}))
+              "an unknown session answers false rather than scanning every session"))))))
+
+(deftest test-a-non-edn-public-event-is-dropped
+  (with-registry
+    (fn [{:keys [registry created listeners]}]
+      (let [s ((:create! registry) {:dir "dir" :cwd "/tmp/project"})
+            id (:id s)
+            _ ((:ensure! registry) id)
+            ctx (:ctx (:handle (first @created)))
+            seen (atom [])]
+        ((:attach! registry) id (subscriber "c1" seen) {:since 0})
+        ((get @listeners ctx) {:type :message-start
+                               :message {:bad (atom 1)}})
+        (is (empty? @seen)
+            "a public event with a live object never reaches the session stream")
+        ((get @listeners ctx) {:type :message-start
+                               :message {:ok true}})
+        (let [record (first @seen)]
+          (is (= {:ok true} (:message record)))
+          (is (= record (edn/read-string (pr-str record)))))))))
 
 

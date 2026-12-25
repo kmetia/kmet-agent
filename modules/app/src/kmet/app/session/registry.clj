@@ -113,7 +113,9 @@
   "A fresh session entry. `:seqs` feeds `protocol/stamp`; `:pending` holds
    the approval questions and extension UI requests the session's subscribers
    may answer; `:ui-state` is the last stateful output (statuses, widgets,
-   title) a late subscriber receives as a snapshot."
+   title) a late subscriber receives as a snapshot. `:ops` serializes agent
+   operations, moves included, without holding the entry lock that event
+   publishing, cancellation and replay need."
   [sess create-opts]
   {:id (:id sess)
    :session sess
@@ -122,6 +124,7 @@
    :handle (atom nil)
    :listener (atom nil)
    :lock (ReentrantLock.)
+   :ops (ReentrantLock.)
    :subscribers (atom {})
    :seqs (atom {})
    :records (atom [])
@@ -165,20 +168,27 @@
 (defn- record-stream!
   "Stamp RECORD as this session's next stream record, refresh ENTRY's
    activity clock and keep it for replay; returns the stamped record. The
-   caller holds ENTRY's lock."
+   record is projected to EDN first: a record with a live object is logged and
+   dropped (nil), so it never enters the ring or a subscriber. The caller holds
+   ENTRY's lock."
   [entry record max-records]
-  (let [record (protocol/stamp record (:seqs entry) (:id entry))]
-    (reset! (:last-active entry) (now-ms))
-    (remember! entry record max-records)
-    record))
+  (if-let [projected (protocol/wire-record record)]
+    (let [record (protocol/stamp projected (:seqs entry) (:id entry))]
+      (reset! (:last-active entry) (now-ms))
+      (remember! entry record max-records)
+      record)
+    (do
+      (debug/log "session registry: dropping a non-EDN stream record")
+      nil)))
 
 (defn- emit!
   "Stamp RECORD as this session's next stream record, keep it for replay and
-   send it to every subscriber. Returns the stamped record."
+   send it to every subscriber. Returns the stamped record, or nil when the
+   record was not EDN-safe and was dropped."
   [entry record max-records]
   (locked (:lock entry)
           (fn []
-            (let [record (record-stream! entry record max-records)]
+            (when-let [record (record-stream! entry record max-records)]
               (broadcast! entry record)
               record))))
 
@@ -194,12 +204,13 @@
    answer racing the delivery is accepted. Returns true when at least one
    subscriber accepted the record; when none did, removes the pending entry
    and publishes a `:request-resolved :detached` record so replay never
-   shows an unanswerable question."
+   shows an unanswerable question. A non-EDN record is dropped and answers
+   nil."
   [entry id pending raw max-records]
   (locked (:lock entry)
           (fn []
             (when (seq @(:subscribers entry))
-              (let [record (record-stream! entry raw max-records)]
+              (when-let [record (record-stream! entry raw max-records)]
                 (swap! (:pending entry) assoc id (assoc pending :record record))
                 (if (pos? (broadcast! entry record))
                   true
@@ -456,17 +467,43 @@
                                       (dispose-handle! handle))
                                     (deny-pending! entry max-records :cancelled)
                                     (release-session! entry))))
+         ;; Control ops skip the per-session locks so cancellation and replies
+         ;; are never parked behind a blocking move or summary; moves run under
+         ;; :ops only, and ordinary ops hold both :ops and :lock.
+         lock-free-ops #{:cancel! :abort-compaction! :clear-compaction-queue!
+                         :clear-queues! :branch-summary! :when-idle}
+         move-ops #{:new-session! :resume-session! :switch-session!
+                    :import-session! :fork! :branch-session! :clone!}
          dispatch-op (fn [op ensure?]
                        (fn [id & args]
-                         (let [entry (find-entry entries id)]
-                           (locked (:lock entry)
-                                   (fn []
-                                     (when-let [handle (if ensure?
+                         (let [entry (find-entry entries id)
+                               handle! (fn []
+                                         (or @(:handle entry)
+                                             (when ensure?
+                                               (locked (:lock entry)
+                                                       (fn []
+                                                         (ensure-agent! entry))))))
+                               run! (fn [handle]
+                                      (when handle
+                                        (when ensure?
+                                          (reset! (:last-active entry) (now-ms)))
+                                        (apply (get agents op) handle args)))]
+                           (cond
+                             (contains? lock-free-ops op)
+                             (run! (handle!))
+
+                             (contains? move-ops op)
+                             (locked (:ops entry)
+                                     (fn [] (run! (handle!))))
+
+                             :else
+                             (locked (:ops entry)
+                                     (fn []
+                                       (locked (:lock entry)
+                                               (fn []
+                                                 (run! (if ensure?
                                                          (ensure-agent! entry)
-                                                         @(:handle entry))]
-                                       (when ensure?
-                                         (reset! (:last-active entry) (now-ms)))
-                                       (apply (get agents op) handle args)))))))
+                                                         @(:handle entry)))))))))))
          snapshot (fn [entry]
                     (let [handle @(:handle entry)
                           status (when (and handle (:status agents))
@@ -523,11 +560,12 @@
          ;; to the old one, so tell it to resync instead of mistaking the new
          ;; stream's first seq for a replay
          notify-stream-reset! (fn [entry]
-                                (broadcast! entry
-                                            (protocol/with-session
-                                              {:type :stream-gap
-                                               :reset? true}
-                                              (:id entry))))
+                                (when-let [record (protocol/wire-record
+                                                   (protocol/with-session
+                                                     {:type :stream-gap
+                                                      :reset? true}
+                                                     (:id entry)))]
+                                  (broadcast! entry record)))
          relocate-entry! (fn [entry old-id new-id session]
                            (locked (:lock entry)
                                    (fn []
@@ -887,8 +925,9 @@
                                   record max-records)]
                      (when queued?
                        answer)))
-       :respond! (fn [record]
-                   (let [id (:id record)
+       :respond! (fn [session-id record]
+                   (let [entry (get @entries session-id)
+                         id (:id record)
                          data (or (:data record) record)
                          verdict (select-keys data [:decision :reason :scope])
                          ui-answer (select-keys data [:value :confirmed :cancelled])
@@ -898,13 +937,11 @@
                                   (true? (:cancelled data)) :cancelled
                                   :else :answered)]
                      (boolean
-                      (some (fn [[_ entry]]
-                              (when (contains? @(:pending entry) id)
-                                (resolve-pending!
-                                 entry id
-                                 (fn [pending] (if (:ui? pending) ui-answer verdict))
-                                 reason max-records)))
-                            @entries))))
+                      (when (and entry (some? id))
+                        (resolve-pending!
+                         entry id
+                         (fn [pending] (if (:ui? pending) ui-answer verdict))
+                         reason max-records)))))
        :ui! (fn [id record]
               (let [entry (find-entry entries id)]
                 (locked (:lock entry)

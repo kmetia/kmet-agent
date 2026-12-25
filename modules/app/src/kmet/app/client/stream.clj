@@ -150,15 +150,38 @@
         (concurrent/offer! (:listener-q @state) record))))
   record)
 
+(defn reset-session!
+  "Forget STATE's received records for a new attachment or session: a later
+   replay-on-subscribe listener sees only records delivered after the change."
+  [state]
+  (let [lock (:stream-lock @state)]
+    (locking lock
+      (swap! state assoc :records [])
+      nil)))
+
+(defn restore-session!
+  "Restore STATE's session and received records from SNAPSHOT (`:session`,
+   `:records`) when an attempted attach is refused."
+  [state {:keys [session records]}]
+  (let [lock (:stream-lock @state)]
+    (locking lock
+      (swap! state assoc :session session :records records)
+      nil)))
+
 (defn adopt-gap!
   "Adopt the new session id a reset gap names, so a client that did not
-   initiate the move still addresses the stream it now receives. A transport
-   gap (dropped records) carries no `:reset?` and changes nothing."
+   initiate the move still addresses the stream it now receives. A reset gap
+   replaces the stream, so the old session's ring is cleared before the gap is
+   delivered. A transport gap (dropped records) carries no `:reset?` and
+   changes nothing."
   [state record]
   (when (and (= :stream-gap (:type record))
              (:reset? record)
              (:session record))
-    (swap! state assoc :session (:session record)))
+    (let [lock (:stream-lock @state)]
+      (locking lock
+        (swap! state assoc :session (:session record) :records [])
+        nil)))
   record)
 
 (defn close!

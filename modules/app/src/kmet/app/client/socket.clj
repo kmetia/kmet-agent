@@ -39,6 +39,20 @@
    timeout."
   10000)
 
+(def ^:private attach-commands
+  "Commands that bind the connection to a session and may replay its records
+   before their response. The ring resets when one is sent, and replay records
+   may adopt the new session while it is in flight."
+  #{:create-session :load-session :resolve-session :attach})
+
+(def ^:private session-response-commands
+  "Responses whose command may bind, move or detach the client's session. A
+   regular command's response carries `:session` for correlation only; it
+   never rewrites the attachment."
+  (into attach-commands
+        #{:detach :new-session :import-session :fork :clone :switch-session
+          :branch-session}))
+
 (defn- open-transport
   [{:keys [host port socket connect-timeout-ms]}]
   (if socket
@@ -59,16 +73,63 @@
       (stream/close! state)
       (swap! state assoc :session nil))))
 
-(defn- update-session!
-  [state record]
+(defn- transport-lost!
+  "An unexpected socket loss: tell listeners before ending the lane so a
+   renderer surfaces it, then close the transport. A caller-initiated close
+   already set `:closed?`, so it sends no record."
+  [state]
   (when-not @(:closed? @state)
-    ;; a reset gap is a session move: every attached client adopts the new id,
-    ;; then resyncs from the new stream
-    (stream/adopt-gap! state record)
-    (when (and (= :response (:type record)) (:success record))
+    (stream/deliver! state {:type :transport-closed
+                            :error "the connection to the server closed"}))
+  (close-transport! state))
+
+(defn- set-session!
+  "Set STATE's attachment to SESSION, clearing the receive ring when it
+   changes."
+  [state session]
+  (when (not= session (:session @state))
+    (stream/reset-session! state))
+  (swap! state assoc :session session))
+
+(defn- session-response?
+  "Whether RECORD is a successful response that binds or detaches the session."
+  [record]
+  (and (= :response (:type record))
+       (:success record)
+       (or (= :detach (:command record))
+           (and (contains? session-response-commands (:command record))
+                (:session record)))))
+
+(defn- replay-session?
+  "Whether RECORD is a replay record that adopts a new session for an attach in
+   flight; a replay can arrive before its attach's response."
+  [state record]
+  (and (pos? (or (:attaching @state) 0))
+       (not= :response (:type record))
+       (:session record)
+       (not= (:session record) (:session @state))))
+
+(defn- update-session!
+  "Update STATE's attachment from RECORD and answer whether RECORD should be
+   delivered: a response and a session-less connection record always are, and a
+   stream record only when it belongs to the current attachment. A reset gap
+   adopts the new session, a replay may adopt its session while an attach is in
+   flight, and a stale record from another session is dropped."
+  [state record]
+  (if @(:closed? @state)
+    false
+    (let [response? (= :response (:type record))
+          session (:session record)]
+      ;; a reset gap is a session move: every attached client adopts the new id,
+      ;; then resyncs from the new stream
+      (stream/adopt-gap! state record)
       (cond
-        (= :detach (:command record)) (swap! state assoc :session nil)
-        (:session record) (swap! state assoc :session (:session record))))))
+        (session-response? record)
+        (set-session! state (when-not (= :detach (:command record)) session))
+
+        (replay-session? state record)
+        (set-session! state session))
+      (or response? (nil? session) (= session (:session @state))))))
 
 (defn- fail-pending!
   [state error]
@@ -79,7 +140,7 @@
 
 (defn- close-after-read!
   [state]
-  (close-transport! state)
+  (transport-lost! state)
   (let [error (ex-info "the socket connection closed"
                        {:type :kmet.app/socket-closed})]
     (when-not (realized? (:ready @state))
@@ -89,12 +150,13 @@
 (defn- handle-record!
   [state record]
   (let [ready (:ready @state)
-        answer (get (:pending @state) (:id record))]
-    (update-session! state record)
+        answer (get (:pending @state) (:id record))
+        deliver? (update-session! state record)]
     (when (and (= :response (:type record)) answer)
       (swap! state update :pending dissoc (:id record))
       (deliver answer record))
-    (stream/deliver! state record)
+    (when deliver?
+      (stream/deliver! state record))
     (when (and (not (realized? ready))
                (contains? #{:ready :error} (:type record)))
       (deliver ready record))))
@@ -132,7 +194,7 @@
           (.write out (str (pr-str record) \newline))
           (.flush out))
         (catch Throwable t
-          (close-transport! state)
+          (transport-lost! state)
           (throw (ex-info "the socket write failed"
                           {:type :kmet.app/socket-write-failed}
                           t)))))))
@@ -171,15 +233,38 @@
         (swap! state update :pending dissoc id)
         (throw t)))))
 
+(defn- begin-attach!
+  "Snapshot STATE for a possible refused attach, count it in flight and clear
+   the receive ring for the new session."
+  [state]
+  (let [previous (select-keys @state [:session :records])]
+    (swap! state update :attaching (fnil inc 0))
+    (stream/reset-session! state)
+    previous))
+
+(defn- refuse-attach!
+  "Restore STATE's previous attachment snapshot when RESPONSE refused it."
+  [state previous response]
+  (when (and (map? response) (false? (:success response)))
+    (stream/restore-session! state previous)))
+
 (defn- send-command!
   [state command]
   (let [id (or (protocol/edn-part (when (map? command) (:id command)))
                (str "cmd-" (random-uuid)))
         projected (try {:command (protocol/project-command command)}
-                       (catch Throwable t {:error t}))]
+                       (catch Throwable t {:error t}))
+        attach? (contains? attach-commands (when (map? command) (:type command)))]
     (if-let [error (:error projected)]
       (invalid-command-response state command id error)
-      (invoke-command! state (:command projected) id))))
+      (let [previous (when attach? (begin-attach! state))]
+        (try
+          (let [response (invoke-command! state (:command projected) id)]
+            (when attach? (refuse-attach! state previous response))
+            response)
+          (finally
+            (when attach?
+              (swap! state update :attaching (fnil dec 0)))))))))
 
 (defn- make-connection
   [state ready]
@@ -298,6 +383,7 @@
                 :out-lock (Object.)
                 :closed? (atom false)
                 :pending {}
+                :attaching 0
                 :ready ready
                 :command-timeout-ms command-timeout-ms})]
     (concurrent/spawn (fn [] (read-loop! state)))

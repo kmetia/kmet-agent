@@ -107,9 +107,9 @@
       (let [{:keys [value cause]} (await-ui-answer answer timeout-ms request)]
         (when (and cause (not (realized? answer)))
           (when-let [respond! (:respond! registry)]
-            (try (respond! {:id request-id
-                            :cause cause
-                            :data {:cancelled true :value nil}})
+            (try (respond! session {:id request-id
+                                    :cause cause
+                                    :data {:cancelled true :value nil}})
                  (catch Throwable _ nil))))
         value)
       (extensions/ui-request-default (:kind request)))))

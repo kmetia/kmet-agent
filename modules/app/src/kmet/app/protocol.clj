@@ -158,18 +158,64 @@
   (try (project-edn value)
        (catch Throwable _ nil)))
 
+(defn- typed-map
+  "VALUE validated as a map with a `:type`; throws ex-info with ERROR-TYPE and
+   the matching message."
+  [value error-type no-map no-type]
+  (when-not (map? value)
+    (throw (ex-info no-map {:type error-type})))
+  (when (nil? (:type value))
+    (throw (ex-info no-type {:type error-type})))
+  value)
+
+(defn project-record
+  "RECORD in its wire shape: a map with a `:type` whose nested values are
+   projected to EDN with `project-edn`. Throws ex-info with `:type
+   ::invalid-record` for a record that is not a typed map and `::non-edn` for a
+   value no wire can carry."
+  [record]
+  (project-edn (typed-map record ::invalid-record
+                          "A protocol record must be an EDN map"
+                          "A protocol record requires a :type")))
+
+(defn wire-record
+  "RECORD projected to EDN for the wire, or nil when it cannot cross (a
+   malformed record or a nested non-EDN value)."
+  [record]
+  (try (project-record record)
+       (catch Throwable _ nil)))
+
+(defn failure-response
+  "A correlated EDN failure response for a payload that cannot cross the wire:
+   COMMAND-TYPE, ID and SESSION ride when they are EDN-safe, and MESSAGE is the
+   reason a client reads."
+  [command-type id session message]
+  (correlated
+   (with-session (failure (edn-part command-type) message)
+     (edn-part session))
+   (edn-part id)))
+
+(defn outbound-record
+  "RECORD as the transport writes it. A valid record projects to EDN; a response
+   that cannot be projected becomes an EDN failure response carrying its EDN
+   `:command`/`:id`/`:session`, so a bad payload never writes an unreadable
+   line and the waiting client still gets its correlated answer. Any other
+   record that cannot be projected answers nil (the transport drops it)."
+  ([record] (outbound-record record "response is not EDN-safe"))
+  ([record message]
+   (or (wire-record record)
+       (when (and (map? record) (= :response (:type record)))
+         (failure-response (:command record) (:id record) (:session record)
+                           message)))))
+
 (defn project-command
   "COMMAND projected to EDN-safe data; validates the map/:type envelope.
    Throws ex-info with `:type ::invalid-command` for a malformed command and
    `:type ::non-edn` for a value no wire can carry."
   [command]
-  (when-not (map? command)
-    (throw (ex-info "A command must be an EDN map"
-                    {:type ::invalid-command})))
-  (when (nil? (:type command))
-    (throw (ex-info "A command record requires a :type"
-                    {:type ::invalid-command})))
-  (project-edn command))
+  (project-edn (typed-map command ::invalid-command
+                          "A command must be an EDN map"
+                          "A command record requires a :type")))
 
 (defn project-ui-record
   "A UI RECORD projected to its wire shape: transport-owned keys (`:type`,

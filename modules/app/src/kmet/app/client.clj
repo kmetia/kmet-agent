@@ -22,6 +22,7 @@
 
   (:require [babashka.fs :as fs]
             [kmet.app.client.stream :as stream]
+            [kmet.app.debug :as debug]
             [kmet.app.client.world :as world]
             [kmet.app.events :as events]
             [kmet.app.protocol :as protocol]
@@ -42,11 +43,20 @@
   300000)
 
 (defn- deliver!
-  "Adopt a session move, then append RECORD to CLIENT's received records and
-   offer it to its listener lane."
+  "Adopt a session move, then append RECORD (projected to EDN for the protocol
+   boundary) to CLIENT's received records and offer it to its listener lane. A
+   non-EDN record is dropped, as is a non-response stream record from another
+   session after a move, so the ring stays scoped to the current attachment."
   [client record]
-  (stream/adopt-gap! client record)
-  (stream/deliver! client record))
+  (if-let [record (protocol/wire-record record)]
+    (let [record (stream/adopt-gap! client record)
+          session (:session record)]
+      (if (or (= :response (:type record))
+              (nil? session)
+              (= session (:session @client)))
+        (stream/deliver! client record)
+        (debug/log "client: dropping a stream record from another session")))
+    (debug/log "client: dropping a record that cannot cross the protocol wire")))
 
 (defn- subscriber
   "The registry subscriber for CLIENT. During attach, records go to BUFFER so a
@@ -64,13 +74,22 @@
                 (deliver! client record))))})
 
 (defn- respond!
-  "DELIVER as the response to COMMAND, carrying the command's id and session."
+  "DELIVER as the response to COMMAND, carrying the command's id and session.
+   The response is projected to EDN; a response that cannot be projected
+   becomes a correlated failure response instead of breaking the wire."
   [client command response]
-  (deliver! client
-            (protocol/correlated
-             (protocol/with-session response
-               (or (:session command) (:session @client)))
-             (:id command))))
+  (let [session (or (:session command) (:session @client))
+        safe (try
+               (protocol/project-record
+                (protocol/correlated
+                 (protocol/with-session response session)
+                 (:id command)))
+               (catch Throwable t
+                 (protocol/failure-response
+                  (:type command) (:id command) session
+                  (str "response is not EDN-safe: "
+                       (or (ex-message t) (str t))))))]
+    (deliver! client safe)))
 
 (defn- failure-target
   "The EDN-safe command fields a failure response echoes. A non-EDN
@@ -107,9 +126,11 @@
 
 (defn- attach-client!
   "Subscribe CLIENT to SESSION from SINCE. Replay is buffered so a truncation
-   gap is delivered before the records it hides, not after them. A client
-   holds one session; the previous attachment is dropped only after the new
-   one succeeds, so a failed attach leaves a working client attached."
+   gap is delivered before the records it hides, not after them. The receive
+   ring resets for the new attachment, so replay never shows the previous
+   session's records. A client holds one session; the previous attachment is
+   dropped only after the new one succeeds, so a failed attach leaves a working
+   client attached."
   [client session since]
   (let [lock (Object.)
         buffer (atom [])
@@ -121,6 +142,7 @@
       (when (not= previous session)
         ((:detach! (:registry @client)) previous (:id @client))))
     (swap! client assoc :session (:id (:session attached)))
+    (stream/reset-session! client)
     (when (:truncated? attached)
       (let [dropped (max 0 (- (:first-seq attached) (inc (or since 0))))]
         (deliver! client (protocol/with-session
@@ -144,6 +166,7 @@
               (fn [id]
                 ((:detach! (:registry @client)) id (:id @client))
                 (swap! client assoc :session nil)
+                (stream/reset-session! client)
                 (respond! client command (protocol/success :detach nil)))))
 
 (defn- prompt!
@@ -472,9 +495,20 @@
                                      (respond! client command
                                                (protocol/success :set-active-tools nil)))))
    :respond (fn [command]
-              (respond! client command
-                        (protocol/success :respond
-                                          {:answered ((:respond! registry) command)})))
+              (let [attached (:session @client)]
+                (cond
+                  (nil? attached)
+                  (fail! client command "respond requires an attached session")
+
+                  (and (:session command) (not= (:session command) attached))
+                  (fail! client command
+                         "respond targets a session this client is not attached to")
+
+                  :else
+                  (respond! client command
+                            (protocol/success
+                             :respond
+                             {:answered ((:respond! registry) attached command)})))))
 
    :set-model (fn [command]
                 (setting! client command :set-model-by-id!
@@ -634,9 +668,9 @@
                                        ::timeout))]
                          (if (= ::timeout value)
                            (do (when-let [respond! (:respond! registry)]
-                                 (respond! {:id request-id
-                                            :cause :timeout
-                                            :data {:cancelled true}}))
+                                 (respond! session {:id request-id
+                                                    :cause :timeout
+                                                    :data {:cancelled true}}))
                                (protocol/ui-request-answer {:cancelled true} request))
                            (protocol/ui-request-answer value request)))
                        protocol/no-listener)
@@ -654,9 +688,13 @@
             (when-let [session (:session @client)]
               ((:ui! (:registry @client)) session record)))
      :close! (fn []
+               (doseq [[_ signal] (:branch-summaries @client)]
+                 (reset! signal true))
+               (swap! client assoc :branch-summaries {})
                (when-let [session (:session @client)]
                  ((:detach! (:registry @client)) session (:id @client))
-                 (swap! client assoc :session nil))
+                 (swap! client assoc :session nil)
+                 (stream/reset-session! client))
                (stream/close! client))}))
 
 (defn service

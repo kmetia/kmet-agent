@@ -174,7 +174,7 @@
                               :confirm {:confirmed false}
                               :select {:value "picked"}
                               {:cancelled true}))))
-     :respond! (fn [_record] true)
+     :respond! (fn [_id _record] true)
      :ui! (fn [id record]
             (let [record (assoc record :type :ui-request :id "ui-1" :session id :seq 7)]
               (emit! id record)
@@ -510,7 +510,8 @@
   (let [answered (atom nil)
         registry (assoc (fake-registry)
                         :request! (fn [_ _] (promise))
-                        :respond! (fn [record]
+                        :respond! (fn [session record]
+                                    (is (= "s1" session))
                                     (reset! answered record)
                                     true))
         c ((:connect! (client/service registry)))]
@@ -563,4 +564,88 @@
                       [:data :header]))
         "the header lookup is scoped and nil when absent")
     ((:close! c))))
+
+(deftest test-a-non-edn-response-becomes-a-failure-and-keeps-the-client-alive
+  (let [registry (assoc (fake-registry)
+                        :tree (fn [_id] (atom 1)))
+        c ((:connect! (client/service registry)))]
+    ((:send! c) {:type :create-session :id "c1" :dir "dir" :cwd "/tmp/project"})
+    (let [response ((:send! c) {:type :get-tree :id "t1"})
+          projected (edn/read-string (pr-str response))]
+      (is (false? (:success response)))
+      (is (= :get-tree (:command response)))
+      (is (= "t1" (:id response)))
+      (is (string? (:error response)))
+      (is (= response projected)
+          "an outbound non-EDN response becomes a round-tripping EDN failure"))
+    (let [next-response ((:send! c) {:type :get-state :id "g1"})]
+      (is (true? (:success next-response))
+          "the client stays usable after sanitizing a bad response"))))
+
+(deftest test-respond-requires-an-attached-session-and-its-own-session
+  (let [seen (atom nil)
+        registry (assoc (fake-registry)
+                        :respond! (fn [id record]
+                                    (reset! seen [id record])
+                                    true))
+        c ((:connect! (client/service registry)))]
+    (let [unattached ((:send! c) {:type :respond :id "r0"
+                                  :data {:decision :allow}})]
+      (is (false? (:success unattached)))
+      (is (re-find #"requires an attached session" (:error unattached)))
+      (is (nil? @seen) "nothing is answered without an attachment"))
+    ((:send! c) {:type :create-session :id "c1" :dir "dir" :cwd "/tmp/project"})
+    (let [cross ((:send! c) {:type :respond :id "r1" :session "other"
+                             :data {:decision :allow}})]
+      (is (false? (:success cross)))
+      (is (re-find #"not attached" (:error cross)))
+      (is (nil? @seen) "a command naming another session is refused"))
+    (let [response ((:send! c) {:type :respond :id "r2"
+                                :data {:decision :allow}})]
+      (is (true? (get-in response [:data :answered])))
+      (is (= "s1" (first @seen)) "the registry is scoped to the attached session")
+      (is (= "r2" (:id (second @seen)))))))
+
+(deftest test-attach-and-move-reset-the-replay-ring
+  (let [registry (fake-registry)
+        c ((:connect! (client/service registry)))
+        message-start? (fn [records]
+                         (some #(= :message-start (:type %)) records))
+        replay (fn [id]
+                 (let [seen (atom [])]
+                   ((:subscribe! c) id #(swap! seen conj %) {:replay? true})
+                   @seen))]
+    ((:send! c) {:type :create-session :id "c1" :dir "dir" :cwd "/tmp/project"})
+    ((:send! c) {:type :prompt :id "p1" :message "first"})
+    (is (message-start? ((:records c))))
+    ((:send! c) {:type :create-session :id "c2" :dir "dir" :cwd "/tmp/project"})
+    (is (not (message-start? ((:records c))))
+        "an attachment change clears the receive ring")
+    (is (not (message-start? (replay "after-attach")))
+        "replay-on-subscribe does not show the previous session")
+    ((:send! c) {:type :prompt :id "p2" :message "second"})
+    ((:send! c) {:type :new-session :id "n1"})
+    (is (not (message-start? ((:records c))))
+        "a session move clears the receive ring")
+    (is (not (message-start? (replay "after-move")))
+        "a later replay listener sees no old-session records")))
+
+(deftest test-close-cancels-a-running-branch-summary
+  (let [started (promise)
+        registry (assoc (fake-registry)
+                        :branch-summary! (fn [_id _entries _custom signal _replace]
+                                           (deliver started true)
+                                           (while (not @signal)
+                                             (Thread/sleep 5))
+                                           {:aborted true}))
+        c ((:connect! (client/service registry)))]
+    ((:send! c) {:type :create-session :id "c1" :dir "dir" :cwd "/tmp/project"})
+    (let [result (future ((:send! c) {:type :branch-summary :id "bs1"
+                                      :entries [{:id "e1"}]}))]
+      (is (true? (deref started 2000 false)))
+      ((:close! c))
+      (let [response (deref result 2000 ::timeout)]
+        (is (map? response) "a disconnected client cancels its blocking work")
+        (is (= :branch-summary (:command response)))
+        (is (= {:aborted true} (get-in response [:data :value])))))))
 
