@@ -49,6 +49,20 @@
 
 ;; ─── a registry-shaped backend for the production transports ─────────────
 
+(defn- session-summary
+  [id file cwd]
+  {:id id :path file :file file :cwd cwd :name nil})
+
+(defn- session-state
+  [config cwd thinking-level]
+  {:config config
+   :cwd cwd
+   :model "fake-model"
+   :thinking-level thinking-level
+   :run-options {}
+   :scoped-models []
+   :shell "bash"})
+
 (defn- fake-session
   [id cwd create-opts]
   {:id id
@@ -67,23 +81,15 @@
   (let [sessions (atom {})
         subscribers (atom {})
         seqs (atom {})
-        next-id (atom 0)
         thinking-level (atom :off)
         emit! (fn [id record]
                 (let [record (protocol/stamp record seqs id)]
                   (doseq [[_ subscriber] (get @subscribers id)]
                     ((:send! subscriber) record))
-                  record))
-        summary (fn [sess]
-                  {:id (:id sess)
-                   :path (:file sess)
-                   :file (:file sess)
-                   :cwd (:cwd sess)
-                   :name nil})]
+                  record))]
     {:create! (fn [{:keys [cwd create-opts]}]
-                (let [id (str "s" (swap! next-id inc))
-                      sess (fake-session id cwd create-opts)]
-                  (swap! sessions assoc id sess)
+                (let [sess (fake-session "s1" cwd create-opts)]
+                  (swap! sessions assoc "s1" sess)
                   sess))
      :attach! (fn [id subscriber {:keys [since]}]
                 (let [sess (get @sessions id)]
@@ -102,19 +108,17 @@
                 :started)
      :state (fn [id]
               (let [sess (get @sessions id)]
-                {:session (select-keys sess [:id :file :cwd])
-                 :live? false
-                 :status :idle
-                 :attached (count (get @subscribers id))
-                 :config (get-in sess [:create-opts :config])
-                 :cwd (:cwd sess)
-                 :model "fake-model"
-                 :thinking-level @thinking-level
-                 :run-options {}
-                 :scoped-models []
-                 :shell "bash"}))
+                (merge {:session (select-keys sess [:id :file :cwd])
+                        :live? false
+                        :status :idle
+                        :attached (count (get @subscribers id))}
+                       (session-state (get-in sess [:create-opts :config])
+                                      (:cwd sess)
+                                      @thinking-level))))
      :tools (fn [_id] fake-tools)
-     :list (fn [_dir] (mapv summary (vals @sessions)))
+     :list (fn [_dir]
+             (mapv #(session-summary (:id %) (:file %) (:cwd %))
+                   (vals @sessions)))
      :rename-session! (fn [_path name _base-dir] name)
      :delete-session! (fn [_path _base-dir] {:ok true :method :unlink})
      :session (fn [id] (get @sessions id))
@@ -163,13 +167,7 @@
                                     :leaf-id nil
                                     :count 0})
                                :get-state
-                               (ok {:config config
-                                    :cwd cwd
-                                    :model "fake-model"
-                                    :thinking-level (:thinking-level @state)
-                                    :run-options {}
-                                    :scoped-models []
-                                    :shell "bash"})
+                               (ok (session-state config cwd (:thinking-level @state)))
                                :get-live-state (ok idle-live-state)
                                :get-tools (ok fake-tools)
                                :set-thinking-level
@@ -177,7 +175,7 @@
                                  (swap! state assoc :thinking-level (:level command))
                                  (ok {:value (:level command)}))
                                :list-sessions
-                               (ok {:sessions [(assoc session :path "s1.ednl" :name nil)]})
+                               (ok {:sessions [(session-summary "s1" "s1.ednl" cwd)]})
                                :rename-session
                                (ok {:value (:name command)})
                                :delete-session
