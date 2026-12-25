@@ -4,9 +4,9 @@
    A hub session's dialogs and permission asks travel as records on the
    session stream: `:ui-request` for an extension dialog and `:request`
    (`:method :ask`) for an approval. The session registry owns the pending
-   answers; a front end — a local TUI client, a remote TUI client or another
+   answers; a front end — an in-process or attached TUI client, or another
    protocol client — renders the record and answers with `:respond`. The
-   server profile and the local TUI role both mount these rows, so the
+   server profile and an in-process `:tui` run both mount these rows, so the
    in-process path and the socket path have one delivery seam."
 
   (:require [kmet.app.extensions.core :as extensions]

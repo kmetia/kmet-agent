@@ -676,6 +676,10 @@
   (let [{:keys [code err]} (support/run-main ["--dump-config" "--profile" "nope"])]
     (is (= 1 code))
     (is (str/includes? err "unknown profile")))
+  (let [{:keys [code err]} (support/run-main ["--dump-config" "--profile" "tui-remote"])]
+    (is (= 1 code))
+    (is (str/includes? err "unknown profile")
+        "the single :tui profile has no remote variant"))
   (let [{:keys [code err]} (support/run-main ["--dump-config" "--patch"
                                               "target/definitely-missing-patch.edn"])]
     (is (= 1 code))
@@ -750,7 +754,7 @@
             "the patched row mounts, so the tree shows it"))
       (finally (io/delete-file path true)))))
 
-(deftest dump-state-selects-rows-by-the-invocation-role
+(deftest dump-state-selects-rows-by-the-invocation-target
   (let [path (scratch-patch!
               (str "{:rows [{:plugin kmet.app.test-core/sample-plugin :when :remote}]\n"
                    " :patch []}\n"))]
@@ -758,9 +762,9 @@
       (let [{:keys [code out]} (support/run-main ["--dump-state" "--patch" path])]
         (is (zero? code))
         (is (not (str/includes? out "[:app :app/sample]"))
-            "the local role leaves the remote-only row out")
+            "no target leaves the remote-only row out")
         (is (str/includes? out "[:app :session-registry]")
-            "the local role mounts the hub")
+            "no target mounts the hub")
         (is (str/includes? out "[:app :client]")
             "and its in-process client")
         (is (str/includes? out "skipped: :ui :client-socket")
@@ -769,9 +773,9 @@
                                                   "--patch" path])]
         (is (zero? code))
         (is (str/includes? out "[:app :app/sample]")
-            "a server target selects the remote role")
+            "a server target selects the remote rows")
         (is (not (str/includes? out "[:app :session-registry]"))
-            "the remote role leaves the hub out")
+            "a server target leaves the hub out")
         (is (str/includes? out "deferred: :world :client-socket")
             "the socket client waits for the entry's invocation")
         (is (str/includes? out "skipped: :approvals :session-registry :hub-ui :client")
@@ -788,7 +792,7 @@
         (is (str/includes? err "unknown composition role :elsewhere")))
       (finally (io/delete-file path true)))))
 
-(deftest a-run-mounts-the-role-the-invocation-selects
+(deftest a-run-mounts-the-transport-the-invocation-selects
   (let [path (scratch-patch!
               (str "{:rows [{:id :mode-role-probe"
                    " :plugin kmet.app.test-core/probe-role-mode :mode true}]"
@@ -799,7 +803,7 @@
         (let [{:keys [code]} (support/run-main ["--patch" path "hi"])]
           (is (zero? code))
           (is (some? (:sessionRegistry @probe-role-input))
-              "no target: the local hub registry mounts")
+              "no target: the in-process hub registry mounts")
           (is (not (:remote? (:client @probe-role-input)))
               "no target: the in-process client mounts")))
       (reset! probe-role-input nil)

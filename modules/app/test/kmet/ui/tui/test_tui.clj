@@ -45,9 +45,10 @@
          (interactive/ask! nil {:tool-name "bash"}))))
 
 (deftest the-tui-profile-separates-hub-and-front-end-rows
-  ;; The local role's hub owns `:ui` and `:approvals`: dialogs route through
-  ;; the session registry, not the terminal directly. The terminal provider
-  ;; remains only for the remote role's attached-client local surfaces.
+  ;; The in-process composition's hub owns `:ui` and `:approvals`: dialogs
+  ;; route through the session registry, not the terminal directly. The same
+  ;; `:tui` profile's `:remote` rows mount the terminal provider for an
+  ;; attached client's local surfaces instead.
   (let [booted (runtime/boot (core/compose-config {:profile :tui}))]
     (try
       (let [ctx (:ctx booted)

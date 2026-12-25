@@ -206,8 +206,9 @@ merges config, removes a row, or inserts a row by `:id`. Layers apply built-in
 layers compose leniently and heal retired extension rows, while explicit
 `--patch` files stay strict. Five non-composition row keys are read by the
 entry and the runtime: `:mode`, `:prompt`, `:session-lifecycle`, `:defer` and
-`:when` (`:local` hosts the session hub, `:remote` attaches to a server). A **preset** mounts
-a bundle under one agent's child ctx via the `:agents` factory's `:setup` seam.
+`:when` — the composition role: `:local` hosts the session hub, `:remote`
+attaches to a server. A **preset** mounts a bundle under one agent's child ctx
+via the `:agents` factory's `:setup` seam.
 Extensions are composition-only: only `:ext/<id>` rows load, `/reload` remounts
 them with the same config, and an extension's own `:rows` provide only into its
 fiber.
@@ -244,10 +245,10 @@ must appear here.
 | `:compactor/llm` `:compactor/vcc` | compaction strategies (`{:prepare :summarize :supports-custom-instructions?}` plus optional `:available?`/`:continue-after-threshold-compact?`); the LLM one summarizes with the model, the VCC one deterministically | `kmet.app.compaction.llm/plugin`; `:compactor/vcc` is provided app-wide by the bundled VCC extension |
 | `:compaction` | the compaction stage's operations over the injected compactors; selects `:compactor/vcc` when mounted and available, otherwise `:compactor/llm` | `kmet.app.compaction/plugin` |
 | `:permissions` | `{:policy :remember!}` — the tool-call decision | `kmet.app.permissions/permissions`, per agent |
-| `:approvals` | `{:ask!}` — the one `:ask` delivery seam | `kmet.app.permissions/approvals` at the root; `kmet.app.hub/approvals` routes to the session registry in the local hub and server roles; `kmet.ui.tui/provider-plugin` answers locally for an attached client |
+| `:approvals` | `{:ask!}` — the one `:ask` delivery seam | `kmet.app.permissions/approvals` at the root; `kmet.app.hub/approvals` routes to the session registry in an in-process `:tui` run and the server profile; `kmet.ui.tui/provider-plugin` answers locally for an attached client |
 | `:shell` `:sandbox` | the agent's shell options; the realm names a script's tool calls are blocked from | provided per agent by the agents factory; a preset row that mounts first wins |
 | `:eval` | `{:eval! :ensure! :drop! :move! :reload! :library :live :active? :help :index-text :index :describe :manifest :sources :source-commands :verbs :refresh-verbs! :failures :dispose!}` — the agent's persistent script environment over the global and cwd eval libraries, one per session; `:manifest` is the prompt listing that never builds an environment | provided per agent by the agents factory (`kmet.app.eval/value`); a preset row that mounts first wins |
-| `:ui` | the capability service (`kmet.app.ui`) | `kmet.ui.headless/plugin`; `kmet.app.hub/ui` routes dialogs through the session registry; `kmet.ui.tui/provider-plugin` mounts in the remote role for an attached client's local surfaces |
+| `:ui` | the capability service (`kmet.app.ui`) | `kmet.ui.headless/plugin`; `kmet.app.hub/ui` routes dialogs through the session registry; `kmet.ui.tui/provider-plugin` mounts for an attached client's local surfaces |
 | `:extensions` | no service: the row binds the host's services (registry handle, ctx, resource ops, owner sweep) and publishes `process-handle` | `kmet.app.extensions/plugin` |
 
 The `:llm` value stays one operation: `kmet.app.llm/send-message` attaches the
@@ -298,19 +299,20 @@ a front end never reaches the driver.
 
 The **server** is this runtime over a socket (`kmet.app.modes.server`): a connection becomes a protocol client over `:sessionRegistry`, with `kmet.app.protocol/client-commands` as its command table. Connection rules — token, world, lane/gap, approvals, dialogs, limits — live in [`serve.md`](serve.md).
 
-The **session-keyed runtime** (`:sessionRegistry`) lets a session own its live agent, `:seq` stream, pending questions and UI requests. Creating or loading a session does not create an agent; the first send/submit/steer does, `attach` subscribes and replays, `detach` leaves the run alive, and the reaper disposes an idle unattached agent without touching the log; a persisted session released from memory is reloaded on the next access, and its projection cache is dropped. A move onto an already-registered id merges entries and disposes the previous agent, so one session keeps at most one live agent; the local TUI role and the server profile mount this runtime.
+The **session-keyed runtime** (`:sessionRegistry`) lets a session own its live agent, `:seq` stream, pending questions and UI requests. Creating or loading a session does not create an agent; the first send/submit/steer does, `attach` subscribes and replays, `detach` leaves the run alive, and the reaper disposes an idle unattached agent without touching the log; a persisted session released from memory is reloaded on the next access, and its projection cache is dropped. A move onto an already-registered id merges entries and disposes the previous agent, so one session keeps at most one live agent; an in-process `:tui` run and the server profile mount this runtime.
 
-The TUI's attached client carries the session-state projection (`get-state`) and
+The TUI's client carries the session-state projection (`get-state`) and
 settings commands; `kmet.ui.client` is protocol-only and keeps no local-engine
 fallback. Stable fields are cached on the engine handle and invalidated by the
 records that can change them (`:model-select`, `:thinking-level-select`,
 `:session-start`, `:stream-gap`) or by the mutation, so repeated frame reads
 cost one request per change. Session creation, resolution, moves, imports,
-exports, prompt rebuilds, and live reads/mutations are protocol commands in
-both roles; the in-process and socket transports share the connection-world
-defaults (`kmet.app.client.world`) and the receive-side contract (records,
-listeners, replay-on-subscribe, reset gaps), so session creation and auth
-options take the same flow and either transport sits behind `:client`.
+exports, prompt rebuilds, and live reads/mutations are protocol commands
+whether the transport is in-process or a socket; the two transports share the
+connection-world defaults (`kmet.app.client.world`) and the receive-side
+contract (records, listeners, replay-on-subscribe, reset gaps), so session
+creation and auth options take the same flow and either transport sits behind
+`:client`.
 `kmet.ui.test-client-guard` keeps UI namespaces free of server-runtime and
 concrete socket-transport namespaces, and `kmet.ui.test-client-conformance`
 runs the same TUI flow over a fake, in-process and socket connection. The
@@ -347,12 +349,12 @@ subtree, and `emit!` dispatches by the mode the event declares.
 Approvals are a policy plus one delivery seam, not two request APIs.
 `:permissions` decides, synchronously and per agent; `:approvals/ask!` is the
 one place an `:ask` goes, and it owns its timeout and abort (the run's `:signal`
-lets a dialog give up; the gate imposes no deadline). The hub (the local TUI
-role and the server) sends an `:ask` as a `:request` record on the session
-stream and waits for the client's `:respond`; the TUI event handler renders the
-question and answers through the same protocol path it uses for a remote
-server, headless answers with its configured default, and `:ui/request!` stays
-the generic dialog channel.
+lets a dialog give up; the gate imposes no deadline). The hub (an in-process
+`:tui` run and the server profile) sends an `:ask` as a `:request` record on
+the session stream and waits for the client's `:respond`; the TUI event handler
+renders the question and answers through the same protocol path over either
+transport, headless answers with its configured default, and `:ui/request!`
+stays the generic dialog channel.
 
 The gate is the tool point's innermost `next` and runs **after** the extension
 hooks, so a hook's argument rewrite is judged by the policy instead of slipping
@@ -784,11 +786,11 @@ missing key, and `port` gives a mode the ABI map it binds
 
 The providers the tree ships are `:ui/headless` — nothing renders and every
 dialog answers the ABI's own default, so it is the base of the print/rpc stack
-rather than a stub — `:hub-ui` (`kmet.app.hub/ui`, the local TUI role and the
-server profile), which turns a run's dialog into a `:ui-request` on its session
-stream, and `:ui/terminal` (`kmet.ui.tui/provider-plugin`, the remote role's
-attached-client local surface). A `ui-tk` provider and a web provider are
-separate development.
+rather than a stub — `:hub-ui` (`kmet.app.hub/ui`, an in-process `:tui` run and
+the server profile), which turns a run's dialog into a `:ui-request` on its
+session stream, and `:ui/terminal` (`kmet.ui.tui/provider-plugin`, an attached
+client's local surface). A `ui-tk` provider and a web provider are separate
+development.
 
 A consumer declares `{:ui :optional}` so an absent provider does not hold its
 fiber pending, and upgrades itself when a richer UI attaches. The upgrade is a
@@ -802,10 +804,11 @@ The one-line division to keep straight: **`kmet.tui` renders components;
 A mode is a row (`:mode true`) and the profile is the selector — there is no
 `:modes` service and no listing registry, because `--dump-config` already prints
 the mode rows. The headless modes are `kmet.app.modes/{print,rpc,server}`;
-interactive is `kmet.ui.tui`; the local role mounts the hub's `:hub-ui` and
-`:approvals` rows, while the terminal provider row is remote-role-only, and a
-row naming a plugin by var makes that composition possible (a rank-3 provider costs a
-rank-2 mode no require). `kmet.test-layer-guard` holds the boundary in both
+interactive is `kmet.ui.tui`. The single `:tui` profile runs the same mode in
+both cases: an in-process run mounts the hub's `:hub-ui` and `:approvals` rows,
+while an attached run mounts the terminal provider row; a row naming a plugin
+by var makes that composition possible (a rank-3 provider costs a rank-2 mode
+no require). `kmet.test-layer-guard` holds the boundary in both
 directions: a business namespace never requires `kmet.ui.**`, `kmet.tui.**`,
 `kmet.tk.**` or a mode row, and a front end reaches the engine through the
 session runtime rather than the loop, its stages or the retired session engine.
@@ -930,16 +933,17 @@ the one live-agent owner. The first send, submit or steer creates the agent;
 `attach` subscribes and replays its `:seq` stream; `detach` leaves the run
 alive; the reaper disposes an idle unattached agent without touching the log
 and releases a reaped persisted session's in-memory copy for reload.
-The server serves the same registry connection by connection. The `tui`
-role always opens a `:client` connection and resolves, creates or loads its
-session through the protocol; locally that client is in-process over the
+The server serves the same registry connection by connection. The single `:tui`
+profile always opens a `:client` connection and resolves, creates or loads its
+session through the protocol. With no target that client is in-process over the
 composition's registry, whose `:hub-ui` and `:approvals` rows send dialogs and
-permission asks to the session's subscribers, and with a server target the
+permission asks to the session's subscribers; with a server target the
 `:when :remote` rows mount the socket client instead of the local hub, so
-several terminal clients can share one server session. In both roles the TUI
-event handler consumes `:ui-request` and approval `:request` records and answers
-with `:respond`. The front end builds no agent and reads no registry or local
-engine handle; the client's connection is its only session access.
+several terminal clients can share one server session. The TUI event handler is
+the same either way: it consumes `:ui-request` and approval `:request` records
+and answers with `:respond`. The front end builds no agent and reads no
+registry or local engine handle; the client's connection is its only session
+access.
 `--resume` opens on an empty landing session (a new session that writes no
 log until its first assistant message) so the layout attaches a real session id before
 the picker opens; choosing a stored session switches the attachment to it and

@@ -10,7 +10,7 @@ Direction: live sessions, agents, tools and session-affecting extensions belong 
 - [x] Separate front-end and hub rows: the hub owns `:sessionRegistry`, runtime/agents, tools and session-affecting extensions; the TUI owns the terminal, input, rendering and the client connection. Do not let terminal-local `:ui`/`:approvals` bypass the hub for hub sessions: route dialogs through the registry request/respond path (`server-ui` pattern), and approvals through registry `:ask!` (`mode-server-approvals` pattern); the TUI consumes `:ui-request`/approval records and answers with `:respond`. Decide attached-client local `:ui`/extension needs in Phase 2.
 - [x] Treat the in-process client and socket client as interchangeable transports behind `:client`. Add/extend guards and tests so TUI namespaces and `kmet.ui.client` stay free of server-runtime requires and host-specific socket code. Add protocol conformance tests that drive the same TUI flows against a fake, in-process and socket connection.
 - [x] Verify baseline multi-client behavior: independent `:since` cursors, broadcast records, `:stream-gap` resync, first answer wins for pending requests, and detach leaves the run alive.
-- [ ] Update `docs/serve.md`, `docs/architecture.md`, profile docs and tests for the single `:tui` path.
+- [x] Update `docs/serve.md`, `docs/architecture.md`, profile docs and tests for the single `:tui` path.
 
 ## Phase 2 — protocol parity gaps
 

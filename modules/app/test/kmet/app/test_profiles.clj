@@ -9,7 +9,10 @@
   (let [table (profiles/builtin)]
     (is (= #{:tui :tui-ask :print :rpc :rpc-ask :server}
            (set (keys (:profiles table))))
-        "the shipped profiles: the TUI, its gated variant, print, rpc and the server")
+        "the shipped profiles: the single :tui (no :tui-remote), its gated
+         variant, print, rpc and the server")
+    (is (not (contains? (:profiles table) :tui-remote))
+        "the single :tui profile replaced the remote variant")
     (is (contains? (:bundles table) :bundle/minimal))
     (is (= [{:id :permissions :plugin 'kmet.app.permissions/permissions
              :config {:policy :ask-all}}]
@@ -27,23 +30,23 @@
                      :mode-tui)
                (mapv :id rows))
             (str "every minimal row keeps its place; the terminal provider "
-                 "adds the remote UI provider, the local hub rows replace "
-                 "approvals, its two role-selected clients are added, and "
-                 "the TUI is the mode row"))
+                 "adds the attached-client UI provider, the in-process hub rows "
+                 "replace approvals, its two invocation-selected clients are "
+                 "added, and the TUI is the mode row"))
         (is (= {:id :mode-tui :plugin 'kmet.ui.tui/plugin :mode true
                 :session-lifecycle true}
                (last rows))
             "the mode row opens its own session")
         (is (= {:id :ui :plugin 'kmet.ui.tui/provider-plugin :when :remote}
                (some #(when (= :ui (:id %)) %) rows))
-            "the terminal provider mounts only for the remote role")
+            "the terminal provider mounts only for an attached run")
         (is (= {:id :hub-ui :plugin 'kmet.app.hub/ui :when :local}
                (some #(when (= :hub-ui (:id %)) %) rows))
-            "the local hub routes dialogs through the session registry")
+            "an in-process run routes dialogs through the session registry")
         (is (= {:id :approvals :plugin 'kmet.app.hub/approvals :when :local}
                (some #(when (= :approvals (:id %)) %) rows))
-            "and approvals through the registry's :ask!, local-role only")
-        (testing "the local hub and remote client are invocation-selected"
+            "and approvals through the registry's :ask!, in-process only")
+        (testing "the in-process hub and socket client are invocation-selected"
           (is (= {:id :session-registry
                   :plugin 'kmet.app.session.registry/plugin :when :local}
                  (some #(when (= :session-registry (:id %)) %) rows)))

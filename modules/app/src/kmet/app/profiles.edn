@@ -117,8 +117,8 @@
           ;; ctx (the kernel forbids a child shadowing a service its ancestor
           ;; provides — a per-agent value has to be the only provider on its
           ;; chain). The default approver denies: nobody can ask yet. It mounts
-          ;; only in the local role, where the hub owns approvals; an attached
-          ;; client's terminal provider supplies its own local seam.
+          ;; only when the run is `:local`, where the hub owns approvals; an
+          ;; attached client's terminal provider supplies its own local seam.
           {:id :approvals :plugin kmet.app.permissions/approvals
            :when :local}]
    :patch []}
@@ -135,10 +135,10 @@
  ;; The terminal UI provider: a profile that draws answers dialogs through the
  ;; running TUI instead of the headless degraded answers. Its plugin supplies
  ;; `:ui` and `:approvals` together (kmet.ui.tui): the generic dialog port and
- ;; a permission `:ask` are one human at one terminal. The row mounts only in
- ;; the `:remote` role, where an attached client keeps a local surface for its
- ;; in-process extensions; the `:local` role's hub owns `:ui` and `:approvals`
- ;; through `kmet.app.hub`, replacing the minimal bundle's local approvals row.
+ ;; a permission `:ask` are one human at one terminal. The row mounts only for
+ ;; an attached run (`:when :remote`), where the client keeps a local surface
+ ;; for its in-process extensions; an in-process run's hub owns `:ui` and
+ ;; `:approvals` through `kmet.app.hub`, replacing the minimal approvals row.
   :bundle/terminal
   {:rows [{:id :ui :plugin kmet.ui.tui/provider-plugin
            :when :remote}]
@@ -162,12 +162,12 @@
   ;; :session-lifecycle says the mode opens the session itself, so the entry
   ;; point may hand it -c/-r/--session instead of refusing them by name.
   ;;
-  ;; One profile serves both runs: the `:when` rows select the role the
-  ;; invocation names. Locally (no --port/--socket) the process hosts the
-  ;; session hub — the registry, its dialog routing and its approvals — and
-  ;; the in-process client; with a target the hub rows stay out and the
-  ;; deferred socket client attaches to the server. The TUI mode mounts in
-  ;; either role; its terminal provider is only the remote role's local surface.
+  ;; The single profile serves both runs: the `:when` rows select by the
+  ;; invocation's target. With no --port/--socket the process hosts the session
+  ;; hub — the registry, its dialog routing and its approvals — and the
+  ;; in-process client; with a server target the hub rows stay out and the
+  ;; deferred socket client attaches. The same mode and protocol path run in
+  ;; both cases; the terminal provider is only an attached client's local surface.
   {:bundles [[:bundle/minimal {}] [:bundle/terminal {}]]
    :rows [{:id :session-registry :plugin kmet.app.session.registry/plugin
            :when :local}
@@ -234,7 +234,7 @@
   ;; approvals row is the registry's per-session question route: a run's `:ask`
   ;; becomes a `:request` the session's subscribers answer. `:hub-ui` does the
   ;; same for extension dialogs, with a deadline; output-only channels stay
-  ;; headless. The hub rows are shared with the local TUI role. The *policy*
+  ;; headless. The hub rows are shared with an in-process `:tui` run. The *policy*
   ;; stays the bundle's default (allow) — a profile that wants the gate mounted
   ;; patches in `{:id :permissions :plugin kmet.app.permissions/permissions
   ;; :config {:policy :ask-all}}`.

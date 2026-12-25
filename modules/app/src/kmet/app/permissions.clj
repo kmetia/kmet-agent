@@ -288,9 +288,10 @@
   "The `:approvals` row: provide the delivery seam. The default has no one to
    ask, so it denies. A front end supplies the real one through this row's
    config (`{:id :approvals :config {:ask! …}}`), or replaces the row
-   wholesale — `kmet.app.hub/approvals` does in the local hub and server roles
-   (the session registry's `:ask!` route), while the remote role's terminal
-   provider shows its Yes/No dialog on the attached terminal (`kmet.ui.tui`).
+   wholesale — `kmet.app.hub/approvals` does in an in-process `:tui` run and
+   the server profile (the session registry's `:ask!` route), while
+   `kmet.ui.tui`'s terminal provider shows its Yes/No dialog on an attached
+   client's terminal.
    A replacement does not provide the key beside this row, which the kernel
    refuses as a duplicate."
   [ctx config]

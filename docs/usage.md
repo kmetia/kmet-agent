@@ -97,10 +97,11 @@ responses and the same event stream on stdout, plus extension dialogs and
 output channels. `--profile server` serves the session protocol on a socket, so a
 connection creates or attaches the sessions it wants and each one keeps the
 cwd and settings its client's `:auth` record names. The default `tui` profile
-with `--port` or `--socket` (and `--token`) attaches a TUI to that server and
-creates, loads or attaches its session through the same protocol, so two TUIs
-can share one session. See the [RPC guide](rpc.md) for rpc's command reference,
-and [server mode](serve.md) for the handshake, the session commands, the
+always creates, loads or attaches its session through the same protocol; with
+`--port` or `--socket` (and `--token`) it attaches to that server instead of
+using the in-process transport, so two TUIs can share one session. See the
+[RPC guide](rpc.md) for rpc's command reference, and
+[server mode](serve.md) for the handshake, the session commands, the
 token, the limits, and what happens to a client that stops reading.
 
 ### Package subcommands

@@ -61,8 +61,11 @@ the caller's secret, and stdout is a log.
 
 ### TUI clients
 
-The default `tui` profile is the terminal renderer over this protocol when
-`--port` or `--socket` names a server. It takes the same
+The default `tui` profile is the single terminal front end: the same code
+and protocol path run whether the transport is in-process or a socket. With no
+target it opens the process's own session hub and an in-process client; with
+`--port` or `--socket` it attaches over the socket to a `server`. There is no
+separate remote profile — the target selects the transport. It takes the same
 `--port`/`--socket`/`--token` flags as the server:
 
 ```sh
@@ -85,10 +88,10 @@ later reattach.
 
 The `:tui` profile keeps the minimal and terminal rows for its extension host
 and terminal surface. It always opens its `:client` connection and resolves,
-creates or loads the session through the session protocol: locally the client
-is in-process over the process's registry, while with a server target the local
-session registry and in-process client rows stay out and the socket client
-mounts instead, so the server owns every session and agent. The same commands,
+creates or loads the session through the session protocol: with no target the
+in-process client talks to the process's own session registry, while a server
+target mounts the socket client and leaves the local hub rows out, so the
+server owns every session and agent. The same commands,
 session choices and auth record cross either transport; the connection world
 (`kmet.app.client.world`) turns the auth record into creation defaults. The
 client sends its full loaded config in the auth record's `:config` (merged over
@@ -212,7 +215,7 @@ message: the newest record — the end of one — is what survives.
 ## Approvals
 
 The hub's `:approvals` row (`kmet.app.hub/approvals`, mounted by `--profile
-server` and by the local `tui` role) replaces the bundle's deny-by-default
+server` and by an in-process `:tui` run) replaces the bundle's deny-by-default
 approver with the session registry's question route. When an agent's policy
 answers `:ask`, the question travels the session's stream:
 
@@ -251,10 +254,10 @@ The server waits for the answer with a deadline (five minutes by default,
 configurable as the `:hub-ui` row's `:request-timeout-ms`). A timeout or a
 cancelled run takes the ABI's default for the dialog kind, so a run is never
 parked forever. Output-only extension channels stay headless; the blocking
-dialog is the one a remote client must answer. The local `tui` role mounts the
-same `:hub-ui` row and routes its dialogs and approvals through the session
-registry; its TUI client consumes the records and answers with `:respond`,
-exactly like a remote client.
+dialog is the one an attached client must answer. An in-process `:tui` run
+mounts the same `:hub-ui` row and routes its dialogs and approvals through the
+session registry; its client consumes the records and answers with `:respond`,
+the same path an attached client uses.
 
 ## Remote clients are a subset
 
@@ -276,15 +279,14 @@ The socket carries the protocol records, but not every local-only surface:
 
 `kmet.app.client.socket/connect!` is the reference client for this subset.
 The receive side (`kmet.app.client.stream`) is shared with the in-process
-client: its listener queue is bounded too, so a listener that stops draining
-sees a local `:stream-gap` before whatever survives.
-
-The built-in `tui` profile selects `kmet.app.client.socket/plugin` as
-`:client-socket` when a server target is given (config `:host`/`:port` or
-`:socket`, plus `:token`, `:auth`, optional `:session-id`/`:since`). A
-composition can also replace its `:client` row with that plugin. Both
-clients provide the same connection shape and advertise
+client, so both transports keep the same connection shape and advertise
 `:replay-on-subscribe?`.
+
+The single built-in `tui` profile selects `kmet.app.client.socket/plugin` as
+`:client-socket` when a server target is given (config `:host`/`:port` or
+`:socket`, plus `:token`, `:auth`, optional `:session-id`/`:since`); with no
+target it mounts the in-process `:client` instead. A composition can also
+replace its `:client` row with that plugin.
 
 ## Lifecycle
 

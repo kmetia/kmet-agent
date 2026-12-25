@@ -19,7 +19,7 @@ describe instead of being mixed into this user guide. The temporary root notes
   protocol, commands, and extension UI.
 - [Server mode](serve.md) — the session protocol on a socket: session
   lifecycle, the token, the session cap, the per-wire queue, and approvals;
-  `--profile tui --port …` attaches one or more TUI clients to it.
+  `--port …` attaches one or more TUI clients to it.
 - [Configuration](configuration.md) — settings files, prompts, compaction,
   HTTP, and resource locations.
 

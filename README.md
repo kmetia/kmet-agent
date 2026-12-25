@@ -125,8 +125,7 @@ Start with the [user documentation](docs/README.md):
 - [Profiles and composition](docs/profiles.md) — profiles, `--patch` layers,
   and the generated [composition catalog](docs/composition.md).
 - [RPC](docs/rpc.md) and [server](docs/serve.md) modes — drive a session over
-  EDN stdin/stdout or a socket; `--profile tui --port …` attaches a TUI to the
-  server.
+  EDN stdin/stdout or a socket; `--port …` attaches a TUI to the server.
 - [Configuration](docs/configuration.md) — settings, prompts, compaction, and
   resource paths.
 - [Providers and authentication](docs/providers.md) — API keys, OAuth, and
