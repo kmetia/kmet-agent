@@ -700,6 +700,12 @@
                                  :path path})
           [:path]))
 
+(defn render-session-html
+  "The attached session's HTML export as a string; the hub renders it so a
+   remote client can write or upload its own local copy."
+  [engine]
+  (:html (command-data! engine {:type :render-session-html})))
+
 (defn read-session-header
   "The header of the stored session at PATH on the connection's side, or nil
    when there is no such session or it cannot be read."

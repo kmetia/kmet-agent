@@ -426,18 +426,27 @@
     (install-live-session! cs))
   nil)
 
+(defn- missing-cwd-in-header
+  "The recorded cwd in HEADER when the directory no longer exists, else nil
+   (pi: getMissingSessionCwdIssue)."
+  [header]
+  (let [recorded (:cwd header)]
+    (when (and (seq (str recorded))
+               (nil? (session/session-cwd {:header header})))
+      (str recorded))))
+
 (defn- missing-session-cwd
   "The recorded cwd of the session file at SESSION-PATH when the directory no
    longer exists, else nil (pi: getMissingSessionCwdIssue). The header is read
-   on the connection's side; the switch itself loads the session. An unreadable
-   file has no opinion."
+   on the connection's side under its session root; an unreadable or refused
+   path has no opinion."
   [cs session-path]
   (when-let [header (and session-path
-                         (runtime/read-session-header (:engine cs) session-path))]
-    (let [recorded (:cwd header)]
-      (when (and (seq (str recorded))
-                 (nil? (session/session-cwd {:header header})))
-        (str recorded)))))
+                         (try (runtime/read-session-header (:engine cs) session-path)
+                              (catch Exception e
+                                (debug/log "session header read failed: " e)
+                                nil)))]
+    (missing-cwd-in-header header)))
 
 (defn- show-missing-cwd-dialog!
   "Ask how to open a session whose recorded cwd is gone (pi:
@@ -724,7 +733,7 @@
                                (tui/tui-request-render (:tui cs)))))
                          (catch Exception e
                            (import-failed! chat e))))]
-                 (if-let [missing (missing-session-cwd cs (:source plan))]
+                 (if-let [missing (missing-cwd-in-header (:header plan))]
                    (show-missing-cwd-dialog!
                     cs missing
                     (fn [choice]

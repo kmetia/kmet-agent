@@ -31,6 +31,8 @@
             [kmet.app.protocol :as protocol]
             [kmet.app.session.core :as session]
             [kmet.app.session.export :as session-export]
+            [kmet.app.session.listing :as listing]
+            [kmet.app.session.resume :as session-resume]
             [kmet.app.session.runtime :as runtime]
             [kmet.app.session.views :as views]
             [kmet.app.wire :as wire]
@@ -548,6 +550,24 @@
                             (if entry
                               (locked (:lock entry) delete!)
                               (delete!))))
+       :read-session-header (fn [path base-dir]
+                              (when (and path (fs/regular-file? path))
+                                (session-path! path base-dir)
+                                (listing/read-session-header path)))
+       :render-html! (fn [id]
+                       (let [entry (find-entry entries id)
+                             sess (session-of! entries sessions entry)
+                             handle @(:handle entry)]
+                         (if handle
+                           (runtime/render-html handle)
+                           (session-export/render-html sess))))
+       :resume-args (fn [id]
+                      (let [entry (find-entry entries id)
+                            sess (session-of! entries sessions entry)
+                            handle @(:handle entry)
+                            config (or (some-> handle runtime/config)
+                                       (:config (:create-opts entry)))]
+                        (session-resume/resume-args sess config)))
        :export! (fn [id {:keys [format path]}]
                   (let [entry (find-entry entries id)
                         sess (session-of! entries sessions entry)

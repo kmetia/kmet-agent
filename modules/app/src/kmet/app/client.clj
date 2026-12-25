@@ -26,7 +26,6 @@
             [kmet.app.protocol :as protocol]
             [kmet.host.concurrent :as concurrent]
             [kmet.app.session.lifecycle :as lifecycle]
-            [kmet.app.session.listing :as listing]
             [kmet.app.session.resume :as session-resume]
             [kmet.app.session.runtime :as runtime]
             [kmet.app.session.submission :as submission]
@@ -551,19 +550,25 @@
    (fn [command]
      (respond! client command
                (protocol/success :read-session-header
-                                 {:header (listing/read-session-header
-                                           (:path command))})))
+                                 {:header ((:read-session-header registry)
+                                           (:path command) (:base-dir command))})))
+   :render-session-html
+   (fn [command]
+     (on-session client command
+                 (fn [id]
+                   (respond! client command
+                             (protocol/success :render-session-html
+                                               {:html ((:render-html! registry) id)})))))
    :resume-command
    (fn [command]
      (on-session client command
                  (fn [id]
-                   (let [sess ((:session registry) id)
-                         config (:config ((:state registry) id))]
-                     (respond! client command
-                               (protocol/success
-                                :resume-command
-                                {:value (session-resume/format-resume-command
-                                         sess config (:tty? command))}))))))
+                   (respond! client command
+                             (protocol/success
+                              :resume-command
+                              {:value (when (:tty? command)
+                                        (session-resume/format-args
+                                         ((:resume-args registry) id)))})))))
    :get-tree (query client :get-tree (fn [id] {:tree ((:tree registry) id)}))})
 
 (defn- send!

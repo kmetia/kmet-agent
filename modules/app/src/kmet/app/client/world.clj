@@ -56,9 +56,9 @@
         (and (= :resolve-session type)
              (nil? (:base-dir command))
              (some? dir)) (assoc :base-dir dir)
-        ;; the session-admin operations write/delete on disk: the connection's
-        ;; session root decides what they may touch, never the client
-        (and (#{:rename-session :delete-session} type)
+        ;; the session-admin operations read/write/delete on disk: the
+        ;; connection's session root decides what they may touch, never the client
+        (and (#{:rename-session :delete-session :read-session-header} type)
              (some? dir)) (assoc :base-dir dir)
         (and (= :list-sessions type)
              (nil? (:dir command))

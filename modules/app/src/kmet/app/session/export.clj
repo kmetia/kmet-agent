@@ -318,6 +318,23 @@
   (let [basename (-> (:file session) fs/file-name (str/replace #"\.ednl$" ""))]
     (str (fs/path cwd (str "kmet-session-" basename ".html")))))
 
+(defn- ensure-exportable!
+  "Throw when SESSION has no persisted file yet (lazy creation — nothing to
+   export)."
+  [session]
+  (let [file (:file session)]
+    (when (or (nil? file) (not (fs/exists? file)))
+      (throw (ex-info "Nothing to export yet - start a conversation first"
+                      {:type :export-error :path file})))))
+
+(defn render-html
+  "The standalone HTML document for SESSION (same :system-prompt/:tools opts
+   as export-to-html!) without writing a file. Throws when the session has no
+   persisted file yet."
+  [session & [{:keys [system-prompt tools]}]]
+  (ensure-exportable! session)
+  (session->html session {:system-prompt system-prompt :tools tools}))
+
 (defn export-to-html!
   "Write the session's HTML export to PATH (default: default-export-path in
    the runtime working directory from the :cwd opt). OPTS: :path, :cwd (the
@@ -327,14 +344,10 @@
    Creates parent dirs; returns the written path. Throws when the session
    has no file or the file does not exist yet (lazy creation — nothing to
    export)."
-  [session & [{:keys [path cwd system-prompt tools]}]]
-  (let [file (:file session)]
-    (when (or (nil? file) (not (fs/exists? file)))
-      (throw (ex-info "Nothing to export yet - start a conversation first"
-                      {:type :export-error :path file})))
-    (let [out (or path (default-export-path session (or cwd (str (fs/cwd)))))]
-      (kfs/publish! out (session->html session {:system-prompt system-prompt :tools tools}))
-      (str out))))
+  [session & [{:keys [path cwd] :as opts}]]
+  (let [out (or path (default-export-path session (or cwd (str (fs/cwd)))))]
+    (kfs/publish! out (render-html session opts))
+    (str out)))
 
 (defn- export-header
   "The header an EDNL export carries: the stored header without fork

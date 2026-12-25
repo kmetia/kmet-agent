@@ -247,7 +247,8 @@
                                 (System/getProperty "java.io.tmpdir"))
                     tmp (fs/create-temp-file {:prefix "kmet-share-" :suffix ".html" :dir tmp-dir})]
                 (try
-                  (runtime/export-session! (:engine cs) {:format :html :path (str tmp)})
+                  (spit (str tmp) (runtime/render-session-html (:engine cs))
+                        :encoding "UTF-8")
                   (let [p (proc/process ["gh" "gist" "create" "--public=false" (str tmp)]
                                         {:out :string :err :string
                                          :in (fs/file (if process/windows-os? "NUL" "/dev/null"))

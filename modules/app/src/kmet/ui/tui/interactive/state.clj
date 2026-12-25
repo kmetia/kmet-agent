@@ -6,6 +6,7 @@
   (:require [clojure.string :as str]
             [babashka.fs :as fs]
             [kmet.app.config :as cfg]
+            [kmet.app.debug :as debug]
             [kmet.app.session.core :as session]
             [kmet.ui.client :as runtime]
             [kmet.app.keybindings :as app-kb]
@@ -101,11 +102,15 @@
 
 (defn format-resume-command
   "The shell-text resume command for ENGINE's session, or nil when stdout is
-   not a terminal or the session has no persisted file. The session file and
-   layout check on the connection's side; only the terminal check is local."
+   not a terminal, the session has no persisted file, or the protocol read
+   fails. Best-effort: the exit hint never fails the run."
   [engine]
-  (when (host/stdout-tty?)
-    (runtime/resume-command engine true)))
+  (try
+    (when (host/stdout-tty?)
+      (runtime/resume-command engine true))
+    (catch Throwable t
+      (debug/log "resume hint failed: " t)
+      nil)))
 
 ;; ─── Core state ────────────────────────────────────────────────────────────
 

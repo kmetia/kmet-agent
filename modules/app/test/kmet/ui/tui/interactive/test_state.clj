@@ -48,5 +48,11 @@
                                              (is (= engine e))
                                              (is (true? tty?))
                                              "kmet --session s1")]
-        (is (= "kmet --session s1" (state/format-resume-command engine)))))))
+        (is (= "kmet --session s1" (state/format-resume-command engine))))))
+  (testing "a protocol failure yields nil so the exit hint never fails the run"
+    (with-redefs [host/stdout-tty? (constantly true)
+                  runtime/resume-command (fn [_ _]
+                                           (throw (ex-info "server gone" {})))]
+      (is (nil? (state/format-resume-command {:tui-client :conn}))))))
+
 

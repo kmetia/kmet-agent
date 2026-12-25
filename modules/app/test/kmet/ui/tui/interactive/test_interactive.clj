@@ -505,7 +505,7 @@
         (with-redefs [proc/process
                       (fn [& _]
                         (future {:exit 0 :out "https://gist.example\n" :err ""}))
-                      ui-client/export-session! (fn [& _] nil)
+                      ui-client/render-session-html (fn [& _] "<!DOCTYPE html>")
                       tui/tui-request-render
                       (fn [_]
                         (reset! render-requested? true)

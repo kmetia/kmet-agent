@@ -66,6 +66,12 @@
         session-dir-arg (into ["--session-dir" session-dir-arg])
         true (into ["--session" (:id sess)])))))
 
+(defn format-args
+  "Format resume ARGS as shell text, or nil when there are none."
+  [args]
+  (when (seq args)
+    (str/join " " (map quote-if-needed args))))
+
 (defn format-resume-command
   "The resume command as shell text for the user to copy, or nil when there is
    nothing to resume or stdout is not a terminal. The 3-arity takes TTY? from
@@ -75,6 +81,6 @@
      (format-resume-command sess config true)))
   ([sess config tty?]
    (when tty?
-     (when-let [args (resume-args sess config)]
-       (str/join " " (map quote-if-needed args))))))
+     (format-args (resume-args sess config)))))
+
 

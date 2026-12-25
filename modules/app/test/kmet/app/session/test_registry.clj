@@ -4,6 +4,7 @@
    reaping, and first-approval-wins routing."
   (:require [clojure.edn :as edn]
             [clojure.test :refer [deftest is]]
+            [babashka.fs :as fs]
             [kmet.app.events :as events]
             [kmet.app.session.backend :as backend]
             [kmet.app.session.core :as session]
@@ -584,3 +585,48 @@
       (is (true? (:ok result)) "the session file is deleted")
       (is (= [(:id s)] @forgotten)
           "deleting a session drops its projection cache"))))
+
+(deftest test-read-session-header-is-scoped-to-the-session-root
+  (let [root (test-tmp/temp-dir! "registry-header-root-")
+        inside (str (fs/path root "one.ednl"))
+        outside (str (fs/create-temp-file {:dir "target"
+                                           :prefix "outside-session-"
+                                           :suffix ".ednl"}))]
+    (try
+      (spit inside "{:type :session :version 1 :id \"one\" :cwd \"/tmp\"}\n")
+      (spit outside "{:type :session :version 1 :id \"out\" :cwd \"/tmp\"}\n")
+      (with-registry
+        (fn [{:keys [registry]}]
+          (is (= "one" (:id ((:read-session-header registry) inside root))))
+          (is (nil? ((:read-session-header registry)
+                     (str (fs/path root "missing.ednl")) root)))
+          (let [e (try
+                    ((:read-session-header registry) outside root)
+                    nil
+                    (catch Exception e e))]
+            (is (= :kmet.app/outside-session-root (:type (ex-data e)))))))
+      (finally
+        (fs/delete-tree root)
+        (fs/delete-if-exists outside)))))
+
+(deftest test-render-html-and-resume-args-on-a-stored-session
+  (let [base (test-tmp/temp-dir! "registry-render-")
+        cwd (test-tmp/temp-dir! "registry-render-cwd-")
+        log (sessions/service (backend/ednl))
+        registry (registry/service ::scope
+                                   (fake-agents (atom []) (atom []) (atom []))
+                                   log)
+        s ((:create! registry) {:dir base :cwd cwd})]
+    ((:append! log) s {:role :assistant
+                       :content [{:type :text :text "rendered body"}]})
+    (let [html ((:render-html! registry) (:id s))]
+      (is (string? html))
+      (is (re-find #"rendered body" html)
+          "the registry renders the session's HTML without writing a file"))
+    (let [args ((:resume-args registry) (:id s))]
+      (is (vector? args))
+      (is (= "kmet" (first args)))
+      (is (= (:id s) (last args))
+          "the resume argv names the stored session"))))
+
+

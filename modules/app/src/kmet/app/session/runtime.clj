@@ -165,6 +165,23 @@
                    :name sanitized})
     sanitized))
 
+(defn- html-opts
+  "The system prompt and tool definitions a live session's HTML export
+   embeds (pi: exportSessionToHtml state)."
+  [engine]
+  (let [ag (agent-state engine)
+        system-prompt (or @(:system-prompt-override ag) @(:system ag))
+        tool-defs (vals (loop-state/tool-table ag))]
+    (cond-> {}
+      system-prompt (assoc :system-prompt system-prompt)
+      (seq tool-defs) (assoc :tools tool-defs))))
+
+(defn render-html
+  "The live session's HTML export as a string (no file write), for a front end
+   that uploads or writes its own copy."
+  [engine]
+  (session-export/render-html (session engine) (html-opts engine)))
+
 (defn export-html!
   "Export the live session to HTML (the /export builtin and RPC export_html
    share this). PATH, or the session's runtime cwd default; the engine's
@@ -172,15 +189,10 @@
    state). Returns the written path; throws when there is nothing to
    export."
   [engine {:keys [path]}]
-  (let [ag (agent-state engine)
-        system-prompt (or @(:system-prompt-override ag) @(:system ag))
-        tool-defs (vals (loop-state/tool-table ag))]
-    (session-export/export-to-html!
-     (session engine)
-     (cond-> (when path {:path path})
-       (not path) (assoc :cwd (cwd engine))
-       system-prompt (assoc :system-prompt system-prompt)
-       (seq tool-defs) (assoc :tools tool-defs)))))
+  (let [opts (cond-> (html-opts engine)
+               path (assoc :path path)
+               (not path) (assoc :cwd (cwd engine)))]
+    (session-export/export-to-html! (session engine) opts)))
 
 (defn snapshot
   "A plain-data view of the engine: the session, the agent's status /

@@ -122,6 +122,9 @@
      :rename-session! (fn [_path name _base-dir] name)
      :delete-session! (fn [_path _base-dir] {:ok true :method :unlink})
      :session (fn [id] (get @sessions id))
+     :read-session-header (fn [_path _base-dir] nil)
+     :render-html! (fn [_id] "<!DOCTYPE html>")
+     :resume-args (fn [_id] nil)
      :handle (fn [_id] nil)
      :set-thinking-level! (fn [_id level]
                             (reset! thinking-level level)
@@ -178,6 +181,7 @@
                                :list-sessions
                                (ok {:sessions [(session-summary "s1" "s1.ednl" cwd)]})
                                :read-session-header (ok {:header nil})
+                               :render-session-html (ok {:html "<!DOCTYPE html>"})
                                :resume-command (ok {:value nil})
                                :rename-session
                                (ok {:value (:name command)})
@@ -333,6 +337,7 @@
                 request-fallback (ui-client/request!
                                   engine {:kind :confirm :title "Proceed?"})
                 session-header (ui-client/read-session-header engine "s1.ednl")
+                rendered-html (ui-client/render-session-html engine)
                 resume-command (ui-client/resume-command engine false)
                 event-types (->> @seen
                                  (map :type)
@@ -361,6 +366,7 @@
                           :respond-unknown respond-unknown
                           :request-fallback request-fallback
                           :session-header session-header
+                          :rendered-html rendered-html
                           :resume-command resume-command
                           :contract (zipmap connection-methods
                                             (map #(some? (get conn %))
@@ -405,6 +411,7 @@
                   :respond-unknown false
                   :request-fallback ui-client/no-client
                   :session-header nil
+                  :rendered-html "<!DOCTYPE html>"
                   :resume-command nil
                   :contract connection-contract
                   :replay-on-subscribe? true

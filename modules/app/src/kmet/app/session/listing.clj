@@ -476,9 +476,10 @@
    source's basename lands in DEST-DIR, `-1`/`-2`/… suffixed when that name
    is taken, and a source already stored there stays in place
    (`:already-stored?` — pi: sourceAlreadyStored). Returns
-   {:source <abs path> :path <destination> :already-stored? bool} and has no
-   side effects, so the caller can confirm and let extensions cancel
-   (:session-before-switch) before anything is written.
+   {:source <abs path> :path <destination> :already-stored? bool :header
+   <parsed session header>} and has no side effects, so the caller can confirm
+   and let extensions cancel (:session-before-switch) before anything is
+   written.
 
    Throws ex-info {:type :session-import/file-not-found} for a missing or
    non-regular source (pi: SessionImportFileNotFoundError) and
@@ -491,14 +492,16 @@
     (when-not (fs/regular-file? source)
       (throw (ex-info (str "File not found: " source)
                       {:type :session-import/file-not-found :path source})))
-    (when-not (read-session-header source)
-      (throw (ex-info (str "Not a kmet session file (no :session header): " source)
-                      {:type :session-import/not-a-session :path source})))
-    (let [dest (-> (fs/path dest-dir (fs/file-name source)) fs/normalize str)
-          already-stored? (= source dest)]
-      {:source source
-       :path (if already-stored? dest (unique-destination dest-dir (fs/file-name source)))
-       :already-stored? already-stored?})))
+    (let [header (read-session-header source)]
+      (when-not header
+        (throw (ex-info (str "Not a kmet session file (no :session header): " source)
+                        {:type :session-import/not-a-session :path source})))
+      (let [dest (-> (fs/path dest-dir (fs/file-name source)) fs/normalize str)
+            already-stored? (= source dest)]
+        {:source source
+         :path (if already-stored? dest (unique-destination dest-dir (fs/file-name source)))
+         :already-stored? already-stored?
+         :header header}))))
 
 (defn copy-imported-session!
   "Copy an import PLAN's source into place (pi: importFromJsonl —

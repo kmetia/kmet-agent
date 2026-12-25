@@ -122,6 +122,9 @@
      :delete-session! (fn [_path _base-dir] {:ok true})
      :export! (fn [_id {:keys [format path]}]
                 (str "exported-" (name format) "-" path))
+     :render-html! (fn [_id] "<!DOCTYPE html>")
+     :resume-args (fn [_id] ["kmet" "--session" "s1"])
+     :read-session-header (fn [_path _base-dir] nil)
      :rebuild-system-prompt! (fn [_id opts] (str "prompt:" (:cwd opts)))
      :rekey! (fn [old-id session]
                (swap! sessions (fn [m] (-> m (dissoc old-id) (assoc (:id session) session))))
@@ -490,3 +493,24 @@
   (is (= protocol/client-commands
          (set (keys (#'client/command-handlers (atom {}) {}))))
       "the client dispatch table covers the documented vocabulary"))
+
+(deftest test-html-render-and-resume-helpers
+  (let [c ((:connect! (client/service (fake-registry))))]
+    ((:send! c) {:type :create-session :id "c1" :dir "dir" :cwd "/tmp/project"})
+    (is (= "<!DOCTYPE html>"
+           (get-in ((:send! c) {:type :render-session-html :id "h1"})
+                   [:data :html]))
+        "the hub renders HTML as EDN string data")
+    (is (= "kmet --session s1"
+           (get-in ((:send! c) {:type :resume-command :id "r1" :tty? true})
+                   [:data :value]))
+        "a TTY client gets the formatted shell command")
+    (is (nil? (get-in ((:send! c) {:type :resume-command :id "r2" :tty? false})
+                      [:data :value]))
+        "a non-TTY client gets no hint")
+    (is (nil? (get-in ((:send! c) {:type :read-session-header :id "s1"
+                                   :path "one.ednl" :base-dir "/tmp"})
+                      [:data :header]))
+        "the header lookup is scoped and nil when absent")
+    ((:close! c))))
+

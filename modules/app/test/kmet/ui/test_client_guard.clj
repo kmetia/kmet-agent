@@ -1,7 +1,7 @@
 (ns kmet.ui.test-client-guard
   "Guard: the TUI talks to the engine through `kmet.ui.client`, or through the
-   explicit shared/client-local allowlist held below, never through
-   server-runtime, hub or concrete transport namespaces; the client seam
+   explicit shared allowlist and documented Phase 2 local gaps held below,
+   never through server-runtime, hub or concrete transport namespaces; the client seam
    itself is protocol-only, and neither UI sources nor the seam import
    host-specific socket classes. The in-process and socket clients are
    interchangeable transports behind `:client`."
@@ -62,53 +62,67 @@
    "kmet.ui." "kmet.host." "kmet.net." "kmet.app.libs."])
 
 (def ^:private ui-shared-requires
-  "Engine-side namespaces UI code may require directly. Every entry is a
-   documented shared library or client-local surface, never server runtime:
-
-   - pure/model/helper libraries: models, usage, compaction helpers, logging,
-     model resolution, the session storage facade and its projections, skill
-     blocks, the UI port and the kernel API;
-   - client-local config/input/terminal libraries: config, keybindings,
-     child env, program resume, packages and local resource loaders;
-   - the local extension host (docs/architecture.md: local-only by design);
-   - shared command definitions and host-side tool/process libraries,
-     including interactive bash and the auth/model-config file libraries.
-
-   Session lists, headers, resume commands and exports go through
-   `kmet.ui.client`; the server-runtime namespaces stay forbidden below."
-  '#{kmet.ai.auth
-     kmet.ai.model-config
-     kmet.ai.models
+  "Engine-side namespaces UI code may require because they are pure or
+   documented shared libraries, never server runtime. Session lists, headers,
+   resume commands and exports go through `kmet.ui.client`; server-runtime
+   namespaces stay forbidden below."
+  '#{kmet.ai.models
      kmet.ai.usage
      kmet.app.child-env
-     kmet.app.commands
-     kmet.app.commands.builtins
      kmet.app.compaction.core
      kmet.app.config
      kmet.app.debug
-     kmet.app.extensions.core
-     kmet.app.extensions.layers
-     kmet.app.extensions.rows
      kmet.app.keybindings
      kmet.app.model-resolver
-     kmet.app.packages
-     kmet.app.permissions
      kmet.app.program-resume
-     kmet.app.project-context
-     kmet.app.prompts
-     kmet.app.resources
-     kmet.app.root
-     kmet.app.session.core
      kmet.app.skill-block
-     kmet.app.skills
      kmet.app.tools.bash
-     kmet.app.tools.bash-executor
      kmet.app.tools.bash-output
-     kmet.app.tools.registry
-     kmet.app.tools.shell
      kmet.app.tools.util
      kmet.app.ui-port
      kmet.srce.core})
+
+(def ^:private ui-phase-2-local-requires
+  "Stateful or local-file namespaces UI code still reaches while the Phase 2
+   protocol parity audit (`todo.md`) closes them. Each value names the gap:
+   these are explicit exceptions, not shared libraries — new entries need a
+   gap reference and must not grow silently."
+  '{kmet.ai.auth
+    "local credential file library; /login and /logout placement: Phase 2 audit"
+    kmet.ai.model-config
+    "local models.edn account aliases: Phase 2 settings/model audit"
+    kmet.app.commands
+    "local command registry: Phase 2 extension commands/flags audit"
+    kmet.app.commands.builtins
+    "engine-portable commands registered locally: Phase 2 audit"
+    kmet.app.extensions.core
+    "local in-process extension host (local-only by design; session-affecting host placement is Phase 2)"
+    kmet.app.extensions.layers
+    "local composition patch editor (`kmet plugins`, restart-required by design)"
+    kmet.app.extensions.rows
+    "local extension reload/composition rows; hub /reload is Phase 2"
+    kmet.app.packages
+    "local package/resource loading: Phase 2 /reload and resource discovery"
+    kmet.app.permissions
+    "client-local approval surface for the attached TUI provider"
+    kmet.app.project-context
+    "loaded-resources panel/context files: Phase 2 resource discovery"
+    kmet.app.prompts
+    "local prompt registry: Phase 2 resource discovery"
+    kmet.app.resources
+    "local resource settings/stored-state checks: Phase 2 /config"
+    kmet.app.root
+    "local process root for /units: Phase 2 audit"
+    kmet.app.session.core
+    "local session storage facade for path preflight/import/fork: Phase 2 audit"
+    kmet.app.skills
+    "local skill registry: Phase 2 resource discovery"
+    kmet.app.tools.bash-executor
+    "interactive bash !/!! runs client-side: Phase 2 audit"
+    kmet.app.tools.registry
+    "local tool registry table for renderers/plugins: Phase 2 tool/renderer data"
+    kmet.app.tools.shell
+    "local shell refresh on /reload: Phase 2 /reload hub command"})
 
 (def ^:private socket-import-prefixes
   "Host-specific socket packages neither UI code nor the client seam imports."
@@ -155,11 +169,13 @@
                        " — use kmet.ui.client instead"))))))
 
 (defn- disallowed-requires
-  "Required namespaces of PATH outside the shared allowlist."
+  "Required namespaces of PATH outside the shared allowlist and the
+   documented Phase 2 local exceptions."
   [path]
   (remove (fn [dep]
             (or (some #(str/starts-with? (str dep) %) allowed-require-prefixes)
-                (contains? ui-shared-requires dep)))
+                (contains? ui-shared-requires dep)
+                (contains? ui-phase-2-local-requires dep)))
           (required-kmet path)))
 
 (deftest test-every-ui-require-is-explicitly-allowed
@@ -170,8 +186,9 @@
               :let [extra (disallowed-requires f)]
               :when (seq extra)]
         (is false (str f " requires " (vec (sort extra))
-                       " — route it through kmet.ui.client or add it to "
-                       "ui-shared-requires with its reason"))))))
+                       " — route it through kmet.ui.client, add it to "
+                       "ui-shared-requires if pure/shared, or add it to "
+                       "ui-phase-2-local-requires with its gap reference"))))))
 
 (deftest test-the-client-seam-is-protocol-only
   (testing "kmet.ui.client requires no server-runtime or socket internals"
