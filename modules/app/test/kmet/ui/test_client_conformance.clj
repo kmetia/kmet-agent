@@ -29,16 +29,22 @@
             :active? true :enabled? true}]
    :enabled ["read"]})
 
-(def ^:private idle-live-state
+(def ^:private live-view
   {:turn-running? false
-   :compacting? false
-   :queues {:steering [] :follow-up []}
-   :compaction-queued []
-   :has-queued-messages? false
-   :cancel-signal false})
+   :queues {:steering [] :follow-up []}})
+
+(def ^:private idle-live-state
+  (merge live-view
+         {:compacting? false
+          :compaction-queued []
+          :has-queued-messages? false
+          :cancel-signal false}))
 
 (def ^:private connection-methods
   [:send! :records :session :subscribe! :unsubscribe! :ui! :request! :close!])
+
+(def ^:private connection-contract
+  (zipmap connection-methods (repeat true)))
 
 ;; ─── a registry-shaped backend for the production transports ─────────────
 
@@ -50,8 +56,7 @@
    :header {:cwd cwd}
    :create-opts create-opts
    :leaf-id (atom nil)
-   :entries (atom [])
-   :lock (Object.)})
+   :entries (atom [])})
 
 (defn- fake-registry
   "The session-registry surface the TUI flows touch. Both production clients
@@ -111,7 +116,6 @@
                  :scoped-models []
                  :shell "bash"}))
      :tools (fn [_id] fake-tools)
-     :resources (fn [_id] {:available [] :unavailable {:global [] :project []}})
      :list (fn [_dir] (mapv (comp summary #(get @sessions %)) @session-order))
      :rename-session! (fn [_path name _base-dir] name)
      :delete-session! (fn [_path _base-dir] {:ok true :method :unlink})
@@ -155,49 +159,43 @@
      :replay-on-subscribe? true
      :send! (fn [command]
               (let [type (:type command)
+                    ok (fn [data] (protocol/success type data))
+                    session {:id "s1" :file "s1.ednl" :cwd cwd}
                     response (case type
                                :create-session
                                (do
                                  (swap! state assoc :session "s1")
-                                 (protocol/success type {:session-id "s1"
-                                                         :session-file "s1.ednl"
-                                                         :leaf-id nil}))
+                                 (ok {:session-id "s1"
+                                      :session-file "s1.ednl"
+                                      :leaf-id nil}))
                                :get-session
-                               (protocol/success type {:session {:id "s1"
-                                                                 :file "s1.ednl"
-                                                                 :cwd cwd}
-                                                       :header {:cwd cwd}
-                                                       :entries []
-                                                       :leaf-id nil
-                                                       :count 0})
+                               (ok {:session session
+                                    :header {:cwd cwd}
+                                    :entries []
+                                    :leaf-id nil
+                                    :count 0})
                                :get-state
-                               (protocol/success type
-                                                 {:config config
-                                                  :cwd cwd
-                                                  :model (:model @state)
-                                                  :thinking-level (:thinking-level @state)
-                                                  :run-options {}
-                                                  :scoped-models []
-                                                  :shell "bash"})
-                               :get-live-state (protocol/success type idle-live-state)
-                               :get-tools (protocol/success type fake-tools)
+                               (ok {:config config
+                                    :cwd cwd
+                                    :model (:model @state)
+                                    :thinking-level (:thinking-level @state)
+                                    :run-options {}
+                                    :scoped-models []
+                                    :shell "bash"})
+                               :get-live-state (ok idle-live-state)
+                               :get-tools (ok fake-tools)
                                :set-thinking-level
                                (do
                                  (swap! state assoc :thinking-level (:level command))
-                                 (protocol/success type {:value (:level command)}))
+                                 (ok {:value (:level command)}))
                                :list-sessions
-                               (protocol/success type
-                                                 {:sessions [{:id "s1"
-                                                              :path "s1.ednl"
-                                                              :file "s1.ednl"
-                                                              :cwd cwd
-                                                              :name nil}]})
+                               (ok {:sessions [(assoc session :path "s1.ednl" :name nil)]})
                                :rename-session
-                               (protocol/success type {:value (:name command)})
+                               (ok {:value (:name command)})
                                :delete-session
-                               (protocol/success type {:ok true :method :unlink})
-                               :prompt (protocol/success type {:disposition :started})
-                               :ui (protocol/success type {:value nil})
+                               (ok {:ok true :method :unlink})
+                               :prompt (ok {:disposition :started})
+                               :ui (ok {:value nil})
                                (protocol/failure type (str "fake has no " type)))]
                 (when (= :prompt type)
                   (emit! {:type :message-start}))
@@ -297,8 +295,7 @@
   [kind]
   (let [{:keys [service cleanup]} (transport kind)]
     (try
-      (let [conn (ui-client/connect! service auth)
-            closed? (atom false)]
+      (let [conn (ui-client/connect! service auth)]
         (try
           (let [session (ui-client/session-for-command! conn {:type :create-session})
                 engine {:tui-client conn
@@ -358,17 +355,15 @@
                           :replayed? replayed?
                           :submit-result submit-result
                           :event-types event-types
-                          :contract (into {}
-                                          (map (fn [method]
-                                                 [method (some? (get conn method))]))
-                                          connection-methods)
+                          :contract (zipmap connection-methods
+                                            (map #(some? (get conn %))
+                                                 connection-methods))
                           :replay-on-subscribe? (:replay-on-subscribe? conn)}]
             (ui-client/close! conn)
-            (reset! closed? true)
             (assoc snapshot :detached? (nil? ((:session conn)))))
-          (finally
-            (when-not @closed?
-              (try (ui-client/close! conn) (catch Throwable _ nil))))))
+          (catch Throwable t
+            (try (ui-client/close! conn) (catch Throwable _ nil))
+            (throw t))))
       (finally
         (cleanup)))))
 
@@ -390,8 +385,7 @@
                                           :active? true
                                           :enabled? true}}
                           :enabled #{"read"}}
-                  :live {:turn-running? false
-                         :queues {:steering [] :follow-up []}}
+                  :live live-view
                   :current-paths ["s1.ednl"]
                   :all-paths ["s1.ednl"]
                   :renamed "renamed"
@@ -399,8 +393,7 @@
                   :replayed? true
                   :submit-result :started
                   :event-types [:message-start :ui-request]
-                  :contract (zipmap connection-methods
-                                    (repeat true))
+                  :contract connection-contract
                   :replay-on-subscribe? true
                   :detached? true}]
     (doseq [[kind snapshot] snapshots]

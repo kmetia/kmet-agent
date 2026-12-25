@@ -49,17 +49,15 @@
   [path]
   (let [form (changed/read-ns-form path)]
     (if (and (seq? form) (= 'ns (first form)))
-      (->> (drop 2 form)
-           (filter #(and (seq? %) (= :import (first %))))
-           (mapcat rest)
-           (mapcat (fn [spec]
-                     (cond
-                       (symbol? spec) [(str spec)]
-                       (sequential? spec)
-                       (let [prefix (str (first spec))]
-                         (cons prefix (map #(str prefix "." %) (rest spec))))
-                       :else [])))
-           vec)
+      (vec
+       (for [clause (drop 2 form)
+             :when (and (seq? clause) (= :import (first clause)))
+             spec (rest clause)
+             class-name (if (symbol? spec)
+                          [(str spec)]
+                          (let [prefix (str (first spec))]
+                            (map #(str prefix "." %) (rest spec))))]
+         class-name))
       [])))
 
 (defn- host-socket-import?
