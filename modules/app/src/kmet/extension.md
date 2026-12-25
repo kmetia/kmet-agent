@@ -1231,10 +1231,13 @@ pair (extension runtime UI port): the runtime delivers
 and the front end either returns the answer in-process (blocking dialogs are
 allowed inside extension handlers) or forwards it to its client and answers
 later with a `:respond` command. The hub's `:hub-ui` row (`kmet.app.hub/ui`)
-routes a run's dialog through the session registry to its subscribers; the TUI
-event handler mounts the terminal dialog for both a `:ui-request` and an
-approval `:request` (`:method :ask`), and answers with `:respond`, so the local
-and remote paths share one protocol flow. Kinds without a
+routes a run's dialog through the session registry to its subscribers; the
+server binds that provider's port as the extension front-end surface for the
+mode's life, and the TUI's extension surface exposes `:request` through the
+attached client's request/respond path (falling back to the local terminal when
+no client listener answers). The TUI event handler mounts the terminal dialog
+for both a `:ui-request` and an approval `:request` (`:method :ask`), and
+answers with `:respond`, so the local and remote paths share one protocol flow. Kinds without a
 dedicated surface auto-answer — `:select` → nil, `:confirm` → false,
 `:input`/`:editor`/`:custom` → nil — and `dispose!` resolves any request still
 pending with the request's default. No built-in extension capability routes
@@ -1285,11 +1288,13 @@ session's `:seq`; they are notifications, not replayable log entries, so an
 attach does not repeat them. `ui-set-widget` records only string lines, for
 the same reason RPC does.
 
-Dialog requests take the client's request/respond path: a session dialog is
-a stamped `:ui-request` carrying `:kind` on the session stream, the TUI event
-handler (or another protocol client) mounts the terminal dialog, and the answer
-returns as a `:respond` command (`:confirmed` for `:confirm`, `:value` for
-`:select`/`:input`/`:editor`, `:cancelled` when the dialog closed). Approval
+Dialog requests take the client's request/respond path: the TUI capability
+map exposes `:request` through `kmet.ui.tui.interactive.dialogs/request!`; a
+session dialog is a stamped `:ui-request` carrying `:kind` on the session
+stream, the TUI event handler (or another protocol client) mounts the terminal
+dialog, and the answer returns as a `:respond` command (`:confirmed` for
+`:confirm`, `:value` for `:select`/`:input`/`:editor`, `:cancelled` when the
+dialog closed). Approval
 asks travel the same stream as `:request` records with `:method :ask` and are
 answered with `:respond` carrying `:data {:decision … :scope …}`. With no
 client listener the attached client's terminal provider mounts the dialog

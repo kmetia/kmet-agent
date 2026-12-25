@@ -209,8 +209,12 @@ counted; the next record is preceded by a gap:
 
 A gap means "the stream has a hole, and this many records went into it". The
 client resyncs with `get-state` (and `get-entries` or `attach` with its last
-`:seq` for the transcript). Nothing is lost silently in the middle of a
-message: the newest record — the end of one — is what survives.
+`:seq` for the transcript). The TUI invalidates its cached state and rebuilds
+its transcript from the session log after a dropped-record gap; during a live
+run it waits for the settle (or for compaction end when no run is live) before
+replaying so the streaming components are not cleared mid-stream. Nothing is lost silently in
+the middle of a message: the newest record — the end of one — is what
+survives.
 
 ## Approvals
 
@@ -253,11 +257,15 @@ the client answers with `:respond`, exactly as the in-process TUI does:
 The server waits for the answer with a deadline (five minutes by default,
 configurable as the `:hub-ui` row's `:request-timeout-ms`). A timeout or a
 cancelled run takes the ABI's default for the dialog kind, so a run is never
-parked forever. Output-only extension channels stay headless; the blocking
-dialog is the one an attached client must answer. An in-process `:tui` run
-mounts the same `:hub-ui` row and routes its dialogs and approvals through the
-session registry; its client consumes the records and answers with `:respond`,
-the same path an attached client uses.
+parked forever. The server binds the `:hub-ui` provider's port as the
+extension front-end surface, so an extension's dialog request or output call
+made inside a run becomes a `:ui-request` record on that run's session
+stream; calls outside a run have no session context and remain headless. An
+in-process `:tui` run mounts the same `:hub-ui` row, and its TUI extension
+surface routes `:request` through the attached client's registry
+request/respond path (falling back to the local terminal when no client
+listener answers); its client consumes the records and answers with
+`:respond`, the same path an attached client uses.
 
 ## Remote clients are a subset
 

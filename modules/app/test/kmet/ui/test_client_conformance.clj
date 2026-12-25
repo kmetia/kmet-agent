@@ -126,6 +126,7 @@
      :set-thinking-level! (fn [_id level]
                             (reset! thinking-level level)
                             level)
+     :respond! (fn [_record] false)
      :ui! (fn [id record]
             (emit! id (protocol/ui-request record))
             nil)}))
@@ -182,6 +183,7 @@
                                (ok {:ok true :method :unlink})
                                :prompt (ok {:disposition :started})
                                :ui (ok {:value nil})
+                               :respond (ok {:answered false})
                                (protocol/failure type (str "fake has no " type)))]
                 (when (= :prompt type)
                   (emit! {:type :message-start}))
@@ -318,6 +320,16 @@
                                  (= "hi" (:message record))))
                           @seen)
                    5000)
+                ui-request (first (filter #(and (= :ui-request (:type %))
+                                                (= "hi" (:message %)))
+                                          @seen))
+                respond-unknown (get-in (ui-client/send! conn
+                                                         {:type :respond
+                                                          :id "missing"
+                                                          :data {}})
+                                        [:data :answered])
+                request-fallback (ui-client/request!
+                                  engine {:kind :confirm :title "Proceed?"})
                 event-types (->> @seen
                                  (map :type)
                                  (filter #{:message-start :ui-request})
@@ -340,6 +352,10 @@
                           :replayed? replayed?
                           :submit-result submit-result
                           :event-types event-types
+                          :ui-request-session (:session ui-request)
+                          :ui-request-sequenced? (pos? (or (:seq ui-request) 0))
+                          :respond-unknown respond-unknown
+                          :request-fallback request-fallback
                           :contract (zipmap connection-methods
                                             (map #(some? (get conn %))
                                                  connection-methods))
@@ -378,6 +394,10 @@
                   :replayed? true
                   :submit-result :started
                   :event-types [:message-start :ui-request]
+                  :ui-request-session "s1"
+                  :ui-request-sequenced? true
+                  :respond-unknown false
+                  :request-fallback ui-client/no-client
                   :contract connection-contract
                   :replay-on-subscribe? true
                   :detached? true}]

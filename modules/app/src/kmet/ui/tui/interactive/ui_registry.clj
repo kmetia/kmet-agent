@@ -35,6 +35,7 @@
             [kmet.ui.tui.loaded-resources :as loaded-resources]
             [kmet.ui.tui.status-indicator :as status-indicator]
             [kmet.ui.tui.interactive.builtins :as builtins]
+            [kmet.ui.tui.interactive.dialogs :as dialogs]
             [kmet.ui.tui.interactive.session-admin :as session-admin]
             [kmet.ui.tui.interactive.state :as state]
             [kmet.ui.tui.interactive.status :as status]
@@ -271,7 +272,8 @@
                                                @(:extension-statuses-atom ftr))
                      :on-branch-change (fn [_f] (fn []))}
         registry
-        {:notify (fn [message _type & [{:keys [duration-ms]}]]
+        {:request (fn [request] (dialogs/request! cs request))
+         :notify (fn [message _type & [{:keys [duration-ms]}]]
                    (tui/tui-flash! t message :duration-ms duration-ms)
                    nil)
          ;; /session-style output for extension commands: append an :info
@@ -719,9 +721,8 @@
                           (when-let [conn (:client-conn cs)]
                             (runtime/ui! conn record))))
         surface {:mode :interactive :has-ui true :ui ui-record-port
-                 ;; the runtime capabilities of the agent this TUI serves:
-                 ;; commands and extension fibers run outside a run, so they
-                 ;; read this process install (the run binds its own over it)
+                 ;; a client handle has no local extension runtime; the key
+                 ;; keeps the process slot empty until a run binds its own
                  :runtime (runtime/extension-runtime (:engine cs))}
         context-sink (fn [msg] (runtime/add-context-message! (:engine cs) msg))
         entry-sink (fn [entry]
@@ -743,15 +744,12 @@
     ;; Install the front end's extension surface: the capability map, the
     ;; front-end kind extensions branch on (ctx.mode / ctx.has-ui), the live
     ;; session, and the context/entry sinks (pi: ctx.sessionManager / custom
-    ;; messages flowing through the agent loop). The agent's runtime
-    ;; capabilities ride the surface, so an extension command or fiber outside
-    ;; a run acts on this agent instead of a headless default. The same
-    ;; surface is published on the agent (its :front-end slot) so a run's
-    ;; handlers read this front
-    ;; end even after another front end installed the process binding — the
-    ;; run's binding is the agent's, not the process's. The process install
-    ;; stays for command handlers and extension fibers, which run outside a
-    ;; run and act on the session the user last selected.
+    ;; messages flowing through the agent loop). The TUI's engine is a client
+    ;; handle, not the hub agent, so there is no agent :front-end slot to
+    ;; publish; this process binding is the TUI's extension surface. Dialog
+    ;; requests use the registry request/respond path through the attached
+    ;; client (falling back to the local terminal when no client listener
+    ;; answers).
     ;;
     ;; Installed once with the registry; reload mutates the same CoreState
     ;; (agent, session atom), so the wiring stays valid across reloads. The
@@ -761,8 +759,4 @@
     (extensions/install-session! (runtime/front-end-session (:engine cs)))
     (extensions/install-context-sink! context-sink)
     (extensions/install-entry-sink! entry-sink)
-    (when-let [front-end (:front-end (:engine cs))]
-      (reset! front-end (assoc surface
-                               :context-sink context-sink
-                               :entry-sink entry-sink)))
     ui-record-port))

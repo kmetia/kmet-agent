@@ -248,7 +248,7 @@ must appear here.
 | `:approvals` | `{:ask!}` — the one `:ask` delivery seam | `kmet.app.permissions/approvals` at the root; `kmet.app.hub/approvals` routes to the session registry in an in-process `:tui` run and the server profile; `kmet.ui.tui/provider-plugin` answers locally for an attached client |
 | `:shell` `:sandbox` | the agent's shell options; the realm names a script's tool calls are blocked from | provided per agent by the agents factory; a preset row that mounts first wins |
 | `:eval` | `{:eval! :ensure! :drop! :move! :reload! :library :live :active? :help :index-text :index :describe :manifest :sources :source-commands :verbs :refresh-verbs! :failures :dispose!}` — the agent's persistent script environment over the global and cwd eval libraries, one per session; `:manifest` is the prompt listing that never builds an environment | provided per agent by the agents factory (`kmet.app.eval/value`); a preset row that mounts first wins |
-| `:ui` | the capability service (`kmet.app.ui`) | `kmet.ui.headless/plugin`; `kmet.app.hub/ui` routes dialogs through the session registry; `kmet.ui.tui/provider-plugin` mounts for an attached client's local surfaces |
+| `:ui` | the capability service (`kmet.app.ui`) | `kmet.ui.headless/plugin`; `kmet.app.hub/ui` routes dialogs through the session registry and is bound as the server's extension front-end surface; `kmet.ui.tui/provider-plugin` mounts for an attached client's local surfaces |
 | `:extensions` | no service: the row binds the host's services (registry handle, ctx, resource ops, owner sweep) and publishes `process-handle` | `kmet.app.extensions/plugin` |
 
 The `:llm` value stays one operation: `kmet.app.llm/send-message` attaches the
@@ -789,8 +789,11 @@ dialog answers the ABI's own default, so it is the base of the print/rpc stack
 rather than a stub — `:hub-ui` (`kmet.app.hub/ui`, an in-process `:tui` run and
 the server profile), which turns a run's dialog into a `:ui-request` on its
 session stream, and `:ui/terminal` (`kmet.ui.tui/provider-plugin`, an attached
-client's local surface). A `ui-tk` provider and a web provider are separate
-development.
+client's local surface). The server profile binds the hub provider's port as
+the extension front-end surface for the mode's life; the in-process TUI
+surface routes `:request` through the attached client's registry
+request/respond path while keeping its local rendering capabilities. A `ui-tk`
+provider and a web provider are separate development.
 
 A consumer declares `{:ui :optional}` so an absent provider does not hold its
 fiber pending, and upgrades itself when a richer UI attaches. The upgrade is a

@@ -233,8 +233,9 @@
   ;; OS for one, and the mode announces it as a `:listening` record). The
   ;; approvals row is the registry's per-session question route: a run's `:ask`
   ;; becomes a `:request` the session's subscribers answer. `:hub-ui` does the
-  ;; same for extension dialogs, with a deadline; output-only channels stay
-  ;; headless. The hub rows are shared with an in-process `:tui` run. The *policy*
+  ;; same for extension dialogs and output calls made inside a run, with a
+  ;; deadline; calls outside a run have no session context. The hub rows are
+  ;; shared with an in-process `:tui` run. The *policy*
   ;; stays the bundle's default (allow) — a profile that wants the gate mounted
   ;; patches in `{:id :permissions :plugin kmet.app.permissions/permissions
   ;; :config {:policy :ask-all}}`.

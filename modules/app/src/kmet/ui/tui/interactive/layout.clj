@@ -313,6 +313,14 @@
       (when-let [cs @cs-ref]
         (status/show-working-phase! cs :working)))))
 
+(defn- resync-after-gap!
+  "Rebuild the transcript from the durable log after a deferred dropped gap."
+  [cs]
+  (when (and (:gap-resync? cs) @(:gap-resync? cs))
+    (reset! (:gap-resync? cs) false)
+    (session-admin/resync-session! cs))
+  nil)
+
 (defn- on-run-lifecycle
   "Run-level events: the spinner/animation presentation, the footer, and the
    transcript notices that belong to a whole run (the repeat-loop guard)."
@@ -382,7 +390,8 @@
     ;; the spinner would otherwise keep working on an idle agent.
     (when-let [cs @cs-ref]
       (when (#{:completed :aborted} (:outcome evt))
-        (turn/on-agent-done cs)))
+        (turn/on-agent-done cs))
+      (resync-after-gap! cs))
 
     :status
     ;; Pi: agent status changes keep the footer/status
@@ -573,7 +582,10 @@
                chat-history {:role :error :content err})
               (chat-history/chat-history-show-status! chat-history err)))
           ;; the compaction stage flushes after this event reaches listeners;
-          ;; only refresh what the front end displays here.
+          ;; only refresh what the front end displays here. A live run keeps
+          ;; the gap marker until its settle so streaming is not cleared.
+          (when-not (runtime/turn-running? (:engine cs))
+            (resync-after-gap! cs))
           (state/update-footer! cs)
           (status/update-pending-messages! cs))
         (tui/tui-request-render tui))
@@ -1020,6 +1032,7 @@
                                   ;; the mode's one subscription to the agent's
                                   ;; events; teardown disposes it
                                    :event-subscription (atom nil)
+                                   :gap-resync? (atom false)
                                    :chat-history ch
                                    :editor ed
                                    :current-editor-atom current-editor-atom

@@ -11,6 +11,7 @@
 
   (:require [kmet.app.extensions.core :as extensions]
             [kmet.app.permissions :as permissions]
+            [kmet.app.protocol :as protocol]
             [kmet.app.tools.registry :as tool-registry]
             [kmet.app.tools.util :as tool-util]
             [kmet.app.ui :as ui]
@@ -78,7 +79,7 @@
         default (extensions/ui-request-default (:kind request))]
     (loop []
       (cond
-        (realized? answer) @answer
+        (realized? answer) (protocol/ui-request-answer @answer request)
         (and signal @signal) default
         (>= (concurrent/monotonic-ms) deadline) default
         :else (do (Thread/sleep 20) (recur))))))

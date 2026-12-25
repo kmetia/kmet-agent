@@ -136,6 +136,19 @@
       (if (= :confirm (:kind request)) (= "Yes" answer) answer))
     (extensions/ui-request-default (:kind request))))
 
+(defn request!
+  "Answer REQUEST for CS through the attached client's request/respond path;
+   when no client listener answers, fall back to the terminal dialog. Other
+   kinds take the ABI default."
+  [cs request]
+  (let [default (extensions/ui-request-default (:kind request))]
+    (if (dialog-kinds (:kind request))
+      (let [answer (runtime/request! (:engine cs) request)]
+        (if (= answer runtime/no-client)
+          (answer-local! cs request)
+          answer))
+      default)))
+
 (defn- send-response!
   "Send RESPONSE through CS's attached client, if it has one."
   [cs response]

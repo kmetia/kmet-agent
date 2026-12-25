@@ -122,6 +122,16 @@
   ([record] (ui-request record (str (random-uuid))))
   ([record id] (assoc record :type :ui-request :id id)))
 
+(defn ui-request-answer
+  "The scalar answer from a registry UI reply map for REQUEST. A cancelled or
+   missing confirm is false, matching the terminal's default."
+  [reply request]
+  (let [value (cond
+                (contains? reply :confirmed) (:confirmed reply)
+                (:cancelled reply) nil
+                :else (:value reply))]
+    (if (and (= :confirm (:kind request)) (nil? value)) false value)))
+
 (defn handle-command
   "Handle one parsed command through HANDLERS, a map of command type -> (fn
    [command] -> response). The response is nil only for the one command whose

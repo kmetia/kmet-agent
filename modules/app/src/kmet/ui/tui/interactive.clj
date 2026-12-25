@@ -126,21 +126,15 @@
 
 (defn request!
   "Answer a UI request through the live TUI — the `:ui` provider's `:request!`.
-   Dialog kinds (confirm/select/input/editor) travel the attached client as a
-   `:ui-request` record and block until the TUI's event handler answers with
-   `:respond`; a composition without a client listener answers locally. Every
-   other kind takes the ABI's default answer. Blocks the caller, so it must not
-   run on the TUI's own render or input thread."
+   Dialog kinds travel the attached client as a `:ui-request` record and block
+   until the TUI's event handler answers with `:respond`; a composition without
+   a client listener answers locally. Every other kind takes the ABI's default
+   answer. Blocks the caller, so it must not run on the TUI's own render or
+   input thread."
   [_ctx request]
-  (let [default (extensions/ui-request-default (:kind request))]
-    (if-let [cs @live-mode]
-      (if (#{:confirm :select :input :editor} (:kind request))
-        (let [answer (runtime/request! (:engine cs) request)]
-          (if (= answer runtime/no-client)
-            (interactive-dialogs/answer-local! cs request)
-            answer))
-        default)
-      default)))
+  (if-let [cs @live-mode]
+    (interactive-dialogs/request! cs request)
+    (extensions/ui-request-default (:kind request))))
 
 (def ask-choices interactive-dialogs/ask-choices)
 

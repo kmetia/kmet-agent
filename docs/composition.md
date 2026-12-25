@@ -210,7 +210,7 @@ its layers; this page is what the build ships.
 | `:approvals` | `kmet.app.hub/approvals` | `sessionRegistry` | `approvals` |  | when=:local |
 | `:session-registry` | `kmet.app.session.registry/plugin` | `agents`, `sessions` | `sessionRegistry` |  |  |
 | `:hub-ui` | `kmet.app.hub/ui` | `sessionRegistry` | `ui` |  |  |
-| `:mode-server` | `kmet.app.modes.server/plugin` | `sessionRegistry` |  |  | mode |
+| `:mode-server` | `kmet.app.modes.server/plugin` | `sessionRegistry`, `ui` |  |  | mode |
 
 ### `:tui`
 

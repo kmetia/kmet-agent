@@ -50,11 +50,12 @@
   (reset-cache! engine :tui-state))
 
 (def ^:private session-record-types
-  "Records that appended session entries, so the cached session must refetch
-   their suffix before a footer/tree read."
+  "Records that appended session entries or signaled a stream gap, so the
+   cached session must refetch its suffix before a footer/tree read."
   #{:message-start :message-end :tool-execution-end :user-bash
     :model-select :thinking-level-select :compaction-end :session-compact
-    :session-info-changed :session-start :session-tree :queue-update})
+    :session-info-changed :session-start :session-tree :queue-update
+    :stream-gap})
 
 (defn session-record? [record]
   (contains? session-record-types (:type record)))
@@ -444,6 +445,7 @@
   [{:keys [session header entries leaf-id]}]
   {:id (:id session)
    :file (:file session)
+   :cwd (:cwd session)
    :header header
    :entries (atom (vec entries))
    :leaf-id (atom leaf-id)

@@ -74,14 +74,18 @@ a hook a row installs, so a profile cannot replace the gate's *shape* as it
 replaces `:retry-policy` or `:loop-guard`. The policy and approvals seam are
 services; the gate's placement is not yet.
 
-### 3. No per-connection extension UI output channels
+### 3. Extension UI outside a run lacks per-session output routing
 
 The hub routes blocking extension dialogs per run: `:hub-ui` reads the run's
 session from `*agent-context*`, sends `:ui-request`, and waits with a deadline
-(the server profile and the local `tui` role mount the same row). Output-only
-channels (notify, status, widgets, titles) remain open: the headless provider's
-optional channels carry no ctx, and the host's single process front-end binding
-gives none, so they stay local-only until a per-agent front-end binding exists.
+(the server profile and the local `tui` role mount the same row). The server
+installs the hub provider's port as the extension front-end surface, so an
+output call made inside a run (notify, status, widgets, titles) also becomes a
+`:ui-request` record on that run's session stream. Calls made outside a run —
+a command handler or extension fiber with no `*agent-context*` session — still
+have no session context and fall back to the process front-end binding;
+per-session/per-agent output routing there stays open until the extension host
+has a per-session front-end binding.
 
 ### 4. The script sandbox's evaluator, and process isolation
 

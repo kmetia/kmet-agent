@@ -531,6 +531,27 @@
         (t/is (= "new" (get-in @(:tui-session engine) [:record :id])))
         (t/is (= "new" (:id @installed)))))))
 
+(deftest test-install-live-session-syncs-the-runtime-cwd
+  (testing "a switched session's recorded cwd reaches the footer provider and engine shadow"
+    (let [cwd (str (fs/normalize (fs/absolutize (fs/cwd))))
+          conn (protocol-conn (atom []) (atom 0)
+                              (fn [_] {:success true
+                                       :data {:session {:id "new" :file "/s/new.ednl" :cwd cwd}
+                                              :header {:type :session :id "new" :cwd cwd}
+                                              :entries [] :leaf-id nil :count 0}}))
+          engine {:session (atom {:id "old"})
+                  :cwd (atom "/old")
+                  :tui-client conn
+                  :tui-state (atom nil)
+                  :tui-session (atom nil)}
+          footer (fdp/make-footer-data-provider :cwd-atom (atom "/old"))
+          cs {:engine engine :session-id (atom "old")
+              :client-conn conn :footer-provider footer}]
+      (with-redefs [extensions/install-session! (fn [_] nil)]
+        (session-admin/install-live-session! cs)
+        (t/is (= cwd @(:cwd engine)))
+        (t/is (= cwd (fdp/fdp-get-cwd footer)))))))
+
 (deftest test-after-session-move-adopts-the-client-move
   (testing "after-session-move! follows the client's move, drops both view
             caches and reinstalls the extension slot"

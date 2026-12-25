@@ -561,16 +561,6 @@
       (catch Throwable t
         (fail! client command (or (ex-message t) (str t)))))))
 
-(defn- request-answer
-  "The scalar answer from a registry UI reply for REQUEST. A cancelled or
-   missing confirm is false, matching the terminal's default."
-  [reply request]
-  (let [value (cond
-                (contains? reply :confirmed) (:confirmed reply)
-                (:cancelled reply) nil
-                :else (:value reply))]
-    (if (and (= :confirm (:kind request)) (nil? value)) false value)))
-
 (defn- client
   [registry world]
   (let [client (stream/state
@@ -598,8 +588,8 @@
                            (do (when-let [respond! (:respond! registry)]
                                  (respond! {:id request-id
                                             :data {:cancelled true}}))
-                               (request-answer {:cancelled true} request))
-                           (request-answer value request)))
+                               (protocol/ui-request-answer {:cancelled true} request))
+                           (protocol/ui-request-answer value request)))
                        protocol/no-listener)
                      protocol/no-listener)))
      :records (fn [] (:records @client))

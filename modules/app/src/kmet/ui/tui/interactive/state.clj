@@ -47,6 +47,18 @@
       (runtime/cwd (:engine cs))
       (str (fs/cwd))))
 
+(defn sync-runtime-cwd!
+  "Point CS's runtime cwd at CWD: update the footer provider (which clears
+   its git-branch cache) and the engine's cwd shadow. Returns CWD."
+  [cs cwd]
+  (when (string? cwd)
+    (when-let [provider (:footer-provider cs)]
+      (fdp/fdp-set-cwd! provider cwd))
+    (let [a (:cwd (:engine cs))]
+      (when (instance? clojure.lang.IAtom a)
+        (reset! a cwd)))
+    cwd))
+
 (defn turn-running?
   "True while a prompt has not settled. The run owns the turn flag — an
    engine's prompt wrapper or a handle's start/settle — and a nil engine
@@ -120,6 +132,9 @@
                       status-current
                       pending-messages-comp
                       pending-tool-comps
+                      ;; set after a dropped-record stream gap while a run is
+                      ;; live; the settle handler rebuilds from the session log
+                      gap-resync?
                       bash-running?
                       bash-signal
                       bash-future

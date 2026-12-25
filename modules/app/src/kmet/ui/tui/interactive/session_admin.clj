@@ -349,28 +349,43 @@
   (tui/tui-reset-screen-fill! (:tui cs)))
 
 (defn install-live-session!
-  "Refresh the TUI's shadow session and point the process-wide extension
-   session slot at the client's current session. The client follows its own
-   protocol moves; no local registry or agent is read. Returns nil."
+  "Refresh the TUI's shadow session, sync its runtime cwd, and point the
+   process-wide extension session slot at the client's current session. The
+   client follows its own protocol moves; no local registry or agent is read.
+   Returns nil."
   [cs]
   (let [engine (:engine cs)
         _ (runtime/invalidate-state! engine)
         sess (runtime/front-end-session engine)]
     (when (and sess (instance? clojure.lang.IAtom (:session engine)))
       (reset! (:session engine) sess))
-    (extensions/install-session! sess))
+    (extensions/install-session! sess)
+    (when-let [cwd (session/session-cwd sess)]
+      (state/sync-runtime-cwd! cs cwd)))
+  nil)
+
+(defn resync-session!
+  "Refetch the attached session from the durable log and rebuild the TUI
+   transcript. Used after a dropped-record stream gap."
+  [cs]
+  (install-live-session! cs)
+  (when-let [sess (runtime/session (:engine cs))]
+    (replay-session! cs sess false))
   nil)
 
 (defn adopt-gap!
-  "Adopt a reset stream gap's new session id and resync the transcript. The
-   client that initiated the move follows its command response; every other
-   client learns the move only from the gap."
-  [cs {:keys [session reset?]}]
+  "Adopt a reset stream gap's new session id and resync the transcript, or
+   resync from the durable log after a dropped-record gap. The client that
+   initiated a move follows its command response; every other client learns
+   the move only from the gap. A dropped gap during a live run is deferred to
+   the settle handler so the in-flight transcript is not cleared mid-stream."
+  [cs {:keys [session reset? dropped]}]
   (let [engine (:engine cs)
         new-id session
         move (:session-move engine)
         marker (some-> move deref)]
-    (when (and reset? new-id)
+    (cond
+      (and reset? new-id)
       (cond
         ;; the gap beat the move command's response: the response path owns
         ;; the UI update, so record that it was seen and leave it there
@@ -387,9 +402,19 @@
             (when-let [session-id (:session-id cs)]
               (reset! session-id new-id))
             (install-live-session! cs)
-            (when-let [sess (runtime/front-end-session engine)]
+            (when-let [sess (runtime/session engine)]
               (replay-session! cs sess true))
-            true))))))
+            true)))
+
+      (and (pos? (or dropped 0)) (:client-conn cs))
+      (if (or (runtime/turn-running? engine)
+              (runtime/compacting? engine))
+        (do (when-let [pending (:gap-resync? cs)]
+              (reset! pending true))
+            nil)
+        (do (resync-session! cs) true))
+
+      :else nil)))
 
 (defn after-session-move!
   "Adopt RESULT's moved session: point the session-id atom at it and refresh

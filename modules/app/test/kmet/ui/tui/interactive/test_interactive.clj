@@ -255,8 +255,7 @@
 (deftest a-remote-gap-adopts-the-moved-session
   (testing "a reset gap carries the new session id to every client"
     (let [replayed (atom nil)
-          conn {:remote? true
-                :send! (fn [_command]
+          conn {:send! (fn [_command]
                          {:success true
                           :data {:session {:id "new" :file "/tmp/new.ednl"
                                            :cwd "/tmp"}
@@ -282,8 +281,7 @@
 (deftest a-remote-initiator-gap-does-not-replay-twice
   (testing "the move response already owns the initiator's UI update"
     (let [replayed (atom 0)
-          engine {:tui-client {:remote? true
-                               :send! (fn [_]
+          engine {:tui-client {:send! (fn [_]
                                         (throw (ex-info "must not fetch"
                                                         {})))}
                   :tui-session (atom nil)
@@ -305,8 +303,7 @@
 (deftest a-remote-initiator-gap-before-response-waits-for-the-command
   (testing "a gap that beats the response is consumed by the response path"
     (let [replayed (atom 0)
-          engine {:tui-client {:remote? true
-                               :send! (fn [_]
+          engine {:tui-client {:send! (fn [_]
                                         (throw (ex-info "must not fetch"
                                                         {})))}
                   :tui-session (atom nil)
@@ -1752,6 +1749,93 @@
         (is (true? (inter/request! nil {:kind :confirm :title "Proceed?"})))
         (is (= {:kind :confirm :title "Proceed?"} @seen))
         (finally (reset! @(var inter/live-mode) nil))))))
+
+(deftest extension-ui-dialog-requests-use-the-client-path
+  (testing "the TUI capability map exposes :request and routes dialogs through the client"
+    (let [seen (atom nil)
+          engine {:tui-client {:request! (fn [request]
+                                           (reset! seen request)
+                                           true)}}
+          cs {:engine engine}
+          registry ((var ui-registry/build-extension-ui-registry) {:tui {}} {} nil)]
+      (is (fn? (:request registry))
+          "the TUI extension surface exposes the dialog request capability")
+      (is (true? (interactive-dialogs/request! cs {:kind :confirm :title "Proceed?"})))
+      (is (= {:kind :confirm :title "Proceed?"} @seen))
+      (with-redefs [interactive-dialogs/answer-local!
+                    (fn [_ request] [:local (:kind request)])]
+        (is (= [:local :select]
+               (interactive-dialogs/request! {:engine {}} {:kind :select}))))
+      (is (nil? (interactive-dialogs/request! {:engine {}} {:kind :custom}))))))
+
+(deftest a-dropped-gap-resyncs-from-the-durable-log
+  (let [cwd (str (fs/normalize (fs/absolutize (fs/cwd))))
+        live {:turn-running? false :compacting? false
+              :queues {:steering [] :follow-up []}}
+        view {:session {:id "s1" :file "/s/s1.ednl" :cwd cwd}
+              :header {:type :session :id "s1" :cwd cwd}
+              :entries [] :leaf-id nil :count 0}
+        conn {:send! (fn [command]
+                       (case (:type command)
+                         :get-live-state {:success true :data live}
+                         :get-session {:success true :data view}
+                         {:success true :data {}}))}
+        engine {:tui-client conn
+                :tui-session (atom nil)
+                :tui-state (atom nil)
+                :session (atom {:id "s1"})}
+        replayed (atom nil)
+        cs (state/map->CoreState {:engine engine
+                                  :session-id (atom "s1")
+                                  :client-conn conn
+                                  :gap-resync? (atom false)})]
+    (with-redefs [session-admin/replay-session! (fn [_ sess _] (reset! replayed sess))
+                  extensions/install-session! (fn [_] nil)]
+      (is (true? (session-admin/adopt-gap! cs {:type :stream-gap :dropped 3})))
+      (is (= "s1" (:id @replayed))
+          "an idle dropped gap refetches the session and replays it"))))
+
+(deftest a-dropped-gap-during-a-run-waits-for-settle
+  (let [cwd (str (fs/normalize (fs/absolutize (fs/cwd))))
+        live {:turn-running? true :compacting? false
+              :queues {:steering [] :follow-up []}}
+        view {:session {:id "s1" :file "/s/s1.ednl" :cwd cwd}
+              :header {:type :session :id "s1" :cwd cwd}
+              :entries [] :leaf-id nil :count 0}
+        conn {:send! (fn [command]
+                       (case (:type command)
+                         :get-live-state {:success true :data live}
+                         :get-session {:success true :data view}
+                         {:success true :data {}}))}
+        engine {:tui-client conn
+                :tui-session (atom nil)
+                :tui-state (atom nil)
+                :session (atom {:id "s1"})}
+        replayed (atom 0)
+        cs (state/map->CoreState {:engine engine
+                                  :session-id (atom "s1")
+                                  :client-conn conn
+                                  :gap-resync? (atom false)})
+        handler ((var layout/make-agent-event-handler)
+                 {:cs-ref (atom cs)
+                  :chat-history nil
+                  :tui {:render-requested? (atom false)}
+                  :pending-tool-comps (atom {})})]
+    (with-redefs [session-admin/replay-session! (fn [& _] (swap! replayed inc))
+                  extensions/install-session! (fn [_] nil)
+                  status/clear-status-indicator! (fn [& _] nil)
+                  status/update-pending-messages! (fn [& _] nil)
+                  state/update-footer! (fn [& _] nil)
+                  tui/tui-request-render (fn [_] nil)]
+      (is (nil? (session-admin/adopt-gap! cs {:type :stream-gap :dropped 2})))
+      (is (true? @(:gap-resync? cs)))
+      (is (zero? @replayed) "a live run keeps streaming until settle")
+      (handler {:type :compaction-end :reason :overflow})
+      (is (zero? @replayed) "a live compaction end keeps the gap marker")
+      (is (true? @(:gap-resync? cs)))
+      (handler {:type :agent-settled})
+      (is (= 1 @replayed))
+      (is (false? @(:gap-resync? cs))))))
 
 (deftest reasoning-drop-notice-follows-setting-and-rise
   (let [sess-dir (test-tmp/temp-dir! "reasoning-drop-")

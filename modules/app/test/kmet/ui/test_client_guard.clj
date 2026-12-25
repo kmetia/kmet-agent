@@ -21,13 +21,20 @@
      kmet.app.client.world
      kmet.app.events
      kmet.app.hub
+     kmet.app.loop
+     kmet.app.loop.driver
+     kmet.app.loop.state
+     kmet.app.loop.stages
      kmet.app.modes.server
      kmet.app.modes.server-unix
+     kmet.app.session.backend
      kmet.app.session.lifecycle
      kmet.app.session.registry
      kmet.app.session.runtime
+     kmet.app.session.store
      kmet.app.session.submission
      kmet.app.session.tree
+     kmet.app.session.views
      kmet.app.sessions})
 
 (defn- ui-source-files
@@ -39,6 +46,12 @@
        sort))
 
 (def ^:private client-file "modules/app/src/kmet/ui/client.clj")
+
+(def ^:private client-allowed-requires
+  "Shared, protocol-only namespaces the client seam may require. A new require
+   here is a deliberate change to the seam, not an engine shortcut."
+  '#{babashka.fs kmet.ai.models kmet.app.debug kmet.app.model-resolver
+     kmet.app.protocol})
 
 (def ^:private socket-import-prefixes
   "Host-specific socket packages neither UI code nor the client seam imports."
@@ -92,6 +105,15 @@
       (is (empty? forbidden)
           (str client-file " requires " (vec (sort forbidden))
                " — every read and write goes through the attached protocol connection")))))
+
+(deftest test-the-client-seam-requires-only-shared-namespaces
+  (testing "the client seam has an explicit allowlist of shared requires"
+    (let [required (set (required-kmet client-file))]
+      (is (seq required) "client source not scanned")
+      (is (empty? (remove client-allowed-requires required))
+          (str client-file " requires "
+               (vec (sort (remove client-allowed-requires required)))
+               " — keep the seam protocol-only")))))
 
 (deftest test-ui-sources-have-no-host-socket-code
   (testing "UI namespaces and the client seam import no host-specific socket classes"

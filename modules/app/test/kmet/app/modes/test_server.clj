@@ -753,6 +753,54 @@
             ((:close! c))
             ((:close! d))))))))
 
+(deftest an-extension-dialog-request-routes-through-the-hub
+  ;; The server binds the hub UI provider as the extension front-end surface:
+  ;; an extension's dialog request becomes a :ui-request record on the run's
+  ;; session stream, and the first client answer resolves it.
+  (with-server
+    (fn [server]
+      (let [c (protocol-client server)
+            answer (atom nil)]
+        (try
+          (let [sid (get-in (create-session! c) [:data :session-id])]
+            (future
+              (binding [extensions/*agent-context*
+                        {:session (fn [] {:id sid})}]
+                (reset! answer
+                        (extensions/ui-call :request
+                                            {:kind :confirm
+                                             :title "Continue?"
+                                             :message "run it"}))))
+            (is (support/wait-until
+                 #(some (fn [r] (and (= :ui-request (:type r))
+                                     (= :confirm (:kind r))))
+                        ((:records c)))
+                 10000)
+                "the extension dialog reaches the attached client")
+            (let [request (first (filter #(and (= :ui-request (:type %))
+                                               (= :confirm (:kind %)))
+                                         ((:records c))))]
+              (is (= sid (:session request)))
+              (is (= "Continue?" (:title request)))
+              (is (string? (:id request)))
+              (is (true? (get-in ((:send! c) {:type :respond
+                                              :id (:id request)
+                                              :confirmed true
+                                              :cancelled false})
+                                 [:data :answered]))))
+            (binding [extensions/*agent-context* {:session (fn [] {:id sid})}]
+              (extensions/ui-call :notify "hub output" :info))
+            (is (support/wait-until
+                 #(some (fn [r] (and (= :ui-request (:type r))
+                                     (= :notify (:method r))
+                                     (= "hub output" (:message r))))
+                        ((:records c)))
+                 5000)
+                "hub output calls publish records on the run's session stream")
+            (is (support/wait-until #(= true @answer) 5000)
+                "the first answer resolves the extension dialog"))
+          (finally ((:close! c))))))))
+
 (deftest a-slow-listener-gets-a-gap
   ;; The listener queue is bounded; a listener that stops draining loses the
   ;; middle and sees a :stream-gap before what survives, instead of growing the
@@ -799,8 +847,8 @@
                                 (reset! cancelled record)
                                 true)}]
     (binding [extensions/*agent-context* {:session (fn [] {:id "s1"})}]
-      (is (= {:confirmed true}
-             (#'hub/ui-request! answered 1000 request))))
+      (is (true? (#'hub/ui-request! answered 1000 request))
+          "a confirm reply is the scalar answer the ABI gives"))
     (binding [extensions/*agent-context* {:session (fn [] {:id "s1"})}]
       (is (false? (#'hub/ui-request! unanswered 10 request))
           "an unanswered dialog takes the ABI default")
