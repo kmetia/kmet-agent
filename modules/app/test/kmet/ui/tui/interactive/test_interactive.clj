@@ -1349,6 +1349,20 @@
                   "the override key does"))))
         (finally (tui-kb/set-global-keybindings! prev-global))))))
 
+(deftest a-cancelled-predicate-answers-its-open-question
+  (let [cancelled? (atom false)
+        answers (atom [])
+        tick (atom nil)
+        timer (with-redefs [timers/every! (fn [_ f] (reset! tick f) :timer)]
+                ((var interactive-dialogs/abandon-on-cancel!)
+                 {:cancelled? #(deref cancelled?) :abandon :deny}
+                 (fn [answer] (swap! answers conj answer))))]
+    (is (= :timer timer))
+    (is (nil? (@tick)) "nothing while the run is live")
+    (reset! cancelled? true)
+    (@tick)
+    (is (= [:deny] @answers) "the predicate closes the dialog once the run is gone")))
+
 (deftest ^:slow a-cancelled-run-answers-its-open-question
   (testing "a run cancelled while its permission question waits answers it
             with the run-cancelled deny — the dialog must not hold a run that

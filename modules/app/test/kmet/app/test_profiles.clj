@@ -22,18 +22,27 @@
       ;; where the full list lives.
       (let [minimal (:rows (sklop/bundle table :bundle/minimal))
             rows (:rows (sklop/compose (sklop/layers table :tui)))]
-        (is (= (conj (into [] (remove #{:approvals}) (map :id minimal))
-                     :ui :session-registry :client :client-socket :mode-tui)
+        (is (= (conj (mapv :id minimal)
+                     :ui :session-registry :hub-ui :client :client-socket
+                     :mode-tui)
                (mapv :id rows))
             (str "every minimal row keeps its place; the terminal provider "
-                 "replaces the approvals seam, the session registry and its two "
-                 "role-selected clients are added, and the TUI is the mode row"))
+                 "adds the remote UI provider, the local hub rows replace "
+                 "approvals, its two role-selected clients are added, and "
+                 "the TUI is the mode row"))
         (is (= {:id :mode-tui :plugin 'kmet.ui.tui/plugin :mode true
                 :session-lifecycle true}
                (last rows))
             "the mode row opens its own session")
-        (is (not-any? #{:approvals} (map :id rows))
-            "the approvals row the terminal provider shadows is gone")
+        (is (= {:id :ui :plugin 'kmet.ui.tui/provider-plugin :when :remote}
+               (some #(when (= :ui (:id %)) %) rows))
+            "the terminal provider mounts only for the remote role")
+        (is (= {:id :hub-ui :plugin 'kmet.app.hub/ui :when :local}
+               (some #(when (= :hub-ui (:id %)) %) rows))
+            "the local hub routes dialogs through the session registry")
+        (is (= {:id :approvals :plugin 'kmet.app.hub/approvals :when :local}
+               (some #(when (= :approvals (:id %)) %) rows))
+            "and approvals through the registry's :ask!, local-role only")
         (testing "the local hub and remote client are invocation-selected"
           (is (= {:id :session-registry
                   :plugin 'kmet.app.session.registry/plugin :when :local}

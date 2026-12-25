@@ -93,7 +93,7 @@
           (str profile " stacks :bundle/headless"))))
   (let [rows (:rows (core/compose-config
                      (core/parse-args ["--profile" "server"])))]
-    (is (some #(= 'kmet.app.modes.server/server-ui (:plugin %)) rows)
+    (is (some #(= 'kmet.app.hub/ui (:plugin %)) rows)
         "server uses its session-routed UI provider")
     (is (not-any? #(= 'kmet.ui.headless/plugin (:plugin %)) rows))))
 

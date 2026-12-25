@@ -23,10 +23,16 @@ agent factory, the system-prompt builder, the mode that runs the whole thing —
 and the row list is what a boot mounts, in order.
 
 A row may declare `:when :local` or `:when :remote`: a run with no
-`--port`/`--socket` hosts the session hub locally and mounts the `:local` rows,
+`--port`/`--socket` hosts the session hub locally and mounts the `:local` rows
+(`:session-registry`, `:hub-ui`, `:approvals`, and the in-process `:client`),
 while a server target selects the remote role, mounts the socket client and
-leaves the hub rows out. A row without `:when` mounts in every role. The single
-`tui` profile uses this to serve both the local TUI and an attached client.
+leaves the hub rows out. The `server` profile hosts the hub even when `--port`
+names its listener, so it stays in the local role. A row without `:when` mounts
+in every role. The single `tui` profile uses this to serve both the local TUI
+and an attached client; the terminal `:ui`/`:approvals` provider mounts only in
+the remote role (attached clients keep a local surface for their in-process
+extensions), while the local hub routes dialogs and approvals through the
+session registry and the TUI answers their records with `:respond`.
 
 The built-in composition — every bundle and profile, row by row, with what each
 row injects and provides and the tools the model is offered — is the generated
@@ -206,7 +212,7 @@ passing more than one is a usage error rather than a silent pick.
 
 | profile | what it does |
 |---|---|
-| `tui` | the interactive terminal UI (the default). With no target it hosts the session hub locally; with `--port` or `--socket` (and `--token`) it attaches to a `server`: sessions are created, loaded and attached through the socket, so several TUI clients can share one session — see [`serve.md`](serve.md) |
+| `tui` | the interactive terminal UI (the default). With no target it hosts the session hub locally (`:session-registry`, `:hub-ui`, `:approvals`, in-process client); with `--port` or `--socket` (and `--token`) it attaches to a `server`: sessions are created, loaded and attached through the socket, so several TUI clients can share one session — see [`serve.md`](serve.md) |
 | `print` | runs one prompt and exits; `-c`/`--session` resume a stored session; `--mode text` streams the answer, `--mode edn` prints the session header and events as EDN |
 | `rpc` | the long-lived EDN protocol on stdin/stdout — see [`rpc.md`](rpc.md) |
 | `server` | the session protocol on a socket: connections create or attach sessions; `--port` (0 asks the OS) or `--socket`, a bearer token, `--max-sessions` — see [`serve.md`](serve.md) |

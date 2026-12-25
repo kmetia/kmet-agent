@@ -96,10 +96,10 @@
               "the create opts carry the row's preset names")
           (is (nil? (permissions/check (:ctx plain) a-call))
               "a plain agent's call proceeds: no policy on its chain")
-          (is (= "no terminal is running — nobody can ask"
+          (is (= "no approval channel is mounted — this run cannot ask"
                  (:reason (permissions/check (:ctx gated) a-call)))
               (str "the gated agent asks — the row's preset is that agent's,"
-                   " and the composition's terminal approver has no terminal"))
+                   " and the hub's approval seam has no attached subscriber"))
           (is (nil? (srce/get ctx :permissions))
               "the policy row is the agent's, not the root's"))
         (finally (srce/dispose-subtree! ctx))))))
@@ -116,6 +116,11 @@
       (is (= "Allow bash?\n$ echo hi"
              (interactive/ask-title ctx {:tool-name "bash"
                                          :args {:command "echo hi"}})))
+      (is (= "Allow bash?\n$ from the hub\nask"
+             (interactive/ask-title nil {:tool-name "bash"
+                                         :call "$ from the hub"
+                                         :reason "ask"}))
+          "a hub-rendered call title needs no client-side tool lookup")
       (is (= "Allow bash?\n$ echo hi\nask before every call"
              (interactive/ask-title ctx {:tool-name "bash"
                                          :args {:command "echo hi"}

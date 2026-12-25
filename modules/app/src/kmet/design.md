@@ -76,12 +76,12 @@ services; the gate's placement is not yet.
 
 ### 3. No per-connection extension UI output channels
 
-The server routes blocking extension dialogs per run: `:server-ui` reads the
-run's session from `*agent-context*`, sends `:ui-request`, and waits with a
-deadline. Output-only channels (notify, status, widgets, titles) remain
-open: the headless provider's optional channels carry no ctx, and the host's
-single process front-end binding gives none, so they stay local-only until a
-per-agent front-end binding exists.
+The hub routes blocking extension dialogs per run: `:hub-ui` reads the run's
+session from `*agent-context*`, sends `:ui-request`, and waits with a deadline
+(the server profile and the local `tui` role mount the same row). Output-only
+channels (notify, status, widgets, titles) remain open: the headless provider's
+optional channels carry no ctx, and the host's single process front-end binding
+gives none, so they stay local-only until a per-agent front-end binding exists.
 
 ### 4. The script sandbox's evaluator, and process isolation
 

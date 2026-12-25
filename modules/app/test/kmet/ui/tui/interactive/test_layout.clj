@@ -590,3 +590,49 @@
                          :title "Proceed?"})))
         (t/is (= [{:type :respond :id "req-1" :cancelled true :value nil}]
                  @sent))))))
+
+(deftest test-a-client-approval-request-mounts-a-dialog-and-responds
+  (testing "an approval request record is answered through the client with
+            verdict data"
+    (let [sent (atom [])
+          cs {:client-conn {:send! (fn [command] (swap! sent conj command))}
+              :tui {:input-listeners (atom [])}
+              :engine {:ctx nil}}
+          handler ((var layout/make-agent-event-handler)
+                   {:cs-ref (atom cs)})]
+      (with-redefs [dock/mount! (fn [_ dlg] (protocols/handle-input dlg "\r"))
+                    dock/close-atom! (fn [_ _] nil)
+                    tui/tui-request-render (fn [_] nil)]
+        (handler {:type :request :id "req-1" :method :ask
+                  :tool-name "bash" :args {}})
+        (t/is (= [{:type :respond :id "req-1"
+                   :data {:decision :allow}}]
+                 @sent)))
+      (testing "a request that is not an approval ask is ignored"
+        (reset! sent [])
+        (handler {:type :request :id "req-2" :method :other})
+        (t/is (= [] @sent))))))
+
+(deftest test-a-client-approval-dialog-watches-the-cancel-signal
+  (testing "an approval record's dialog polls the attached client's live cancel signal"
+    (let [signal (atom false)
+          captured (atom nil)
+          cs {:client-conn {:send! (fn [_] nil)}
+              :tui {:input-listeners (atom [])}
+              :engine {:ctx nil
+                       :tui-client {:send! (fn [_command]
+                                             {:success true
+                                              :data {:cancel-signal @signal}})}}}
+          handler ((var layout/make-agent-event-handler) {:cs-ref (atom cs)})]
+      (with-redefs [interactive-dialogs/choose! (fn [_ _ _ opts]
+                                                  (reset! captured opts)
+                                                  "Yes")]
+        (handler {:type :request :id "req-3" :method :ask
+                  :tool-name "bash" :args {}})
+        (let [opts @captured]
+          (t/is (fn? (:cancelled? opts)))
+          (t/is (= {:decision :deny :reason "the run was cancelled"}
+                   (:abandon opts)))
+          (t/is (false? ((:cancelled? opts))))
+          (reset! signal true)
+          (t/is (true? ((:cancelled? opts)))))))))

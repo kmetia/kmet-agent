@@ -101,12 +101,12 @@
     (is (false? (:is-error end)))))
 
 (deftest an-unanswerable-ask-is-a-deny
-  ;; the real composition mounts the terminal approver (kmet.ui.tui), and a unit
-  ;; test runs no terminal: an agent policy that says :ask still denies, because
+  ;; the real composition mounts the hub's approval seam, and a unit test
+  ;; attaches no client: an agent policy that says :ask still denies, because
   ;; an approval nobody can answer is not a yes.
   (let [end (run-bash-turn (agent-ctx :agent/ask (fn [_ _] :ask)))]
     (is (true? (:is-error end)))
-    (is (= "no terminal is running — nobody can ask"
+    (is (= "no approval channel is mounted — this run cannot ask"
            (get-in end [:result :content])))))
 
 (deftest two-agents-decide-independently

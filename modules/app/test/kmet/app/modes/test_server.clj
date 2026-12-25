@@ -18,6 +18,7 @@
             [clojure.test :refer [deftest is]]
             [kmet.app.client.socket :as socket-client]
             [kmet.app.extensions.core :as extensions]
+            [kmet.app.hub :as hub]
             [kmet.app.modes.server :as server-mode]
             [kmet.app.session.core :as session]
             [kmet.app.packages :as packages]
@@ -644,6 +645,8 @@
           (let [request (first (filter (fn [r] (= :request (:type r))) ((:records c))))]
             (is (= :ask (:method request)))
             (is (= "bash" (:tool-name request)))
+            (is (= "$ echo approved" (:call request))
+                "the hub resolves the tool call's one-line title for the client")
             (is (string? (:session request)))
             (is (true? (:success ((:send! c) {:type :respond :id (:id request)
                                               :data {:decision :allow}}))))
@@ -705,16 +708,16 @@
                                 true)}]
     (binding [extensions/*agent-context* {:session (fn [] {:id "s1"})}]
       (is (= {:confirmed true}
-             (#'server-mode/ui-request! answered 1000 request))))
+             (#'hub/ui-request! answered 1000 request))))
     (binding [extensions/*agent-context* {:session (fn [] {:id "s1"})}]
-      (is (false? (#'server-mode/ui-request! unanswered 10 request))
+      (is (false? (#'hub/ui-request! unanswered 10 request))
           "an unanswered dialog takes the ABI default")
       (is (= (:id @sent) (:id @cancelled))
           "the timed-out request is cleared from the registry by its id")
       (is (true? (get-in @cancelled [:data :cancelled])))
       (is (nil? (get-in @cancelled [:data :value]))))
     (binding [extensions/*agent-context* nil]
-      (is (false? (#'server-mode/ui-request! unanswered 10 request))
+      (is (false? (#'hub/ui-request! unanswered 10 request))
           "outside a run there is no session to ask"))))
 
 (deftest a-blocking-command-does-not-block-another-client

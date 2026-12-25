@@ -91,4 +91,6 @@
   (is (= :local (invocation/composition-role {})) "no target hosts the hub")
   (is (= :remote (invocation/composition-role {:port 7777})))
   (is (= :remote (invocation/composition-role {:socket "/tmp/k.sock"})))
-  (is (= :remote (invocation/composition-role {:port 0 :token "t"}))))
+  (is (= :remote (invocation/composition-role {:port 0 :token "t"})))
+  (is (= :local (invocation/composition-role {:profile :server :port 7777}))
+      "the server profile hosts the hub even though --port names its listener"))

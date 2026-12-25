@@ -211,14 +211,16 @@ message: the newest record — the end of one — is what survives.
 
 ## Approvals
 
-`--profile server` replaces the bundle's deny-by-default approver with the
-session registry's question route. When an agent's policy answers `:ask`, the
-question travels the session's stream:
+The hub's `:approvals` row (`kmet.app.hub/approvals`, mounted by `--profile
+server` and by the local `tui` role) replaces the bundle's deny-by-default
+approver with the session registry's question route. When an agent's policy
+answers `:ask`, the question travels the session's stream:
 
 ```clojure
 ;; the server asks
+;; :call carries the hub-rendered one-line call preview when the tool has one
 {:type :request :id "req-…" :method :ask :tool-name "bash" :args {...}
- :session "1a178f32cc6-34fbe4c1"}
+ :call "$ echo hi" :session "1a178f32cc6-34fbe4c1"}
 
 ;; the client answers: {:decision :allow} or {:decision :deny :reason "…"}
 {:type :respond :id "req-…" :data {:decision :allow}}
@@ -231,7 +233,7 @@ answers its outstanding questions with a deny.
 
 The *policy* is not mounted by the profile. Stack `:bundle/gated` (or patch
 `{:id :permissions :plugin kmet.app.permissions/permissions :config {:policy :ask-all}}`)
-to have the gate decide per agent; the server's row is only the delivery seam.
+to have the gate decide per agent; the hub rows are only the delivery seam.
 
 ## Extension dialogs
 
@@ -246,10 +248,13 @@ the client answers with `:respond`, exactly as the in-process TUI does:
 ```
 
 The server waits for the answer with a deadline (five minutes by default,
-configurable as the `:server-ui` row's `:request-timeout-ms`). A timeout or a
+configurable as the `:hub-ui` row's `:request-timeout-ms`). A timeout or a
 cancelled run takes the ABI's default for the dialog kind, so a run is never
 parked forever. Output-only extension channels stay headless; the blocking
-dialog is the one a remote client must answer.
+dialog is the one a remote client must answer. The local `tui` role mounts the
+same `:hub-ui` row and routes its dialogs and approvals through the session
+registry; its TUI client consumes the records and answers with `:respond`,
+exactly like a remote client.
 
 ## Remote clients are a subset
 

@@ -13,15 +13,11 @@
             [kmet.app.client :as client]
             [kmet.app.client.world :as world]
             [kmet.app.config :as cfg]
-            [kmet.app.extensions.core :as extensions]
             [kmet.app.invocation :as invocation]
             [kmet.app.modes.out :as out]
             [kmet.app.modes.rpc :as rpc]
             [kmet.app.packages :as packages]
-            [kmet.app.permissions :as permissions]
             [kmet.app.protocol :as protocol]
-            [kmet.app.ui :as ui]
-            [kmet.app.ui-port :as ui-port]
             [kmet.host.concurrent :as concurrent]
             [kmet.srce.core :as srce]))
 
@@ -132,110 +128,6 @@
         (when (and (write-gap! conn dropped)
                    (write-record! conn value))
           (recur))))))
-
-;; ── dialogs ───────────────────────────────────────────────────────────────
-
-(defn- serve-approvals
-  "The `:mode-server-approvals` row: a run's `:ask` is the session registry's
-   per-session question, broadcast to the session's subscribers. The registry
-   owns the wait and the cancellation rule."
-  [ctx _config]
-  (let [registry (srce/get ctx :sessionRegistry)]
-    (when-not (fn? (:ask! registry))
-      (throw (ex-info "server approvals need the :sessionRegistry service"
-                      {:type :kmet.app/incomplete-service
-                       :missing :sessionRegistry})))
-    (srce/provide! ctx :approvals
-                   (permissions/approver (fn [run-ctx request]
-                                           ((:ask! registry) run-ctx request)))
-                   {:in (:parent ctx)})))
-
-(srce/defplugin approvals
-  {:name :mode-server-approvals
-   :inject [:sessionRegistry]
-   :provide #{:approvals}
-   :apply serve-approvals})
-
-(def default-ui-request-timeout-ms
-  "How long a server-side extension dialog waits for the remote answer before
-   taking the ABI's default."
-  300000)
-
-(defn- current-session-id
-  "The session the current run belongs to, or nil outside a run."
-  []
-  (when-let [session-fn (:session extensions/*agent-context*)]
-    (:id (session-fn))))
-
-(defn- await-ui-answer
-  "ANSWER's value, the request's ABI default on timeout or run cancellation."
-  [answer timeout-ms request]
-  (let [deadline (+ (concurrent/monotonic-ms) (long timeout-ms))
-        signal (:signal request)
-        default (extensions/ui-request-default (:kind request))]
-    (loop []
-      (cond
-        (realized? answer) @answer
-        (and signal @signal) default
-        (>= (concurrent/monotonic-ms) deadline) default
-        :else (do (Thread/sleep 20) (recur))))))
-
-(defn- ui-request!
-  "Ask the current run's session subscribers and wait for the dialog answer.
-   The wait has a deadline and watches the run's cancel signal; an unanswered
-   request takes the ABI default instead of parking the run forever and is
-   cleared from the registry's pending map so a cancelled or timed-out dialog
-   cannot retain its promise."
-  [registry timeout-ms request]
-  (let [session (current-session-id)
-        request-id (or (:id request) (str "ui-" (random-uuid)))
-        request (assoc request :id request-id)
-        answer (when session ((:request! registry) session request))]
-    (if answer
-      (let [value (await-ui-answer answer timeout-ms request)]
-        (when-not (realized? answer)
-          (when-let [respond! (:respond! registry)]
-            (try (respond! {:id request-id
-                            :data {:cancelled true :value nil}})
-                 (catch Throwable _ nil))))
-        value)
-      (extensions/ui-request-default (:kind request)))))
-
-(defn- serve-ui
-  "The `:mode-server-ui` row: extension dialogs in a run route to that run's
-   session subscribers, and output-only UI calls become `:ui-request` records
-   on the same stream. A dialog is the one a remote client must answer."
-  [ctx config]
-  (let [registry (srce/get ctx :sessionRegistry)]
-    (when-not (fn? (:request! registry))
-      (throw (ex-info "server UI dialogs need the :sessionRegistry service"
-                      {:type :kmet.app/incomplete-service
-                       :missing :sessionRegistry})))
-    (let [output (ui-port/record-port
-                  {}
-                  (fn [record]
-                    (when-let [session (current-session-id)]
-                      (try ((:ui! registry) session record)
-                           (catch Throwable t
-                             (srce/log! ctx :warn
-                                        "server: extension UI record not published" t))))))]
-      (ui/provide! ctx :server
-                   (assoc output
-                          :kind :server
-                          :render-tree (fn [_tree] nil)
-                          :request! (fn [_ctx request]
-                                      (ui-request! registry
-                                                   (or (:request-timeout-ms config)
-                                                       default-ui-request-timeout-ms)
-                                                   request))
-                          :capabilities #{:notify :set-status
-                                          :set-widget :set-title})))))
-
-(srce/defplugin server-ui
-  {:name :mode-server-ui
-   :inject [:sessionRegistry]
-   :provide #{:ui}
-   :apply serve-ui})
 
 ;; ── transports ────────────────────────────────────────────────────────────
 

@@ -60,13 +60,13 @@ its layers; this page is what the build ships.
 | `:compactor/llm` | `kmet.app.compaction.llm/plugin` | `llm` | `llm` |  |  |
 | `:compaction` | `kmet.app.compaction/plugin` | `llm`, `vcc` | `compaction` |  |  |
 | `:agent-loop` | `kmet.app.loop.driver/plugin` | `agents`, `projections`, `sessions`, `system-prompt` |  |  |  |
-| `:approvals` | `kmet.app.permissions/approvals` |  | `approvals` |  |  |
+| `:approvals` | `kmet.app.permissions/approvals` |  | `approvals` |  | when=:local |
 
 ### `:bundle/terminal`
 
 | row | plugin | injects | provides | config | flags |
 |---|---|---|---|---|---|
-| `:ui` | `kmet.ui.tui/provider-plugin` |  | `approvals`, `ui` |  |  |
+| `:ui` | `kmet.ui.tui/provider-plugin` |  | `approvals`, `ui` |  | when=:remote |
 
 ## Profiles
 
@@ -101,7 +101,7 @@ its layers; this page is what the build ships.
 | `:compactor/llm` | `kmet.app.compaction.llm/plugin` | `llm` | `llm` |  |  |
 | `:compaction` | `kmet.app.compaction/plugin` | `llm`, `vcc` | `compaction` |  |  |
 | `:agent-loop` | `kmet.app.loop.driver/plugin` | `agents`, `projections`, `sessions`, `system-prompt` |  |  |  |
-| `:approvals` | `kmet.app.permissions/approvals` |  | `approvals` |  |  |
+| `:approvals` | `kmet.app.permissions/approvals` |  | `approvals` |  | when=:local |
 | `:ui` | `kmet.ui.headless/plugin` |  | `ui` |  |  |
 | `:mode-print` | `kmet.app.modes.print/plugin` | `agents`, `ui` |  |  | mode prompt session-lifecycle |
 
@@ -136,7 +136,7 @@ its layers; this page is what the build ships.
 | `:compactor/llm` | `kmet.app.compaction.llm/plugin` | `llm` | `llm` |  |  |
 | `:compaction` | `kmet.app.compaction/plugin` | `llm`, `vcc` | `compaction` |  |  |
 | `:agent-loop` | `kmet.app.loop.driver/plugin` | `agents`, `projections`, `sessions`, `system-prompt` |  |  |  |
-| `:approvals` | `kmet.app.permissions/approvals` |  | `approvals` |  |  |
+| `:approvals` | `kmet.app.permissions/approvals` |  | `approvals` |  | when=:local |
 | `:ui` | `kmet.ui.headless/plugin` |  | `ui` |  |  |
 | `:mode-rpc` | `kmet.app.modes.rpc/plugin` | `agents`, `ui` |  |  | mode |
 
@@ -171,7 +171,7 @@ its layers; this page is what the build ships.
 | `:compactor/llm` | `kmet.app.compaction.llm/plugin` | `llm` | `llm` |  |  |
 | `:compaction` | `kmet.app.compaction/plugin` | `llm`, `vcc` | `compaction` |  |  |
 | `:agent-loop` | `kmet.app.loop.driver/plugin` | `agents`, `projections`, `sessions`, `system-prompt` |  |  |  |
-| `:approvals` | `kmet.app.permissions/approvals` |  | `approvals` |  |  |
+| `:approvals` | `kmet.app.permissions/approvals` |  | `approvals` |  | when=:local |
 | `:ui` | `kmet.ui.headless/plugin` |  | `ui` |  |  |
 | `:permissions` | `kmet.app.permissions/permissions` |  | `permissions` | {:policy :ask-all} |  |
 | `:mode-rpc` | `kmet.app.modes.rpc/plugin` | `agents`, `ui` |  |  | mode |
@@ -207,9 +207,9 @@ its layers; this page is what the build ships.
 | `:compactor/llm` | `kmet.app.compaction.llm/plugin` | `llm` | `llm` |  |  |
 | `:compaction` | `kmet.app.compaction/plugin` | `llm`, `vcc` | `compaction` |  |  |
 | `:agent-loop` | `kmet.app.loop.driver/plugin` | `agents`, `projections`, `sessions`, `system-prompt` |  |  |  |
-| `:approvals` | `kmet.app.modes.server/approvals` | `sessionRegistry` | `approvals` |  |  |
+| `:approvals` | `kmet.app.hub/approvals` | `sessionRegistry` | `approvals` |  | when=:local |
 | `:session-registry` | `kmet.app.session.registry/plugin` | `agents`, `sessions` | `sessionRegistry` |  |  |
-| `:server-ui` | `kmet.app.modes.server/server-ui` | `sessionRegistry` | `ui` |  |  |
+| `:hub-ui` | `kmet.app.hub/ui` | `sessionRegistry` | `ui` |  |  |
 | `:mode-server` | `kmet.app.modes.server/plugin` | `sessionRegistry` |  |  | mode |
 
 ### `:tui`
@@ -243,8 +243,10 @@ its layers; this page is what the build ships.
 | `:compactor/llm` | `kmet.app.compaction.llm/plugin` | `llm` | `llm` |  |  |
 | `:compaction` | `kmet.app.compaction/plugin` | `llm`, `vcc` | `compaction` |  |  |
 | `:agent-loop` | `kmet.app.loop.driver/plugin` | `agents`, `projections`, `sessions`, `system-prompt` |  |  |  |
-| `:ui` | `kmet.ui.tui/provider-plugin` |  | `approvals`, `ui` |  |  |
+| `:approvals` | `kmet.app.hub/approvals` | `sessionRegistry` | `approvals` |  | when=:local |
+| `:ui` | `kmet.ui.tui/provider-plugin` |  | `approvals`, `ui` |  | when=:remote |
 | `:session-registry` | `kmet.app.session.registry/plugin` | `agents`, `sessions` | `sessionRegistry` |  | when=:local |
+| `:hub-ui` | `kmet.app.hub/ui` | `sessionRegistry` | `ui` |  | when=:local |
 | `:client` | `kmet.app.client/plugin` | `sessionRegistry` | `client` |  | when=:local |
 | `:client-socket` | `kmet.app.client.socket/plugin` |  | `client` |  | defer when=:remote |
 | `:mode-tui` | `kmet.ui.tui/plugin` | `system-prompt`, `tools` |  |  | mode session-lifecycle |
@@ -280,9 +282,11 @@ its layers; this page is what the build ships.
 | `:compactor/llm` | `kmet.app.compaction.llm/plugin` | `llm` | `llm` |  |  |
 | `:compaction` | `kmet.app.compaction/plugin` | `llm`, `vcc` | `compaction` |  |  |
 | `:agent-loop` | `kmet.app.loop.driver/plugin` | `agents`, `projections`, `sessions`, `system-prompt` |  |  |  |
-| `:ui` | `kmet.ui.tui/provider-plugin` |  | `approvals`, `ui` |  |  |
-| `:session-registry` | `kmet.app.session.registry/plugin` | `agents`, `sessions` | `sessionRegistry` |  |  |
-| `:client` | `kmet.app.client/plugin` | `sessionRegistry` | `client` |  |  |
+| `:approvals` | `kmet.app.hub/approvals` | `sessionRegistry` | `approvals` |  | when=:local |
+| `:ui` | `kmet.ui.tui/provider-plugin` |  | `approvals`, `ui` |  | when=:remote |
+| `:session-registry` | `kmet.app.session.registry/plugin` | `agents`, `sessions` | `sessionRegistry` |  | when=:local |
+| `:hub-ui` | `kmet.app.hub/ui` | `sessionRegistry` | `ui` |  | when=:local |
+| `:client` | `kmet.app.client/plugin` | `sessionRegistry` | `client` |  | when=:local |
 | `:mode-tui` | `kmet.ui.tui/plugin` | `system-prompt`, `tools` |  | {:presets [:bundle/gated]} | mode session-lifecycle |
 
 ## Tools

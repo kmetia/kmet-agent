@@ -616,6 +616,8 @@
        cs (or (:level evt) (runtime/thinking-level (:engine cs))))
       (sync-footer-model! cs))))
 
+(declare tool-display-listener)
+
 (defn- make-agent-event-handler
   "Build the agent-loop :on-event callback for the interactive UI: routes
    lifecycle events to the chat history, pending-messages display, footer,
@@ -684,6 +686,11 @@
       :ui-request
       (when-let [cs @(:cs-ref deps)]
         (interactive-dialogs/answer-client! cs evt))
+
+      :request
+      (when-let [cs @(:cs-ref deps)]
+        (interactive-dialogs/answer-approval!
+         cs evt {:listener (tool-display-listener cs)}))
 
       :stream-gap
       (when-let [cs @(:cs-ref deps)]

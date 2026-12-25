@@ -116,8 +116,11 @@
           ;; NOT here: a policy decides per agent, so it mounts on the agent's
           ;; ctx (the kernel forbids a child shadowing a service its ancestor
           ;; provides — a per-agent value has to be the only provider on its
-          ;; chain). The default approver denies: nobody can ask yet.
-          {:id :approvals :plugin kmet.app.permissions/approvals}]
+          ;; chain). The default approver denies: nobody can ask yet. It mounts
+          ;; only in the local role, where the hub owns approvals; an attached
+          ;; client's terminal provider supplies its own local seam.
+          {:id :approvals :plugin kmet.app.permissions/approvals
+           :when :local}]
    :patch []}
 
  ;; The headless UI provider: the first implementation of the `:ui` contract
@@ -132,12 +135,14 @@
  ;; The terminal UI provider: a profile that draws answers dialogs through the
  ;; running TUI instead of the headless degraded answers. Its plugin supplies
  ;; `:ui` and `:approvals` together (kmet.ui.tui): the generic dialog port and
- ;; a permission `:ask` are one human at one terminal. The patch removes the
- ;; minimal bundle's default approvals row — the provider's own seam replaces
- ;; it, and the kernel forbids two providers of one service on a chain.
+ ;; a permission `:ask` are one human at one terminal. The row mounts only in
+ ;; the `:remote` role, where an attached client keeps a local surface for its
+ ;; in-process extensions; the `:local` role's hub owns `:ui` and `:approvals`
+ ;; through `kmet.app.hub`, replacing the minimal bundle's local approvals row.
   :bundle/terminal
-  {:rows [{:id :ui :plugin kmet.ui.tui/provider-plugin}]
-   :patch [{:id :approvals :remove true}]}
+  {:rows [{:id :ui :plugin kmet.ui.tui/provider-plugin
+           :when :remote}]
+   :patch []}
 
  ;; The gate as a bundle: one row, the policy, mounted wherever an agent's child
  ;; ctx should decide per agent. A profile stacks it at the root (the `:rpc-ask`
@@ -159,34 +164,40 @@
   ;;
   ;; One profile serves both runs: the `:when` rows select the role the
   ;; invocation names. Locally (no --port/--socket) the process hosts the
-  ;; session hub and its in-process client; with a target the hub rows stay
-  ;; out and the deferred socket client attaches to the server. The TUI mode
-  ;; and terminal provider mount in either role.
+  ;; session hub — the registry, its dialog routing and its approvals — and
+  ;; the in-process client; with a target the hub rows stay out and the
+  ;; deferred socket client attaches to the server. The TUI mode mounts in
+  ;; either role; its terminal provider is only the remote role's local surface.
   {:bundles [[:bundle/minimal {}] [:bundle/terminal {}]]
    :rows [{:id :session-registry :plugin kmet.app.session.registry/plugin
            :when :local}
+          {:id :hub-ui :plugin kmet.app.hub/ui :when :local}
           {:id :client :plugin kmet.app.client/plugin :when :local}
           {:id :client-socket :plugin kmet.app.client.socket/plugin
            :when :remote :defer true}
           {:id :mode-tui :plugin kmet.ui.tui/plugin :mode true
            :session-lifecycle true}]
-   :patch []}
+   :patch [{:id :approvals :plugin kmet.app.hub/approvals}]}
 
-  ;; the local-only gated TUI: no bundle change — the row names the preset a
-  ;; run's child ctx mounts, so every tool call of an agent created by this
-  ;; profile asks, and `:bundle/terminal` answers through the TUI's own Yes/No
-  ;; dialog. Attaching to a server is `:tui` with --port/--socket. The gate is a *preset* here, not a root bundle, because a
-  ;; policy decides per agent and the kernel forbids a child shadowing a service
-  ;; its ancestor provides (`:bundle/gated`'s row is the only `:permissions`
-  ;; provider on the agent's chain).
+  ;; the local-only gated TUI: the row names the preset a run's child ctx
+  ;; mounts, so every tool call of an agent created by this profile asks, and
+  ;; the hub's approvals row sends the question to the session's subscribers
+  ;; (the attached TUI answers through the same `:ask` record path as `:tui`).
+  ;; Attaching to a server is `:tui` with --port/--socket. The gate is a
+  ;; *preset* here, not a root bundle, because a policy decides per agent and
+  ;; the kernel forbids a child shadowing a service its ancestor provides
+  ;; (`:bundle/gated`'s row is the only `:permissions` provider on the agent's
+  ;; chain).
   :tui-ask
   {:bundles [[:bundle/minimal {}] [:bundle/terminal {}]]
-   :rows [{:id :session-registry :plugin kmet.app.session.registry/plugin}
-          {:id :client :plugin kmet.app.client/plugin}
+   :rows [{:id :session-registry :plugin kmet.app.session.registry/plugin
+           :when :local}
+          {:id :hub-ui :plugin kmet.app.hub/ui :when :local}
+          {:id :client :plugin kmet.app.client/plugin :when :local}
           {:id :mode-tui :plugin kmet.ui.tui/plugin :mode true
            :session-lifecycle true
            :config {:presets [:bundle/gated]}}]
-   :patch []}
+   :patch [{:id :approvals :plugin kmet.app.hub/approvals}]}
 
   ;; print is the first profile with a mode row: one prompt, one run, its text
   ;; on stdout, the exit code in `kmet.app.core`. `:mode true` marks the row the
@@ -221,15 +232,15 @@
   ;; create, load or attach its sessions. `--port` picks the socket (0 asks the
   ;; OS for one, and the mode announces it as a `:listening` record). The
   ;; approvals row is the registry's per-session question route: a run's `:ask`
-  ;; becomes a `:request` the session's subscribers answer. `:server-ui` does
-  ;; the same for extension dialogs, with a deadline; output-only channels stay
-  ;; headless. The *policy* stays the bundle's default (allow) — a profile that
-  ;; wants the gate mounted patches
-  ;; in `{:id :permissions :plugin kmet.app.permissions/permissions
+  ;; becomes a `:request` the session's subscribers answer. `:hub-ui` does the
+  ;; same for extension dialogs, with a deadline; output-only channels stay
+  ;; headless. The hub rows are shared with the local TUI role. The *policy*
+  ;; stays the bundle's default (allow) — a profile that wants the gate mounted
+  ;; patches in `{:id :permissions :plugin kmet.app.permissions/permissions
   ;; :config {:policy :ask-all}}`.
   :server
   {:bundles [[:bundle/minimal {}]]
    :rows [{:id :session-registry :plugin kmet.app.session.registry/plugin}
-          {:id :server-ui :plugin kmet.app.modes.server/server-ui}
+          {:id :hub-ui :plugin kmet.app.hub/ui}
           {:id :mode-server :plugin kmet.app.modes.server/plugin :mode true}]
-   :patch [{:id :approvals :plugin kmet.app.modes.server/approvals}]}}}
+   :patch [{:id :approvals :plugin kmet.app.hub/approvals}]}}}

@@ -44,20 +44,32 @@
   (is (= {:decision :deny :reason "no terminal is running — nobody can ask"}
          (interactive/ask! nil {:tool-name "bash"}))))
 
-(deftest the-tui-profile-composes-a-terminal-provider
-  ;; The gate 5l-iii names: the profile's ctx provides the terminal `:ui`
-  ;; provider (with the ABI port a mode binds) and the approval seam a gate
-  ;; reads — and with no terminal running the seam denies rather than parking.
+(deftest the-tui-profile-separates-hub-and-front-end-rows
+  ;; The local role's hub owns `:ui` and `:approvals`: dialogs route through
+  ;; the session registry, not the terminal directly. The terminal provider
+  ;; remains only for the remote role's attached-client local surfaces.
   (let [booted (runtime/boot (core/compose-config {:profile :tui}))]
     (try
       (let [ctx (:ctx booted)
             ui (srce/get ctx :ui)
             approvals (srce/get ctx :approvals)]
-        (is (= :terminal (:kind ui)))
+        (is (= :hub (:kind ui)))
         (is (fn? (get-in ui [:port :request]))
             "the row publishes the ABI port, so a mode can bind it")
         (is (fn? (:ask! approvals)))
-        (is (= {:decision :deny :reason "no terminal is running — nobody can ask"}
+        (is (= {:decision :deny
+                :reason "no approval channel is mounted — this run cannot ask"}
+               ((:ask! approvals) ctx {:tool-name "bash"}))))
+      (finally (runtime/shutdown! booted))))
+  (let [booted (runtime/boot (core/compose-config {:profile :tui})
+                             {:role :remote})]
+    (try
+      (let [ctx (:ctx booted)
+            ui (srce/get ctx :ui)
+            approvals (srce/get ctx :approvals)]
+        (is (= :terminal (:kind ui)))
+        (is (= {:decision :deny
+                :reason "no terminal is running — nobody can ask"}
                ((:ask! approvals) ctx {:tool-name "bash"}))))
       (finally (runtime/shutdown! booted)))))
 

@@ -43,10 +43,10 @@
                                       :setup (presets/setup :bundle/gated)})]
         (is (nil? (permissions/check (:ctx plain) a-call))
             "no policy on the chain allows, so a plain agent's call proceeds")
-        (is (= "no terminal is running — nobody can ask"
+        (is (= "no approval channel is mounted — this run cannot ask"
                (:reason (permissions/check (:ctx gated) a-call)))
-            (str "the gated agent asks, and the TUI composition's terminal"
-                 " approver denies because no terminal is running"))
+            (str "the gated agent asks, and the hub's approval seam denies"
+                 " because no subscriber is attached"))
         (is (nil? (srce/get (:ctx boot) :permissions))
             "the preset's row is the agent's, not the root's"))
       (finally (srce/dispose-subtree! (:ctx boot))))))

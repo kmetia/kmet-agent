@@ -16,9 +16,11 @@
    (`kmet.ui.tui.interactive/request!`), and `:render-tree` is a no-op because
    this provider *is* the tree — its run owns the screen instead of drawing a
    component a caller hands it. `provider-plugin` mounts it and the approval
-   seam together: a permission `:ask` becomes the TUI's Yes/No dialog, which
-   is what makes an `:ask-all` policy usable at a terminal (the minimal
-   bundle's default denies because nobody could ask).
+   seam together for the `:remote` role's attached-client local surfaces: a
+   permission `:ask` becomes the TUI's Yes/No dialog there. The local hub role
+   uses `kmet.app.hub/ui` and `kmet.app.hub/approvals` instead, routing dialogs
+   and asks through the session registry; the TUI event handler consumes
+   `:ui-request` and approval `:request` records and answers with `:respond`.
 
    **The client is the session's only access.** `build-layout` opens the
    composition's `:client` connection and resolves, creates or loads the

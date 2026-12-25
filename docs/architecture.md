@@ -243,10 +243,10 @@ must appear here.
 | `:compactor/llm` `:compactor/vcc` | compaction strategies (`{:prepare :summarize :supports-custom-instructions?}` plus optional `:available?`/`:continue-after-threshold-compact?`); the LLM one summarizes with the model, the VCC one deterministically | `kmet.app.compaction.llm/plugin`; `:compactor/vcc` is provided app-wide by the bundled VCC extension |
 | `:compaction` | the compaction stage's operations over the injected compactors; selects `:compactor/vcc` when mounted and available, otherwise `:compactor/llm` | `kmet.app.compaction/plugin` |
 | `:permissions` | `{:policy :remember!}` — the tool-call decision | `kmet.app.permissions/permissions`, per agent |
-| `:approvals` | `{:ask!}` — the one `:ask` delivery seam | `kmet.app.permissions/approvals` at the root; the TUI and server rows supply their own |
+| `:approvals` | `{:ask!}` — the one `:ask` delivery seam | `kmet.app.permissions/approvals` at the root; `kmet.app.hub/approvals` routes to the session registry in the local hub and server roles; `kmet.ui.tui/provider-plugin` answers locally for an attached client |
 | `:shell` `:sandbox` | the agent's shell options; the realm names a script's tool calls are blocked from | provided per agent by the agents factory; a preset row that mounts first wins |
 | `:eval` | `{:eval! :ensure! :drop! :move! :reload! :library :live :active? :help :index-text :index :describe :manifest :sources :source-commands :verbs :refresh-verbs! :failures :dispose!}` — the agent's persistent script environment over the global and cwd eval libraries, one per session; `:manifest` is the prompt listing that never builds an environment | provided per agent by the agents factory (`kmet.app.eval/value`); a preset row that mounts first wins |
-| `:ui` | the capability service (`kmet.app.ui`) | `kmet.ui.headless/plugin`, `kmet.ui.tui/provider-plugin` |
+| `:ui` | the capability service (`kmet.app.ui`) | `kmet.ui.headless/plugin`; `kmet.app.hub/ui` routes dialogs through the session registry; `kmet.ui.tui/provider-plugin` mounts in the remote role for an attached client's local surfaces |
 | `:extensions` | no service: the row binds the host's services (registry handle, ctx, resource ops, owner sweep) and publishes `process-handle` | `kmet.app.extensions/plugin` |
 
 The `:llm` value stays one operation: `kmet.app.llm/send-message` attaches the
@@ -342,9 +342,12 @@ subtree, and `emit!` dispatches by the mode the event declares.
 Approvals are a policy plus one delivery seam, not two request APIs.
 `:permissions` decides, synchronously and per agent; `:approvals/ask!` is the
 one place an `:ask` goes, and it owns its timeout and abort (the run's `:signal`
-lets a dialog give up; the gate imposes no deadline). The TUI answers with its
-dialog, the server answers later over the wire, headless answers with its
-configured default, and `:ui/request!` stays the generic dialog channel.
+lets a dialog give up; the gate imposes no deadline). The hub (the local TUI
+role and the server) sends an `:ask` as a `:request` record on the session
+stream and waits for the client's `:respond`; the TUI event handler renders the
+question and answers through the same protocol path it uses for a remote
+server, headless answers with its configured default, and `:ui/request!` stays
+the generic dialog channel.
 
 The gate is the tool point's innermost `next` and runs **after** the extension
 hooks, so a hook's argument rewrite is judged by the policy instead of slipping
@@ -775,10 +778,12 @@ missing key, and `port` gives a mode the ABI map it binds
 (`kmet.app.front-end/install!`).
 
 The providers the tree ships are `:ui/headless` — nothing renders and every
-dialog answers the ABI's own default, so it is the base print/rpc/server stack
-rather than a stub — and `:ui/terminal` (`kmet.ui.tui/provider-plugin`, half of
-the TUI's two rows). A `ui-tk` provider and a web provider are separate
-development.
+dialog answers the ABI's own default, so it is the base of the print/rpc stack
+rather than a stub — `:hub-ui` (`kmet.app.hub/ui`, the local TUI role and the
+server profile), which turns a run's dialog into a `:ui-request` on its session
+stream, and `:ui/terminal` (`kmet.ui.tui/provider-plugin`, the remote role's
+attached-client local surface). A `ui-tk` provider and a web provider are
+separate development.
 
 A consumer declares `{:ui :optional}` so an absent provider does not hold its
 fiber pending, and upgrades itself when a richer UI attaches. The upgrade is a
@@ -792,8 +797,9 @@ The one-line division to keep straight: **`kmet.tui` renders components;
 A mode is a row (`:mode true`) and the profile is the selector — there is no
 `:modes` service and no listing registry, because `--dump-config` already prints
 the mode rows. The headless modes are `kmet.app.modes/{print,rpc,server}`;
-interactive is `kmet.ui.tui`, which is also the terminal `:ui` provider, and it
-can be both because a row names a plugin by var (a rank-3 provider costs a
+interactive is `kmet.ui.tui`; the local role mounts the hub's `:hub-ui` and
+`:approvals` rows, while the terminal provider row is remote-role-only, and a
+row naming a plugin by var makes that composition possible (a rank-3 provider costs a
 rank-2 mode no require). `kmet.test-layer-guard` holds the boundary in both
 directions: a business namespace never requires `kmet.ui.**`, `kmet.tui.**`,
 `kmet.tk.**` or a mode row, and a front end reaches the engine through the
@@ -922,10 +928,13 @@ and releases a reaped persisted session's in-memory copy for reload.
 The server serves the same registry connection by connection. The `tui`
 role always opens a `:client` connection and resolves, creates or loads its
 session through the protocol; locally that client is in-process over the
-composition's registry, and with a server target the `:when :remote` rows mount
-the socket client instead of the local hub, so several terminal clients can
-share one server session. The front end builds no agent and reads no registry
-or local engine handle; the client's connection is its only session access.
+composition's registry, whose `:hub-ui` and `:approvals` rows send dialogs and
+permission asks to the session's subscribers, and with a server target the
+`:when :remote` rows mount the socket client instead of the local hub, so
+several terminal clients can share one server session. In both roles the TUI
+event handler consumes `:ui-request` and approval `:request` records and answers
+with `:respond`. The front end builds no agent and reads no registry or local
+engine handle; the client's connection is its only session access.
 `--resume` opens on an empty landing session (a new session that writes no
 log until its first assistant message) so the layout attaches a real session id before
 the picker opens; choosing a stored session switches the attachment to it and

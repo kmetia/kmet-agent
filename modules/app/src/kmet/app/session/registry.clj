@@ -694,7 +694,8 @@
                                          :tool-name (:tool-name request)
                                          :args (:args request)
                                          :tool-call-id (:tool-call-id request)}
-                                  (:reason request) (assoc :reason (:reason request)))
+                                  (:reason request) (assoc :reason (:reason request))
+                                  (:call request) (assoc :call (:call request)))
                                 (:id entry))
                        signal (:signal request)
                        asked? (locked (:lock entry)

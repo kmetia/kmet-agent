@@ -2,8 +2,7 @@
   "Interactive TUI mode entry — resolves the session, builds the layout,
    starts the render loop, and emits the session-start event.
    pi: modes/interactive/interactive-mode.ts."
-  (:require [clojure.string :as str]
-            [kmet.tui.core :as tui]
+  (:require [kmet.tui.core :as tui]
             [kmet.tui.hooks :as tui-hooks]
             [kmet.hikap.component :as component]
             [kmet.tui.protocols :as protocols]
@@ -16,15 +15,11 @@
             [kmet.app.permissions :as permissions]
             [kmet.app.program-resume :as program-resume]
             [kmet.ui.client :as runtime]
-            [kmet.app.tools.registry :as tool-registry]
-            [kmet.app.tools.util :as tool-util]
-            [kmet.srce.core :as srce]
             [kmet.ui.tui.theme-controller :as theme-ctrl]
             [kmet.ui.tui.bash-execution :as bash-execution]
             [kmet.ui.tui.dock :as dock]
             [kmet.ui.tui.session-selector :refer [show-resume-selector]]
             [kmet.host.process :as process]
-            [kmet.app.libs.text :as text]
             [kmet.reakt.core :as reakt]
             [kmet.ui.tui.interactive.dialogs :as interactive-dialogs]
             [kmet.ui.tui.interactive.layout :as layout]
@@ -117,12 +112,14 @@
 
 ;; ─── The :ui port's dialogs ────────────────────────────────────────────────
 ;;
-;; The TUI is the process's `:ui` and `:approvals` provider (`kmet.ui.tui`):
-;; a dialog is drawn by the terminal that is actually on screen, and there is
-;; at most one of those per process, so one atom is the whole state the
-;; provider needs. Both answers block the caller — a tool call, an extension's
-;; dialog request — until a human answers, which is what an unanswered dialog
-;; means (kmet.app.permissions: the ask owns its timeout).
+;; The attached-client terminal provider (`kmet.ui.tui`) draws a dialog on
+;; the terminal that is on screen; a hub session does not use this seam (its
+;; dialogs and approvals travel the session registry's request/respond path
+;; and the TUI event handler answers them). This local provider remains for an
+;; attached client's in-process extension surfaces. Both answers block the
+;; caller — a tool call, an extension's dialog request — until a human answers,
+;; which is what an unanswered dialog means (kmet.app.permissions: the ask owns
+;; its timeout).
 
 ;; the running TUI's CoreState, or nil outside a run
 (defonce ^:private live-mode (atom nil))
@@ -145,81 +142,11 @@
         default)
       default)))
 
-(def ask-choices
-  "What a permission `:ask` can be answered with at the terminal. The labels are
-   the list order a human reads: the narrow answer first, then the two that are
-   remembered (`kmet.app.permissions/remembering`), then no."
-  ["Yes" "Always for this agent" "Always for this workspace" "No"])
+(def ask-choices interactive-dialogs/ask-choices)
 
-(defn ask-answer
-  "The approver answer CHOICE names: `:allow` for this call, `:allow` scoped to
-   the agent or the workspace, or a deny — `:once` is what an unscoped `:allow`
-   already means, so `Yes` carries no scope rather than a redundant one. A
-   cancelled dialog (nil) is the No answer: it denies this one call, remembers
-   nothing, and is not a verdict of its own. A ready answer map — the deny a
-   cancelled run answers its question with — passes through."
-  [choice]
-  (if (map? choice)
-    choice
-    (case choice
-      "Yes" :allow
-      "Always for this agent" {:decision :allow :scope :agent}
-      "Always for this workspace" {:decision :allow :scope :workspace}
-      ;; "No", and a cancelled dialog (nil): deny this call, remember nothing
-      {:decision :deny :reason "denied at the terminal"})))
+(def ask-answer interactive-dialogs/ask-answer)
 
-(def ^:private ask-strings-preview-lines
-  "Lines a permission question shows from a call's `strings` payload. The
-   full call is in the transcript behind the dialog; the selector, its
-   options and the policy reason must stay on screen."
-  8)
-
-(defn- ask-strings-preview
-  "Plain-text preview of ARGS' `strings` argument for a permission question:
-   a one-line summary of the entry names when there are several, `$ \"name\":`
-   labels over a bounded head of the text, and the count of lines not shown.
-   The full text is in the transcript call block. Nil when the call carries
-   none."
-  [args]
-  (when-let [entries (tool-util/strings-entries args)]
-    (let [summary (when (< 1 (count entries))
-                    (text/title-line
-                     (str "strings: "
-                          (str/join ", " (map (comp pr-str :name) entries)))
-                     100))
-          lines (mapcat (fn [{:keys [name text]}]
-                          (cons (str "$ " (pr-str name) ":")
-                                (str/split-lines text)))
-                        entries)
-          budget (- ask-strings-preview-lines (if summary 1 0))
-          [shown hidden] (split-at budget lines)]
-      (str (when summary (str summary "\n"))
-           (str/join "\n" (map #(or (text/title-line %) "") shown))
-           (when (seq hidden)
-             (str "\n... (+" (count hidden)
-                  " lines not shown; see transcript)"))))))
-
-(defn ask-title
-  "The dialog title a permission `:ask` puts to the human: the tool's name, the
-   call's one-line title when its definition has one (`$ <command>` for bash,
-   the path for read/write/edit — `kmet.app.tools.util/title-body`, the same
-   plain-text body the quiet transcript line falls back to), a bounded preview
-   of the call's `strings` payload, then the policy's reason. Plain text: the
-   dialog styles it. The call belongs in the question because the transcript
-   block is behind the dialog and may be scrolled out of the visible window —
-   a human approves what they can see; the full string text stays in the
-   transcript call block behind it."
-  [ctx request]
-  ;; stringified: a broken policy reason must degrade this line, not throw it
-  (let [reason (str (:reason request))
-        tool (when-let [tools (srce/get ctx :tools)]
-               (tool-registry/get-tool tools (:tool-name request)))
-        call (when tool (tool-util/title-body (:title tool) (:args request)))
-        strings (ask-strings-preview (:args request))]
-    (str "Allow " (or (:tool-name request) "this tool") "?"
-         (when call (str "\n" call))
-         (when strings (str "\n" strings))
-         (when-not (str/blank? reason) (str "\n" reason)))))
+(def ask-title interactive-dialogs/ask-title)
 
 (defn ask!
   "Answer a permission `:ask` through the live TUI: a dialog naming the tool,
@@ -235,15 +162,11 @@
    cannot hold a run that is already gone."
   [ctx request]
   (if-let [cs @live-mode]
-    (let [tui (:tui cs)
-          listener (layout/tool-display-listener cs)]
-      (tui/tui-add-input-listener tui listener)
-      (try
-        (ask-answer
-         (interactive-dialogs/choose! cs (ask-title ctx request) ask-choices
-                                      {:signal (:signal request)
-                                       :abandon permissions/cancelled-answer}))
-        (finally (tui/tui-remove-input-listener tui listener))))
+    (interactive-dialogs/ask-choice!
+     cs ctx request
+     {:signal (:signal request)
+      :abandon permissions/cancelled-answer
+      :listener (layout/tool-display-listener cs)})
     {:decision :deny :reason "no terminal is running — nobody can ask"}))
 
 ;; ─── Run ───────────────────────────────────────────────────────────────────
