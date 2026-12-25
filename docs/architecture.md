@@ -155,13 +155,14 @@ kmet/ui/
 ├── tui.clj             — the TUI provider + mode row (one artifact: the
 │                         `:ui` surface and its `:mode` entry)
 ├── headless.clj        — the `:ui/headless` provider (the ABI's own answers)
-├── client.clj          — the TUI's client seam: the only UI namespace that
-│                         requires the engine runtime/lifecycle/events; it
-│                         connects to `:client`, attaches the session and
-│                         subscribes to its records. Stable state uses the
-│                         client's `get-state` view; live state, session
-│                         reads and mutations are commands. The in-process
-│                         extension host stays local-only
+├── client.clj          — the TUI's protocol-only client seam: the only UI
+│                         namespace that speaks to `:client`; it connects,
+│                         attaches the session and subscribes to its records.
+│                         Stable state uses the client's `get-state` view;
+│                         live state, session reads and mutations are
+│                         commands. Server-runtime and concrete transport
+│                         namespaces stay out, and the in-process extension
+│                         host stays local-only
 ├── shared.clj          — the helpers the front ends share
 └── tui/
     ├── interactive/    — the interactive cluster: layout, turn, session admin,
@@ -307,9 +308,13 @@ records that can change them (`:model-select`, `:thinking-level-select`,
 cost one request per change. Session creation, resolution, moves, imports,
 exports, prompt rebuilds, and live reads/mutations are protocol commands in
 both roles; the in-process and socket transports share the connection-world
-defaults (`kmet.app.client.world`), so session creation and auth options take
-the same flow. The in-process extension host stays local-only (services and
-callables, not EDN).
+defaults (`kmet.app.client.world`) and the receive-side contract (records,
+listeners, replay-on-subscribe, reset gaps), so session creation and auth
+options take the same flow and either transport sits behind `:client`.
+`kmet.ui.test-client-guard` keeps UI namespaces free of server-runtime and
+concrete socket-transport namespaces, and `kmet.ui.test-client-conformance`
+runs the same TUI flow over a fake, in-process and socket connection. The
+in-process extension host stays local-only (services and callables, not EDN).
 
 ## The event bus
 
@@ -1042,6 +1047,7 @@ document are:
 | `kmet.test-http-boundary` | kmet's own source uses `kmet.net.http`; no other namespace requires `babashka.http-client` or spawns `curl` |
 | `kmet.app.test-process-state` | every remaining process cell has a written reason, checked both directions |
 | `kmet.app.test-submit-guard` | structural kernel calls only from the owner's side |
+| `kmet.ui.test-client-guard` | UI sources and the client seam require no server-runtime or concrete socket transport and import no host-specific socket classes |
 | `bb check-catalog` | `docs/composition.md` matches the built-in composition |
 | `bb check-bundled-extensions` | every `extensions/` artifact matches its manifest and layout |
 

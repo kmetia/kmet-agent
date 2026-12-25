@@ -1,0 +1,409 @@
+(ns kmet.ui.test-client-conformance
+  "The TUI client seam's protocol conformance across transports: the same
+   flows run against a fake connection, the in-process client and the socket
+   client. The two production transports are interchangeable behind `:client`;
+   every read, mutation, stream record and session-admin operation answers the
+   same way."
+  (:require [babashka.fs :as fs]
+            [clojure.edn :as edn]
+            [clojure.java.io :as io]
+            [clojure.test :refer [deftest is testing]]
+            [kmet.app.client :as client]
+            [kmet.app.client.socket :as socket-client]
+            [kmet.app.protocol :as protocol]
+            [kmet.app.test-support :as support]
+            [kmet.host.concurrent :as concurrent]
+            [kmet.ui.client :as ui-client])
+  (:import [java.net ServerSocket]))
+
+(def ^:private cwd
+  (str (fs/absolutize ".")))
+
+(def ^:private auth
+  {:config {:theme :dark :model "fake-model"}
+   :cwd cwd
+   :create-opts {:presets [:bundle/gated]}})
+
+(def ^:private fake-tools
+  {:tools [{:name "read" :description "Read a file"
+            :active? true :enabled? true}]
+   :enabled ["read"]})
+
+(def ^:private idle-live-state
+  {:turn-running? false
+   :compacting? false
+   :queues {:steering [] :follow-up []}
+   :compaction-queued []
+   :has-queued-messages? false
+   :cancel-signal false})
+
+(def ^:private connection-methods
+  [:send! :records :session :subscribe! :unsubscribe! :ui! :request! :close!])
+
+;; ─── a registry-shaped backend for the production transports ─────────────
+
+(defn- fake-session
+  [id cwd create-opts]
+  {:id id
+   :file (str id ".ednl")
+   :cwd cwd
+   :header {:cwd cwd}
+   :create-opts create-opts
+   :leaf-id (atom nil)
+   :entries (atom [])
+   :lock (Object.)})
+
+(defn- fake-registry
+  "The session-registry surface the TUI flows touch. Both production clients
+   run against it: the in-process client directly and the socket client through
+   a loopback server."
+  []
+  (let [sessions (atom {})
+        session-order (atom [])
+        subscribers (atom {})
+        seqs (atom {})
+        next-id (atom 0)
+        run-state (atom {:model "fake-model" :thinking-level :off})
+        emit! (fn [id record]
+                (let [seq (get (swap! seqs update id (fnil inc 0)) id)
+                      record (assoc record :session id :seq seq)]
+                  (doseq [[_ subscriber] (get @subscribers id)]
+                    ((:send! subscriber) record))
+                  record))
+        summary (fn [sess]
+                  {:id (:id sess)
+                   :path (:file sess)
+                   :file (:file sess)
+                   :cwd (:cwd sess)
+                   :name nil})]
+    {:create! (fn [{:keys [cwd create-opts]}]
+                (let [id (str "s" (swap! next-id inc))
+                      sess (fake-session id cwd create-opts)]
+                  (swap! sessions assoc id sess)
+                  (swap! session-order conj id)
+                  sess))
+     :attach! (fn [id subscriber {:keys [since]}]
+                (let [sess (get @sessions id)]
+                  (when-not sess
+                    (throw (ex-info "unknown session" {:session id})))
+                  (swap! subscribers assoc-in [id (:id subscriber)] subscriber)
+                  {:session {:id (:id sess) :file (:file sess) :cwd (:cwd sess)
+                             :leaf-id (some-> (:leaf-id sess) deref)}
+                   :seq (or since 0)
+                   :replayed 0
+                   :truncated? false}))
+     :detach! (fn [id subscriber-id]
+                (swap! subscribers update id dissoc subscriber-id))
+     :submit! (fn [id _message _opts]
+                (emit! id {:type :message-start})
+                :started)
+     :state (fn [id]
+              (let [sess (get @sessions id)]
+                {:session (select-keys sess [:id :file :cwd])
+                 :live? false
+                 :status :idle
+                 :attached (count (get @subscribers id))
+                 :config (get-in sess [:create-opts :config])
+                 :cwd (:cwd sess)
+                 :model (:model @run-state)
+                 :thinking-level (:thinking-level @run-state)
+                 :run-options {}
+                 :scoped-models []
+                 :shell "bash"}))
+     :tools (fn [_id] fake-tools)
+     :resources (fn [_id] {:available [] :unavailable {:global [] :project []}})
+     :list (fn [_dir] (mapv (comp summary #(get @sessions %)) @session-order))
+     :rename-session! (fn [_path name _base-dir] name)
+     :delete-session! (fn [_path _base-dir] {:ok true :method :unlink})
+     :session (fn [id] (get @sessions id))
+     :handle (fn [_id] nil)
+     :set-thinking-level! (fn [_id level]
+                            (swap! run-state assoc :thinking-level level)
+                            level)
+     :ui! (fn [id record]
+            (emit! id (protocol/ui-request record))
+            nil)}))
+
+;; ─── a fake protocol connection ──────────────────────────────────────────
+
+(defn- fake-connection
+  [auth]
+  (let [cwd (:cwd auth)
+        config (:config auth)
+        state (atom {:session nil
+                     :records []
+                     :listeners {}
+                     :model "fake-model"
+                     :thinking-level :off
+                     :seq 0})
+        emit! (fn [record]
+                (let [seq (inc (:seq @state))
+                      record (cond-> (assoc record :seq seq)
+                               (:session @state) (assoc :session (:session @state)))]
+                  (swap! state assoc :seq seq)
+                  (swap! state update :records conj record)
+                  (doseq [[_ listener] (:listeners @state)]
+                    (listener record))
+                  record))
+        subscribe! (fn [id listener replay?]
+                     (when replay?
+                       (doseq [record (:records @state)]
+                         (listener record)))
+                     (swap! state assoc-in [:listeners id] listener)
+                     nil)]
+    {:id "fake-client"
+     :replay-on-subscribe? true
+     :send! (fn [command]
+              (let [type (:type command)
+                    response (case type
+                               :create-session
+                               (do
+                                 (swap! state assoc :session "s1")
+                                 (protocol/success type {:session-id "s1"
+                                                         :session-file "s1.ednl"
+                                                         :leaf-id nil}))
+                               :get-session
+                               (protocol/success type {:session {:id "s1"
+                                                                 :file "s1.ednl"
+                                                                 :cwd cwd}
+                                                       :header {:cwd cwd}
+                                                       :entries []
+                                                       :leaf-id nil
+                                                       :count 0})
+                               :get-state
+                               (protocol/success type
+                                                 {:config config
+                                                  :cwd cwd
+                                                  :model (:model @state)
+                                                  :thinking-level (:thinking-level @state)
+                                                  :run-options {}
+                                                  :scoped-models []
+                                                  :shell "bash"})
+                               :get-live-state (protocol/success type idle-live-state)
+                               :get-tools (protocol/success type fake-tools)
+                               :set-thinking-level
+                               (do
+                                 (swap! state assoc :thinking-level (:level command))
+                                 (protocol/success type {:value (:level command)}))
+                               :list-sessions
+                               (protocol/success type
+                                                 {:sessions [{:id "s1"
+                                                              :path "s1.ednl"
+                                                              :file "s1.ednl"
+                                                              :cwd cwd
+                                                              :name nil}]})
+                               :rename-session
+                               (protocol/success type {:value (:name command)})
+                               :delete-session
+                               (protocol/success type {:ok true :method :unlink})
+                               :prompt (protocol/success type {:disposition :started})
+                               :ui (protocol/success type {:value nil})
+                               (protocol/failure type (str "fake has no " type)))]
+                (when (= :prompt type)
+                  (emit! {:type :message-start}))
+                (when (= :ui type)
+                  (emit! (protocol/ui-request (:record command))))
+                (emit! (cond-> response
+                         (:id command) (assoc :id (:id command))))))
+     :request! (fn [_request] protocol/no-listener)
+     :records (fn [] (:records @state))
+     :session (fn [] (:session @state))
+     :subscribe! (fn
+                   ([id listener] (subscribe! id listener false))
+                   ([id listener {:keys [replay?]}]
+                    (subscribe! id listener (boolean replay?))))
+     :unsubscribe! (fn [id]
+                     (swap! state update :listeners dissoc id)
+                     nil)
+     :ui! (fn [record]
+            (emit! (protocol/ui-request record))
+            nil)
+     :close! (fn []
+               (swap! state assoc :session nil :listeners {})
+               nil)}))
+
+;; ─── a loopback server bridging the socket client to the fake registry ───
+
+(defn- serve-connection!
+  [socket registry]
+  (let [reader (io/reader (.getInputStream socket))
+        writer (io/writer (.getOutputStream socket))
+        write-lock (Object.)
+        write! (fn [record]
+                 (locking write-lock
+                   (.write writer (str (pr-str record) "\n"))
+                   (.flush writer)))]
+    (try
+      (with-open [reader reader]
+        (when-let [line (.readLine reader)]
+          (let [auth-record (edn/read-string line)]
+            (if (= :auth (:type auth-record))
+              (let [conn ((:connect! (client/service registry))
+                          (dissoc auth-record :type :token))]
+                (try
+                  ((:subscribe! conn) "wire" write!)
+                  (write! {:type :ready :client-id (:id conn)})
+                  (loop []
+                    (when-let [line (.readLine reader)]
+                      ((:send! conn) (edn/read-string line))
+                      (recur)))
+                  (finally
+                    (try ((:close! conn)) (catch Throwable _ nil)))))
+              (write! {:type :error :error "authenticate first"})))))
+      (catch Throwable _ nil))
+    (try (.close socket) (catch Throwable _ nil))
+    nil))
+
+(defn- start-server!
+  [registry]
+  (let [listener (ServerSocket. 0)]
+    (concurrent/spawn
+     (fn []
+       (loop []
+         (when-let [socket (try (.accept listener)
+                                (catch Throwable _ nil))]
+           (concurrent/spawn (fn [] (serve-connection! socket registry)))
+           (recur)))))
+    {:port (.getLocalPort listener)
+     :stop! (fn []
+              (try (.close listener) (catch Throwable _ nil))
+              nil)}))
+
+(defn- transport
+  [kind]
+  (case kind
+    :fake
+    {:service {:connect! (fn
+                           ([] (fake-connection auth))
+                           ([a] (fake-connection (merge auth a))))}
+     :cleanup (fn [] nil)}
+
+    :in-process
+    {:service (client/service (fake-registry))
+     :cleanup (fn [] nil)}
+
+    :socket
+    (let [registry (fake-registry)
+          server (start-server! registry)]
+      {:service (socket-client/service {:port (:port server)
+                                        :token "test-token"})
+       :cleanup (:stop! server)})))
+
+;; ─── the one TUI flow every transport runs ───────────────────────────────
+
+(defn- run-flow
+  [kind]
+  (let [{:keys [service cleanup]} (transport kind)]
+    (try
+      (let [conn (ui-client/connect! service auth)
+            closed? (atom false)]
+        (try
+          (let [session (ui-client/session-for-command! conn {:type :create-session})
+                engine {:tui-client conn
+                        :tui-state (atom nil)
+                        :tui-session (atom nil)
+                        :tui-resources (atom nil)
+                        :session-move (atom nil)
+                        :ctx nil}
+                config (ui-client/config engine)
+                cwd-read (ui-client/cwd engine)
+                model (ui-client/model engine)
+                level-before (ui-client/thinking-level engine)
+                tools (ui-client/tools-view engine)
+                live {:turn-running? (ui-client/turn-running? engine)
+                      :queues (ui-client/queues engine)}
+                set-level (ui-client/set-thinking-level! engine :high)
+                level-after (ui-client/thinking-level engine)
+                loaders (ui-client/session-loaders engine cwd)
+                current-paths (mapv :path ((:current loaders) nil nil))
+                all-paths (mapv :path ((:all loaders) nil nil))
+                renamed ((:rename loaders) "s1.ednl" "renamed")
+                deleted ((:delete loaders) "s1.ednl")
+                seen (atom [])
+                _ (ui-client/subscribe! conn "conformance" #(swap! seen conj %))
+                replayed? (boolean (seq @seen))
+                submit-result (ui-client/submit! engine "hello" {})
+                _ (support/wait-until
+                   #(some (fn [record] (= :message-start (:type record)))
+                          @seen)
+                   5000)
+                _ (ui-client/ui! conn {:method :notify :message "hi"})
+                _ (support/wait-until
+                   #(some (fn [record]
+                            (and (= :ui-request (:type record))
+                                 (= "hi" (:message record))))
+                          @seen)
+                   5000)
+                event-types (->> @seen
+                                 (map :type)
+                                 (filter #{:message-start :ui-request})
+                                 vec)
+                snapshot {:session-id (:id session)
+                          :session-file (:file session)
+                          :header-cwd (get-in session [:header :cwd])
+                          :config config
+                          :cwd cwd-read
+                          :model model
+                          :level-before level-before
+                          :level-after level-after
+                          :set-level set-level
+                          :tools tools
+                          :live live
+                          :current-paths current-paths
+                          :all-paths all-paths
+                          :renamed renamed
+                          :deleted deleted
+                          :replayed? replayed?
+                          :submit-result submit-result
+                          :event-types event-types
+                          :contract (into {}
+                                          (map (fn [method]
+                                                 [method (some? (get conn method))]))
+                                          connection-methods)
+                          :replay-on-subscribe? (:replay-on-subscribe? conn)}]
+            (ui-client/close! conn)
+            (reset! closed? true)
+            (assoc snapshot :detached? (nil? ((:session conn)))))
+          (finally
+            (when-not @closed?
+              (try (ui-client/close! conn) (catch Throwable _ nil))))))
+      (finally
+        (cleanup)))))
+
+(deftest test-the-same-tui-flow-conforms-across-transports
+  (let [snapshots (into {}
+                        (map (fn [kind] [kind (run-flow kind)]))
+                        [:fake :in-process :socket])
+        expected {:session-id "s1"
+                  :session-file "s1.ednl"
+                  :header-cwd cwd
+                  :config (:config auth)
+                  :cwd cwd
+                  :model "fake-model"
+                  :level-before :off
+                  :level-after :high
+                  :set-level :high
+                  :tools {:table {"read" {:name "read"
+                                          :description "Read a file"
+                                          :active? true
+                                          :enabled? true}}
+                          :enabled #{"read"}}
+                  :live {:turn-running? false
+                         :queues {:steering [] :follow-up []}}
+                  :current-paths ["s1.ednl"]
+                  :all-paths ["s1.ednl"]
+                  :renamed "renamed"
+                  :deleted {:ok true :method :unlink}
+                  :replayed? true
+                  :submit-result :started
+                  :event-types [:message-start :ui-request]
+                  :contract (zipmap connection-methods
+                                    (repeat true))
+                  :replay-on-subscribe? true
+                  :detached? true}]
+    (doseq [[kind snapshot] snapshots]
+      (testing (name kind)
+        (is (= expected snapshot)
+            (str "the TUI flow sees the same protocol on " (name kind)))))
+    (is (apply = (vals snapshots))
+        "fake, in-process and socket connections behave interchangeably")))

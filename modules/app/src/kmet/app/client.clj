@@ -604,7 +604,12 @@
                      protocol/no-listener)))
      :records (fn [] (:records @client))
      :session (fn [] (:session @client))
-     :subscribe! (fn [id listener] (stream/subscribe! client id listener))
+     :subscribe! (fn
+                   ([id listener] (stream/subscribe! client id listener false))
+                   ([id listener {:keys [replay?]}]
+                    (stream/subscribe! client id listener replay?)))
+     :remote? false
+     :replay-on-subscribe? true
      :unsubscribe! (fn [id] (stream/unsubscribe! client id))
      :ui! (fn [record]
             (when-let [session (:session @client)]
@@ -624,7 +629,8 @@
   (when-not (fn? (:attach! registry))
     (throw (ex-info "a client needs the :sessionRegistry service"
                     {:type :kmet.app/incomplete-service :missing :sessionRegistry})))
-  {:connect! (fn
+  {:remote? false
+   :connect! (fn
                ([] (client registry nil))
                ([auth] (client registry (world/auth-world {} auth))))})
 
