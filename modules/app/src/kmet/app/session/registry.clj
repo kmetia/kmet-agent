@@ -750,9 +750,7 @@
                          request-id (or (:id request) (str "ui-" (random-uuid)))
                          answer (promise)
                          record (protocol/stamp
-                                 (protocol/ui-request
-                                  (dissoc request :id :signal)
-                                  request-id)
+                                 (protocol/ui-request request request-id)
                                  (:seqs entry) (:id entry))
                          subscribers (locked (:lock entry)
                                              (fn []

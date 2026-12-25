@@ -312,7 +312,10 @@ whether the transport is in-process or a socket; the two transports share the
 connection-world defaults (`kmet.app.client.world`) and the receive-side
 contract (records, listeners, replay-on-subscribe, reset gaps), so session
 creation and auth options take the same flow and either transport sits behind
-`:client`.
+`:client`. Every command payload is projected to EDN (`kmet.app.protocol`)
+before dispatch and `:ui-request` records are projected before they enter a
+session stream, so live control objects such as abort atoms and functions never
+cross the protocol.
 `kmet.ui.test-client-guard` holds an explicit allowlist of shared namespaces
 plus documented Phase 2 local gaps UI code may require and keeps
 server-runtime, hub and concrete socket-transport namespaces out; session lists, headers, resume commands and

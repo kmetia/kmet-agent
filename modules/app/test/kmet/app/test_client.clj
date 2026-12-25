@@ -290,6 +290,31 @@
                                 :format :html :path "/tmp/out.html"})
                    [:data :path])))))
 
+(deftest test-a-client-refuses-non-edn-commands
+  (let [c ((:connect! (client/service (fake-registry))))
+        bad-event ((:send! c) {:type :emit-event :id "bad-1" :session "s1"
+                               :event {:type :session-before-tree
+                                       :signal (atom false)}})
+        bad-ui ((:send! c) {:type :ui :id "bad-2" :session "s1"
+                            :record {:method :notify
+                                     :message (fn [] "no")}})
+        bad-meta ((:send! c) {:type :prompt :id (atom :id)
+                              :session (atom :s1)
+                              :message (atom :hi)})]
+    (is (false? (:success bad-event)))
+    (is (= "bad-1" (:id bad-event)))
+    (is (re-find #"not EDN-safe" (:error bad-event))
+        "an atom in a client-to-hub payload is refused before dispatch")
+    (is (false? (:success bad-ui)))
+    (is (= "bad-2" (:id bad-ui)))
+    (is (re-find #"not EDN-safe" (:error bad-ui))
+        "a function in a UI record is refused too")
+    (is (false? (:success bad-meta)))
+    (is (nil? (:id bad-meta)))
+    (is (nil? (:session bad-meta)))
+    (is (= bad-meta (edn/read-string (pr-str bad-meta)))
+        "a refusal never echoes non-EDN command metadata")))
+
 (deftest test-extension-ui-records-travel-the-client
   (let [registry (fake-registry)
         c ((:connect! (client/service registry)))]

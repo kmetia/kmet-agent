@@ -121,7 +121,8 @@
 
 (defn- write-record!
   [state record]
-  (let [lock (:out-lock @state)]
+  (let [record (protocol/project-edn record)
+        lock (:out-lock @state)]
     (locking lock
       (when @(:closed? @state)
         (throw (ex-info "the socket connection is closed"
@@ -136,10 +137,21 @@
                           {:type :kmet.app/socket-write-failed}
                           t)))))))
 
-(defn- send-command!
-  [state command]
-  (let [id (or (:id command) (str "cmd-" (random-uuid)))
-        answer (promise)
+(defn- invalid-command-response
+  "The local failure response for a command that could not be projected to
+   EDN. No line is written, so the connection stays open."
+  [state command id error]
+  (protocol/correlated
+   (protocol/with-session
+     (protocol/failure (protocol/edn-part (when (map? command) (:type command)))
+                       (or (ex-message error) (str error)))
+     (:session @state))
+   id))
+
+(defn- invoke-command!
+  "Write projected COMMAND under ID and wait for its correlated response."
+  [state command id]
+  (let [answer (promise)
         timeout (:command-timeout-ms @state)]
     (swap! state assoc-in [:pending id] answer)
     (try
@@ -158,6 +170,16 @@
       (catch Throwable t
         (swap! state update :pending dissoc id)
         (throw t)))))
+
+(defn- send-command!
+  [state command]
+  (let [id (or (protocol/edn-part (when (map? command) (:id command)))
+               (str "cmd-" (random-uuid)))
+        projected (try {:command (protocol/project-command command)}
+                       (catch Throwable t {:error t}))]
+    (if-let [error (:error projected)]
+      (invalid-command-response state command id error)
+      (invoke-command! state (:command projected) id))))
 
 (defn- make-connection
   [state ready]
@@ -180,7 +202,7 @@
             (write-record! state {:type :ui
                                   :id (str "ui-" (random-uuid))
                                   :session session
-                                  :record record}))
+                                  :record (protocol/project-ui-record record)}))
           nil)
    :close! (fn [] (close-transport! state))})
 

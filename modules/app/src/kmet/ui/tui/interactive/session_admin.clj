@@ -896,8 +896,7 @@
               :label label}
         ext-result (runtime/emit! (:engine cs)
                                   {:type :session-before-tree
-                                   :preparation prep
-                                   :signal abort-atom})
+                                   :preparation prep})
         custom-instructions (or (:custom-instructions ext-result) custom-instructions)
         replace-instructions? (if (contains? (or ext-result {}) :replace-instructions)
                                 (:replace-instructions ext-result)

@@ -6,7 +6,8 @@
    transport: the command's own fields win over the connection defaults."
   (:require [babashka.fs :as fs]
             [kmet.app.config :as cfg]
-            [kmet.app.invocation :as invocation]))
+            [kmet.app.invocation :as invocation]
+            [kmet.app.protocol :as protocol]))
 
 (defn- absolute-cwd!
   "AUTH's `:cwd`, absolutized, or nil when it named none. A cwd that is not a
@@ -28,7 +29,8 @@
    defaults, and its `:cwd` is absolutized. The client's own command fields
    win over any default."
   [{:keys [settings create-opts]} auth]
-  (let [config (:config auth)]
+  (let [auth (protocol/project-edn auth)
+        config (:config auth)]
     (when (and (some? config) (not (map? config)))
       (throw (ex-info "a connection's :config is a map of settings overrides"
                       {:type :kmet.app/bad-connection-config :config config})))

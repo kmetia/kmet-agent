@@ -352,7 +352,8 @@
                           :doc "Fired before a session-tree navigation branches (pi: session_before_tree).
                         Payload: :preparation {:target-id :old-leaf-id :common-ancestor-id
                         :entries-to-summarize :user-wants-summary :custom-instructions
-                        :replace-instructions :label}, :signal (abort atom). Handlers may return
+                        :replace-instructions :label}. A protocol client omits the live
+                        :signal abort atom; an in-process emitter may carry it. Handlers may return
                         a map: {:cancel true} aborts the navigation, {:summary str :details …}
                         (when :user-wants-summary) supplies the branch summary, and
                         :custom-instructions/:label override the inputs."}

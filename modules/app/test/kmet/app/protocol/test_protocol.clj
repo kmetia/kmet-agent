@@ -12,6 +12,98 @@
             [kmet.app.wire :as wire]
             [kmet.ai.models :as models]))
 
+(def ^:private client-command-samples
+  "One representative payload per client command, so the EDN guard covers
+   every command shape, not just the bare envelope."
+  {:list-sessions {:dir "/tmp/sessions"}
+   :create-session {:dir "/tmp/sessions" :cwd "/tmp/project"
+                    :create-opts {:model "fake/model"
+                                  :config {:theme :dark}}}
+   :load-session {:path "/tmp/sessions/a.ednl"
+                  :create-opts {:config {:theme :dark}}}
+   :resolve-session {:path "a.ednl" :base-dir "/tmp/sessions"
+                     :create-opts {:config {:theme :dark}}}
+   :attach {:session "session-1" :since 4}
+   :detach {}
+   :prompt {:message "hello" :expand? true
+            :images [{:data "AA" :mime-type "image/png"}]}
+   :steer {:message "steer this"}
+   :follow-up {:message "follow up"}
+   :abort {}
+   :continue {}
+   :send {:message "next" :target :next-turn}
+   :extension-command? {:message "/ext"}
+   :execute-extension-command {:message "/ext run"}
+   :emit-event {:event {:type :user-bash :command "ls"
+                        :cwd "/tmp/project" :exclude-from-context? false}}
+   :emit-session-start {:event {:type :session-start :reason :resume}}
+   :get-state {}
+   :get-live-state {}
+   :get-system-prompt {}
+   :ui {:record {:method :notify :message "hi" :notify-type :warning}}
+   :get-entries {}
+   :get-session {:since 2}
+   :set-entry-label {:entry-id "e1" :label "checkpoint"}
+   :get-active-tools {}
+   :get-commands {:frontend :interactive}
+   :get-tools {}
+   :get-resources {}
+   :set-resource {:kind :tool :name "read" :scope :global :value true}
+   :set-active-tools {:names ["read" "bash"]}
+   :add-context-message {:message {:role :user :content "note"}}
+   :add-bash-result {:shell-command "ls" :result {:output "x" :exit-code 0}
+                     :exclude-from-context true}
+   :respond {:id "req-1" :data {:decision :allow :scope :workspace}}
+   :rebuild-system-prompt {:cwd "/tmp/project"
+                           :custom-prompt "be brief"
+                           :append-prompt "cite"
+                           :prompt-guidelines ["g"]
+                           :context-files [{:path "AGENTS.md" :content "rules"}]}
+   :import-session {:path "/tmp/other.ednl"}
+   :set-model {:provider :test :model-id "m1"}
+   :switch-model {:provider :test :model-id "m2" :thinking-level :high}
+   :cycle-model {:direction 1}
+   :set-thinking-level {:level :high}
+   :cycle-thinking-level {}
+   :set-config {:config {:theme :dark :model "fake/model"}}
+   :set-scoped-models {:models ["test/m1" "test/m2"]}
+   :set-run-options {:options {:max-retries 2 :loop-guard-enabled true}}
+   :set-auto-compact {:enabled true}
+   :set-steering-mode {:mode :all}
+   :set-follow-up-mode {:mode :all}
+   :set-block-images {:blocked? true}
+   :set-http-idle-timeout {:ms 30000}
+   :set-http-total-timeout {:ms 60000}
+   :refresh-loop-stages {}
+   :apply-run-tools {:entries [{:name "read" :description "Read a file"}]}
+   :refresh-resources {:kinds [:tool :skill]}
+   :branch-summary {:id "summary-1" :aborted? false
+                    :entries [{:id "e1" :role :user :content "hi"}]
+                    :custom-instructions "keep it short"
+                    :replace-instructions? false}
+   :abort-branch-summary {:request-id "summary-1"}
+   :clear-queues {}
+   :queue-compaction-message {:message "compact later" :mode :follow-up}
+   :abort-compaction {}
+   :clear-compaction-queue {}
+   :set-session-name {:name "My session"}
+   :rename-session {:path "/tmp/sessions/a.ednl" :name "renamed"}
+   :delete-session {:path "/tmp/sessions/b.ednl"}
+   :export-session {:format :html :path "/tmp/out.html"}
+   :new-session {:create-opts {:config {:theme :dark}}}
+   :fork {:entry-id "e1"}
+   :clone {}
+   :switch-session {:path "/tmp/sessions/a.ednl"}
+   :branch-session {:old-leaf "e1" :target-leaf "e2"
+                    :summary-result {:summary "summary"
+                                     :usage {:input 1 :output 2}}
+                    :label "checkpoint" :from-extension? false}
+   :compact {:custom-instructions "keep" :keep-user-turns 2}
+   :get-tree {}
+   :read-session-header {:path "a.ednl"}
+   :render-session-html {}
+   :resume-command {:tty? true}})
+
 (deftest test-every-command-is-edn
   (doseq [type (into (rpc/command-types)
                      (into protocol/session-commands protocol/client-commands))]
@@ -23,6 +115,108 @@
           (str "round-trips as EDN: " type))
       (is (= {:command command} (protocol/parse-line (pr-str command)))
           (str "parses as one command record: " type)))))
+
+(deftest test-every-client-command-payload-round-trips
+  (is (= protocol/client-commands (set (keys client-command-samples)))
+      "every client command has a guarded payload shape")
+  (doseq [[type payload] client-command-samples]
+    (let [command (merge {:type type :id "cmd-1" :session "session-1"}
+                         payload)
+          projected (protocol/project-command command)]
+      (is (= command projected) (str "projection preserves a plain command: " type))
+      (is (= projected (edn/read-string (pr-str projected)))
+          (str "round-trips as EDN: " type))
+      (is (= {:command projected} (protocol/parse-line (pr-str projected)))
+          (str "parses as one command record: " type)))))
+
+(deftest test-project-edn-projects-and-rejects-non-edn-values
+  (let [model (models/map->Model {:id "m" :provider :p})
+        projected (protocol/project-edn {:model model
+                                         :entries (map identity [1 2])
+                                         :data {:ok true}})]
+    (is (= {:model (into {} model)
+            :entries [1 2]
+            :data {:ok true}}
+           projected)
+        "records flatten to maps and sequences become vectors")
+    (is (= projected (edn/read-string (pr-str projected)))
+        "the projection is plain EDN"))
+  (doseq [bad [(atom false) (fn [_] nil) (promise) (Object.)]]
+    (is (= ::protocol/non-edn
+           (try (protocol/project-edn {:value bad})
+                (catch clojure.lang.ExceptionInfo e (:type (ex-data e)))))
+        "a live control object is not EDN"))
+  (is (thrown? clojure.lang.ExceptionInfo
+               (protocol/project-command {:type :emit-event
+                                          :event {:type :session-before-tree
+                                                  :signal (atom false)}}))
+      "a command with a live atom is refused")
+  (is (thrown? clojure.lang.ExceptionInfo
+               (protocol/project-command "not-a-map")))
+  (is (= {:method :notify :message "hi" :type :ui-request :id "ui-1"}
+         (protocol/ui-request {:method :notify :message "hi"
+                               :signal (atom false)}
+                              "ui-1"))
+      "a UI request projects to EDN and drops transport-owned keys"))
+
+(deftest test-every-record-shape-round-trips
+  (let [seqs (atom {})
+        stamp #(protocol/stamp (protocol/ui-request %1 %2) seqs "session-1")
+        records [(protocol/success :get-state {:model "fake"})
+                 (protocol/success :create-session nil)
+                 (protocol/correlated
+                  (protocol/failure :prompt "boom") "cmd-1")
+                 (protocol/with-session
+                   (protocol/success :attach {:session-id "session-1"})
+                   "session-1")
+                 (protocol/parse-failure "bad input")
+                 {:type :hello :auth-required true :transport :tcp :port 7331}
+                 {:type :ready :client-id "client-1"}
+                 {:type :error :error "authentication failed"}
+                 {:type :stream-gap :session "session-1" :dropped 2}
+                 {:type :stream-gap :session "session-1" :reset? true}
+                 {:type :request :id "req-1" :method :ask
+                  :tool-name "bash" :args {:command "ls"}
+                  :tool-call-id "call-1" :reason "ask" :call "$ ls"
+                  :session "session-1"}
+                 (stamp {:method :notify :message "hi"
+                         :notify-type :warning} "ui-1")
+                 (stamp {:method :set-status :status-key "k"
+                         :status-text "v"} "ui-2")
+                 (stamp {:method :set-widget :widget-key "w"
+                         :widget-lines ["one" "two"]
+                         :widget-placement :dock} "ui-3")
+                 (stamp {:method :set-title :title "title"} "ui-4")
+                 (stamp {:method :chat-info :label "info" :content "text"}
+                        "ui-5")
+                 (stamp {:method :set-editor-text :text "draft"} "ui-6")
+                 (stamp {:method :paste-to-editor :text "paste"} "ui-7")
+                 (stamp {:kind :confirm :title "Proceed?"}
+                        "ui-8")
+                 (stamp {:kind :select :title "Pick" :options ["a" "b"]}
+                        "ui-9")
+                 (stamp {:kind :input :title "Name?" :prefill "x"}
+                        "ui-10")
+                 (stamp {:kind :editor :title "Edit" :value "x"}
+                        "ui-11")
+                 (wire/wire-event {:type :error
+                                   :message (ex-info "boom" {})})
+                 (wire/wire-event {:type :model-select
+                                   :model (models/map->Model {:id "m"
+                                                              :provider :p})
+                                   :previous-model nil})
+                 (wire/wire-event {:type :message-update
+                                   :message {:role :assistant}
+                                   :delta {:type :text :content "hi"}})
+                 (wire/wire-event {:type :agent-settled
+                                   :session "session-1"
+                                   :seq 3
+                                   :outcome :completed})]]
+    (doseq [record records]
+      (is (= record (protocol/project-edn record))
+          (str "already EDN-safe: " (:type record)))
+      (is (= record (edn/read-string (pr-str record)))
+          (str "round-trips as EDN: " (:type record))))))
 
 (deftest test-every-record-is-edn
   (let [records [(protocol/success :get-state {:model "fake"})

@@ -72,9 +72,22 @@
                (or (:session command) (:session @client)))
              (:id command))))
 
+(defn- failure-target
+  "The EDN-safe command fields a failure response echoes. A non-EDN
+   `:type`, `:id` or `:session` is dropped so the failure stays EDN."
+  [command]
+  (if (map? command)
+    (into {}
+          (keep (fn [k]
+                  (when-some [v (protocol/edn-part (get command k))]
+                    [k v])))
+          [:type :id :session])
+    {}))
+
 (defn- fail!
   [client command message]
-  (respond! client command (protocol/failure (:type command) message)))
+  (let [command (failure-target command)]
+    (respond! client command (protocol/failure (:type command) message))))
 
 (defn- on-session
   "Run F with the command's session, or answer a failure when none is attached."
@@ -579,15 +592,17 @@
 
 (defn- send!
   "Serve COMMAND through the client's HANDLERS table under the connection's
-   world defaults. A malformed command and a handler that throws are that
+   world defaults. The command is projected to EDN-safe data first; a
+   malformed command, a non-EDN payload and a handler that throws are that
    command's failure, not the connection's."
   [client handlers command]
   (let [command (world/apply-world (:world @client) command)]
     (try
-      (if-let [handler (get handlers (:type command))]
-        (handler command)
-        (fail! client command
-               (str "Unknown command: " (pr-str (:type command)))))
+      (let [projected (protocol/project-command command)]
+        (if-let [handler (get handlers (:type projected))]
+          (handler projected)
+          (fail! client projected
+                 (str "Unknown command: " (pr-str (:type projected))))))
       (catch Throwable t
         (fail! client command (or (ex-message t) (str t)))))))
 

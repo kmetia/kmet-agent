@@ -114,7 +114,9 @@ same remote subset from
 The command vocabulary is `kmet.app.protocol/client-commands`; the handlers are
 `kmet.app.client`. The transport-neutral facts are:
 
-- a command is one EDN map with `:type` and an optional `:id`;
+- a command is one EDN map with `:type` and an optional `:id`; its
+  payload is projected to EDN-safe data and a live control object (an atom,
+  function or host object) is refused with a failure response;
 - its response repeats `:id` and names the session when it has one;
 - a run's events are stream records carrying `:session` and a monotonic
   `:seq`;
@@ -259,6 +261,10 @@ the client answers with `:respond`, exactly as the in-process TUI does:
 
 {:type :respond :id "ui-…" :confirmed true :cancelled false}
 ```
+
+UI records are projected to EDN too: `:type`, `:id` and the live `:signal`
+control object belong to the registry, not the client, so they are replaced
+or dropped before the record enters the stream.
 
 The server waits for the answer with a deadline (five minutes by default,
 configurable as the `:hub-ui` row's `:request-timeout-ms`). A timeout or a

@@ -114,13 +114,85 @@
     (assoc (with-session record session-id) :seq (next-seq seqs session-id))
     record))
 
+(defn- project-edn-value
+  [value path]
+  (cond
+    (or (nil? value) (boolean? value) (string? value) (keyword? value)
+        (symbol? value) (char? value) (number? value)
+        (instance? java.util.UUID value)
+        (instance? java.util.Date value))
+    value
+
+    (map? value)
+    (into {}
+          (map (fn [[k v]]
+                 [(project-edn-value k (conj path k))
+                  (project-edn-value v (conj path k))]))
+          value)
+
+    (sequential? value)
+    (mapv #(project-edn-value % (conj path %)) value)
+
+    (set? value)
+    (into #{} (map #(project-edn-value % path)) value)
+
+    :else
+    (throw (ex-info (str "value is not EDN-safe at " (pr-str path)
+                         ": " (pr-str value))
+                    {:type ::non-edn
+                     :path path
+                     :value value}))))
+
+(defn project-edn
+  "VALUE as plain EDN data: records become maps, sequences become vectors,
+   and every nested value is checked. Throws ex-info with `:type ::non-edn`
+   for a value that cannot cross a protocol wire (an atom, function, promise
+   or host object)."
+  [value]
+  (project-edn-value value []))
+
+(defn edn-part
+  "VALUE when it projects to EDN, else nil. Failure responses echo command
+   metadata with this, so an invalid payload cannot poison the response."
+  [value]
+  (try (project-edn value)
+       (catch Throwable _ nil)))
+
+(defn project-command
+  "COMMAND projected to EDN-safe data; validates the map/:type envelope.
+   Throws ex-info with `:type ::invalid-command` for a malformed command and
+   `:type ::non-edn` for a value no wire can carry."
+  [command]
+  (when-not (map? command)
+    (throw (ex-info "A command must be an EDN map"
+                    {:type ::invalid-command})))
+  (when (nil? (:type command))
+    (throw (ex-info "A command record requires a :type"
+                    {:type ::invalid-command})))
+  (project-edn command))
+
+(defn project-ui-record
+  "A UI RECORD projected to its wire shape: transport-owned keys (`:type`,
+   `:id`, `:signal`) are dropped and nested values are projected to EDN.
+   Throws ex-info with `:type ::invalid-ui-record` for a non-map and
+   `:type ::non-edn` for a value no wire can carry."
+  [record]
+  (when-not (map? record)
+    (throw (ex-info "A UI record must be an EDN map"
+                    {:type ::invalid-ui-record})))
+  (project-edn (dissoc record :type :id :signal)))
+
 (defn ui-request
   "An extension UI record for a session: the EDN shape an extension's UI call
    takes on the wire (`:notify`, `:set-status`, `:set-title`, `:chat-info`,
-   `:set-editor-text`, `:set-widget`, …). ID correlates the record; it is
+   `:set-editor-text`, `:set-widget`, …). The record is projected to EDN and
+   transport-owned keys are replaced; ID correlates the record and is
    generated when the caller has none."
   ([record] (ui-request record (str (random-uuid))))
-  ([record id] (assoc record :type :ui-request :id id)))
+  ([record id]
+   (assoc (project-ui-record record)
+          :type :ui-request
+          :id (project-edn id))))
 
 (defn ui-request-answer
   "The scalar answer from a registry UI reply map for REQUEST. A cancelled or
@@ -146,12 +218,15 @@
     (failure nil "A command record requires a :type")
 
     :else
-    (if-let [handler (get handlers (:type command))]
-      (try
-        (handler command)
-        (catch Throwable t
-          (failure (:type command) (or (ex-message t) (str t)))))
-      (failure (:type command) (str "Unknown command: " (pr-str (:type command)))))))
+    (try
+      (let [command (project-command command)]
+        (if-let [handler (get handlers (:type command))]
+          (handler command)
+          (failure (:type command)
+                   (str "Unknown command: " (pr-str (:type command))))))
+      (catch Throwable t
+        (failure (edn-part (:type command))
+                 (or (ex-message t) (str t)))))))
 
 (defn handle-record
   "RECORD — already parsed — served through HANDLERS, with the request's `:id`
@@ -160,7 +235,8 @@
    the server for a socket, which must classify the record before serving it)."
   [handlers record]
   (when-let [response (handle-command handlers record)]
-    (correlated response (:id record))))
+    (correlated response
+                (when (map? record) (edn-part (:id record))))))
 
 (defn parse-line
   "Parse one line as exactly one EDN form (pi: JSON.parse rejects trailing
