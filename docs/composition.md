@@ -209,7 +209,7 @@ its layers; this page is what the build ships.
 | `:agent-loop` | `kmet.app.loop.driver/plugin` | `agents`, `projections`, `sessions`, `system-prompt` |  |  | when=:local |
 | `:approvals` | `kmet.app.hub/approvals` | `sessionRegistry` | `approvals` |  | when=:local |
 | `:session-registry` | `kmet.app.session.registry/plugin` | `agents`, `sessions` | `sessionRegistry` |  |  |
-| `:hub-ui` | `kmet.app.hub/ui` | `sessionRegistry` | `ui` |  |  |
+| `:hub-ui` | `kmet.app.hub/ui` | `sessionRegistry` | `ui` | {:extension-mode :rpc} |  |
 | `:mode-server` | `kmet.app.modes.server/plugin` | `sessionRegistry`, `ui` |  |  | mode |
 
 ### `:tui`
@@ -246,7 +246,7 @@ its layers; this page is what the build ships.
 | `:approvals` | `kmet.app.hub/approvals` | `sessionRegistry` | `approvals` |  | when=:local |
 | `:ui` | `kmet.ui.tui/provider-plugin` |  | `approvals`, `ui` |  | when=:remote |
 | `:session-registry` | `kmet.app.session.registry/plugin` | `agents`, `sessions` | `sessionRegistry` |  | when=:local |
-| `:hub-ui` | `kmet.app.hub/ui` | `sessionRegistry` | `ui` |  | when=:local |
+| `:hub-ui` | `kmet.app.hub/ui` | `sessionRegistry` | `ui` | {:extension-mode :interactive} | when=:local |
 | `:client` | `kmet.app.client/plugin` | `sessionRegistry` | `client` |  | when=:local |
 | `:client-socket` | `kmet.app.client.socket/plugin` |  | `client` |  | defer when=:remote |
 | `:mode-tui` | `kmet.ui.tui/plugin` |  |  |  | mode session-lifecycle |
@@ -285,7 +285,7 @@ its layers; this page is what the build ships.
 | `:approvals` | `kmet.app.hub/approvals` | `sessionRegistry` | `approvals` |  | when=:local |
 | `:ui` | `kmet.ui.tui/provider-plugin` |  | `approvals`, `ui` |  | when=:remote |
 | `:session-registry` | `kmet.app.session.registry/plugin` | `agents`, `sessions` | `sessionRegistry` |  | when=:local |
-| `:hub-ui` | `kmet.app.hub/ui` | `sessionRegistry` | `ui` |  | when=:local |
+| `:hub-ui` | `kmet.app.hub/ui` | `sessionRegistry` | `ui` | {:extension-mode :interactive} | when=:local |
 | `:client` | `kmet.app.client/plugin` | `sessionRegistry` | `client` |  | when=:local |
 | `:mode-tui` | `kmet.ui.tui/plugin` |  |  | {:presets [:bundle/gated]} | mode session-lifecycle |
 

@@ -33,7 +33,6 @@
             [kmet.ui.tui.footer-data-provider :as fdp]
             [babashka.fs :as fs]
             [kmet.app.config :as cfg]
-            [kmet.app.extensions.core :as extensions]
             [kmet.ui.tui.interactive.test-handle-support :as hs]
             [kmet.ui.tui.interactive.test-support :as support]
             [kmet.test-tmp :as test-tmp]))
@@ -270,27 +269,21 @@
         (t/is (= #{"eval"} (runtime/enabled-tool-names handle)))
         (finally (fs/delete-tree dir))))))
 
-(deftest test-a-session-switch-installs-the-front-ends-session
-  (testing "the handle's session ops install nothing; the front end installs
-            the process-wide extension session after every move — a command
-            handler runs outside a run and must act on the session the user
-            chose, and a mode whose runtime moved without an install would
-            leave the old session reachable"
+(deftest test-a-session-switch-updates-the-front-ends-shadow-session
+  (testing "the front end updates its client-side shadow after a move; the
+            extension session context travels with the hub session, so there
+            is no process-wide install to keep in step"
     (let [dir (test-tmp/temp-dir! "test-install-session-")]
       (try
         (let [outgoing (session/create-session (str dir "/out"))
               _ (append-message! outgoing "hello")
               incoming (session/create-session (str dir "/in"))
               _ (append-message! incoming "imported")
-              cs (import-test-cs outgoing)
-              installed (atom [])]
+              cs (import-test-cs outgoing)]
           (with-redefs [tui/tui-request-render (fn [_])
-                        tui/tui-set-focus (fn [_ _])
-                        extensions/install-session! (fn [s] (swap! installed conj s))]
+                        tui/tui-set-focus (fn [_ _])]
             (session-admin/restore-session! cs incoming true))
-          (t/is (= [(:id incoming)] (mapv :id @installed))
-                "exactly the front end installed: the runtime's own ops neither
-                 install nor duplicate the session switch"))
+          (t/is (= (:id incoming) (:id (runtime/session (:engine cs))))))
         (finally (fs/delete-tree dir))))))
 
 (deftest test-import-cancellation-paths

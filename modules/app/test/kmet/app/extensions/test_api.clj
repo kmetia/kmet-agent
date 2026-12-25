@@ -38,18 +38,19 @@
         (fs/create-dirs other)
         @(proc/shell {:dir dir :out :string :err :string} "git" "init")
         @(proc/shell {:dir other :out :string :err :string} "git" "init")
-        (extensions/set-ui-registry! {:build-context (fn [] {:cwd dir})})
-        (let [r (exec-fn "git" ["rev-parse" "--show-toplevel"])]
-          (t/is (zero? (:exit r)))
-          (t/is (= (str (fs/canonicalize dir))
-                   (str (fs/canonicalize (str/trim (:out r)))))
-                "the child ran in the context's cwd, not the process cwd"))
-        (let [r (exec-fn "git" ["rev-parse" "--show-toplevel"] {:dir other})]
-          (t/is (= (str (fs/canonicalize other))
-                   (str (fs/canonicalize (str/trim (:out r)))))
-                "an explicit :dir still wins"))
+        (binding [extensions/*agent-context*
+                  {:front-end {:mode :print :ui {:build-context
+                                                 (fn [] {:cwd dir})}}}]
+          (let [r (exec-fn "git" ["rev-parse" "--show-toplevel"])]
+            (t/is (zero? (:exit r)))
+            (t/is (= (str (fs/canonicalize dir))
+                     (str (fs/canonicalize (str/trim (:out r)))))
+                  "the child ran in the context's cwd, not the process cwd"))
+          (let [r (exec-fn "git" ["rev-parse" "--show-toplevel"] {:dir other})]
+            (t/is (= (str (fs/canonicalize other))
+                     (str (fs/canonicalize (str/trim (:out r)))))
+                  "an explicit :dir still wins")))
         (finally
-          (extensions/clear-ui-registry!)
           (fs/delete-tree base))))))
 
 ;; ─── Nullable api (extension tests in isolation) ──────────────────────────

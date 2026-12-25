@@ -348,17 +348,15 @@
   (tui/tui-reset-screen-fill! (:tui cs)))
 
 (defn install-live-session!
-  "Refresh the TUI's shadow session, sync its runtime cwd, and point the
-   process-wide extension session slot at the client's current session. The
-   client follows its own protocol moves; no local registry or agent is read.
-   Returns nil."
+  "Refresh the TUI's shadow session and sync its runtime cwd. The client
+   follows its own protocol moves; extension contexts live on the hub, not in
+   a process-wide slot. Returns nil."
   [cs]
   (let [engine (:engine cs)
         _ (runtime/invalidate-state! engine)
         sess (runtime/front-end-session engine)]
     (when (and sess (instance? clojure.lang.IAtom (:session engine)))
       (reset! (:session engine) sess))
-    (extensions/install-session! sess)
     (when-let [cwd (session/session-cwd sess)]
       (state/sync-runtime-cwd! cs cwd)))
   nil)
@@ -936,9 +934,7 @@
               :custom-instructions custom-instructions
               :replace-instructions (boolean replace-instructions?)
               :label label}
-        ext-result (runtime/emit! (:engine cs)
-                                  {:type :session-before-tree
-                                   :preparation prep})
+        ext-result (runtime/session-before-tree! (:engine cs) {:preparation prep})
         custom-instructions (or (:custom-instructions ext-result) custom-instructions)
         replace-instructions? (if (contains? (or ext-result {}) :replace-instructions)
                                 (:replace-instructions ext-result)

@@ -38,8 +38,9 @@
    the session-server skeleton pins."
   #{:list-sessions :create-session :load-session :resolve-session :attach
     :detach :prompt :steer :follow-up :abort :continue :send
-    :extension-command? :execute-extension-command :emit-event
-    :emit-session-start :get-state :get-live-state :get-system-prompt
+    :extension-command? :execute-extension-command
+    :session-start :session-shutdown :session-before-tree :user-bash
+    :get-state :get-live-state :get-system-prompt
     :ui
     :get-entries :get-session :set-entry-label :get-active-tools
     :get-commands :get-tools

@@ -211,19 +211,12 @@
        (finally (clear-app-registries!))))
 
 (defn clear-extension-wiring!
-  "Reset the process-global extension wiring a front end install leaves
-   behind: the binding (front-end kind + capability map) and the
-   session/context/entry sinks, which close over the installing test's fake
-   CoreState. Call from a test's finally so a later test — in this namespace
-   or another one run in the same process — never sees the fake context.
-   A leaked :interactive binding (the registry install bound the kind, only
-   the port was cleared) used to break test-extensions' headless
-   expectations when test-interactive ran first."
+  "Kept for callers that historically cleared a process-wide extension
+   binding. Front-end surfaces and session/context/entry sinks now travel
+   through each session's `*agent-context*`, so there is nothing process-wide
+   to clear; tests bind their own context and restore it on return."
   []
-  (extensions/set-session! nil)
-  (extensions/set-context-sink! nil)
-  (extensions/set-entry-sink! nil)
-  (extensions/unbind-extensions!))
+  nil)
 
 (defn slash
   "The /-separated form of path values — strings, Paths/Files, or maps, sets

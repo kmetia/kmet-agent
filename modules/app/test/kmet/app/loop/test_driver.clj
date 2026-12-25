@@ -545,14 +545,12 @@
                 "and its own agent's model"))))
       (finally (off)))))
 
-(deftest a-front-end-installs-the-handles-runtime-capabilities
-  ;; A front end installs this map process-wide (`front-end/install!`), so an
-  ;; extension command or fiber outside a run acts on the agent it serves
-  ;; instead of resolving the headless defaults.
+(deftest a-session-context-carries-the-handles-runtime-capabilities
+  ;; An out-of-run extension command or hook binds the session's context, whose
+  ;; runtime capabilities are the handle's; there is no process-wide install.
   (let [{:keys [root agents]} (mounted)
         handle (create! {:root root :agents agents})
-        caps (runtime/extension-runtime handle)
-        previous (:runtime (extensions/front-end-surface))]
+        caps (runtime/extension-runtime handle)]
     (try
       (is (map? caps))
       (is (every? #(fn? (get caps %))
@@ -560,87 +558,71 @@
                    :set-model :get-thinking-level
                    :set-thinking-level :send-user-message :send-message!])
           "the capability map carries the out-of-run controls")
-      (extensions/bind-runtime-capabilities! {})
       (is (nil? (extensions/get-active-tools))
-          "outside a run nothing answers until a front end installs the agent")
-      (extensions/bind-runtime-capabilities! caps)
-      (is (= [] (extensions/get-active-tools))
-          "the handle's map answers from the live agent, not a headless default")
+          "outside any session context nothing answers")
+      (binding [extensions/*agent-context* {:runtime caps}]
+        (is (= [] (extensions/get-active-tools))
+            "the handle's map answers from the live agent, not a headless default"))
       (finally
-        (extensions/bind-runtime-capabilities! (or previous {}))
         ((:dispose! agents) handle)))))
 
 (deftest a-runs-front-end-surface-is-the-agents
-  ;; A front end publishes its mode, port and sinks on the agent it serves; a
-  ;; run's handlers read that surface, not whatever install the process holds
-  ;; (a second front end in one process, an embedder's port). Outside a run the
-  ;; process install still answers: a command handler is not an agent's.
+  ;; A session's front-end surface carries its mode, port and sinks; a run's
+  ;; handlers read that surface, and outside the binding the headless default
+  ;; answers instead of another session's.
   (let [{:keys [root agents]} (mounted)
-        previous (extensions/front-end-surface)
         seen (atom [])
-        port {:notify (fn [message _type] (swap! seen conj [:notify message]))}
-        process-port {:notify (fn [message _type] (swap! seen conj [:process message]))}]
-    (try
-      (extensions/bind-extensions! {:mode :print :has-ui false :ui process-port})
-      (with-stubbed-llm
-        (fn [_]
-          (let [h (create! {:root root :agents agents})
-                off (events/on! (:ctx h) :agent-start {}
-                                (fn [_]
-                                  (let [ctx (extensions/build-extension-context)]
-                                    (swap! seen conj [:mode (:mode ctx)])
-                                    (swap! seen conj [:has-ui (:has-ui ctx)]))
-                                  (extensions/ui-notify "hi")
-                                  (extensions/append-custom-message! :note "custom" true)
-                                  (extensions/append-custom-entry! :blob {:a 1})))]
-            (try
-              (reset! (:front-end h)
-                      {:mode :interactive :has-ui true :ui port
-                       :context-sink (fn [msg] (swap! seen conj [:sink (:content msg)]))
-                       :entry-sink (fn [entry] (swap! seen conj [:entry (:custom-type entry)]))})
-              ((:send! agents) h "go" {:target :next-turn})
-              ((:when-idle agents) h)
-              (is (some #{[:mode :interactive]} @seen)
-                  "the run reads its agent's front-end kind, not the process's :print")
-              (is (some #{[:has-ui true]} @seen)
-                  "and its :has-ui, not the process's false")
-              (is (some #{[:notify "hi"]} @seen)
-                  "the agent's port took the call, not the process's")
-              (is (not-any? #{[:process "hi"]} @seen))
-              (is (some #{[:sink "custom"]} @seen)
-                  "the agent's context sink took the custom message")
-              (is (some #{[:entry :blob]} @seen)
-                  "the agent's entry sink took the appended entry")
-              (finally (off))))))
-      (finally
-        (extensions/bind-extensions! previous)))))
+        port {:notify (fn [message _type] (swap! seen conj [:notify message]))}]
+    (with-stubbed-llm
+      (fn [_]
+        (let [h (create! {:root root :agents agents})
+              off (events/on! (:ctx h) :agent-start {}
+                              (fn [_]
+                                (let [ctx (extensions/build-extension-context)]
+                                  (swap! seen conj [:mode (:mode ctx)])
+                                  (swap! seen conj [:has-ui (:has-ui ctx)]))
+                                (extensions/ui-notify "hi")
+                                (extensions/append-custom-message! :note "custom" true)
+                                (extensions/append-custom-entry! :blob {:a 1})))]
+          (try
+            (reset! (:front-end h)
+                    {:mode :interactive :has-ui true :ui port
+                     :context-sink (fn [msg] (swap! seen conj [:sink (:content msg)]))
+                     :entry-sink (fn [entry] (swap! seen conj [:entry (:custom-type entry)]))})
+            ((:send! agents) h "go" {:target :next-turn})
+            ((:when-idle agents) h)
+            (is (some #{[:mode :interactive]} @seen)
+                "the run reads its agent's front-end kind")
+            (is (some #{[:has-ui true]} @seen)
+                "and its :has-ui")
+            (is (some #{[:notify "hi"]} @seen)
+                "the agent's port took the call")
+            (is (some #{[:sink "custom"]} @seen)
+                "the agent's context sink took the custom message")
+            (is (some #{[:entry :blob]} @seen)
+                "the agent's entry sink took the appended entry")
+            (finally (off))))))
+    (is (= :print (extensions/extension-mode))
+        "outside the session context the headless default answers")))
 
 (deftest a-runs-front-end-answers-wholesale
   ;; A run whose agent published a front end gets that front end's answers for
-  ;; every capability: one it did not install is nil, not the process port's.
-  ;; Two front ends in one process must not lend each other their ports (pi:
-  ;; the session's own ui context).
+  ;; every capability: one it did not install is nil; another session's port is
+  ;; never consulted.
   (let [{:keys [root agents]} (mounted)
-        previous (extensions/front-end-surface)
         called (atom [])]
-    (try
-      (extensions/bind-extensions!
-       {:mode :print :has-ui false
-        :ui {:notify (fn [message _type] (swap! called conj message))}})
-      (with-stubbed-llm
-        (fn [_]
-          (let [h (create! {:root root :agents agents})
-                off (events/on! (:ctx h) :agent-start {}
-                                (fn [_] (extensions/ui-notify "inert")))]
-            (try
-              (reset! (:front-end h) {:mode :interactive :has-ui true :ui {}})
-              ((:send! agents) h "go" {:target :next-turn})
-              ((:when-idle agents) h)
-              (is (empty? @called)
-                  "the agent's own (empty) port answered; the process port did not")
-              (finally (off))))))
-      (finally
-        (extensions/bind-extensions! previous)))))
+    (with-stubbed-llm
+      (fn [_]
+        (let [h (create! {:root root :agents agents})
+              off (events/on! (:ctx h) :agent-start {}
+                              (fn [_] (extensions/ui-notify "inert")))]
+          (try
+            (reset! (:front-end h) {:mode :interactive :has-ui true :ui {}})
+            ((:send! agents) h "go" {:target :next-turn})
+            ((:when-idle agents) h)
+            (is (empty? @called)
+                "the agent's own (empty) port answered")
+            (finally (off))))))))
 
 (deftest an-extension-send-user-message-acts-on-the-running-agent
   ;; The runtime capability resolves through the run's binding: a handler that

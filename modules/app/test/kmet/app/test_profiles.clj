@@ -46,7 +46,8 @@
         (is (= {:id :ui :plugin 'kmet.ui.tui/provider-plugin :when :remote}
                (some #(when (= :ui (:id %)) %) rows))
             "the terminal provider mounts only for an attached run")
-        (is (= {:id :hub-ui :plugin 'kmet.app.hub/ui :when :local}
+        (is (= {:id :hub-ui :plugin 'kmet.app.hub/ui :when :local
+                :config {:extension-mode :interactive}}
                (some #(when (= :hub-ui (:id %)) %) rows))
             "an in-process run routes dialogs through the session registry")
         (is (= {:id :approvals :plugin 'kmet.app.hub/approvals :when :local}

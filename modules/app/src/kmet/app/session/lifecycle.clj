@@ -7,11 +7,8 @@
    a front end does *around* a switch — its UI cleanup, its extension install —
    stays the front end's.
 
-   The split that matters is `:install!`: the retired shim installed the switched session
-   into the process-wide extension slot (`extensions/install-session!`), and a
-   handle passes none, because a process-global slot is a front end's and a
-   second agent in one process must not take it. A run's extension surface
-   reads the run's own binding, so a handle loses nothing.
+   Extension contexts travel with the engine's session, so there is no
+   process-wide extension slot to install on a switch.
 
    The engine's session slot is an atom for a bootstrapped engine and a thunk
    for a handle (whose live state record is replaced on a switch); the swap
@@ -71,14 +68,19 @@
 (defn emit-session-start-async!
   "Emit :session-start away from the input path — pi: AgentSession emits
    session_start on every runtime creation (startup, resume, new, fork) and
-   extension handlers may block on dialog promises. The resources_discover
-   pass follows (pi: extendResourcesFromExtensions after session_start)."
+   extension handlers may block on dialog promises. The session context is
+   rebound inside the future so handlers read this session; the
+   resources_discover pass follows (pi: extendResourcesFromExtensions after
+   session_start)."
   [engine payload]
   (future
     (try
       (let [ctx (runtime/agent-ctx engine)]
-        (events/emit! ctx payload)
-        (extensions/discover-resources! ctx :startup))
+        (runtime/with-extension-context
+          engine
+          (fn []
+            (events/emit! ctx payload)
+            (extensions/discover-resources! ctx :startup))))
       (catch Exception e
         (debug/log "session-start: " e)))))
 
@@ -110,15 +112,11 @@
    apply the session-derived model/thinking/tool settings when the opts
    :apply-settings? is true, drop the compaction queue and any deferred
    compaction request (both belong to the outgoing session), and point the
-   runtime cwd at the session's.
-
-   The opts `:install!` fn, when given, receives SESS after the engine's
-   session slot moves (an atom-held one; a thunk-held handle follows its state
-   record below) — that is where the retired shim installed the process-wide extension
-   session.
-   Callers own the before/after lifecycle events. Returns SESS."
+   runtime cwd at the session's. There is no process-wide extension install:
+   every session context follows the engine's own values. Callers own the
+   before/after lifecycle events. Returns SESS."
   ([engine sess] (switch-session! engine sess nil))
-  ([engine sess {:keys [apply-settings? install!]}]
+  ([engine sess {:keys [apply-settings?]}]
    (let [new-ag (assoc (runtime/agent-state engine) :session sess)]
      ;; the queue belongs to the outgoing session: record its drop before the
      ;; session slot moves, so the facts land on the branch that holds the
@@ -128,7 +126,6 @@
      ;; must move before anything reads it
      (when-not (fn? (:session engine))
        (reset! (:session engine) sess))
-     (when install! (install! sess))
      (reset! (:pending-compaction engine) [])
      (reset! (:agent-state engine) new-ag)
      ;; the incoming session's recorded loadout starts from its own live tools,
@@ -149,11 +146,14 @@
      sess)))
 
 (defn- extension-cancelled?
-  "Emit a before-event (session-before-switch / session-before-fork) from the
-   engine's ctx and report whether an extension cancelled the pending
-   operation (pi: emitBeforeSwitch/emitBeforeFork → cancel)."
-  [ctx event]
-  (boolean (:cancel (events/emit! ctx event))))
+  "Emit a before-event (session-before-switch / session-before-fork) with
+   ENGINE's session context and report whether an extension cancelled the
+   pending operation (pi: emitBeforeSwitch/emitBeforeFork → cancel)."
+  [engine event]
+  (boolean
+   (:cancel (runtime/with-extension-context
+              engine
+              (fn [] (events/emit! (runtime/agent-ctx engine) event))))))
 
 (def cancel-grace-ms
   "How long a cancelled run may keep the turn flag before the watchdog releases
@@ -272,10 +272,10 @@
    outgoing session. Returns {:session new} | {:cancelled true}; the front
    end owns UI cleanup (chat, editors, bash widgets)."
   ([engine] (new-session! engine nil))
-  ([engine {:keys [before-settle install! create-opts cwd]}]
+  ([engine {:keys [before-settle create-opts cwd]}]
    (let [folder (new-session-folder cwd)
          previous-file (:file (runtime/session engine))]
-     (if (extension-cancelled? (runtime/agent-ctx engine)
+     (if (extension-cancelled? engine
                                {:type :session-before-switch
                                 :reason :new
                                 :target-session-file previous-file})
@@ -290,9 +290,9 @@
            ;; pi: teardownCurrent — after the run is settled, tell extensions the
            ;; runtime is being torn down (reason :new, destination session file)
            ;; so they can persist state before the swap.
-           (events/emit! (runtime/agent-ctx engine)
-                         {:type :session-shutdown :reason :new
-                          :target-session-file previous-file})
+           (runtime/emit-event! engine
+                                {:type :session-shutdown :reason :new
+                                 :target-session-file previous-file})
            (let [cwd (or folder (runtime/cwd engine))
                  sessions-dir (cfg/get-session-dir (runtime/config engine))
                  new-session (session/create-session
@@ -300,8 +300,7 @@
                               (cond-> {:cwd cwd}
                                 create-opts (assoc :create-opts create-opts)))]
              (debug/log "new session created: " (:id new-session))
-             (switch-session! engine new-session {:apply-settings? false
-                                                  :install! install!})
+             (switch-session! engine new-session {:apply-settings? false})
              ;; Rebuild the in-memory context from the new session — empty — and
              ;; reset per-run state (pi: createRuntime builds a fresh agent
              ;; state; the hook/config atoms are kept — not session state).
@@ -325,8 +324,8 @@
   "Switch ENGINE to SESS with the session-derived settings applied, emit the
    asynchronous :session-start, and return SESS. The one path resume and import
    share."
-  [engine sess previous-file install!]
-  (switch-session! engine sess {:apply-settings? true :install! install!})
+  [engine sess previous-file]
+  (switch-session! engine sess {:apply-settings? true})
   (emit-session-start-async!
    engine
    (cond-> {:type :session-start :reason :resume}
@@ -339,15 +338,15 @@
    session-derived settings applied, and emit :session-start asynchronously.
    Returns {:session sess} | {:cancelled true}."
   ([engine path] (resume! engine path nil))
-  ([engine path {:keys [install!]}]
+  ([engine path _opts]
    (let [previous-file (:file (runtime/session engine))]
-     (if (extension-cancelled? (runtime/agent-ctx engine)
+     (if (extension-cancelled? engine
                                {:type :session-before-switch
                                 :reason :resume
                                 :target-session-file path})
        {:cancelled true}
        {:session (switch-to-loaded! engine (session/load-session path)
-                                    previous-file install!)}))))
+                                    previous-file)}))))
 
 (defn rebuild-system-prompt!
   "Rebuild the live system prompt from EDN build options and install it with
@@ -377,7 +376,7 @@
    :session-start asynchronously. Returns
    {:session sess :source path :path dest} | {:cancelled true}."
   ([engine path] (import! engine path nil))
-  ([engine path {:keys [install!]}]
+  ([engine path _opts]
    (if (runtime/turn-running? engine)
      {:cancelled true :reason :turn-running}
      (let [previous-file (:file (runtime/session engine))
@@ -386,7 +385,7 @@
                          (cfg/get-session-dir (runtime/config engine))
                          (str (fs/cwd))))
            plan (session/plan-session-import path dest-dir)]
-       (if (extension-cancelled? (runtime/agent-ctx engine)
+       (if (extension-cancelled? engine
                                  {:type :session-before-switch
                                   :reason :resume
                                   :target-session-file (:path plan)})
@@ -395,7 +394,7 @@
            (session/copy-imported-session! plan)
            (let [sess (switch-to-loaded! engine
                                          (session/load-session (:path plan))
-                                         previous-file install!)]
+                                         previous-file)]
              {:session sess
               :source (:source plan)
               :path (:path plan)})))))))
@@ -428,12 +427,12 @@
     (reset! (:seen-tools (runtime/agent-state engine)) nil)
     (loop-state/restore-session-context! (runtime/agent-state engine))
     (reset! (:pending-compaction engine) [])
-    (events/emit! (runtime/agent-ctx engine)
-                  (cond-> {:type :session-tree
-                           :new-leaf-id @(:leaf-id sess)
-                           :old-leaf-id old-leaf
-                           :from-extension? (boolean from-extension?)}
-                    summary-entry (assoc :summary-entry summary-entry)))
+    (runtime/emit-event! engine
+                         (cond-> {:type :session-tree
+                                  :new-leaf-id @(:leaf-id sess)
+                                  :old-leaf-id old-leaf
+                                  :from-extension? (boolean from-extension?)}
+                           summary-entry (assoc :summary-entry summary-entry)))
     summary-entry))
 
 (defn fork!
@@ -444,12 +443,12 @@
    session linked to this one when the entry has no parent. Returns
    {:session fork :entry entry} | {:cancelled true} | {:error :unknown-entry}."
   ([engine entry-id] (fork! engine entry-id nil))
-  ([engine entry-id {:keys [install!]}]
+  ([engine entry-id _opts]
    (let [sess (runtime/session engine)
          entry (session/get-entry sess entry-id)]
      (cond
        (nil? entry) {:error :unknown-entry}
-       (extension-cancelled? (runtime/agent-ctx engine)
+       (extension-cancelled? engine
                              {:type :session-before-fork
                               :entry-id entry-id
                               :position :at})
@@ -467,8 +466,7 @@
            {:error :fork-failed}
            (do
              (debug/log "forked session " (:id fork) " from " (:id sess))
-             (switch-session! engine fork {:apply-settings? false
-                                           :install! install!})
+             (switch-session! engine fork {:apply-settings? false})
              {:session fork :entry entry})))))))
 
 (defn clone!
@@ -479,13 +477,13 @@
    {:session clone} | {:cancelled true} | {:error :no-session|:no-leaf|
    :not-persisted|:clone-failed}."
   ([engine] (clone! engine nil))
-  ([engine {:keys [install!]}]
+  ([engine _opts]
    (let [sess (runtime/session engine)]
      (cond
        (nil? sess) {:error :no-session}
        (nil? @(:leaf-id sess)) {:error :no-leaf}
        (not (fs/exists? (:file sess))) {:error :not-persisted}
-       (extension-cancelled? (runtime/agent-ctx engine)
+       (extension-cancelled? engine
                              {:type :session-before-fork
                               :entry-id @(:leaf-id sess)
                               :position :at})
@@ -496,6 +494,5 @@
            {:error :clone-failed}
            (do
              (debug/log "cloned session " (:id clone) " from " (:id sess))
-             (switch-session! engine clone {:apply-settings? false
-                                            :install! install!})
+             (switch-session! engine clone {:apply-settings? false})
              {:session clone})))))))

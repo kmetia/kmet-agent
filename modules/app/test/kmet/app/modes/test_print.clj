@@ -273,16 +273,11 @@
             "and not repeated on stderr, where edn consumers do not look")))))
 
 (deftest the-run-tells-the-extension-host-it-is-print-mode
-  ;; the legacy CLI's print mode goes through its session runtime, which binds the
-  ;; front-end surface: kind :print, no UI, and the headless port — so an
-  ;; extension that branches on ctx.mode, or asks a question, gets the legacy CLI's answer
-  ;; under either app. The binding is the run's: what was there before it comes
-  ;; back, which is not the same as the dispatcher's default.
-  (let [seen (atom nil)
-        outer (fn [& _])]
-    ;; a front end installed before the run — an embedder's, another mode's
-    (extensions/bind-extensions! {:mode :interactive :has-ui true
-                                  :ui {:notify outer}})
+  ;; print mode publishes a per-session front-end surface: kind :print, no UI,
+  ;; and the headless port — so an extension that branches on ctx.mode, or asks
+  ;; a question, gets the headless answer inside the run. No process-wide slot
+  ;; is touched; outside the run the default is the same headless surface.
+  (let [seen (atom nil)]
     (with-mode-run
       (fn [opts]
         ;; read from inside the run, where the binding is live
@@ -303,14 +298,10 @@
              answering where it must and inert where a no-op is right")
         (is (false? (:confirm @seen))
             "a confirm question is answered — never with yes, never with nil")))
-    (is (= {:mode :interactive :has-ui true :notify? true}
-           {:mode (extensions/extension-mode)
-            :has-ui (extensions/extension-has-ui?)
-            :notify? (identical? outer (extensions/ui-capability :notify))})
-        "and the surface that was there is back, its port and all")
-    (extensions/unbind-extensions!)
+    (is (= :print (extensions/extension-mode))
+        "no process-wide surface was installed")
     (is (nil? (extensions/ui-capability :set-theme))
-        "a process with no front end of its own is back to inert")))
+        "and an unbound process stays inert")))
 
 (defn- user-texts [messages]
   (->> messages

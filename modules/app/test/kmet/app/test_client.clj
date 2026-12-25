@@ -649,3 +649,41 @@
         (is (= :branch-summary (:command response)))
         (is (= {:aborted true} (get-in response [:data :value])))))))
 
+(deftest test-hub-owned-session-events-are-typed-commands
+  (let [calls (atom [])
+        base (fake-registry)
+        registry (assoc base
+                        :session-start! (fn [id event]
+                                          (swap! calls conj [:start id event])
+                                          :started)
+                        :session-shutdown! (fn [id event]
+                                             (swap! calls conj [:shutdown id event])
+                                             :stopped)
+                        :session-before-tree! (fn [id event]
+                                                (swap! calls conj [:tree id event])
+                                                {:label "L"})
+                        :user-bash! (fn [id event]
+                                      (swap! calls conj [:bash id event])
+                                      nil))
+        c ((:connect! (client/service registry)))]
+    ((:send! c) {:type :create-session :id "c" :cwd "/tmp"})
+    (let [sid ((:session c))
+          start ((:send! c) {:type :session-start :id "s1" :reason :startup})
+          stop ((:send! c) {:type :session-shutdown :id "s2" :reason :reload})
+          tree ((:send! c) {:type :session-before-tree :id "s3"
+                            :preparation {:target-id "e1"}})
+          bash ((:send! c) {:type :user-bash :id "s4"
+                            :command "ls" :cwd "/tmp" :exclude-from-context? true})
+          old ((:send! c) {:type :emit-event :id "s5"
+                           :event {:type :session-start}})]
+      (is (= {:reason :startup} (nth (nth @calls 0) 2)))
+      (is (= :started (get-in start [:data :value])))
+      (is (= :stopped (get-in stop [:data :value])))
+      (is (= "/tmp" (:cwd (nth (nth @calls 3) 2))))
+      (is (= {:label "L"} (get-in tree [:data :value])))
+      (is (= {:command "ls" :cwd "/tmp" :exclude-from-context? true}
+             (nth (nth @calls 3) 2)))
+      (is (true? (:success bash)) "user-bash is a hub operation")
+      (is (every? #(= sid (nth % 1)) @calls)
+          "each operation targets the attached session")
+      (is (false? (:success old)) "the raw emit-event command is retired"))))

@@ -33,10 +33,9 @@
    it — the wire's queue being durable, the enqueue and delivery facts land in
    the session log, so a reconnect reads the inbox rather than a gap. The
    session moves are the handle's session ops (`new-session`, `switch-session`,
-   `fork`, `clone`, `set-session-name`), and each move re-installs the
-   process-wide extension session an out-of-run handler reads; the dialog
-   pair names its landing (`unsupported`), while the cycles and the queue modes
-   are served. The server row (`kmet.app.modes.server`) serves this same
+   `fork`, `clone`, `set-session-name`), each running with the agent's session
+   context bound; the dialog pair names its landing (`unsupported`), while the
+   cycles and the queue modes are served. The server row (`kmet.app.modes.server`) serves this same
    protocol over a socket, one agent per connection, out of this namespace's
    `handle-line`. The transport-neutral record shape is `kmet.app.protocol`;
    this namespace supplies the handler table."
@@ -387,12 +386,9 @@
     (failed :get-entries "No active session")))
 
 (defn- after-move
-  "Tell STATE's `:on-session-move` hook about the session a move landed on, when
-   it has one, and answer SESS. An rpc row owns the process-wide extension
-   session — an out-of-run handler (an extension command over the wire) reads it
-   — so it re-installs on every move, as the interactive front end does. A
-   server connection passes no hook: one process, many agents, and a slot that
-   is process-global is not a connection's to take."
+  "Tell STATE's optional `:on-session-move` hook about the session a move
+   landed on, and answer SESS. Extension contexts are per session (the handle's
+   own), so no process-wide slot is re-installed here."
   [{:keys [on-session-move]} sess]
   (when (and sess on-session-move) (on-session-move sess))
   sess)
@@ -679,11 +675,15 @@
 
 (defn handle-line
   "LINE served against STATE — one record out, whatever LINE was. STATE is
-   `{:agents :scope :handle}` (plus the rpc row's `:command-ui` and
-   `:on-session-move`): the registry, the app scope, and the one handle this
-   door serves."
+   `{:agents :scope :handle}` (plus the rpc row's `:command-ui`): the
+   registry, the app scope, and the one handle this door serves. The handle's
+   session context is bound so extension commands and hooks read this
+   session's surface."
   [state line]
-  (protocol/handle-line (handlers state) line))
+  (let [handle (:handle state)]
+    (runtime/with-extension-context
+      handle
+      (fn [] (protocol/handle-line (handlers state) line)))))
 
 (defn- serve-commands
   "Serve commands from IN until it closes. Only OUT writes: the reader here and
@@ -734,17 +734,8 @@
             ;; the mode's stream is its own agent's events, not every agent's
             ;; the process booted (5d listened on the app scope)
             listener (atom nil)
-            ;; installed once the handle exists: the surface carries the
-            ;; agent's runtime capabilities, so an out-of-run extension handler
-            ;; acts on that agent
-            restore (atom nil)
-            restore! (fn []
-                       (when-let [f @restore]
-                         (reset! restore nil)
-                         (f)))
-            ;; the legacy RPC mode bound exactly this: a front end with a port,
-            ;; whose extension UI calls travel the protocol — the row's port as
-            ;; the base, the wire capabilities on top
+            ;; the session's wire port: extension output calls become
+            ;; protocol records on this agent's stream
             port (ui-port (:port (srce/get ctx :ui)) out-)]
         (future
           (on-result
@@ -757,37 +748,27 @@
                     ;; `--model` pattern per creation and applies the rest over
                     ;; the settings it loads
                     (let [handle ((:create! agents) scope (invocation/create-opts config))]
-                      (reset! restore
-                              (front-end/install! {:mode :rpc
-                                                   :has-ui true
-                                                   :ui port
-                                                   :runtime (runtime/extension-runtime handle)}))
+                      (front-end/publish!
+                       handle
+                       (front-end/surface {:mode :rpc :has-ui true :ui port}))
                       (try
-                        ;; an out-of-run handler (an extension command over the
-                        ;; wire) reads the process-wide slot; one agent serves
-                        ;; this mode, so it is this session — and every move
-                        ;; re-installs, as the interactive front end does
-                        (extensions/install-session! (runtime/session handle))
                         (reset! listener
                                 (events/on-every (:ctx handle)
                                                  (fn [event]
                                                    (out/record! out- (wire/wire-event event)))))
                         (serve-commands {:agents agents
                                          :scope scope :handle handle
-                                         :command-ui (command-ui port)
-                                         :on-session-move extensions/install-session!}
+                                         :command-ui (command-ui port)}
                                         in out-)
                         0
                         (finally
                           (events/unsubscribe! listener)
-                          (restore!)
                           ((:dispose! agents) handle))))
                     (catch Throwable t
                       (out/error! (or (ex-message t) (str t)))
                       1))}))
         (fn []
-          (events/unsubscribe! listener)
-          (restore!))))))
+          (events/unsubscribe! listener))))))
 
 (srce/defplugin plugin
   {:name :mode-rpc

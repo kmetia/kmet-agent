@@ -36,11 +36,17 @@
 
 (defn execute-extension-command!
   "Run a registered extension command with the extension context (pi:
-   prompt() → _tryExecuteExtensionCommand → handler(args, ctx))."
-  [text]
-  (let [[name args] (split-command text)
-        c (commands/find-command name)]
-    ((:extension-handler c) (extensions/build-extension-context) (or args ""))))
+   prompt() → _tryExecuteExtensionCommand → handler(args, ctx)). AGENT-CONTEXT,
+   when given, binds the session the command acts for."
+  ([text] (execute-extension-command! text nil))
+  ([text agent-context]
+   (let [[name args] (split-command text)
+         c (commands/find-command name)]
+     (extensions/call-in-context
+      agent-context
+      (fn [] ((:extension-handler c)
+              (extensions/build-extension-context)
+              (or args "")))))))
 
 (defn expand-text
   "TEXT through ENGINE's own expansion chain (`:expand-input`) — the legacy CLI's skill
@@ -52,16 +58,20 @@
     text))
 
 (defn- apply-input-hooks
-  "Run extension input hooks on TEXT; returns the (possibly transformed)
-   text, or nil when a hook consumed the input (pi: session.prompt input
-   event). :streaming-behavior tells hooks whether the input will be
-   steered."
+  "Run extension input hooks on TEXT with ENGINE's session context bound;
+   returns the (possibly transformed) text, or nil when a hook consumed the
+   input (pi: session.prompt input event). :streaming-behavior tells hooks
+   whether the input will be steered."
   [engine text mode]
-  (let [input (extensions/apply-input-hooks text mode
-                                            {:streaming-behavior (when (runtime/turn-running? engine) :steer)})]
-    (if (= :handled (:action input))
-      (do (debug/log "input handled by extension: " text) nil)
-      (if (contains? input :text) (:text input) text))))
+  (runtime/with-extension-context
+    engine
+    (fn []
+      (let [input (extensions/apply-input-hooks
+                   text mode
+                   {:streaming-behavior (when (runtime/turn-running? engine) :steer)})]
+        (if (= :handled (:action input))
+          (do (debug/log "input handled by extension: " text) nil)
+          (if (contains? input :text) (:text input) text))))))
 
 (defn submit!
   "Submit TEXT the way a front end does (pi: session.prompt's input chain).
@@ -179,7 +189,8 @@
                 (do
                   ;; extension commands before the first prompt execute now
                   (doseq [m (take first-idx msgs)]
-                    (execute-extension-command! (:text m)))
+                    (execute-extension-command!
+                     (:text m) (runtime/extension-agent-context engine)))
                   ;; the first message: prompt when idle, else queue per mode
                   (deliver-queued-message! engine (nth msgs first-idx)
                                            (assoc opts :allow-prompt? true))
@@ -188,7 +199,9 @@
                   (doseq [m (drop (inc first-idx) msgs)]
                     (deliver-queued-message! engine m opts)))
                 ;; all extension commands — execute them all
-                (doseq [m msgs] (execute-extension-command! (:text m))))))
+                (doseq [m msgs]
+                  (execute-extension-command!
+                   (:text m) (runtime/extension-agent-context engine))))))
           (when-let [record-delivered! (:record-delivered! opts)]
             (record-delivered! (vec (keep :entry msgs))))
           nil

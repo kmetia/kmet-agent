@@ -13,7 +13,6 @@
             [kmet.app.client :as client]
             [kmet.app.client.world :as world]
             [kmet.app.config :as cfg]
-            [kmet.app.front-end :as front-end]
             [kmet.app.invocation :as invocation]
             [kmet.app.modes.out :as out]
             [kmet.app.modes.rpc :as rpc]
@@ -614,9 +613,9 @@
    create a session, so its system prompt, expansion chain and `get-commands`
    see them.
 
-   The hub UI provider's port is bound as the extension front-end surface
-   for the mode's life, so an extension dialog or output call in a run travels
-   its session stream; the disposer restores the previous binding.
+   Each session's front-end surface is the hub UI provider's port, published
+   on the session handle when its agent is created, so an extension dialog or
+   output call travels that session's stream without a process-wide binding.
 
    A mode runs only when the entry point hands it somewhere to report
    (`:on-result`): `--dump-state` mounts this row without one, and a diagnostic
@@ -632,8 +631,6 @@
             token (or token (str (random-uuid)))
             {:keys [cap depth idle-ms]} (limits config)
             transport (open-transport {:socket socket :port port})
-            restore (front-end/install! {:mode :rpc :has-ui true
-                                         :ui (:port (srce/get ctx :ui))})
             q (concurrent/queue)
             log! (fn [level message t]
                    (srce/log! scope level message t))
@@ -664,7 +661,6 @@
         (future
           (on-result {:exit (supervise in transport q server-thread)}))
         (fn []
-          (restore)
           (concurrent/close! q)
           (try ((:close! transport)) (catch Throwable _))
           nil)))))

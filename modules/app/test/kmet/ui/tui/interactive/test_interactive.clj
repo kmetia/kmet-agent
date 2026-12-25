@@ -544,38 +544,38 @@
                                                      (fn [_]
                                                        {:role :info :label "Entry" :content "rendered entry"}))]
       (try
-        (extensions/set-session! sess)
-        (with-redefs [tui/tui-request-render
-                      (fn [_]
-                        (reset! render-requested? true)
-                        (swap! request-message-counts conj
-                               (count @(:messages-atom chat-history))))]
-          (extensions/append-custom-entry! "test-entry-render" {}))
-        (is (true? @render-requested?))
-        (is (some #(and (= :info (:role %))
-                        (= "rendered entry" (:content %)))
-                  @(:messages-atom chat-history)))
-        (is (some pos? @request-message-counts)
-            "the entry request was made after the message was appended")
-        ;; An entry appended while a response streams goes above it (pi:
-        ;; addCustomEntryToChat splices before the streaming component), so
-        ;; the live stream stays the last transcript entry.
-        (chat-history/chat-history-start-streaming! chat-history)
-        (chat-history/chat-history-append-streaming-text! chat-history "streaming")
-        (extensions/append-custom-entry! "test-entry-render" {})
-        (is (= [:info :info :assistant]
-               (mapv :role @(:messages-atom chat-history)))
-            "the streamed entry stays last")
-        ;; The extension chat-info capability is a posted transcript entry
-        ;; too: it goes above the live stream for the same reason.
-        (with-redefs [tui/tui-request-render (fn [_] nil)]
-          ((:chat-info registry) "Label" "posted info"))
+        (binding [extensions/*agent-context*
+                  {:session (fn [] sess) :front-end registry}]
+          (with-redefs [tui/tui-request-render
+                        (fn [_]
+                          (reset! render-requested? true)
+                          (swap! request-message-counts conj
+                                 (count @(:messages-atom chat-history))))]
+            (extensions/append-custom-entry! "test-entry-render" {}))
+          (is (true? @render-requested?))
+          (is (some #(and (= :info (:role %))
+                          (= "rendered entry" (:content %)))
+                    @(:messages-atom chat-history)))
+          (is (some pos? @request-message-counts)
+              "the entry request was made after the message was appended")
+          ;; An entry appended while a response streams goes above it (pi:
+          ;; addCustomEntryToChat splices before the streaming component), so
+          ;; the live stream stays the last transcript entry.
+          (chat-history/chat-history-start-streaming! chat-history)
+          (chat-history/chat-history-append-streaming-text! chat-history "streaming")
+          (extensions/append-custom-entry! "test-entry-render" {})
+          (is (= [:info :info :assistant]
+                 (mapv :role @(:messages-atom chat-history)))
+              "the streamed entry stays last")
+          ;; The extension chat-info capability is a posted transcript entry
+          ;; too: it goes above the live stream for the same reason.
+          (with-redefs [tui/tui-request-render (fn [_] nil)]
+            ((:chat-info registry) "Label" "posted info")))
         (is (= [:info :info :info :assistant]
                (mapv :role @(:messages-atom chat-history)))
             "chat-info also stays above the live stream")
         (finally
           (dereg)
-          (tu/clear-extension-wiring!)
           (fs/delete-tree dir))))))
 
 (deftest extension-notify-duration
@@ -1428,32 +1428,24 @@
             "choosing a session switches the attached client to it")
         (finally (fs/delete-tree dir))))))
 
-(deftest run-clears-the-extension-ui-registry-on-mode-end
-  (testing "interactive/run releases the mode when it ends: the extension UI
-            registry closes over the TUI, chat history, editor and session,
-            so a stopped mode must not stay reachable through the global
-            registry (the CLI exits right after; embedded hosts and tests
-            keep running)"
+(deftest run-does-not-leave-a-process-extension-surface
+  (testing "interactive/run releases the mode without installing a
+            process-wide extension surface: a later call sees the headless
+            default, not a closed-over TUI"
     (let [noop (fn [& _] nil)
           tui-stub {:running? (atom false) :stopped? (atom true)}
           sess {}]
-      (extensions/set-ui-registry! {:probe (fn [] :alive)})
-      (try
-        (is (= :alive (extensions/ui-call :probe))
-            "sanity: the registry is installed")
-        (with-redefs [session/resolve-session-path (fn [_ _] "target/fake-session.jsonl")
-                      state/format-resume-command (fn [_] nil)
-                      session/load-session (fn [_] sess)
-                      layout/build-layout (fn [_ _ctx _opts]
-                                            {:tui tui-stub
-                                             :session-atom (atom sess)})
-                      tui/tui-start noop
-                      process/kill-tracked-children! noop]
-          (inter/run {} {:session "fake"} nil))
-        (is (nil? (extensions/ui-call :probe))
-            "the registry is cleared when the mode ends")
-        (finally
-          (extensions/clear-ui-registry!))))))
+      (with-redefs [session/resolve-session-path (fn [_ _] "target/fake-session.jsonl")
+                    state/format-resume-command (fn [_] nil)
+                    session/load-session (fn [_] sess)
+                    layout/build-layout (fn [_ _ctx _opts]
+                                          {:tui tui-stub
+                                           :session-atom (atom sess)})
+                    tui/tui-start noop
+                    process/kill-tracked-children! noop]
+        (inter/run {} {:session "fake"} nil))
+      (is (nil? (extensions/ui-call :probe)))
+      (is (nil? (extensions/get-session))))))
 
 (deftest teardown-mode!-clears-the-mode-roots
   (testing "finding 10: teardown-mode! drops the runtime sinks, the theme
@@ -1464,14 +1456,9 @@
       (is (= 0 @d))
       (swap! a inc)
       (is (pos? (reakt/queued-count)) "sanity: a derived ref is queued")
-      (extensions/set-session! {:probe true})
-      (extensions/set-context-sink! identity)
-      (extensions/set-entry-sink! identity)
       (theme/on-theme-change (fn [] nil))
       (inter/teardown-mode! {:tui {:overlays (atom [])}})
       (is (nil? (extensions/get-session)))
-      (is (nil? @(deref #'extensions/context-sink-atom)))
-      (is (nil? @(deref #'extensions/entry-sink-atom)))
       (is (nil? @(deref #'theme/theme-change-callback)))
       (is (zero? (reakt/queued-count)))
       (inter/teardown-mode! {:tui {:overlays (atom [])}})
@@ -1788,8 +1775,7 @@
                                   :session-id (atom "s1")
                                   :client-conn conn
                                   :gap-resync? (atom false)})]
-    (with-redefs [session-admin/replay-session! (fn [_ sess _] (reset! replayed sess))
-                  extensions/install-session! (fn [_] nil)]
+    (with-redefs [session-admin/replay-session! (fn [_ sess _] (reset! replayed sess))]
       (is (true? (session-admin/adopt-gap! cs {:type :stream-gap :dropped 3})))
       (is (= "s1" (:id @replayed))
           "an idle dropped gap refetches the session and replays it"))))
@@ -1821,7 +1807,6 @@
                   :tui {:render-requested? (atom false)}
                   :pending-tool-comps (atom {})})]
     (with-redefs [session-admin/replay-session! (fn [& _] (swap! replayed inc))
-                  extensions/install-session! (fn [_] nil)
                   status/clear-status-indicator! (fn [& _] nil)
                   status/update-pending-messages! (fn [& _] nil)
                   state/update-footer! (fn [& _] nil)

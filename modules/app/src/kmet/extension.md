@@ -1098,35 +1098,51 @@ message), then the host's expansion runs (pi: expandPromptTemplates; the legacy 
 expands skill commands and prompt templates, and a host that names no chain
 expands nothing — the option is the host's policy, not the ABI's).
 
-Agent control is **runtime-bound** (pi: `bindCore` actions): the front end
-installs the selected agent's capability map (`runtime/extension-runtime`,
-carried as `:runtime` on its surface) alongside its UI port, and a run binds
-the same map over it for the prompt's lifetime. An out-of-run command handler
-or extension fiber therefore acts on the agent the front end serves; this
-works in every front end — including headless print/json mode — and not only
-inside the interactive TUI. The UI capabilities below are the opposite: the
-front end owns and installs them, and they are inert headless.
+Agent control is **session-bound** (pi: `bindCore` actions): the session's
+engine carries its runtime capability map (`runtime/extension-runtime`) and
+front-end surface, and `*agent-context*` carries both for a prompt's lifetime
+and for every hub operation that binds the session — extension commands, event
+hooks and session lifecycle moves. An extension command or event handler
+therefore acts on the session it runs for, before an agent exists as well as
+inside a run; this works in every front end, including headless print/json
+mode. `submission/execute-extension-command!` binds the passed session context
+(or keeps the one already bound). An extension fiber started with no session
+binding has no agent to act on and sees the headless defaults.
 
 ### UI
 
-The `:ui` capability map dispatches through the **front-end binding**: one
-map per process, bound by the runtime for headless runs and replaced by a
-front end once its widgets exist (`extensions/install-front-end!`, which also
-registers the port under the tree's `[:app :ui]` owner). Branch on
-`(:mode ctx)` — `:interactive` (TUI), `:gui`, `:rpc`, `:print`, `:json` —
-and on `(:has-ui ctx)`. A headless front end binds a degraded port: widget,
-status and dialog calls are inert, getters return neutral values
+The `:ui` capability map dispatches through the **front-end surface** on the
+current `*agent-context*` (`kmet.app.front-end/surface`): each session's
+surface carries its `:mode` (`:interactive`, `:rpc`, `:print`, …), `:has-ui`
+and the provider's `:ui` port. The hub publishes the `:hub-ui` port on every
+session handle (`kmet.app.session.registry`), so a run, command handler or
+event hook acts on that session's stream; there is no process-wide bind and
+two sessions in one process never read each other's surface. With no surface
+bound (library use or an unattached extension fiber) calls stay inert
+no-ops; the headless provider's port answers the degraded ABI defaults:
+widget, status and dialog calls are inert, getters return neutral values
 (`:get-editor-text` → `""`, `:get-tools-expanded` → `false`), `:set-theme`
 reports `{:success false :error "UI not available"}`, and `ui-custom`
 returns an already-resolved nil promise instead of mounting anything — an
-extension UI call cannot hang a headless run. Calls made before any
-binding exists (library use outside a runtime) stay inert no-ops.
+extension UI call cannot hang a headless run.
 
 There are **no host-built dialogs**: dialogs/selectors/editors are components you
 compose yourself from the shared `kmet.tui.*` layer and mount with
 `ui-custom`; theme objects come from `kmet.tui.theme` directly
 (`get-theme`/`get-all-themes`/`get-theme-by-name`/`get-current-theme`), not
 from the api.
+
+#### What stays front-end local
+
+Session-affecting extensions and hooks live on the hub. Front-end-only
+extension surfaces remain local to a front end and are not carried to remote
+clients: the local command catalog and autocomplete/help lookup, CLI flags
+(`--ext-*` process argv), extension-contributed themes and keybindings/
+shortcuts, message/entry/tool renderers, and the local terminal widget/dialog
+capability map (`kmet.ui.tui.interactive.ui-registry`). An attached client
+mounts no extension host, so those reads degrade to the empty defaults; the
+hub still invokes extension commands, hooks and hub-owned session events with
+the session context bound.
 
 ```clojure
 (ext/ui-set-status api "my-ext" "loaded")   ; footer status; nil clears
@@ -1231,14 +1247,15 @@ pair (extension runtime UI port): the runtime delivers
 and the front end either returns the answer in-process (blocking dialogs are
 allowed inside extension handlers) or forwards it to its client and answers
 later with a `:respond` command. The hub's `:hub-ui` row (`kmet.app.hub/ui`)
-routes a run's dialog through the session registry to its subscribers; the
-server binds that provider's port as the extension front-end surface for the
-mode's life, and the TUI's extension surface exposes `:request` through the
-attached client's request/respond path (falling back to the local terminal when
-no client listener answers). The TUI event handler mounts the terminal dialog
+routes a session's dialog and output records through the session registry to
+its subscribers; the port is the `:ui` capability of every hub session's
+front-end surface, so it follows the bound `*agent-context*` session rather
+than a process-wide install. The TUI event handler mounts the terminal dialog
 for both a `:ui-request` and an approval `:request` (`:method :ask`), and
-answers with `:respond`, so the local and remote paths share one protocol flow. Kinds without a
-dedicated surface auto-answer — `:select` → nil, `:confirm` → false,
+answers with `:respond`, so the local and remote paths share one protocol flow.
+The attached client's terminal provider also exposes a local `:request` for
+terminal dialogs when no client listener answers. Kinds without a dedicated
+surface auto-answer — `:select` → nil, `:confirm` → false,
 `:input`/`:editor`/`:custom` → nil — and `dispose!` resolves any request still
 pending with the request's default. No built-in extension capability routes
 through this yet: extensions mount their own components with `ui-custom`. A
@@ -1247,8 +1264,9 @@ deadline elapses.
 
 ##### RPC mode
 
-The RPC front end (`kmet.app.modes.rpc`) binds `{:mode :rpc :has-ui true}` and
-bridges the output methods the protocol can carry (pi: `rpc-extension-ui.md`).
+The RPC mode (`kmet.app.modes.rpc`) publishes a per-session front-end surface
+`{:mode :rpc :has-ui true :ui port}` on its agent handle and bridges the output
+methods the protocol can carry (pi: `rpc-extension-ui.md`).
 Dialogs are not on this row yet: the extension ABI carries no host-built
 dialogs, and the in-process client is the first transport with the
 request/respond pair (see *UI requests* above).
@@ -1278,33 +1296,34 @@ line.
 
 ##### In-process TUI
 
-The TUI binds the same output records over its own local capability map: the
-registry is wrapped by `kmet.app.ui-port/record-port`, so `ui-notify`,
-`ui-set-status`, `ui-set-title`, `ui-chat-info`, `ui-set-editor-text` and
-`ui-paste-to-editor` render locally *and* publish a `:ui-request` record on
-the session's client stream. A client attached through `kmet.app.client`
-receives them as EDN, in order with the event records and carrying the
-session's `:seq`; they are notifications, not replayable log entries, so an
-attach does not repeat them. `ui-set-widget` records only string lines, for
-the same reason RPC does.
+Extension output for a TUI-attached session is the hub's `:ui-request` stream
+records (`kmet.app.ui-port/record-port` wraps the hub provider's port):
+`ui-notify`, `ui-set-status`, `ui-set-title`, `ui-chat-info`,
+`ui-set-editor-text` and `ui-paste-to-editor` publish records on the session's
+stream, in order with the event records and carrying the session's `:seq`.
+They are notifications, not replayable log entries, so an attach does not
+repeat them. `ui-set-widget` records only string lines, for the same reason
+RPC does. Client-side rendering of those output records is still partial: the
+TUI event handler answers dialog and approval records, and the local terminal
+capability map (`kmet.ui.tui.interactive.ui-registry`) remains as a
+front-end-only extension surface (widgets, shortcuts, local custom
+components) that no attached client publishes process-wide.
 
-Dialog requests take the client's request/respond path: the TUI capability
-map exposes `:request` through `kmet.ui.tui.interactive.dialogs/request!`; a
-session dialog is a stamped `:ui-request` carrying `:kind` on the session
-stream, the TUI event handler (or another protocol client) mounts the terminal
-dialog, and the answer returns as a `:respond` command (`:confirmed` for
-`:confirm`, `:value` for `:select`/`:input`/`:editor`, `:cancelled` when the
-dialog closed). Approval
+Dialog requests take the session stream's request/respond path: a session
+dialog is a stamped `:ui-request` carrying `:kind`, the TUI event handler (or
+another protocol client) mounts the terminal dialog, and the answer returns as
+a `:respond` command (`:confirmed` for `:confirm`, `:value` for
+`:select`/`:input`/`:editor`, `:cancelled` when the dialog closed). Approval
 asks travel the same stream as `:request` records with `:method :ask` and are
 answered with `:respond` carrying `:data {:decision … :scope …}`. With no
 client listener the attached client's terminal provider mounts the dialog
-directly. The extension
-context/runtime functions themselves are the in-process host — they carry
-services and callables, not EDN — so a remote client never receives them; its
-extension commands run in the engine, and their output is the data records
-above. An attached client's composition mounts no `:extensions` row and no
-`:ext/…` rows: session-affecting extensions live on the hub, and front-end
-extension hooks and renderers degrade to the empty defaults.
+directly. The extension context/runtime functions themselves are the
+in-process host — they carry services and callables, not EDN — so a remote
+client never receives them; its extension commands run in the engine with the
+session context bound, and their output is the data records above. An attached
+client's composition mounts no `:extensions` row and no `:ext/…` rows:
+session-affecting extensions live on the hub, and front-end extension hooks
+and renderers degrade to the empty defaults.
 
 #### Tag aliases — named tag-level components
 

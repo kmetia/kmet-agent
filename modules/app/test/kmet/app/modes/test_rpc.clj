@@ -439,72 +439,67 @@
   ;; set-session-name move the one agent this mode serves, and get-state reads
   ;; the move back. switch-session takes a file the test wrote, so the client's
   ;; :since sits on an id from a session it knows — the narrowing the read was
-  ;; built for. Every move re-installs the process-wide extension session.
-  (let [installed (atom [])]
-    (with-mode-run
-      (answering "an answer")
-      (fn []
-        (with-redefs [extensions/install-session! (fn [sess] (swap! installed conj (:id sess)))]
-          (let [other (session/create-session (test-tmp/temp-dir! "test-rpc-modes-"))
-                _ (session/append-entry other {:role :user
-                                               :content [{:type :text :text "earlier"}]})
-                _ (session/append-entry other {:role :assistant
-                                               :content [{:type :text :text "reply"}]})
-                tip (last @(:entries other))
-                {records :records}
-                (run-rpc {:lines ["{:type :new-session :id \"n\"}"
-                                  "{:type :get-state :id \"s1\"}"
-                                  (str "{:type :switch-session :id \"w\" :session-path \""
-                                       (:file other) "\"}")
-                                  "{:type :get-state :id \"s2\"}"
-                                  (str "{:type :get-entries :id \"e\" :since \"" (:id tip) "\"}")
-                                  "{:type :set-session-name :id \"nm\" :name \"  wire session  \"}"
-                                  "{:type :get-state :id \"s3\"}"
-                                  "{:type :clone :id \"c\"}"
-                                  "{:type :get-state :id \"s4\"}"
-                                  "{:type :branch-session :id \"b\" :target-leaf nil}"
-                                  "{:type :fork :id \"f\" :entry-id \"no-such-entry\"}"
-                                  "{:type :switch-session :id \"bad\" :session-path \"\"}"
-                                  "{:type :set-session-name :id \"bn\" :name \"  \"}"]})
-                new-session (:data (by-id records "n"))
-                after-new (:data (by-id records "s1"))
-                switched (:data (by-id records "s2"))
-                renamed (:data (by-id records "s3"))
-                cloned (:data (by-id records "s4"))]
-            (is (= :new-session (:command (by-id records "n"))))
-            (is (false? (:cancelled new-session)))
-            (is (string? (:session-id new-session))
-                "a fresh session, and the client learns its id and file")
-            (is (= (:session-id new-session) (:id (:session after-new)))
-                "and get-state reads the move back (the commands are served
+  ;; built for. Moves carry the session in the agent's own context; nothing is
+  ;; installed process-wide.
+  (with-mode-run
+    (answering "an answer")
+    (fn []
+      (let [other (session/create-session (test-tmp/temp-dir! "test-rpc-modes-"))
+            _ (session/append-entry other {:role :user
+                                           :content [{:type :text :text "earlier"}]})
+            _ (session/append-entry other {:role :assistant
+                                           :content [{:type :text :text "reply"}]})
+            tip (last @(:entries other))
+            {records :records}
+            (run-rpc {:lines ["{:type :new-session :id \"n\"}"
+                              "{:type :get-state :id \"s1\"}"
+                              (str "{:type :switch-session :id \"w\" :session-path \""
+                                   (:file other) "\"}")
+                              "{:type :get-state :id \"s2\"}"
+                              (str "{:type :get-entries :id \"e\" :since \"" (:id tip) "\"}")
+                              "{:type :set-session-name :id \"nm\" :name \"  wire session  \"}"
+                              "{:type :get-state :id \"s3\"}"
+                              "{:type :clone :id \"c\"}"
+                              "{:type :get-state :id \"s4\"}"
+                              "{:type :branch-session :id \"b\" :target-leaf nil}"
+                              "{:type :fork :id \"f\" :entry-id \"no-such-entry\"}"
+                              "{:type :switch-session :id \"bad\" :session-path \"\"}"
+                              "{:type :set-session-name :id \"bn\" :name \"  \"}"]})
+            new-session (:data (by-id records "n"))
+            after-new (:data (by-id records "s1"))
+            switched (:data (by-id records "s2"))
+            renamed (:data (by-id records "s3"))
+            cloned (:data (by-id records "s4"))]
+        (is (= :new-session (:command (by-id records "n"))))
+        (is (false? (:cancelled new-session)))
+        (is (string? (:session-id new-session))
+            "a fresh session, and the client learns its id and file")
+        (is (= (:session-id new-session) (:id (:session after-new)))
+            "and get-state reads the move back (the commands are served
                  in order, so the state follows the new session)")
-            (is (false? (:was-running new-session))
-                "nothing was in flight to settle")
-            (is (= (:id other) (get-in switched [:session :id]))
-                "switch-session moved the agent to the file it named")
-            (is (= [] (get-in (by-id records "e") [:data :entries]))
-                "and the log after the tip is empty: :since narrowed to nothing")
-            (is (= (:id tip) (get-in (by-id records "e") [:data :leaf-id])))
-            (is (= "wire session" (get-in renamed [:session :name]))
-                "set-session-name sanitizes and the state reads it back")
-            (is (= {:cancelled false} (:data (by-id records "c")))
-                "clone forked at the leaf")
-            (is (contains? (:data (by-id records "b")) :value)
-                "branch-session answers in the client table's shape")
-            (is (nil? (get-in (by-id records "b") [:data :value]))
-                "with the branch-summary entry, nil at the root")
-            (is (not= (:id (:session switched)) (:id (:session cloned)))
-                "and the agent moved to the clone")
-            (is (str/includes? (str (:error (by-id records "f"))) "Entry not found")
-                "a fork naming no entry is refused by name")
-            (is (str/includes? (str (:error (by-id records "bad"))) ":session-path")
-                "a blank path is a command-shape error, not a move")
-            (is (= "Session name cannot be empty" (:error (by-id records "bn")))
-                "and a whitespace-only name is refused")
-            (is (= 4 (count @installed))
-                "the created session, then each of the three moves, was installed")
-            (is (= (get-in cloned [:session :id]) (peek @installed))
-                "the last install is the session the agent ended on")))))))
+        (is (false? (:was-running new-session))
+            "nothing was in flight to settle")
+        (is (= (:id other) (get-in switched [:session :id]))
+            "switch-session moved the agent to the file it named")
+        (is (= [] (get-in (by-id records "e") [:data :entries]))
+            "and the log after the tip is empty: :since narrowed to nothing")
+        (is (= (:id tip) (get-in (by-id records "e") [:data :leaf-id])))
+        (is (= "wire session" (get-in renamed [:session :name]))
+            "set-session-name sanitizes and the state reads it back")
+        (is (= {:cancelled false} (:data (by-id records "c")))
+            "clone forked at the leaf")
+        (is (contains? (:data (by-id records "b")) :value)
+            "branch-session answers in the client table's shape")
+        (is (nil? (get-in (by-id records "b") [:data :value]))
+            "with the branch-summary entry, nil at the root")
+        (is (not= (:id (:session switched)) (:id (:session cloned)))
+            "and the agent moved to the clone")
+        (is (str/includes? (str (:error (by-id records "f"))) "Entry not found")
+            "a fork naming no entry is refused by name")
+        (is (str/includes? (str (:error (by-id records "bad"))) ":session-path")
+            "a blank path is a command-shape error, not a move")
+        (is (= "Session name cannot be empty" (:error (by-id records "bn")))
+            "and a whitespace-only name is refused")))))
 
 (deftest the-cycles-and-queue-modes-answer
   ;; docs/rpc.md § Model, thinking, and queue modes: each setter writes this

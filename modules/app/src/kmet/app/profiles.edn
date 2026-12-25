@@ -178,7 +178,8 @@
   {:bundles [[:bundle/minimal {}] [:bundle/terminal {}]]
    :rows [{:id :session-registry :plugin kmet.app.session.registry/plugin
            :when :local}
-          {:id :hub-ui :plugin kmet.app.hub/ui :when :local}
+          {:id :hub-ui :plugin kmet.app.hub/ui :when :local
+           :config {:extension-mode :interactive}}
           {:id :client :plugin kmet.app.client/plugin :when :local}
           {:id :client-socket :plugin kmet.app.client.socket/plugin
            :when :remote :defer true}
@@ -199,7 +200,8 @@
   {:bundles [[:bundle/minimal {}] [:bundle/terminal {}]]
    :rows [{:id :session-registry :plugin kmet.app.session.registry/plugin
            :when :local}
-          {:id :hub-ui :plugin kmet.app.hub/ui :when :local}
+          {:id :hub-ui :plugin kmet.app.hub/ui :when :local
+           :config {:extension-mode :interactive}}
           {:id :client :plugin kmet.app.client/plugin :when :local}
           {:id :mode-tui :plugin kmet.ui.tui/plugin :mode true
            :session-lifecycle true
@@ -249,6 +251,7 @@
   :server
   {:bundles [[:bundle/minimal {}]]
    :rows [{:id :session-registry :plugin kmet.app.session.registry/plugin}
-          {:id :hub-ui :plugin kmet.app.hub/ui}
+          {:id :hub-ui :plugin kmet.app.hub/ui
+           :config {:extension-mode :rpc}}
           {:id :mode-server :plugin kmet.app.modes.server/plugin :mode true}]
    :patch [{:id :approvals :plugin kmet.app.hub/approvals}]}}}

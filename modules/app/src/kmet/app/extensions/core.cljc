@@ -191,44 +191,44 @@
 (defonce ^:private cli-flag-values (atom {}))
 
 (def ^:private headless-binding
-  "The surface of a front end with no UI: pi's default mode (:print), no
-   capabilities (every ui-call is inert) and no runtime capabilities."
-  {:mode :print :has-ui false :ui {} :runtime {}})
-(defonce ^:private extension-binding (atom headless-binding))
-(defonce ^:private session-atom (atom nil))
-(defonce ^:private context-sink-atom (atom nil))
-(defonce ^:private entry-sink-atom (atom nil))
-
-(def ^:dynamic *agent-context*
-  "The agent the current run is executing as. A run binds it for the prompt's
-   whole lifetime (`kmet.app.loop.driver`), and Clojure's binding conveyance
-   carries it into the run's future — so an extension event handler, tool hook
-   or custom tool the loop calls resolves the agent it is running inside,
-   instead of whichever session the process last installed.
+  "The surface of a context with no front end: pi's default mode (:print), no
+   capabilities (every ui-call is inert) and no runtime capabilities. Per-session
+   surfaces ride `*agent-context*`'s `:front-end` key; this is the fallback for
+   library use and tests, never installed process-wide."
+  {:mode :print :has-ui false :ui {} :runtime {}}) (def ^:dynamic *agent-context*
+                                                     "The session/agent the current extension work belongs to: the run's context
+   for a prompt's whole lifetime (`kmet.app.loop.driver`), and the session's
+   context around extension commands, event hooks and lifecycle operations.
+   Clojure's binding conveyance carries it into futures the bound work starts —
+   so an extension handler, hook or custom tool resolves the session it runs
+   for instead of whichever session the process last touched.
 
    Keys:
-     :session  — a thunk returning the run's live session (a session switch
+     :session  — a thunk returning the live session (a session switch
                  replaces the record behind it)
      :runtime  — the runtime capabilities this agent answers (the handle's
-                 `extension-runtime` in `kmet.app.loop.driver`); a missing
-                 key falls back to the process binding
-     :context  — a thunk of the ExtensionContext keys the run owns (:model,
-                 :scoped-models, :thinking-level, :cwd, :is-idle, :abort,
-                 :compact, ...), merged over the front end's `:build-context`
-                 per call — a mid-run model or thinking change is visible to
-                 the next handler, as it is through the front end's map
-     :front-end — the surface this agent's front end published (:mode,
-                 :has-ui, :ui, and its context/entry sinks), when a front end
-                 owns the agent rather than the process; a missing key falls
-                 back to the process binding
+                 `extension-runtime` in `kmet.app.loop.driver`)
+     :context  — a thunk of the ExtensionContext keys the run/session owns
+                 (:model, :scoped-models, :thinking-level, :cwd, :is-idle,
+                 :abort, :compact, ...), rebuilt per call so a mid-run change
+                 is visible to the next handler
+     :front-end — the session's surface (:mode, :has-ui, :ui, and its
+                 context/entry sinks), published per session, never installed
+                 process-wide
 
-   nil outside a run — a command handler, an extension's own fiber, the legacy CLI —
-   where the process binding the front end installed is the answer. That is
-   also why the process atoms stay: one process can run both kinds of front
-   end, and a run must not take the front end's binding away. A run with no
-   session answers nil rather than the process's: an agent without a log must
-   not read another agent's."
-  nil)
+   nil outside any session — an extension's own unattached fiber or library
+   use — where the headless default (`headless-binding`) is the answer, not
+   another session's surface. A run with no session answers nil rather than
+   any session's: an agent without a log must not read another agent's."
+                                                     nil)
+
+(defn call-in-context
+  "Run F with `*agent-context*` bound to AGENT-CONTEXT when it is non-nil; a nil
+   context leaves the current binding alone."
+  [agent-context f]
+  (if (some? agent-context)
+    (binding [*agent-context* agent-context] (f))
+    (f)))
 
 ;; ─── Services (what this file may not require, bound by its owner) ───────
 ;; The host lives in `app` and cannot require the process above it: its
@@ -579,101 +579,35 @@
 
 ;; ─── Extension binding (front-end kind + capability map) ─────────────────
 ;;
-;; One binding per process (pi: ExtensionRunner's uiContext + mode): the
+;; One surface per session (pi: ExtensionRunner's uiContext + mode): the
 ;; front-end kind, whether a UI port is available (ctx.has-ui), and the
-;; capability map the front end supplies (see the headless-binding
-;; default). The runtime binds the headless defaults at bootstrap and
-;; unbinds at dispose!; a front end with its own port re-binds after its
-;; widgets exist (kmet.ui.tui.interactive installs its registry through
-;; bind-extensions!).
-
-(defn bind-extensions!
-  "Bind the front-end extension surface (pi: AgentSession.bindExtensions):
-   MODE is the front-end kind (:interactive | :print | :json | :gui |
-   :rpc), :has-ui tells extensions whether a UI port is available
-   (ctx.has-ui), and :ui is the capability map (nil/absent = a portless
-   front end; ui-call stays inert). A bind replaces the whole front-end
-   surface — absent keys fall back to the headless defaults, not to the
-   previous binding; runtime capabilities (bind-runtime-capabilities!) are
-   left alone. Use set-ui-registry! for a port-only swap. Returns nil."
-  [{:keys [mode has-ui ui]}]
-  (swap! extension-binding merge {:mode (or mode :print)
-                                  :has-ui (boolean has-ui)
-                                  :ui (or ui {})})
-  nil)
+;; capability map the session supplies (see the headless-binding default).
+;; The surface travels on `*agent-context*` with the session's work; no
+;; process-wide install exists, and unbound work reads the headless default.
 
 (defn front-end-surface
-  "The bound front-end surface — `bind-extensions!`'s map over the headless
-   defaults. Read it before installing one and bind it back when your front end
-   goes away: restoring what was there is right where resetting to the default
-   would take away a port that was already installed (pi: an embedder's UI, a
-   second mode in one process)."
+  "The current session's front-end surface (`*agent-context* :front-end`), or
+   the headless default when no session surface is bound. Never process-wide:
+   a session's surface travels with the work that belongs to it."
   []
-  @extension-binding)
-
-(defn unbind-extensions!
-  "Restore the headless binding. Returns nil."
-  []
-  (reset! extension-binding headless-binding)
-  nil)
-
-(declare bind-runtime-capabilities!)
-
-(defn install-front-end!
-  "Install the front-end extension surface — the same map bind-extensions!
-  takes (:mode, :has-ui, :ui), plus an optional :runtime capability map (the
-  selected agent's `kmet.app.session.runtime/extension-runtime`) installed
-  with bind-runtime-capabilities!, so a command handler or extension fiber
-  acts on the agent this front end serves. When a local extension host is
-  bound, the capability map is also registered under [:app :ui]
-  (`:kmet/ui-port`) so a listing can show who holds the port; the process
-  binding stays the read path. A later port-only swap (`set-ui-registry!`)
-  updates the binding, not the registration. Disposal is the front end's
-  own: the next surface to bind replaces it, and `unbind-extensions!`
-  restores the headless defaults. Returns nil."
-  [{:keys [ui runtime] :as surface}]
-  (when-let [h (bound-handle)]
-    (registry/register! h :kmet/ui-port :port (or ui {}) [:app :ui]))
-  (bind-extensions! surface)
-  (when (contains? surface :runtime)
-    (bind-runtime-capabilities! (or runtime {})))
-  nil)
+  (or (:front-end *agent-context*) headless-binding))
 
 (defn extension-mode
-  "The bound front-end kind — ctx.mode (pi: ExtensionMode)."
+  "The current front-end kind — ctx.mode (pi: ExtensionMode)."
   []
-  (:mode @extension-binding))
+  (or (:mode (front-end-surface)) :print))
 
 (defn extension-has-ui?
-  "Whether the bound front end has a UI port — ctx.has-ui."
+  "Whether the current session surface has a UI port — ctx.has-ui."
   []
-  (:has-ui @extension-binding))
-
-(defn set-ui-registry!
-  "Install (or replace) the capability map, preserving the bound
-   front-end kind. Prefer bind-extensions! at a front-end install point;
-   this is the port-only swap tests and incremental installs use."
-  [registry]
-  (swap! extension-binding assoc :ui registry)
-  nil)
-
-(defn clear-ui-registry!
-  "Remove the bound capability map, preserving the front-end kind."
-  []
-  (swap! extension-binding assoc :ui {})
-  nil)
+  (boolean (:has-ui (front-end-surface))))
 
 (defn ui-capability
-  "The bound fn for CAPABILITY: the running agent's own front end when this
-   call is inside a run whose agent published one (the run binds it), otherwise
-   the process's install. A front end answers wholesale — a capability it did
-   not install is nil, never another front end's (pi: the session's own ui
-   context) — and nil when neither installed it (headless/print)."
+  "The fn for CAPABILITY on the current session's front-end surface, or its
+   headless default. A surface answers wholesale — a capability it did not
+   install is nil, never another session's (pi: the session's own ui context)."
   [capability]
-  (let [front-end (:front-end *agent-context*)]
-    (if front-end
-      (get-in front-end [:ui capability])
-      (get (:ui @extension-binding) capability))))
+  (get-in (front-end-surface) [:ui capability]))
 
 (defn ui-call
   "Dispatch a UI capability call through the bound map. No-op (nil) when
@@ -684,28 +618,17 @@
 
 ;; ─── Runtime capabilities (pi: bindCore) ───────────────────────────────────
 ;;
-;; Agent control the runtime owns for every front end — a handle binds it for
-;; its run (`kmet.app.loop.driver`), and the process binding is the fallback
-;; for a call outside a run; the front end's UI port is a separate binding
-;; above. These are the capabilities that must work headless: an extension
-;; sends a message or switches the model in print/json mode just as in the TUI.
-
-(defn bind-runtime-capabilities!
-  "Install the runtime-owned extension capabilities (pi: bindCore):
-   :set-model, :get-thinking-level, :set-thinking-level,
-   :send-user-message, :send-message!, :get-active-tools,
-   :set-active-tools, :tool-selection, :set-tool-enabled!. Returns nil."
-  [capabilities]
-  (swap! extension-binding assoc :runtime (or capabilities {}))
-  nil)
+;; Agent control the runtime owns for every session — the handle's map rides
+;; in `*agent-context*` for its run and for session-bound command/event work;
+;; the UI port is a separate surface above. These are the capabilities that
+;; must work headless: an extension sends a message or switches the model in
+;; print/json mode just as in the TUI.
 
 (defn runtime-capability
-  "The runtime capability fn for CAPABILITY: the running agent's own when this
-   call is inside a run (the run binds it), otherwise the process's install.
-   nil when neither has it."
+  "The runtime capability fn for CAPABILITY on the current session/agent
+   context, or nil when this call belongs to no session."
   [capability]
-  (or (get (some-> *agent-context* :runtime) capability)
-      (get (:runtime @extension-binding) capability)))
+  (get (some-> *agent-context* :runtime) capability))
 
 (defn runtime-call
   "Dispatch a runtime-owned capability call. Nil when the runtime has not
@@ -788,28 +711,26 @@
    :navigate-tree (fn [& _] {:cancelled true})
    :switch-session (fn [& _] {:cancelled true})
    :is-project-trusted (fn [] false)
-   ;; pi: ctx.sessionManager — read facades over the live session (set by
-   ;; the interactive mode / headless tests via set-session!)
+   ;; pi: ctx.sessionManager — read facades over the live session bound in
+   ;; *agent-context* (a run, a hub command/event, or a test binding)
    :session (api-session)})
 
 (defn build-extension-context
   "Build the extension context (pi: ExtensionContext) for the current
-   runtime: the front end's live :build-context capability merged over the
-   headless default, and — inside an agent run — the run's own keys from
-   `*agent-context*`'s `:context` thunk (rebuilt per call, so a mid-run model
-   or thinking change is visible to the next handler). Returns a fresh map per
-   call — the fns capture live state at call time. Used for command handlers
-   (replacing the internal CoreState leak) and event handler ctx args.
+   session: the session's live `:build-context` capability and its
+   `*agent-context*` `:context` thunk merged over the headless default (rebuilt
+   per call, so a mid-run model or thinking change is visible to the next
+   handler). Returns a fresh map per call — the fns capture live state at call
+   time. Used for command handlers (replacing the internal CoreState leak) and
+   event handler ctx args.
 
-   The front-end kind is authoritative: a :build-context capability cannot
-   drift :mode/:has-ui away from the binding — the run's own front end when
-   this call is inside a run whose agent published one, the process binding
-   otherwise.
+   The session's surface is authoritative: a `:build-context` capability
+   cannot drift `:mode`/`:has-ui` away from it.
 
    Session control fns (new-session/fork/navigate-tree/switch-session/
-   reload) run the interactive flows synchronously — call them from
-   user-initiated command handlers, never from agent-loop event handlers
-   (pi restricts these to the command ctx; they can re-enter the run loop)."
+   reload) run synchronously — call them from user-initiated command handlers,
+   never from agent-loop event handlers (pi restricts these to the command
+   ctx; they can re-enter the run loop)."
   []
   (let [run (:context *agent-context*)
         front-end (:front-end *agent-context*)]
@@ -950,82 +871,41 @@
                           timeout-ms (assoc :timeout timeout-ms)))]
     {:exit (:exit @p) :out (:out @p) :err (:err @p)}))
 
-(defn set-session!
-  "Point the extension-facing live session at SESSION (`install-session!` is
-   the api-facing name). Returns nil."
-  [session] (reset! session-atom session) nil)
-(defn get-session []
-  (if-let [f (some-> *agent-context* :session)]
-    (f)
-    @session-atom))
-(defn set-context-sink!
-  "Point the context sink at F (`install-context-sink!` is the api-facing
-   name). Returns nil."
-  [f] (reset! context-sink-atom f) nil)
-(defn set-entry-sink!
-  "Point the entry sink at F (`install-entry-sink!` is the api-facing name).
-   Returns nil."
-  [f] (reset! entry-sink-atom f) nil)
-
-(defn clear-runtime!
-  "Teardown-only: drop the mode-bound runtime sinks (live session and the
-   extension append sinks) so a stopped mode is no longer reachable through
-   this namespace. Idempotent."
+(defn get-session
+  "The session of the current `*agent-context*`, or nil when this call
+   belongs to no session. A session switch replaces the session behind the
+   context thunk, so callers read the live one."
   []
-  (reset! session-atom nil)
-  (reset! context-sink-atom nil)
-  (reset! entry-sink-atom nil)
-  nil)
-
-(defn install-session!
-  "Install SESSION as the extension-facing live session: what `get-session`
-   reads and what the session facades act on. Re-install after a session
-   switch. Returns nil."
-  [session]
-  (set-session! session))
-
-(defn install-context-sink!
-  "Install SINK, a fn receiving a custom message map
-   (`append-custom-message!` reads it). Returns nil."
-  [sink]
-  (set-context-sink! sink))
-
-(defn install-entry-sink!
-  "Install SINK, a fn receiving an appended custom entry
-   (`append-custom-entry!` reads it). Returns nil."
-  [sink]
-  (set-entry-sink! sink))
+  (when-let [f (some-> *agent-context* :session)]
+    (f)))
 
 (defn- custom-sink
-  "The sink that echoes a custom append: the running agent's own front end when
-   it published one — nil included, so a front end that installed no sink never
-   writes into another's — else the process install's."
-  [k process-atom]
-  (if-let [front-end (:front-end *agent-context*)]
-    (k front-end)
-    @process-atom))
+  "The sink on the current session's front-end surface for key K, or nil. A
+   surface with no sink never writes into another session's."
+  [k]
+  (get-in *agent-context* [:front-end k]))
 
 (defn append-custom-entry!
   "Append a custom entry (extension state, never in LLM context) to the live
-   session (extension api: session :append-entry!). A run's own front end
-   answers for its sink; the process's install answers outside a run. Returns
-   the entry id."
+   session (extension api: session :append-entry!). The session's own front
+   end answers for its sink; a context with none writes nothing. Returns the
+   entry id."
   [custom-type & [data]]
   (when-let [sess (get-session)]
     (let [entry (session/append-custom-entry! sess custom-type data)]
-      (when-let [sink (custom-sink :entry-sink entry-sink-atom)]
+      (when-let [sink (custom-sink :entry-sink)]
         (sink entry))
       (:id entry))))
 
 (defn append-custom-message!
   "Append a custom message that participates in LLM context (extension api:
-   session :append-message!). A run's own front end answers for its sink; the
-   process's install answers outside a run. Returns the entry id."
+   session :append-message!). The session's own front end answers for its
+   sink; a context with none writes nothing. Returns the entry id."
   [custom-type content display & [details]]
   (when-let [sess (get-session)]
     (let [entry (session/append-custom-message-entry! sess custom-type
                                                       content display details)]
-      (when-let [sink (custom-sink :context-sink context-sink-atom)]
+      (when-let [sink (custom-sink :context-sink)]
         (sink {:role :custom
                :custom-type custom-type
                :content content
@@ -1979,7 +1859,8 @@
   [ctx reason]
   (let [contributions (events/emit! ctx
                                     {:type :resources-discover
-                                     :cwd (str (fs/cwd))
+                                     :cwd (or (:cwd (build-extension-context))
+                                              (str (fs/cwd)))
                                      :reason reason})]
     (reduce (fn [acc [owner result]]
               (apply-contributed-paths! owner result)

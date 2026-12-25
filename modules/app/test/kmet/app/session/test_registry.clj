@@ -6,6 +6,7 @@
             [clojure.test :refer [deftest is]]
             [babashka.fs :as fs]
             [kmet.app.events :as events]
+            [kmet.app.extensions.core :as extensions]
             [kmet.app.session.backend :as backend]
             [kmet.app.session.core :as session]
             [kmet.app.session.registry :as registry]
@@ -862,4 +863,43 @@
           (is (= {:ok true} (:message record)))
           (is (= record (edn/read-string (pr-str record)))))))))
 
-
+(deftest test-session-events-and-context-bind-the-session
+  (with-registry
+    (fn [{:keys [registry created]}]
+      (let [a ((:create! registry) {:dir "dir" :cwd "/tmp/project"})
+            b ((:create! registry) {:dir "dir" :cwd "/tmp/other"})
+            seen (atom [])]
+        (with-redefs [events/emit!
+                      (fn [_ctx event]
+                        (swap! seen conj
+                               (assoc event
+                                      :bound-session (:id (extensions/get-session))
+                                      :bound-mode (extensions/extension-mode)
+                                      :bound-has-ui (extensions/extension-has-ui?))))
+                      extensions/discover-resources!
+                      (fn [ctx reason]
+                        (swap! seen conj
+                               {:type :resources-discover
+                                :ctx ctx :reason reason
+                                :bound-session (:id (extensions/get-session))})
+                        {})]
+          ((:session-start! registry) (:id a) {:reason :startup})
+          ((:session-shutdown! registry) (:id b) {:reason :reload})
+          ((:user-bash! registry) (:id a) {:command "ls"})
+          ((:session-before-tree! registry) (:id b) {:preparation {:target-id "e"}})
+          (is (empty? @created) "session events need no live agent")
+          (is (= [(:id a) (:id b) (:id a) (:id b)]
+                 (mapv :bound-session
+                       (remove #(= :resources-discover (:type %)) @seen)))
+              "each event ran with its own session bound")
+          (is (every? #(= :rpc (:bound-mode %)) (filter :bound-mode @seen)))
+          (is (not-any? true? (map :bound-has-ui @seen)))
+          (let [disc (first (filter #(= :resources-discover (:type %)) @seen))]
+            (is (= :startup (:reason disc)))
+            (is (= (:id a) (:bound-session disc))
+                "resource discovery sees the startup session"))
+          (let [x (atom nil)]
+            ((:with-context registry) (:id a)
+                                      (fn [] (reset! x (:id (extensions/get-session)))))
+            (is (= (:id a) @x)
+                "an extension command's with-context binding reads its session")))))))

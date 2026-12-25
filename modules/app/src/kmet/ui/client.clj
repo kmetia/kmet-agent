@@ -643,8 +643,35 @@
                    [:extension-command?])))
 
 ;; events: the TUI's emission and subscription seam
-(defn emit! [engine event]
-  (:value (command-data! engine {:type :emit-event :event event})))
+(defn session-start!
+  "Ask the hub to emit :session-start for the attached session and run
+   resource discovery with that session's extension context."
+  [engine event]
+  (:value (command-data! engine
+                         (assoc (select-keys event [:reason :previous-session-file])
+                                :type :session-start))))
+
+(defn session-shutdown!
+  "Ask the hub to emit :session-shutdown for the attached session."
+  [engine event]
+  (:value (command-data! engine
+                         (assoc (select-keys event [:reason :target-session-file])
+                                :type :session-shutdown))))
+
+(defn session-before-tree!
+  "Ask the hub to emit :session-before-tree for the attached session; returns
+   the collect-last extension result map."
+  [engine event]
+  (:value (command-data! engine (assoc (select-keys event [:preparation])
+                                       :type :session-before-tree))))
+
+(defn user-bash!
+  "Ask the hub to emit :user-bash for the attached session."
+  [engine event]
+  (:value (command-data! engine
+                         (assoc (select-keys event
+                                             [:command :exclude-from-context? :cwd])
+                                :type :user-bash))))
 
 (defn unsubscribe!
   "Release a subscription: the close fn a client attachment returns, or a

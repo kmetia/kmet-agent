@@ -109,7 +109,12 @@
             (t/is (string? (:cwd ctx)))
             (t/is (identical? model (:model ctx)))
             (t/is (= :test-provider (:provider (:model ctx))))
-            (t/is (identical? model ((:find (:models (extensions/build-extension-context)))
+            (t/is (identical? model ((:find (:models
+                                             (binding [extensions/*agent-context*
+                                                       {:front-end {:mode :interactive
+                                                                    :has-ui true
+                                                                    :ui registry}}]
+                                               (extensions/build-extension-context))))
                                      :test-provider "test-model"))
                   "ctx :models reads the live registry (pi ctx.modelRegistry)")
             (t/is (= [] (:scoped-models ctx)))
@@ -223,29 +228,32 @@
     (with-redefs [m/providers-atom (atom {:test-native {:models [native]}
                                           :test-adapter {:models [adapter alternate]}})]
       (try
-        (ui-registry/build-extension-ui-registry
-         {:tui nil :cs cs} {:fdp (fdp/make-footer-data-provider)} nil)
-        (t/is (identical? native (:model (extensions/build-extension-context))))
-        (testing "a provider switch resolves the record even when the model ID is unchanged"
-          (reset! (:provider ag) :test-adapter)
-          (let [model (:model (extensions/build-extension-context))]
-            (t/is (identical? adapter model))
-            (t/is (= "https://adapter.test/v1" (:base-url model)))
-            (t/is (= {"X-Test" "yes"} (:headers model)))))
-        (testing "model and session changes are read from the current agent"
-          (reset! (:model ag) "other")
-          (t/is (identical? alternate (:model (extensions/build-extension-context))))
-          (reset! (:agent-state (:engine cs))
-                  (agent/make-agent-state :provider :test-native
-                                          :model "test-model"
-                                          :ctx (:ctx handle)))
-          (t/is (identical? native (:model (extensions/build-extension-context)))))
-        (testing "unregistered selections have no resolved model"
-          (reset! (:model (runtime/agent-state (:engine cs))) "missing")
-          (t/is (nil? (:model (extensions/build-extension-context))))
-          (reset! (:model (runtime/agent-state (:engine cs))) "test-model")
-          (reset! (:provider (runtime/agent-state (:engine cs))) :missing)
-          (t/is (nil? (:model (extensions/build-extension-context)))))
+        (binding [extensions/*agent-context*
+                  {:front-end {:mode :interactive :has-ui true
+                               :ui (ui-registry/build-extension-ui-registry
+                                    {:tui nil :cs cs}
+                                    {:fdp (fdp/make-footer-data-provider)} nil)}}]
+          (t/is (identical? native (:model (extensions/build-extension-context))))
+          (testing "a provider switch resolves the record even when the model ID is unchanged"
+            (reset! (:provider ag) :test-adapter)
+            (let [model (:model (extensions/build-extension-context))]
+              (t/is (identical? adapter model))
+              (t/is (= "https://adapter.test/v1" (:base-url model)))
+              (t/is (= {"X-Test" "yes"} (:headers model)))))
+          (testing "model and session changes are read from the current agent"
+            (reset! (:model ag) "other")
+            (t/is (identical? alternate (:model (extensions/build-extension-context))))
+            (reset! (:agent-state (:engine cs))
+                    (agent/make-agent-state :provider :test-native
+                                            :model "test-model"
+                                            :ctx (:ctx handle)))
+            (t/is (identical? native (:model (extensions/build-extension-context)))))
+          (testing "unregistered selections have no resolved model"
+            (reset! (:model (runtime/agent-state (:engine cs))) "missing")
+            (t/is (nil? (:model (extensions/build-extension-context))))
+            (reset! (:model (runtime/agent-state (:engine cs))) "test-model")
+            (reset! (:provider (runtime/agent-state (:engine cs))) :missing)
+            (t/is (nil? (:model (extensions/build-extension-context))))))
         (finally
           (tu/clear-extension-wiring!))))))
 
@@ -263,36 +271,39 @@
     (with-redefs [m/providers-atom (atom {:test-native {:models [native alternate]}
                                           :test-adapter {:models [foreign]}})]
       (try
-        (ui-registry/build-extension-ui-registry
-         {:tui nil :cs cs} {:fdp (fdp/make-footer-data-provider)} nil)
-        (testing "full ids resolve to pi ScopedModel-shaped entries"
-          (let [scoped (:scoped-models (extensions/build-extension-context))]
-            (t/is (= #{:model} (set (keys (first scoped))))
-                  "no :thinking-level — kmet drops scoped thinking levels")
-            (t/is (identical? native (:model (first scoped))))
-            (t/is (identical? foreign (:model (second scoped))))))
-        (testing "duplicate entries collapse (pi modelsAreEqual dedupe)"
-          (reset! (:scoped-models ag) ["test-native/test-model"
-                                       "test-native/test-model"])
-          (let [scoped (:scoped-models (extensions/build-extension-context))]
-            (t/is (= 1 (count scoped)))
-            (t/is (identical? native (:model (first scoped))))))
-        (testing "bare ids resolve against the current provider"
-          (reset! (:scoped-models ag) ["test-model"])
-          (t/is (identical? native
-                            (:model (first (:scoped-models (extensions/build-extension-context))))))
-          (reset! (:provider ag) :test-adapter)
-          (t/is (identical? foreign
-                            (:model (first (:scoped-models (extensions/build-extension-context)))))))
-        (testing "entries that no longer resolve drop out"
-          (reset! (:scoped-models ag) ["test-native/missing" "also-missing"
-                                       "test-native/test-model"])
-          (let [scoped (:scoped-models (extensions/build-extension-context))]
-            (t/is (= 1 (count scoped)))
-            (t/is (identical? native (:model (first scoped))))))
-        (testing "no scoping configured stays empty"
-          (reset! (:scoped-models ag) [])
-          (t/is (= [] (:scoped-models (extensions/build-extension-context)))))
+        (binding [extensions/*agent-context*
+                  {:front-end {:mode :interactive :has-ui true
+                               :ui (ui-registry/build-extension-ui-registry
+                                    {:tui nil :cs cs}
+                                    {:fdp (fdp/make-footer-data-provider)} nil)}}]
+          (testing "full ids resolve to pi ScopedModel-shaped entries"
+            (let [scoped (:scoped-models (extensions/build-extension-context))]
+              (t/is (= #{:model} (set (keys (first scoped))))
+                    "no :thinking-level — kmet drops scoped thinking levels")
+              (t/is (identical? native (:model (first scoped))))
+              (t/is (identical? foreign (:model (second scoped))))))
+          (testing "duplicate entries collapse (pi modelsAreEqual dedupe)"
+            (reset! (:scoped-models ag) ["test-native/test-model"
+                                         "test-native/test-model"])
+            (let [scoped (:scoped-models (extensions/build-extension-context))]
+              (t/is (= 1 (count scoped)))
+              (t/is (identical? native (:model (first scoped))))))
+          (testing "bare ids resolve against the current provider"
+            (reset! (:scoped-models ag) ["test-model"])
+            (t/is (identical? native
+                              (:model (first (:scoped-models (extensions/build-extension-context))))))
+            (reset! (:provider ag) :test-adapter)
+            (t/is (identical? foreign
+                              (:model (first (:scoped-models (extensions/build-extension-context)))))))
+          (testing "entries that no longer resolve drop out"
+            (reset! (:scoped-models ag) ["test-native/missing" "also-missing"
+                                         "test-native/test-model"])
+            (let [scoped (:scoped-models (extensions/build-extension-context))]
+              (t/is (= 1 (count scoped)))
+              (t/is (identical? native (:model (first scoped))))))
+          (testing "no scoping configured stays empty"
+            (reset! (:scoped-models ag) [])
+            (t/is (= [] (:scoped-models (extensions/build-extension-context))))))
         (finally
           (tu/clear-extension-wiring!))))))
 

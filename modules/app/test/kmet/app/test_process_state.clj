@@ -44,14 +44,6 @@
     "The loaded extension records. An extension installs into the process's host and unloads from it; the host is process-level by decision (docs/architecture.md § Service catalog)."
     'cli-flag-values
     "Extension `--flag value` values parsed once from the process argv (`get-flag` reads them). There is one command line per process."
-    'extension-binding
-    "The process's front-end binding — headless until a front end owns the process. A run's own binding rides `*agent-context*`, so a per-agent front end never needs this cell to change."
-    'session-atom
-    "The 'current session' mirror the extension api's session facades read. The mode that draws installs its run's session; a run of an agent reads its own through `*agent-context*`."
-    'context-sink-atom
-    "The front end's base-context contribution (`:build-context`), installed by the one mode that draws."
-    'entry-sink-atom
-    "The entry/transcript sink extension-contributed entries render through, installed by the one mode that draws."
     'services*
     "What the host may not require — the registry handle, the ctx an `:inject` mounts under, the resource operations — bound by the composition's owner and put back when it goes. Unbound is an error, not a process default."
     'hook-seq
@@ -153,7 +145,7 @@
 (deftest the-guard-sees-the-trees-it-guards
   (is (every? fs/directory? source-root)
       "every scanned tree exists — the guard cannot silently narrow")
-  (is (= 28 (count (mapcat (fn [[file cells]] (map (fn [n] [file n]) (keys cells)))
+  (is (= 24 (count (mapcat (fn [[file cells]] (map (fn [n] [file n]) (keys cells)))
                            process-cells)))
       "the ledger's own size; a cell added or removed updates the map")
   (testing "the scan finds the cells the ledger lists"

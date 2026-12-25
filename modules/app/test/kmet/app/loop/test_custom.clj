@@ -238,20 +238,20 @@
         sess (session/create-session dir)
         agent (support/make-agent-state :session sess)]
     (try
-      (extensions/set-session! sess)
-      (extensions/set-context-sink! (fn [msg] (state/add-context-message! agent msg)))
-      (extensions/append-custom-message! :note "injected" true)
-      (with-redefs [cfg/get-api-key (fn [_] "test-key")
-                    llm/send-message (support/stub-llm-text-turns calls ["done"] requests)]
-        @(loop/run-agent-turn agent {:message "hi"
-                                     :on-done (fn [_])
-                                     :on-error (fn [_])}))
+      (binding [extensions/*agent-context*
+                {:session (fn [] sess)
+                 :front-end {:context-sink
+                             (fn [msg] (state/add-context-message! agent msg))}}]
+        (extensions/append-custom-message! :note "injected" true)
+        (with-redefs [cfg/get-api-key (fn [_] "test-key")
+                      llm/send-message (support/stub-llm-text-turns calls ["done"] requests)]
+          @(loop/run-agent-turn agent {:message "hi"
+                                       :on-done (fn [_])
+                                       :on-error (fn [_])})))
       (t/is (some #(= "injected" (get-in % [:content 0 :text]))
                   (:messages (first @requests)))
             "the persisted custom message reaches the request after the install")
       (finally
-        (extensions/set-session! nil)
-        (extensions/set-context-sink! nil)
         (fs/delete-tree dir)))))
 
 (t/deftest test-loop-deferred-custom-message-enables-a-boundary-continuation

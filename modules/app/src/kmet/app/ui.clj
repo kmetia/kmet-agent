@@ -14,11 +14,11 @@
 
    `:request!` takes the provider's ctx and the request; the extension host's
    port takes the request alone, so `port` closes over the ctx the provider
-   mounted in. The port is the ABI map a mode binds
-   (`kmet.app.front-end/install!`): the headless answers every front end must
-   give, plus the provider's dialog answer and, when declared, its notify. What
-   a provider adds beyond that (rpc's wire records, the TUI's render hooks)
-   wraps the port; the service is the base, not the ceiling."
+   mounted in. The port is the ABI map a session's extension front-end surface
+   carries (`kmet.app.front-end/surface`): the headless answers every front end
+   must give, plus the provider's dialog answer and, when declared, its
+   notify. What a provider adds beyond that (rpc's wire records, the TUI's
+   render hooks) wraps the port; the service is the base, not the ceiling."
   (:require [clojure.string :as str]
             [kmet.app.extensions.core :as extensions]
             [kmet.srce.core :as srce]))
@@ -50,7 +50,8 @@
   [ctx provider]
   (let [request! (:request! provider)]
     (merge (extensions/headless-ui-port)
-           (dissoc provider :kind :render-tree :request! :capabilities :port)
+           (dissoc provider :kind :render-tree :request! :capabilities :port
+                   :extension-mode)
            {:request (fn [request] (request! ctx request))})))
 
 (defn provide!

@@ -84,18 +84,13 @@
 (deftest an-attached-client-degrades-extension-reads-without-a-host
   (with-restored-host
     (fn []
-      (let [previous (extensions/front-end-surface)]
-        (try
-          (is (= "hi" (extensions/apply-markdown-transformers "hi" {}))
-              "markdown passes through when no local extension host is mounted")
-          (is (nil? (extensions/get-entry-renderer "probe")))
-          (is (nil? (extensions/get-message-renderer "probe")))
-          (is (nil? (extensions/install-front-end!
-                     {:mode :interactive :has-ui true
-                      :ui {:notify (fn [_ _] :notified)}})))
-          (is (= :interactive (extensions/extension-mode)))
-          (is (= :notified (extensions/ui-call :notify "hi" :info)))
-          (finally (extensions/bind-extensions! previous)))))))
+      (is (= "hi" (extensions/apply-markdown-transformers "hi" {}))
+          "markdown passes through when no local extension host is mounted")
+      (is (nil? (extensions/get-entry-renderer "probe")))
+      (is (nil? (extensions/get-message-renderer "probe")))
+      (is (= :print (extensions/extension-mode))
+          "no front-end surface is installed process-wide")
+      (is (nil? (extensions/ui-call :notify "hi" :info))))))
 
 (deftest an-extensions-command-is-the-compositions-command
   ;; 5l-ii's publisher gate: the row publishes the composition's registry as the
@@ -171,46 +166,31 @@
             (srce/dispose! ext-fiber)
             (srce/dispose! tools-fiber)))))))
 
-(deftest a-bound-agent-wins-over-the-process-install
-  ;; A run binds the agent it is executing as; the host reads that binding
-  ;; before the process slot, so an extension handler sees the run's session and
-  ;; thinking level rather than whichever front end installed last. The context
-  ;; thunk is called per handler, so a mid-run change is visible like it is
-  ;; through a front end's `:build-context`. Outside a run the process install
-  ;; is still the answer — the legacy CLI's front end and an extension's own fiber depend
-  ;; on it.
-  (let [previous (extensions/get-session)
-        previous-runtime (:runtime (extensions/front-end-surface))
-        level (atom :low)]
-    (extensions/install-session! {:id "process"})
-    (extensions/bind-runtime-capabilities! {:get-active-tools (fn [] [:process])})
-    (try
-      (is (= "process" (:id (extensions/get-session))))
-      (binding [extensions/*agent-context*
-                {:session (fn [] {:id "run"})
-                 :runtime {:get-thinking-level (fn [] :high)}
-                 :context (fn [] {:thinking-level @level})}]
-        (is (= "run" (:id (extensions/get-session)))
-            "the run's session, not the process's")
-        (is (= :high (extensions/runtime-call :get-thinking-level))
-            "the run's capability")
-        (is (= [:process] (extensions/runtime-call :get-active-tools))
-            "a capability the run does not answer falls back to the process")
-        (is (= :low (:thinking-level (extensions/build-extension-context))))
-        (reset! level :high)
-        (is (= :high (:thinking-level (extensions/build-extension-context)))
-            "the context is rebuilt per call, not captured at run start")
-        (is (= "run" (:id (extensions/get-session)))
-            "the session facades read the run's session at call time"))
-      (binding [extensions/*agent-context* {:session (fn [] nil)}]
-        (is (nil? (extensions/get-session))
-            "an agent with no log does not read the process's"))
-      (is (= "process" (:id (extensions/get-session)))
-          "outside the run the process install answers again")
-      (finally
-        (extensions/clear-runtime!)
-        (extensions/install-session! previous)
-        (extensions/bind-runtime-capabilities! previous-runtime)))))
+(deftest a-session-context-is-the-only-answer
+  ;; Extension work binds the session it belongs to through `*agent-context*`;
+  ;; there is no process-wide slot to fall back to, so an unattached fiber reads
+  ;; the headless default and a sessionless agent reads no other session's log.
+  (let [level (atom :low)]
+    (binding [extensions/*agent-context*
+              {:session (fn [] {:id "run"})
+               :runtime {:get-thinking-level (fn [] :high)
+                         :get-active-tools (fn [] [:run])}
+               :context (fn [] {:thinking-level @level})
+               :front-end {:mode :interactive :has-ui true :ui {}}}]
+      (is (= "run" (:id (extensions/get-session))))
+      (is (= :high (extensions/runtime-call :get-thinking-level)))
+      (is (= [:run] (extensions/runtime-call :get-active-tools)))
+      (is (= :interactive (extensions/extension-mode)))
+      (is (= :low (:thinking-level (extensions/build-extension-context))))
+      (reset! level :high)
+      (is (= :high (:thinking-level (extensions/build-extension-context)))
+          "the context is rebuilt per call, not captured at run start"))
+    (binding [extensions/*agent-context* {:session (fn [] nil)}]
+      (is (nil? (extensions/get-session)))
+      (is (nil? (extensions/runtime-call :get-thinking-level))
+          "a sessionless context has no process runtime to borrow"))
+    (is (nil? (extensions/get-session)) "no binding means no session")
+    (is (nil? (extensions/runtime-call :get-thinking-level)))))
 
 (deftest a-tool-hook-error-names-its-extension
   ;; fail-closed is only actionable if the model can tell whose hook crashed:

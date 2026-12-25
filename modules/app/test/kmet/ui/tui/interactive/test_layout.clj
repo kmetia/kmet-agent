@@ -283,41 +283,43 @@
           submit ((var layout/make-editor-submit-handler) cs)
           factory (fn [_tui _th _kb close]
                     (reset! close-ref close)
-                    {:render (fn [_width] [""])})]
-      (try
-        ((var ui-registry/build-extension-ui-registry)
-         {:tui ui :cs cs}
-         {:ftr {:extension-statuses-atom (atom {})}
-          :ed ed
-          :ch ch
-          :fdp fdp-instance
-          :widgets-above-atom (atom {})
-          :widgets-below-atom (atom {})}
-         nil)
-        (commands/register-command!
-         {:name "tools"
-          :description "test"
-          :extension-handler (fn [_ctx _args]
-                               (reset! seen (extensions/ui-get-editor-text))
-                               (extensions/ui-custom factory {}))})
-        (editor/editor-set-text! ed "/tools")
-        (submit "/tools")
-        (t/is (= "" @seen)
-              "the command handler sees the cleared editor")
-        (t/is (= 1 (count @(:dock-stack cs)))
-              "the dialog mounted over the editor")
-        (@close-ref nil)
-        (t/is (= "" (editor/editor-get-text ed))
-              "closing the dialog leaves the editor empty — no resurrected /tools")
-        (t/is (empty? @(:dock-stack cs)) "the dialog left the dock")
-        (testing "a dialog opened outside a submit still restores the draft"
-          (editor/editor-set-text! ed "draft")
-          (extensions/ui-custom factory {})
+                    {:render (fn [_width] [""])})
+          registry ((var ui-registry/build-extension-ui-registry)
+                    {:tui ui :cs cs}
+                    {:ftr {:extension-statuses-atom (atom {})}
+                     :ed ed
+                     :ch ch
+                     :fdp fdp-instance
+                     :widgets-above-atom (atom {})
+                     :widgets-below-atom (atom {})}
+                    nil)]
+      (binding [extensions/*agent-context*
+                {:front-end {:mode :interactive :has-ui true :ui registry}}]
+        (try
+          (commands/register-command!
+           {:name "tools"
+            :description "test"
+            :extension-handler (fn [_ctx _args]
+                                 (reset! seen (extensions/ui-get-editor-text))
+                                 (extensions/ui-custom factory {}))})
+          (editor/editor-set-text! ed "/tools")
+          (submit "/tools")
+          (t/is (= "" @seen)
+                "the command handler sees the cleared editor")
+          (t/is (= 1 (count @(:dock-stack cs)))
+                "the dialog mounted over the editor")
           (@close-ref nil)
-          (t/is (= "draft" (editor/editor-get-text ed))))
-        (finally
-          (commands/clear-commands!)
-          (tu/clear-extension-wiring!))))))
+          (t/is (= "" (editor/editor-get-text ed))
+                "closing the dialog leaves the editor empty — no resurrected /tools")
+          (t/is (empty? @(:dock-stack cs)) "the dialog left the dock")
+          (testing "a dialog opened outside a submit still restores the draft"
+            (editor/editor-set-text! ed "draft")
+            (extensions/ui-custom factory {})
+            (@close-ref nil)
+            (t/is (= "draft" (editor/editor-get-text ed))))
+          (finally
+            (commands/clear-commands!)
+            (tu/clear-extension-wiring!)))))))
 
 (deftest test-editor-content-survives-dialogs-and-swaps
   (testing "a collapsed paste keeps its bindings across a ui-custom draft
@@ -358,35 +360,37 @@
                     (reset! submitted nil)
                     (tui/handle-input target "\r")
                     @submitted)]
-      (try
-        (tui/editor-set-on-submit! ed #(reset! submitted %))
-        (paste! ed)
-        (testing "a ui-custom dialog restores the draft with its bindings"
-          (extensions/ui-custom (fn [_tui _th _kb close]
-                                  (reset! close-ref close)
-                                  {:render (fn [_width] [""])})
-                                {})
-          (@close-ref nil)
-          (t/is (str/includes? (tui/editor-get-text ed) "[paste #1")
-                "the marker comes back as a marker")
-          (t/is (= pasted (submit! ed))))
-        (testing "a custom editor swap carries the bindings both ways"
-          (let [custom (editor/make-editor)]
-            (with-redefs [tui/tui-set-focus (fn [_ _] nil)
-                          tui/tui-request-render (fn [_] nil)]
-              ((:set-editor-component registry) (fn [_ _ _] custom))
-              (t/is (identical? custom @(:current-editor-atom cs)))
-              (t/is (str/includes? (tui/editor-get-text custom) "[paste #1")
-                    "the custom editor shows the marker")
-              (t/is (= pasted (submit! custom)) "and expands it on submit")
-              ((:set-editor-component registry) nil)
-              (t/is (identical? ed @(:current-editor-atom cs)))
-              (t/is (str/includes? (tui/editor-get-text ed) "[paste #1")
-                    "the default editor gets the marker back")
-              (t/is (= pasted (submit! ed)) "with its content still bound"))))
-        (finally
-          (commands/clear-commands!)
-          (tu/clear-extension-wiring!))))))
+      (binding [extensions/*agent-context*
+                {:front-end {:mode :interactive :has-ui true :ui registry}}]
+        (try
+          (tui/editor-set-on-submit! ed #(reset! submitted %))
+          (paste! ed)
+          (testing "a ui-custom dialog restores the draft with its bindings"
+            (extensions/ui-custom (fn [_tui _th _kb close]
+                                    (reset! close-ref close)
+                                    {:render (fn [_width] [""])})
+                                  {})
+            (@close-ref nil)
+            (t/is (str/includes? (tui/editor-get-text ed) "[paste #1")
+                  "the marker comes back as a marker")
+            (t/is (= pasted (submit! ed))))
+          (testing "a custom editor swap carries the bindings both ways"
+            (let [custom (editor/make-editor)]
+              (with-redefs [tui/tui-set-focus (fn [_ _] nil)
+                            tui/tui-request-render (fn [_] nil)]
+                ((:set-editor-component registry) (fn [_ _ _] custom))
+                (t/is (identical? custom @(:current-editor-atom cs)))
+                (t/is (str/includes? (tui/editor-get-text custom) "[paste #1")
+                      "the custom editor shows the marker")
+                (t/is (= pasted (submit! custom)) "and expands it on submit")
+                ((:set-editor-component registry) nil)
+                (t/is (identical? ed @(:current-editor-atom cs)))
+                (t/is (str/includes? (tui/editor-get-text ed) "[paste #1")
+                      "the default editor gets the marker back")
+                (t/is (= pasted (submit! ed)) "with its content still bound"))))
+          (finally
+            (commands/clear-commands!)
+            (tu/clear-extension-wiring!)))))))
 
 (defn- session-view-data
   [id]
@@ -510,10 +514,9 @@
     (t/is (nil? @created) "no local agent is built")))
 
 (deftest test-install-live-session-refreshes-the-shadow-without-hub-registry-ops
-  (testing "install-live-session! refreshes the shadow session and the extension
-            slot without rekeying a registry or sending detach/attach"
+  (testing "install-live-session! refreshes the shadow session without
+            rekeying a registry or sending detach/attach"
     (let [commands (atom [])
-          installed (atom nil)
           conn (protocol-conn commands (atom 0)
                               (fn [_] {:success true
                                        :data (session-view-data "new")}))
@@ -522,15 +525,12 @@
                   :tui-state (atom {:model "old"})
                   :tui-session (atom {:record :old})}
           cs {:engine engine :session-id (atom "old") :client-conn conn}]
-      (with-redefs [extensions/install-session! (fn [session]
-                                                  (reset! installed session))]
-        (session-admin/install-live-session! cs)
-        (t/is (every? #(= :get-session (:type %)) @commands)
-              "only the session view is fetched; no hub ops")
-        (t/is (= "new" (:id @(:session engine))))
-        (t/is (nil? @(:tui-state engine)))
-        (t/is (= "new" (get-in @(:tui-session engine) [:record :id])))
-        (t/is (= "new" (:id @installed)))))))
+      (session-admin/install-live-session! cs)
+      (t/is (every? #(= :get-session (:type %)) @commands)
+            "only the session view is fetched; no hub ops")
+      (t/is (= "new" (:id @(:session engine))))
+      (t/is (nil? @(:tui-state engine)))
+      (t/is (= "new" (get-in @(:tui-session engine) [:record :id]))))))
 
 (deftest test-install-live-session-syncs-the-runtime-cwd
   (testing "a switched session's recorded cwd reaches the footer provider and engine shadow"
@@ -548,14 +548,13 @@
           footer (fdp/make-footer-data-provider :cwd-atom (atom "/old"))
           cs {:engine engine :session-id (atom "old")
               :client-conn conn :footer-provider footer}]
-      (with-redefs [extensions/install-session! (fn [_] nil)]
-        (session-admin/install-live-session! cs)
-        (t/is (= cwd @(:cwd engine)))
-        (t/is (= cwd (fdp/fdp-get-cwd footer)))))))
+      (session-admin/install-live-session! cs)
+      (t/is (= cwd @(:cwd engine)))
+      (t/is (= cwd (fdp/fdp-get-cwd footer))))))
 
 (deftest test-after-session-move-adopts-the-client-move
-  (testing "after-session-move! follows the client's move, drops both view
-            caches and reinstalls the extension slot"
+  (testing "after-session-move! follows the client's move and drops both view
+            caches"
     (let [conn (protocol-conn (atom []) (atom 0)
                               (fn [_] {:success true
                                        :data (session-view-data "new")}))
@@ -563,20 +562,17 @@
                   :tui-client conn
                   :tui-state (atom {:model "old"})
                   :tui-session (atom {:record :old})}
-          installed (atom nil)
           session-id (atom "old")
           cs {:engine engine :session-id session-id}]
-      (with-redefs [extensions/install-session! (fn [session]
-                                                  (reset! installed session))]
-        (session-admin/after-session-move! cs {:session {:id "new"}})
-        (t/is (= "new" @session-id))
-        (t/is (nil? @(:tui-state engine)))
-        (t/is (= "new" (get-in @(:tui-session engine) [:record :id])))
-        (t/is (= "new" (:id @installed))))
+      (session-admin/after-session-move! cs {:session {:id "new"}})
+      (t/is (= "new" @session-id))
+      (t/is (nil? @(:tui-state engine)))
+      (t/is (= "new" (get-in @(:tui-session engine) [:record :id]))))
+    (let [session-id (atom "new")
+          cs {:engine {:session (atom {:id "new"})} :session-id session-id}]
       (testing "a cancelled move leaves the session id alone"
-        (with-redefs [extensions/install-session! (fn [_] nil)]
-          (session-admin/after-session-move! cs {:cancelled true})
-          (t/is (= "new" @session-id)))))))
+        (session-admin/after-session-move! cs {:cancelled true})
+        (t/is (= "new" @session-id))))))
 
 (deftest test-a-client-ui-request-mounts-a-dialog-and-responds
   (testing "a dialog request delivered to the TUI's event handler is answered

@@ -30,6 +30,8 @@
             [kmet.app.agents :as agent-registry]
             [kmet.app.debug :as debug]
             [kmet.app.events :as events]
+            [kmet.app.extensions.core :as extensions]
+            [kmet.app.front-end :as front-end]
             [kmet.app.permissions :as permissions]
             [kmet.app.presets :as presets]
             [kmet.app.protocol :as protocol]
@@ -108,6 +110,18 @@
     (protocol/with-session
       (assoc output :type :ui-state)
       session-id)))
+
+(defn- session-front-end
+  "The front-end surface a hub session's extension calls read: the composition's
+   :ui provider port (the hub provider routes records to the session's stream),
+   its extension mode and whether a UI port exists. Built per call so a
+   composition with no UI provider still answers the headless defaults."
+  [scope]
+  (let [provider (when (srce/ctx? scope) (srce/get scope :ui))
+        port (or (:port provider) {})]
+    (front-end/surface {:mode (or (:extension-mode provider) :rpc)
+                        :has-ui (some? (:port provider))
+                        :ui port})))
 
 (defn- entry-for
   "A fresh session entry. `:seqs` feeds `protocol/stamp`; `:pending` holds
@@ -388,6 +402,24 @@
                                 (try (forget session)
                                      (catch Throwable t
                                        (debug/log "session registry: projection forget failed: " t)))))
+         front-end-for (fn [] (session-front-end scope))
+         entry-context (fn [entry]
+                         (let [handle @(:handle entry)
+                               sess (fn [] (session-of! entries sessions entry))]
+                           (if handle
+                             (assoc (runtime/extension-agent-context handle)
+                                    :front-end (or (front-end/read-surface handle)
+                                                   (front-end-for)))
+                             {:session sess
+                              :runtime {}
+                              :context (fn []
+                                         (let [cwd (some-> (sess) session/session-cwd)]
+                                           (cond-> {} cwd (assoc :cwd cwd))))
+                              :front-end (front-end-for)})))
+         with-context (fn [entry f]
+                        (extensions/call-in-context (entry-context entry) f))
+         event-ctx (fn [entry]
+                     (or (some-> @(:handle entry) :ctx) scope))
          add-entry (fn [session create-opts]
                      (locking rekey-lock
                        (create-entry! entries session create-opts)))
@@ -423,6 +455,7 @@
                                                         (:presets entry-opts)
                                                         (assoc :setup (presets/setup (:presets entry-opts))))
                                                  handle ((:create! agents) scope opts)]
+                                             (front-end/publish! handle (front-end-for))
                                              (reset! (:handle entry) handle)
                                              (reset! (:listener entry)
                                                      (listen! entry handle))
@@ -487,7 +520,10 @@
                                       (when handle
                                         (when ensure?
                                           (reset! (:last-active entry) (now-ms)))
-                                        (apply (get agents op) handle args)))]
+                                        (front-end/publish! handle (front-end-for))
+                                        (with-context
+                                          entry
+                                          (fn [] (apply (get agents op) handle args)))))]
                            (cond
                              (contains? lock-free-ops op)
                              (run! (handle!))
@@ -814,6 +850,50 @@
        :ensure! (fn [id]
                   (let [entry (find-entry entries id)]
                     (ensure-agent! entry)))
+       :with-context (fn [id f]
+                       (with-context (find-entry entries id) f))
+       :session-start! (fn [id event]
+                         (let [entry (find-entry entries id)]
+                           (with-context
+                             entry
+                             (fn []
+                               (let [ctx (event-ctx entry)
+                                     result (events/emit! ctx
+                                                          (assoc event
+                                                                 :type :session-start))]
+                                 (try
+                                   (extensions/discover-resources!
+                                    ctx
+                                    (if (= :reload (:reason event))
+                                      :reload
+                                      :startup))
+                                   (catch Throwable t
+                                     (debug/log "session-start: resource discovery failed: "
+                                                t)))
+                                 result)))))
+       :session-shutdown! (fn [id event]
+                            (let [entry (find-entry entries id)]
+                              (with-context
+                                entry
+                                (fn []
+                                  (events/emit! (event-ctx entry)
+                                                (assoc event
+                                                       :type :session-shutdown))))))
+       :session-before-tree! (fn [id event]
+                               (let [entry (find-entry entries id)]
+                                 (with-context
+                                   entry
+                                   (fn []
+                                     (events/emit! (event-ctx entry)
+                                                   (assoc event
+                                                          :type :session-before-tree))))))
+       :user-bash! (fn [id event]
+                     (let [entry (find-entry entries id)]
+                       (with-context
+                         entry
+                         (fn []
+                           (events/emit! (event-ctx entry)
+                                         (assoc event :type :user-bash))))))
        :attach! (fn [id subscriber {:keys [since]}]
                   (let [entry (find-entry entries id)
                         subscriber-id (subscriber-id! subscriber)

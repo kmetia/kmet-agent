@@ -94,8 +94,8 @@
 ;;     tree; removed automatically on unload
 ;;   :register-skill! :register-prompt!                 — bundled resources
 ;;   :set-model :get-thinking-level :set-thinking-level :send-user-message
-;;     (runtime-bound: owned by the session runtime, work in every front
-;;     end including headless print/json; see bind-runtime-capabilities!)
+;;     (session-bound: owned by the session runtime, work in every front
+;;     end including headless print/json; carried by *agent-context*)
 ;;   :exec
 ;;   :ui      — map of UI capabilities — only host-owned bridges: :custom
 ;;              (mount extension-built components; pi: ctx.ui.custom),

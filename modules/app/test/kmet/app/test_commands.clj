@@ -5,7 +5,9 @@
             [clojure.test :as t]
             [kmet.app.commands :as commands]
             [kmet.app.commands.builtins :as builtins]
+            [kmet.app.extensions.core :as extensions]
             [kmet.app.registry :as registry]
+            [kmet.app.session.submission :as submission]
             [kmet.srce.core :as srce]
             [kmet.test-utils :as tu]
             [kmet.app.test-support :as support]))
@@ -300,3 +302,32 @@
     (t/is (= 2 (:keep-user-turns @seen)))
     (t/is (fn? (:on-complete @seen))
           "the remote branch still reports completion")))
+
+(t/deftest extension-command-runs-with-the-bound-session-context
+  (let [seen (atom [])]
+    (commands/register-command!
+     {:name "probe" :description "p"
+      :extension-handler (fn [ctx args]
+                           (swap! seen conj
+                                  {:args args
+                                   :session (:id (extensions/get-session))
+                                   :mode (:mode ctx)
+                                   :cwd (:cwd ctx)}))})
+    (try
+      (binding [extensions/*agent-context*
+                {:session (fn [] {:id "sess-1"})
+                 :context (fn [] {:cwd "/tmp/project"})
+                 :front-end {:mode :interactive :has-ui true :ui {}}}]
+        (submission/execute-extension-command! "/probe hi"))
+      (submission/execute-extension-command!
+       "/probe explicit"
+       {:session (fn [] {:id "sess-2"})
+        :context (fn [] {:cwd "/tmp/other"})
+        :front-end {:mode :rpc :has-ui true :ui {}}})
+      (t/is (= [{:args "hi" :session "sess-1" :mode :interactive
+                 :cwd "/tmp/project"}
+                {:args "explicit" :session "sess-2" :mode :rpc
+                 :cwd "/tmp/other"}]
+               @seen))
+      (finally
+        (commands/unregister-command! "probe")))))

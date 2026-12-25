@@ -207,9 +207,11 @@
     :else nil))
 
 (defn build-extension-ui-registry
-  "Create the ExtensionUIContext implementation for the live layout
-   (pi: createExtensionUIContext). Returns the capability map installed via
-   extensions/install-front-end! (front-end kind :interactive)."
+  "Create the local ExtensionUIContext implementation for the live layout
+   (pi: createExtensionUIContext). Returns the capability map; nothing is
+   installed process-wide — a hub session's front-end surface is published on
+   its handle, and this local surface remains for front-end-only features
+   (widgets, shortcuts, local components) and tests."
   [{:keys [tui cs]}
    {:keys [ed ftr hdr ch sp1 fdp header-container
            widgets-above-atom widgets-below-atom]}
@@ -720,43 +722,18 @@
                         (fn [record]
                           (when-let [conn (:client-conn cs)]
                             (runtime/ui! conn record))))
-        surface {:mode :interactive :has-ui true :ui ui-record-port
-                 ;; a client handle has no local extension runtime; the key
-                 ;; keeps the process slot empty until a run binds its own
-                 :runtime (runtime/extension-runtime (:engine cs))}
         context-sink (fn [msg] (runtime/add-context-message! (:engine cs) msg))
         entry-sink (fn [entry]
                      (when-let [rendered (session-admin/run-entry-renderer
                                           (extensions/get-entry-renderer (:custom-type entry)) entry)]
-                       ;; A custom entry appended mid-stream goes above the live
-                       ;; response, like every other message posted while the
-                       ;; model is streaming (pi: addCustomEntryToChat splices
-                       ;; before the streaming component); once the response
-                       ;; finalized, this appends in order.
                        (chat-history/chat-history-insert-before-streaming!
                         (:chat-history cs)
                         (session-admin/renderer-result->message rendered))
-                       ;; The sink appends to the untracked chat message
-                       ;; vector; request a frame after the append rather
-                       ;; than relying on an older watch.
                        (when t
                          (tui/tui-request-render t))))]
-    ;; Install the front end's extension surface: the capability map, the
-    ;; front-end kind extensions branch on (ctx.mode / ctx.has-ui), the live
-    ;; session, and the context/entry sinks (pi: ctx.sessionManager / custom
-    ;; messages flowing through the agent loop). The TUI's engine is a client
-    ;; handle, not the hub agent, so there is no agent :front-end slot to
-    ;; publish; this process binding is the TUI's extension surface. Dialog
-    ;; requests use the registry request/respond path through the attached
-    ;; client (falling back to the local terminal when no client listener
-    ;; answers).
-    ;;
-    ;; Installed once with the registry; reload mutates the same CoreState
-    ;; (agent, session atom), so the wiring stays valid across reloads. The
-    ;; session is re-installed after every move it makes
-    ;; (`session-admin/install-live-session!`).
-    (extensions/install-front-end! surface)
-    (extensions/install-session! (runtime/front-end-session (:engine cs)))
-    (extensions/install-context-sink! context-sink)
-    (extensions/install-entry-sink! entry-sink)
-    ui-record-port))
+    ;; The capability map (with its local sinks) is returned for local callers
+    ;; and tests; nothing is installed process-wide. A hub session's front end
+    ;; is published on its own handle and travels its `*agent-context*` binding.
+    (assoc ui-record-port
+           :context-sink context-sink
+           :entry-sink entry-sink)))

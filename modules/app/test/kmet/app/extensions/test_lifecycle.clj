@@ -190,20 +190,20 @@
                  (str "(ns term-ext (:require [kmet.extension :as ext]))\n"
                       "(defn init [api]\n"
                       "  (ext/ui-on-terminal-input api (fn [_data] nil)))\n"))
-    (extensions/bind-extensions!
-     {:mode :interactive :has-ui true
-      :ui {:on-terminal-input (fn [handler]
-                                (swap! handlers conj handler)
-                                (fn [] (swap! unsubscribed conj :unsub)))}})
-    (try
-      (t/is (nil? (:error (extensions/load-extension! (str dir "/ext.clj")))))
-      (t/is (= 1 (count @handlers)) "the listener reached the front end's registry")
-      (extensions/unload-all-extensions!)
-      (t/is (= [:unsub] @unsubscribed) "unload ran the unsubscriber it recorded")
-      (finally
-        (extensions/clear-extensions!)
-        (extensions/unbind-extensions!)
-        (fs/delete-tree dir)))))
+    (binding [extensions/*agent-context*
+              {:front-end {:mode :interactive :has-ui true
+                           :ui {:on-terminal-input
+                                (fn [handler]
+                                  (swap! handlers conj handler)
+                                  (fn [] (swap! unsubscribed conj :unsub)))}}}]
+      (try
+        (t/is (nil? (:error (extensions/load-extension! (str dir "/ext.clj")))))
+        (t/is (= 1 (count @handlers)) "the listener reached the front end's registry")
+        (extensions/unload-all-extensions!)
+        (t/is (= [:unsub] @unsubscribed) "unload ran the unsubscriber it recorded")
+        (finally
+          (extensions/clear-extensions!)
+          (fs/delete-tree dir))))))
 
 (t/deftest test-contributed-resource-paths-are-owned-by-the-contributor
   ;; P5c: a :resources-discover contribution loads under the contributor's

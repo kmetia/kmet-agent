@@ -468,9 +468,8 @@
            :ctx child
            :agent state
            ;; the runtime-owned extension capabilities this agent answers
-           ;; outside a run (pi: bindCore): a front end installs the map
-           ;; process-wide while it serves this agent, and a run binds its own
-           ;; over it for the prompt's lifetime
+           ;; outside a run (pi: bindCore): they ride the session's
+           ;; `*agent-context*` for commands, hooks and the prompt's run
            :extension-runtime (extension-runtime)
            ;; the front end's submission chain over this handle: input
            ;; hooks, expansion, compaction queueing, then the handle's own
@@ -551,10 +550,8 @@
                         :queue-compaction-message! manual/queue-compaction-message!
                         :clear-compaction-queue! manual/clear-compaction-queue!
                         ;; the session lifecycle moves this handle's session in
-                        ;; place. No `:install!`: the process-wide extension
-                        ;; session belongs to the front end, and a run's own binding
-                        ;; already covers handlers. A switch replaces the live
-                        ;; state record the `:session` thunk reads.
+                        ;; place. A switch replaces the live state record the
+                        ;; `:session` thunk reads; extension contexts follow it.
                         :new-session! lifecycle/new-session!
                         ;; load-and-switch: the registry's `:resume!` is a
                         ;; different act (create an agent for a stored session)

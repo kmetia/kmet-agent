@@ -1,37 +1,39 @@
 (ns kmet.app.front-end
-  "The front-end surface a run installs for the extension host: the mode kind
-   (`:mode`), whether a UI port exists (`has-ui`) and the port itself.
+  "Per-session front-end surfaces for the extension host.
 
-   The port is the run's `:ui` provider's `:port` (`kmet.app.ui`): the ABI's
-   mandatory answers plus the provider's dialog answer. The run supplies the
-   surface's other two keys (`:mode`, `has-ui`) and any wire capabilities on
-   top — a mode does not build the base, it binds the one its composition
-   mounted.
+   A session's surface carries the front-end kind (:mode), whether a UI
+   port exists (has-ui), the port itself, and optional output sinks. It
+   lives on the agent's engine (:front-end atom) and travels with the
+   session's dynamic *agent-context*; there is no process-wide install, so
+   two sessions in one process never read each other's front end.
 
-   A mode is not a front end for the process's life — it is one for its run. It
-   installs the surface when it starts serving and puts back what was there when
-   it ends: *what was there*, not the dispatcher's default, because a process can
-   have a front end before it has this run (an embedder's port, another mode) and
-   a run's teardown must not take it away."
-  (:require [kmet.app.extensions.core :as extensions]))
+   The port is the session's :ui provider port (kmet.app.ui): the hub
+   provider routes a hub session's dialogs and output records to that
+   session's stream, while the headless provider answers the ABI's degraded
+   defaults.")
 
-(defn install!
-  "Bind SURFACE for the run and return the fn that restores the surface bound
-   before it. Installing and restoring are one pair, so every mode writes the
-   rule once: `(install! {:mode :rpc :has-ui true :ui port})`.
+(defn surface
+  "Build a session's extension front-end surface from OPTS. MODE is the
+   front-end kind (:interactive | :print | :rpc | ...), UI the capability map
+   (kmet.app.ui's provider port), HAS-UI whether a port is available, and
+   :context-sink/:entry-sink optional sinks for extension appends."
+  [{:keys [mode has-ui ui] :as opts}]
+  (assoc (select-keys opts [:context-sink :entry-sink])
+         :mode (or mode :print)
+         :has-ui (boolean (if (some? has-ui) has-ui (some? ui)))
+         :ui (or ui {})))
 
-   A `:runtime` map (the selected agent's
-   `kmet.app.session.runtime/extension-runtime`) is installed process-wide with
-   the surface, so an extension command or fiber outside a run acts on the
-   agent this mode serves; restoring puts the previous capabilities back.
-   Without the key the process's runtime capabilities are left alone."
-  [surface]
-  (let [previous (extensions/front-end-surface)
-        install-runtime? (contains? surface :runtime)]
-    (extensions/bind-extensions! surface)
-    (when install-runtime?
-      (extensions/bind-runtime-capabilities! (or (:runtime surface) {})))
-    (fn []
-      (extensions/bind-extensions! previous)
-      (when install-runtime?
-        (extensions/bind-runtime-capabilities! (or (:runtime previous) {}))))))
+(defn publish!
+  "Publish SURFACE on ENGINE for every extension call made for that
+   session: the engine's :front-end atom, which runs bind through
+   *agent-context* and out-of-run work reads from the same session
+   context. Returns SURFACE."
+  [engine surface]
+  (when-let [a (:front-end engine)]
+    (reset! a surface))
+  surface)
+
+(defn read-surface
+  "ENGINE's published front-end surface, or nil."
+  [engine]
+  (some-> (:front-end engine) deref))

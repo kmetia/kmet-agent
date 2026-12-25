@@ -131,6 +131,9 @@
     (ui/provide! ctx :hub
                  (assoc output
                         :kind :hub
+                        :extension-mode (or (:extension-mode config)
+                                            (:mode config)
+                                            :rpc)
                         :render-tree (fn [_tree] nil)
                         :request! (fn [_ctx request]
                                     (ui-request! registry

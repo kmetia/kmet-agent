@@ -140,6 +140,12 @@
                    ((:resume! agents) scope target opts)
                    ((:create! agents) scope opts))]
       (try
+        ;; the session's extension surface: no terminal, the composition's
+        ;; headless port, published on the handle so runs and commands read it
+        (front-end/publish!
+         handle
+         (front-end/surface {:mode :print :has-ui false
+                             :ui (:port (srce/get scope :ui))}))
         ;; the agent exists, so its ctx is the scope that hears only its events
         (reset! listener (subscriptions (:ctx handle) format settled error))
         (when (= :edn format)
@@ -184,13 +190,7 @@
             settled (promise)
             ;; the agent does not exist yet: its listener is set once it does,
             ;; and either the teardown or the run's finally disposes it
-            listener (atom nil)
-            ;; the legacy print mode bound exactly this, a layer down: kind :print,
-            ;; no UI, and the composition's port (the headless answers, because
-            ;; the profile stacks :bundle/headless)
-            restore (front-end/install! {:mode :print
-                                         :has-ui false
-                                         :ui (:port (srce/get ctx :ui))})]
+            listener (atom nil)]
         (future
           (on-result {:exit (run-prompt! scope agents (assoc config :format format)
                                          settled error listener)}))
@@ -199,8 +199,7 @@
           ;; the only thing it blocks on, and an event that never comes would
           ;; leave the thread parked
           (deliver settled {:outcome :disposed})
-          (events/unsubscribe! listener)
-          (restore))))))
+          (events/unsubscribe! listener))))))
 
 (srce/defplugin plugin
   {:name :mode-print

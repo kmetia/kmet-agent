@@ -34,9 +34,11 @@
    :send {:message "next" :target :next-turn}
    :extension-command? {:message "/ext"}
    :execute-extension-command {:message "/ext run"}
-   :emit-event {:event {:type :user-bash :command "ls"
-                        :cwd "/tmp/project" :exclude-from-context? false}}
-   :emit-session-start {:event {:type :session-start :reason :resume}}
+   :session-start {:reason :resume}
+   :session-shutdown {:reason :reload}
+   :session-before-tree {:preparation {:target-id "e1"}}
+   :user-bash {:command "ls" :cwd "/tmp/project"
+               :exclude-from-context? false}
    :get-state {}
    :get-live-state {}
    :get-system-prompt {}

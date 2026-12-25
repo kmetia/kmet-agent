@@ -453,15 +453,15 @@ deadline never leaves a stalled response start (or the turn's spinner) hung.
 ### 5. Extension API
 
 Aligned (`kmet.agent.extensions` + `kmet.app.events`): input + before-agent-start hooks,
-provider registration (incl. OAuth), `ctx.models.*` facades, the front-end
-binding (`extensions/install-front-end!`, over the raw `bind-extensions!`
-swap — pi `bindExtensions` +
-`ExtensionMode`: `ctx.mode`/`ctx.has-ui` per front end, a headless
+provider registration (incl. OAuth), `ctx.models.*` facades, the per-session
+front-end surface (`kmet.app.front-end/surface` published on the session
+handle and bound in `*agent-context*` — pi `bindExtensions` +
+`ExtensionMode`: `ctx.mode`/`ctx.has-ui` per session, a headless
 `noOpUIContext`-equivalent port, and the `request-ui!`/`respond!` host-dialog
-pair), the runtime capabilities (`bind-runtime-capabilities!` — pi
-`bindCore`: `sendUserMessage`, `sendCustomMessage`, `setModel`/thinking,
-`getActiveTools`/`setActiveTools` work in every front end including
-headless), UI capabilities (notify/custom/widgets/footer/header/editor/
+pair), the runtime capabilities (the engine's `extension-runtime` map in
+`*agent-context*` — pi `bindCore`: `sendUserMessage`, `sendCustomMessage`,
+`setModel`/thinking, `getActiveTools`/`setActiveTools` work in every front end
+including headless), UI capabilities (notify/custom/widgets/footer/header/editor/
 theme/status/working-indicator/terminal-input — no host select/confirm/
 input: extensions build dialogs with `:custom`), session
 append-entry/message/labels, entry + message renderers, markdown

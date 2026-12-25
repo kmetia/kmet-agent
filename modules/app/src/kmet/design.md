@@ -74,20 +74,20 @@ a hook a row installs, so a profile cannot replace the gate's *shape* as it
 replaces `:retry-policy` or `:loop-guard`. The policy and approvals seam are
 services; the gate's placement is not yet.
 
-### 3. Extension UI outside a run lacks per-session output routing
+### 3. Extension UI outside a run still lacks full client output rendering
 
-The hub routes blocking extension dialogs per run: `:hub-ui` reads the run's
-session from `*agent-context*`, sends `:ui-request`, and waits with a deadline
-(the server profile and the local `tui` role mount the same row). The server
-installs the hub provider's port as the extension front-end surface, so an
-output call made inside a run (notify, status, widgets, titles) also becomes a
-`:ui-request` record on that run's session stream. Calls made outside a run —
-a command handler or extension fiber with no `*agent-context*` session — still
-have no session context and fall back to the process front-end binding;
-per-session/per-agent output routing there stays open until the extension host
-has a per-session front-end binding. Within a run, question and output records
-enter the session replay ring, a late attach replays pending questions and a
-`:ui-state` snapshot, and settlement publishes `:request-resolved`.
+The hub routes blocking extension dialogs and output records through the
+session's front-end surface (`:hub-ui`, carried on the session handle's
+front-end map and bound in `*agent-context*`), so output calls from a run, a
+hub command handler or an event hook publish `:ui-request` records on that
+session's stream. Every hub operation binds the session context; an extension
+fiber with no session binding reads the headless defaults rather than another
+session. Within a run, question and output records enter the session replay
+ring, a late attach replays pending questions and a `:ui-state` snapshot, and
+settlement publishes `:request-resolved`. What stays open is client-side output
+consumption: the TUI answers dialog and approval records and ignores other
+output methods, and its listener blocks while a dialog is open, so answers,
+timeouts or gaps from another client wait until the dialog closes.
 
 ### 4. The script sandbox's evaluator, and process isolation
 
@@ -103,14 +103,7 @@ way to kill a runaway script; it waits on a measured need or a second consumer
 (a subagent tool, an editor embedding). A native per-call context would retain
 one loader per call until the upstream eviction fix lands.
 
-### 5. A limit that is part of the design
-
-**A command handler outside a run reads the process front-end install.** A run
-publishes its surface into the handle's `:front-end` slot and the host reads
-that first, but a command handler (or an extension's own fiber) still reads
-the process install — which is why a connection must not take the slot.
-
-### 6. A permanent provider removal has no restart vocabulary
+### 5. A permanent provider removal has no restart vocabulary
 
 A required dependent whose provider is permanently gone goes `:pending` and
 stays there, the same state a failed provider leaves. A reload that provides

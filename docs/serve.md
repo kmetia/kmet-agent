@@ -166,7 +166,11 @@ session header under the connection's session root), `render-session-html`
 `resume-command` (the shell resume text for a client-supplied TTY state);
 `export-session` takes `:format`
 (`:html`/`:ednl`) and `:path` and writes the file on the server; settings and
-session moves are the same commands the TUI's `kmet.ui.client` sends.
+session moves are the same commands the TUI's `kmet.ui.client` sends. The hub
+owns session lifecycle events as operations — `session-start` (which also runs
+resource discovery), `session-shutdown`, `session-before-tree` and `user-bash` —
+so extension handlers run with that session's context even before its agent
+exists; the old raw `emit-event`/`emit-session-start` commands are retired.
 `list-sessions` takes a `:dir`; `create-session` takes `:dir`, `:cwd` and
 `:create-opts`. `:dir` is the session root: the created file lives in its
 cwd-encoded subdirectory for `:cwd`, the same layout the engine and resume hint
@@ -327,15 +331,14 @@ subscriber receives one snapshot after the replayed records:
 The server waits for the answer with a deadline (five minutes by default,
 configurable as the `:hub-ui` row's `:request-timeout-ms`). A timeout or a
 cancelled run takes the ABI's default for the dialog kind, so a run is never
-parked forever. The server binds the `:hub-ui` provider's port as the
-extension front-end surface, so an extension's dialog request or output call
-made inside a run becomes a `:ui-request` record on that run's session
-stream; calls outside a run have no session context and remain headless. An
-in-process `:tui` run mounts the same `:hub-ui` row, and its TUI extension
-surface routes `:request` through the attached client's registry
-request/respond path (falling back to the local terminal when no client
-listener answers); its client consumes the records and answers with
-`:respond`, the same path an attached client uses.
+parked forever. The hub publishes the `:hub-ui` provider's port on each
+session's front-end surface (`kmet.app.front-end`), carried by the session
+handle and bound in `*agent-context*`; an extension dialog request or output
+call made from a run, a hub command handler or an event hook becomes a
+`:ui-request` record on that session's stream. An extension fiber with no
+bound session reads the headless defaults rather than another session's port.
+An in-process `:tui` run mounts the same `:hub-ui` row; its client consumes the
+records and answers with `:respond`, the same path an attached client uses.
 
 ## Remote clients are a subset
 
@@ -348,13 +351,20 @@ The socket carries the protocol records, but not every local-only surface:
   and functions, not EDN. An attached client's composition mounts no
   `:extensions` row and no `:ext/…` rows; its front-end extension hooks and
   renderers degrade to the empty defaults, while session-affecting extensions
-  live on the hub and remote extension commands run in the engine and return
+  live on the hub and remote extension commands, hooks and hub-owned session
+  events (`session-start`, `session-shutdown`, `user-bash`,
+  `session-before-tree`) run with the hub session's context bound and return
   data records.
 - Direct extension widget mounting is local-only; extension UI travels as
   `:ui-request` stream records a client renders generically. A client
   publishes one with the `:ui` command and its `:record` payload.
 - Built-in tool renderers live on the client; an extension-contributed
   renderer is local-only or must become data.
+- Front-end-only extension surfaces remain local: the local command catalog
+  (autocomplete/help and extension-command lookup), CLI flags, contributed
+  themes/keybindings/shortcuts, renderers, and the terminal widget/dialog
+  capability map. Session-affecting extensions, commands and hooks run on the
+  hub with the session context bound.
 - `/reload` has no hub command yet; reloading a server's extensions,
   settings and resources still means restarting it.
 

@@ -134,7 +134,7 @@ kmet/app/
 ├── world.clj           — the process world: `load!` (catalogs, config,
 │                         CLI flags) and the deferred `:world` row that mounts it
 ├── root.clj            — the one process-root atom and the publish rule
-├── front_end.clj       — the front end's published surface
+├── front_end.clj       — per-session extension front-end surfaces (mode, UI port, sinks)
 ├── inspect.clj         — `/units` and the ctx-tree dump
 ├── model_resolver.clj  — model patterns → catalog ids
 ├── keybindings.clj, retry.clj, loop_guard.clj — the keybinding definitions
@@ -250,7 +250,7 @@ must appear here.
 | `:approvals` | `{:ask!}` — the one `:ask` delivery seam | `kmet.app.permissions/approvals` at the root; `kmet.app.hub/approvals` routes to the session registry in an in-process `:tui` run and the server profile; `kmet.ui.tui/provider-plugin` answers locally for an attached client |
 | `:shell` `:sandbox` | the agent's shell options; the realm names a script's tool calls are blocked from | provided per agent by the agents factory; a preset row that mounts first wins |
 | `:eval` | `{:eval! :ensure! :drop! :move! :reload! :library :live :active? :help :index-text :index :describe :manifest :sources :source-commands :verbs :refresh-verbs! :failures :dispose!}` — the agent's persistent script environment over the global and cwd eval libraries, one per session; `:manifest` is the prompt listing that never builds an environment | provided per agent by the agents factory (`kmet.app.eval/value`); a preset row that mounts first wins |
-| `:ui` | the capability service (`kmet.app.ui`) | `kmet.ui.headless/plugin`; `kmet.app.hub/ui` routes dialogs through the session registry and is bound as the server's extension front-end surface; `kmet.ui.tui/provider-plugin` mounts for an attached client's local surfaces |
+| `:ui` | the capability service (`kmet.app.ui`) | `kmet.ui.headless/plugin`; `kmet.app.hub/ui` routes dialogs and extension output through the session registry and supplies each hub session's extension front-end port; `kmet.ui.tui/provider-plugin` mounts for an attached client's local terminal surfaces |
 | `:extensions` | no service: the row binds the host's services (registry handle, ctx, resource ops, owner sweep) and publishes `process-handle`; `:when :local` (an attached client mounts no extension host) | `kmet.app.extensions/plugin` |
 
 The `:llm` value stays one operation: `kmet.app.llm/send-message` attaches the
@@ -328,7 +328,11 @@ plus documented Phase 2 local gaps UI code may require and keeps
 server-runtime, hub and concrete socket-transport namespaces out; session lists, headers, resume commands and
 exports cross the client seam. `kmet.ui.test-client-conformance` runs the same
 TUI flow over a fake, in-process and socket connection. The in-process
-extension host stays local-only (services and callables, not EDN).
+extension host stays local-only (services and callables, not EDN); attached
+clients mount no host and read no process-wide extension surface. Extension
+commands, event hooks and hub-owned session events run with the session
+context bound, so they read that session's live session, runtime capabilities
+and front-end port rather than a mode-wide slot.
 
 ## The event bus
 
@@ -793,19 +797,19 @@ provider: `:kind`, `:render-tree`, `:request!`, `:capabilities`; everything else
 (`:widget-set`, `:input!`, `:notify`) is optional and must be named in
 `:capabilities`, so a consumer asks what the provider it has can do instead of
 probing. `kmet.app.ui/check` fails at the mount, naming the provider and the
-missing key, and `port` gives a mode the ABI map it binds
-(`kmet.app.front-end/install!`).
+missing key, and `port` gives the provider's ABI map — the capabilities a
+session's extension front-end surface carries.
 
 The providers the tree ships are `:ui/headless` — nothing renders and every
 dialog answers the ABI's own default, so it is the base of the print/rpc stack
 rather than a stub — `:hub-ui` (`kmet.app.hub/ui`, an in-process `:tui` run and
-the server profile), which turns a run's dialog into a `:ui-request` on its
-session stream, and `:ui/terminal` (`kmet.ui.tui/provider-plugin`, an attached
-client's local surface). The server profile binds the hub provider's port as
-the extension front-end surface for the mode's life; the in-process TUI
-surface routes `:request` through the attached client's registry
-request/respond path while keeping its local rendering capabilities. A `ui-tk`
-provider and a web provider are separate development.
+the server profile), which turns a run's dialog and extension output into
+`:ui-request` records on that session's stream, and `:ui/terminal`
+(`kmet.ui.tui/provider-plugin`, an attached client's local terminal surface).
+`:hub-ui` supplies the port on every hub session's front-end surface
+(`kmet.app.front-end/surface`, published on the session handle); there is no
+process-wide install, so two sessions in one process keep their own mode, port
+and sinks. A `ui-tk` provider and a web provider are separate development.
 
 A consumer declares `{:ui :optional}` so an absent provider does not hold its
 fiber pending, and upgrades itself when a richer UI attaches. The upgrade is a
@@ -977,12 +981,18 @@ a listener hears only its own subtree, and `emit!` dispatches by the mode the
 event declares. `kmet.app.wire` is the projection a headless consumer reads. A
 front end that needs data not on the stream extends the event, not the reader.
 
-Extension UI splits into runtime capabilities (the front end installs the
-selected agent's map with its surface; a run binds its own over it) and the
-front-end UI port (`extensions/install-front-end!`, registered under
-`[:app :ui]`). Dialogs ask through `request-ui!`/`respond!`, so an asynchronous
-client can answer later; the degraded headless answers and the per-front-end
-capability table are in
+Extension UI and runtime capabilities travel with each session's
+`*agent-context*`: the handle publishes its front-end surface (`:mode`,
+`:has-ui`, the UI `:port`, optional output sinks) and its runtime capability
+map. A run binds the same context, and the session registry binds the entry's
+context around extension commands, event hooks and session lifecycle
+operations, so handlers see their session even before an agent exists. There is
+no process-wide front-end install; an unattached extension fiber reads the
+headless defaults. The hub owns session events (`:session-start`,
+`:session-shutdown`, `:session-before-tree`, `:user-bash`, resource discovery);
+protocol clients invoke those hub operations instead of synthesising events.
+Dialogs ask through the session's request/respond path, and the degraded
+headless answers and capability table are in
 [`extension.md`](../modules/app/src/kmet/extension.md).
 
 The in-process extension host stays local-only by design: it carries services

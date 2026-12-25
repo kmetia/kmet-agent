@@ -24,11 +24,9 @@
             [kmet.app.client.stream :as stream]
             [kmet.app.debug :as debug]
             [kmet.app.client.world :as world]
-            [kmet.app.events :as events]
             [kmet.app.protocol :as protocol]
             [kmet.host.concurrent :as concurrent]
             [kmet.app.session.core :as session]
-            [kmet.app.session.lifecycle :as lifecycle]
             [kmet.app.session.resume :as session-resume]
             [kmet.app.session.runtime :as runtime]
             [kmet.app.session.submission :as submission]
@@ -109,10 +107,15 @@
     (respond! client command (protocol/failure (:type command) message))))
 
 (defn- on-session
-  "Run F with the command's session, or answer a failure when none is attached."
+  "Run F with the command's session, or answer a failure when none is attached.
+   The hub's session context is bound around F, so extension commands and event
+   handlers the operation invokes read this session's surface."
   [client command f]
   (if-let [session (or (:session command) (:session @client))]
-    (f session)
+    (let [with-context (:with-context (:registry @client))]
+      (if with-context
+        (with-context session #(f session))
+        (f session)))
     (fail! client command (str (name (:type command)) " requires an attached session"))))
 
 (defn- session-summary
@@ -348,34 +351,57 @@
                                     :extension-command?
                                     {:extension-command?
                                      (submission/extension-command? (:message command))})))
-   :execute-extension-command (fn [command]
-                                (submission/execute-extension-command!
-                                 (:message command))
-                                (respond! client command
-                                          (protocol/success
-                                           :execute-extension-command nil)))
-   :emit-event (fn [command]
-                 (on-session client command
-                             (fn [id]
-                               (if-let [handle ((:handle registry) id)]
-                                 (respond! client command
-                                           (protocol/success
-                                            :emit-event
-                                            {:value (events/emit!
-                                                     (runtime/agent-ctx handle)
-                                                     (:event command))}))
-                                 (fail! client command "emit-event requires a live agent")))))
-   :emit-session-start (fn [command]
-                         (on-session client command
-                                     (fn [id]
-                                       (if-let [handle ((:handle registry) id)]
-                                         (do (lifecycle/emit-session-start-async!
-                                              handle (:event command))
-                                             (respond! client command
-                                                       (protocol/success
-                                                        :emit-session-start nil)))
-                                         (fail! client command
-                                                "emit-session-start requires a live agent")))))
+   :execute-extension-command
+   (fn [command]
+     (on-session client command
+                 (fn [_id]
+                   (submission/execute-extension-command! (:message command))
+                   (respond! client command
+                             (protocol/success
+                              :execute-extension-command nil)))))
+   :session-start
+   (fn [command]
+     (on-session client command
+                 (fn [id]
+                   (respond! client command
+                             (protocol/success
+                              :session-start
+                              {:value ((:session-start! registry)
+                                       id (select-keys command
+                                                       [:reason
+                                                        :previous-session-file]))})))))
+   :session-shutdown
+   (fn [command]
+     (on-session client command
+                 (fn [id]
+                   (respond! client command
+                             (protocol/success
+                              :session-shutdown
+                              {:value ((:session-shutdown! registry)
+                                       id (select-keys command
+                                                       [:reason
+                                                        :target-session-file]))})))))
+   :session-before-tree
+   (fn [command]
+     (on-session client command
+                 (fn [id]
+                   (respond! client command
+                             (protocol/success
+                              :session-before-tree
+                              {:value ((:session-before-tree! registry)
+                                       id (select-keys command [:preparation]))})))))
+   :user-bash
+   (fn [command]
+     (on-session client command
+                 (fn [id]
+                   (respond! client command
+                             (protocol/success
+                              :user-bash
+                              {:value ((:user-bash! registry)
+                                       id (select-keys command
+                                                       [:command
+                                                        :exclude-from-context?
+                                                        :cwd]))})))))
    :ui (fn [command]
          (on-session client command
                      (fn [id]

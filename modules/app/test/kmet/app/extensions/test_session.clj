@@ -35,41 +35,41 @@
 
 (t/deftest test-session-api-facades
   (let [dir (test-tmp/temp-dir! "test-ext-sess-")
-        sess (session/create-session dir)]
-    (extensions/set-session! sess)
-    (try
-      (let [id (extensions/append-custom-entry! "st" {:n 1})]
-        (t/is (some? id)))
-      (testing "get-all-entries reads custom entries across the session"
-        (t/is (= [{:n 1}] (mapv :data (extensions/get-all-custom-entries "st"))))
-        (t/is (= [] (extensions/get-all-custom-entries "nope"))))
-      (testing "ctx/sessionManager facades (review extension needs them)"
-        (let [_u1 (session/append-entry sess {:role :user :content [{:type :text :text "hi"}]})
-              a1 (session/append-entry sess {:role :assistant :content [{:type :text :text "ok"}]})
-              ctx (extensions/build-extension-context)
-              sess-api (:session ctx)]
-          (t/is (= (:id a1) ((:get-leaf-id sess-api)))
-                "get-leaf-id returns the active leaf")
-          (t/is (= (:id a1) (:id ((:get-entry sess-api) (:id a1))))
-                "get-entry finds by id")
-          (t/is (nil? ((:get-entry sess-api) "missing"))
-                "get-entry returns nil for unknown id")
-          (t/is (= (:id a1) (:id (last ((:get-branch sess-api)))))
-                "get-branch returns root→leaf with no args")
-          (t/is (= (:id a1) (:id (last ((:get-branch sess-api) (:id a1)))))
-                "get-branch respects from-id (pi parity) delegates to session")
-          (t/is (= (:id a1) (:id (last (extensions/get-branch-entries))))
-                "direct extensions/get-branch-entries also available")
-          (t/is (nil? (extensions/get-entry "missing")))))
-      (testing "headless direct facades return nil/[] when no session"
-        (extensions/set-session! nil)
-        (t/is (nil? (extensions/get-leaf-id)))
-        (t/is (nil? (extensions/get-entry "x")))
-        (t/is (= [] (extensions/get-branch-entries)))
-        (extensions/set-session! sess))
-      (finally
-        (extensions/set-session! nil)
-        (fs/delete-tree dir))))
+        sess (session/create-session dir)
+        current (atom sess)]
+    (binding [extensions/*agent-context* {:session (fn [] @current)}]
+      (try
+        (let [id (extensions/append-custom-entry! "st" {:n 1})]
+          (t/is (some? id)))
+        (testing "get-all-entries reads custom entries across the session"
+          (t/is (= [{:n 1}] (mapv :data (extensions/get-all-custom-entries "st"))))
+          (t/is (= [] (extensions/get-all-custom-entries "nope"))))
+        (testing "ctx/sessionManager facades (review extension needs them)"
+          (let [_u1 (session/append-entry sess {:role :user :content [{:type :text :text "hi"}]})
+                a1 (session/append-entry sess {:role :assistant :content [{:type :text :text "ok"}]})
+                ctx (extensions/build-extension-context)
+                sess-api (:session ctx)]
+            (t/is (= (:id a1) ((:get-leaf-id sess-api)))
+                  "get-leaf-id returns the active leaf")
+            (t/is (= (:id a1) (:id ((:get-entry sess-api) (:id a1))))
+                  "get-entry finds by id")
+            (t/is (nil? ((:get-entry sess-api) "missing"))
+                  "get-entry returns nil for unknown id")
+            (t/is (= (:id a1) (:id (last ((:get-branch sess-api)))))
+                  "get-branch returns root→leaf with no args")
+            (t/is (= (:id a1) (:id (last ((:get-branch sess-api) (:id a1)))))
+                  "get-branch respects from-id (pi parity) delegates to session")
+            (t/is (= (:id a1) (:id (last (extensions/get-branch-entries))))
+                  "direct extensions/get-branch-entries also available")
+            (t/is (nil? (extensions/get-entry "missing")))))
+        (testing "headless direct facades return nil/[] when no session"
+          (reset! current nil)
+          (t/is (nil? (extensions/get-leaf-id)))
+          (t/is (nil? (extensions/get-entry "x")))
+          (t/is (= [] (extensions/get-branch-entries)))
+          (reset! current sess))
+        (finally
+          (fs/delete-tree dir)))))
   (testing "nullable api carries the new session facades"
     (let [{:keys [api state]} (ext/create-nullable-api)
           sess-api (:session api)]
@@ -194,29 +194,27 @@
   (testing "headless send-message! persists a custom message to the live session"
     ;; no runtime capabilities bound: the sink fallback is the runtime-less
     ;; path (kmet.app.test-ui-port covers the engine-backed path)
-    (extensions/unbind-extensions!)
     (let [dir (test-tmp/temp-dir! "test-ext-send-")
           sess (session/create-session dir)]
-      (extensions/set-session! sess)
-      (try
-        (extensions/send-message! {:custom-type :note :content "hello"
-                                   :display true :details {:x 1}})
-        (let [entries (session/get-branch sess)
-              e (last entries)]
-          (t/is (= :custom-message (:role e)))
-          (t/is (= :note (:custom-type e)))
-          (t/is (= "hello" (:content e)))
-          (t/is (= {:x 1} (:details e)))
-          (t/is (= [{:role :custom
-                     :custom-type :note
-                     :content [{:type :text :text "hello"}]
-                     :display true
-                     :details {:x 1}}]
-                   (session/context-messages e))
-                "the entry projects into LLM context as a custom (user) message"))
-        (finally
-          (extensions/set-session! nil)
-          (fs/delete-tree dir))))))
+      (binding [extensions/*agent-context* {:session (fn [] sess)}]
+        (try
+          (extensions/send-message! {:custom-type :note :content "hello"
+                                     :display true :details {:x 1}})
+          (let [entries (session/get-branch sess)
+                e (last entries)]
+            (t/is (= :custom-message (:role e)))
+            (t/is (= :note (:custom-type e)))
+            (t/is (= "hello" (:content e)))
+            (t/is (= {:x 1} (:details e)))
+            (t/is (= [{:role :custom
+                       :custom-type :note
+                       :content [{:type :text :text "hello"}]
+                       :display true
+                       :details {:x 1}}]
+                     (session/context-messages e))
+                  "the entry projects into LLM context as a custom (user) message"))
+          (finally
+            (fs/delete-tree dir)))))))
 
 (defn- on-context
   "The bridge's :on-context hook (extensions/provider-hooks (support/composition-ctx)) — the request-time

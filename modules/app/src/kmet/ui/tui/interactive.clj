@@ -79,10 +79,7 @@
          (runtime/unsubscribe! subscription))
        (catch Throwable _))
   (try (reset! (:bash-signal cs) true) (catch Throwable _))
-  (try (extensions/ui-reset!) (catch Throwable _))
   (try (dispose-mode-tree! cs) (catch Throwable _))
-  (try (extensions/clear-runtime!) (catch Throwable _))
-  (try (extensions/unbind-extensions!) (catch Throwable _))
   (try (theme-ctrl/shutdown! (:theme-controller cs)) (catch Throwable _))
   (try (reakt/discard-queued!) (catch Throwable _))
   nil)
@@ -216,15 +213,12 @@
                  (recur)))
             ;; skipped entirely when the TUI already stopped (immediate quit)
              (when @(:running? (:tui cs))
-               (runtime/emit! (:engine cs)
-                              {:type :session-start
-                               :reason (cond (:resume opts) :resume
-                                             (:continue opts) :continue
-                                             :else :new)})
-               (program-resume/report!)
-              ;; pi: resources_discover fires after session_start (reason
-              ;; startup for non-reload session starts)
-               (extensions/discover-resources! (runtime/agent-ctx (:engine cs)) :startup))
+               (runtime/session-start!
+                (:engine cs)
+                {:reason (cond (:resume opts) :resume
+                               (:continue opts) :continue
+                               :else :new)})
+               (program-resume/report!))
              (catch Exception e
                (debug/log "session-start: " e))))
         ;; Theme detection + application (pi: startup applyFromSettings) —
@@ -301,5 +295,4 @@
          (when-let [cs @cs-ref]
            (teardown-mode! cs)
            (when (:debug opts)
-             (log-survivors!)))
-         (extensions/unbind-extensions!))))))
+             (log-survivors!))))))))

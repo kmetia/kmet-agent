@@ -187,15 +187,14 @@
       (is (true? @(:disposed? handle)))
       (is (nil? ((:dispose! handle))) "dispose! is idempotent"))))
 
-(deftest test-session-install-is-last-wins
-  ;; The extension-facing session is one process cache (one live front end at
-  ;; a time): installing a session replaces the previous one.
-  (try
-    (extensions/install-session! :old-session)
-    (extensions/install-session! :newer-session)
-    (is (= :newer-session (extensions/get-session)))
-    (finally
-      (extensions/install-session! nil))))
+(deftest test-session-context-is-per-binding
+  ;; There is no process-wide session cache: each bound context answers for
+  ;; its own session and outside any binding there is none.
+  (binding [extensions/*agent-context* {:session (fn [] :old-session)}]
+    (is (= :old-session (extensions/get-session))))
+  (binding [extensions/*agent-context* {:session (fn [] :newer-session)}]
+    (is (= :newer-session (extensions/get-session))))
+  (is (nil? (extensions/get-session))))
 
 (deftest test-snapshot-is-plain-data
   (with-handle
@@ -357,23 +356,18 @@
 (deftest test-manual-compaction-binds-the-agents-extension-context
   (with-handle
     (fn [handle sess]
-      (let [seen (promise)
-            previous (extensions/get-session)]
-        (try
-          (extensions/install-session! :process-session)
-          (with-redefs [agent-compact/compact-context!
-                        (fn [& _]
-                          (deliver seen
-                                   {:session (extensions/get-session)
-                                    :model (:model (extensions/build-extension-context))})
-                          true)]
-            (is (= :started ((:request-compaction! handle) nil nil)))
-            (let [{:keys [session model]} (deref seen 2000 ::timeout)]
-              (is (identical? sess session)
-                  "manual compaction sees the agent's session, not the process install")
-              (is (= (rt/model-record handle) model))))
-          (finally
-            (extensions/install-session! previous)))))))
+      (let [seen (promise)]
+        (with-redefs [agent-compact/compact-context!
+                      (fn [& _]
+                        (deliver seen
+                                 {:session (extensions/get-session)
+                                  :model (:model (extensions/build-extension-context))})
+                        true)]
+          (is (= :started ((:request-compaction! handle) nil nil)))
+          (let [{:keys [session model]} (deref seen 2000 ::timeout)]
+            (is (identical? sess session)
+                "manual compaction sees the agent's own session")
+            (is (= (rt/model-record handle) model))))))))
 
 (deftest test-request-compaction-defers-while-a-turn-runs
   (with-handle

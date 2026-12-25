@@ -4,12 +4,11 @@
    a stand-in engine.
 
    `/new` is the case that shows the seam: the handle's `:new-session!` moves
-   the agent in place and installs nothing, so the mode's own
-   `install-live-session!` is what points the process-wide extension slot at
-   the session an out-of-run handler must see. A test that stood up a
-   stand-in `Engine` would pass even if the handle's op were missing, so this
-   one creates through `:agents` and reads the registry afterwards: one agent,
-   one new session."
+   the agent in place, and extension contexts follow the handle's session; no
+   process-wide slot is written. A test that stood up a stand-in `Engine`
+   would pass even if the handle's op were missing, so this one creates
+   through `:agents` and reads the registry afterwards: one agent, one new
+   session."
   (:require [babashka.fs :as fs]
             [clojure.string :as str]
             [clojure.test :as t :refer [deftest is testing]]
@@ -43,9 +42,8 @@
         (let [new-session (runtime/session handle)]
           (is (not= (:id old-session) (:id new-session))
               "a fresh session is created")
-          (is (= (:id new-session) (:id (extensions/get-session)))
-              "the process slot names the session the user just switched to: an
-               extension command runs outside a run and has no other answer")
+          (is (nil? (extensions/get-session))
+              "no process-wide extension slot is written by the move")
           (is (= [(:id handle)] (mapv :id ((:list agents) ctx)))
               "the registry still lists the agent it listed, not a second one")
           (is (= [{:type :session-shutdown :reason :new

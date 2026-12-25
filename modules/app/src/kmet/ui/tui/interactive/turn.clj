@@ -20,7 +20,6 @@
             [kmet.app.tools.bash-executor :as bash-exec]
             [kmet.app.tools.bash :as bash-tool]
             [kmet.app.tools.util :as tools-util]
-            [kmet.app.extensions.core :as extensions]
             [kmet.app.commands :as commands]
             [kmet.app.keybindings :as app-kb]
             [kmet.ui.tui.interactive.state :as state]
@@ -212,11 +211,10 @@
                         ;; relative paths in extension bash/tool calls resolve
                         ;; against the runtime cwd, as in an agent run
                         tools-util/*cwd* (state/runtime-cwd cs)]
-                (runtime/emit! (:engine cs)
-                               {:type :user-bash
-                                :command command
-                                :exclude-from-context? exclude-from-context?
-                                :cwd (state/runtime-cwd cs)}))
+                (runtime/user-bash! (:engine cs)
+                                    {:command command
+                                     :exclude-from-context? exclude-from-context?
+                                     :cwd (state/runtime-cwd cs)}))
 
             ;; ── Spawn hook (pi: BashSpawnHook) — extensions can modify command ──
             spawn-hook nil]
@@ -454,10 +452,10 @@
         command
         (let [{:keys [name args]} command]
           (if-let [c (commands/find-command name :interactive)]
-            (do (if-let [eh (:extension-handler c)]
-                  ;; extension commands receive the extension context
-                  ;; (pi: handler(args, ctx)); builtins keep CoreState
-                  (eh (extensions/build-extension-context) args)
+            (do (if (:extension-handler c)
+                  ;; extension commands execute on the hub with the session's
+                  ;; extension context; builtins keep the local command ctx
+                  (runtime/execute-extension-command! (:engine cs) trimmed)
                   ((:handler c) (command-context cs) args))
                 (state/update-footer! cs))
             ;; pi: input hooks → skill command → prompt template → fall

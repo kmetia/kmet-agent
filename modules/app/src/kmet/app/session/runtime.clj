@@ -24,6 +24,7 @@
    [kmet.app.compaction :as agent-compact]
    [kmet.app.config :as cfg]
    [kmet.app.events :as events]
+   [kmet.app.extensions.core :as extensions]
    [kmet.app.invocation :as invocation]
    [kmet.app.loop.stages :as loop-stages]
    [kmet.app.loop.state :as loop-state]
@@ -33,7 +34,8 @@
    [kmet.ai.models :as models]
    [kmet.srce.core :as srce]))
 
-(declare agent-state compaction-queued config cwd model pending-compaction session system-prompt turn-running?)
+(declare agent-state compaction-queued config cwd model pending-compaction session system-prompt turn-running?
+         compacting? has-queued-messages? cancel-signal emit-event!)
 
 (defrecord Engine [agent-state session config subscribers last-run disposed?
                    cwd expand-input turn-running? compaction-queued
@@ -85,9 +87,9 @@
 (defn extension-runtime
   "The runtime-owned extension capabilities this engine's agent answers
    outside a run (`kmet.app.extensions.core/runtime-call`) — nil for a bare
-   test engine. A front end installs this map process-wide for the agent it
-   serves, so an extension command or fiber acts on the selected agent; a run
-   binds its own capabilities over the process install for the prompt."
+   test engine. The session context carries this map, so an extension command
+   or hook acts on the selected agent; a run binds the same capabilities for
+   the prompt."
   [engine]
   (:extension-runtime engine))
 
@@ -159,10 +161,9 @@
   (let [sess (session engine)
         sanitized (session/sanitize-session-name name)]
     (session/append-session-info! sess sanitized)
-    (events/emit! (agent-ctx engine)
-                  {:type :session-info-changed
-                   :session-file (:file sess)
-                   :name sanitized})
+    (emit-event! engine {:type :session-info-changed
+                         :session-file (:file sess)
+                         :name sanitized})
     sanitized))
 
 (defn- html-opts
@@ -404,27 +405,65 @@
 
 (defn extension-context
   "The ExtensionContext keys that describe the live agent: the model record,
-   the scoped set the ctx shows (not the auth-filtered cycling view), and the
-   thinking level. Every front end's `:build-context` supplies them and a run
-   binds them, so the rule has one definition rather than one per front end."
+   the scoped set the ctx shows (not the auth-filtered cycling view), the
+   thinking level, and this session's live run controls. Commands and event
+   handlers read them through the session context, so the rule has one
+   definition for runs, commands and hooks."
   [engine]
-  {:model (model-record engine)
-   :scoped-models (resolver/scoped-models-for-context
-                   (scoped-models engine)
-                   (provider engine))
-   :thinking-level (thinking-level engine)})
+  (let [compact! (:request-compaction! engine)
+        cancel! (:cancel! engine)
+        when-idle (:when-idle engine)]
+    (cond-> {:model (model-record engine)
+             :scoped-models (resolver/scoped-models-for-context
+                             (scoped-models engine)
+                             (provider engine))
+             :thinking-level (thinking-level engine)
+             :is-idle (fn []
+                        (and (not (turn-running? engine))
+                             (not (compacting? engine))))
+             :has-pending-messages (fn [] (has-queued-messages? engine))
+             :signal (fn [] (cancel-signal engine))
+             :get-system-prompt (fn [] (system-prompt engine))}
+      (cwd engine) (assoc :cwd (cwd engine))
+      (fn? cancel!) (assoc :abort (fn [] (cancel! {:kind :user})))
+      (fn? compact!) (assoc :compact
+                            (fn [& [{:keys [custom-instructions keep-user-turns
+                                            on-complete on-error]}]]
+                              (compact! custom-instructions
+                                        {:keep-user-turns keep-user-turns
+                                         :on-complete (fn [result]
+                                                        (when on-complete
+                                                          (on-complete {:result result})))
+                                         :on-error (fn [e]
+                                                     (when on-error (on-error e)))})))
+      (fn? when-idle) (assoc :wait-for-idle (fn [] (when-idle))))))
 
 (defn extension-agent-context
-  "The base `*agent-context*` binding value for ENGINE: the live session
-   thunk, runtime capabilities, live ExtensionContext keys, and published
-   front end. A prompt run adds its per-turn keys over this; an out-of-run
-   operation such as manual compaction binds it so extension event handlers
-   see the agent they act on instead of the process-wide install."
+  "The per-session `*agent-context*` binding value for ENGINE: the live
+   session thunk, runtime capabilities, live ExtensionContext keys, and the
+   session's published front end. A prompt run adds its per-turn keys over
+   this; command handlers, event hooks and out-of-run lifecycle work bind the
+   same value so they read this session, never a process-wide install."
   [engine]
-  {:session #(session engine)
-   :runtime (extension-runtime engine)
-   :context #(extension-context engine)
-   :front-end (some-> (:front-end engine) deref)})
+  (when engine
+    {:session #(session engine)
+     :runtime (extension-runtime engine)
+     :context #(extension-context engine)
+     :front-end (some-> (:front-end engine) deref)}))
+
+(defn with-extension-context
+  "Run F with ENGINE's per-session extension context bound. A nil engine
+   leaves the current binding alone."
+  [engine f]
+  (extensions/call-in-context (extension-agent-context engine) f))
+
+(defn emit-event!
+  "Emit EVENT on ENGINE's agent ctx with the session's extension context
+   bound, so event handlers see the session they act for."
+  [engine event]
+  (when-let [ctx (agent-ctx engine)]
+    (with-extension-context engine
+      (fn [] (events/emit! ctx event)))))
 
 (defn compacting?
   "True while a compaction is in flight."
@@ -515,8 +554,7 @@
   (when (some #{:verb} kinds)
     (when-let [eval-service (some-> (agent-ctx engine) (srce/get :eval))]
       ((:refresh-verbs! eval-service))))
-  (when-let [ctx (agent-ctx engine)]
-    (events/emit! ctx {:type :resources-change :types (vec kinds)}))
+  (emit-event! engine {:type :resources-change :types (vec kinds)})
   nil)
 
 (defn add-context-message!

@@ -13,7 +13,6 @@
    replaces and `find-command` will not see it."
   (:require [babashka.fs :as fs]
             [kmet.app.events :as events]
-            [kmet.app.extensions.core :as extensions]
             [kmet.app.protocol :as protocol]
             [kmet.app.session.core :as session]
             [kmet.app.session.export :as session-export]
@@ -56,8 +55,7 @@
   "Tear BOOT down and remove the sessions it wrote."
   [boot]
   (runtime-app/shutdown! boot)
-  (fs/delete-tree (::sessions-dir boot) {:missing-ok true})
-  (extensions/clear-runtime!))
+  (fs/delete-tree (::sessions-dir boot) {:missing-ok true}))
 
 (defn with-boot
   "The fixture a whole namespace uses: one composition per test, torn down by

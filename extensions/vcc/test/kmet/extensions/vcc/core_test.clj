@@ -58,13 +58,12 @@
         sess (session/create-session dir)]
     (try
       (load-vcc! {})
-      (extensions/set-session! sess)
-      (events/emit! (:app-root (extensions/extension-api "vcc"))
-                    {:type :session-compact :reason :threshold})
+      (binding [extensions/*agent-context* {:session (fn [] sess)}]
+        (events/emit! (:app-root (extensions/extension-api "vcc"))
+                      {:type :session-compact :reason :threshold}))
       (t/is (= ["session_recall"]
                (vec (distinct (mapcat #(get-in % [:data :names])
                                       (session/get-custom-entries sess :tool-load))))))
       (finally
-        (extensions/set-session! nil)
         (extensions/clear-extensions!)
         (fs/delete-tree dir)))))
