@@ -928,6 +928,27 @@
           "{:type :listening :port 4123 :token \"t\"}
 {:type :rea"))))
 
+(deftest create-session-uses-the-cwd-encoded-directory
+  ;; A created session lives under the cwd's encoded subdirectory of the
+  ;; session root, so the resume hint names the id without --session-dir.
+  (with-server
+    (fn [server]
+      (let [c (socket-client/connect!
+               {:port (:port server) :token (:token server)
+                :auth {:cwd (project-cwd)}})]
+        (try
+          (let [created ((:send! c) {:type :create-session :id "c1"})
+                file (get-in created [:data :session-file])
+                expected (str (fs/canonicalize
+                               (session/session-dir-for-cwd
+                                (str (support/sessions-dir))
+                                (project-cwd))))]
+            (is (true? (:success created)))
+            (is (= expected (str (fs/canonicalize (fs/parent file))))
+                "the file is in the cwd-encoded subdirectory, not the root"))
+          (finally
+            ((:close! c))))))))
+
 (deftest a-connection-brings-its-own-world
   (let [world (fn [name]
                 (let [dir (fs/absolutize (str "target/test-server-worlds/" name))]

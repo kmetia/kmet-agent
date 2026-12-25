@@ -149,7 +149,9 @@ session header under the connection's session root), `render-session-html`
 (`:html`/`:ednl`) and `:path` and writes the file on the server; settings and
 session moves are the same commands the TUI's `kmet.ui.client` sends.
 `list-sessions` takes a `:dir`; `create-session` takes `:dir`, `:cwd` and
-`:create-opts`.
+`:create-opts`. `:dir` is the session root: the created file lives in its
+cwd-encoded subdirectory for `:cwd`, the same layout the engine and resume hint
+use.
 
 ## The world a connection brings
 

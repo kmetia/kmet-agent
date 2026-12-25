@@ -7,7 +7,8 @@
             [clojure.test :refer [deftest is]]
             [kmet.app.client :as client]
             [kmet.app.client.stream :as stream]
-            [kmet.app.protocol :as protocol]))
+            [kmet.app.protocol :as protocol]
+            [kmet.app.session.core :as session]))
 
 (defn- fake-session
   "A session-shaped map with the atoms the EDN summary reads."
@@ -204,7 +205,7 @@
     (is (true? (:success response)))
     (let [opts @(:last-create registry)]
       (is (= cwd (:cwd opts)))
-      (is (= "/tmp/sessions" (:dir opts)))
+      (is (= (session/session-dir-for-cwd "/tmp/sessions" cwd) (:dir opts)))
       (is (= {:model "m" :session-dir "/tmp/sessions"}
              (get-in opts [:create-opts :config])))
       (is (= [:bundle/gated] (get-in opts [:create-opts :presets]))))

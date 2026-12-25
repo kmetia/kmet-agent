@@ -20,11 +20,13 @@
    ring, listener lane and its gap, replay-on-subscribe, reset-gap adoption —
    is `kmet.app.client.stream`, shared with the socket client."
 
-  (:require [kmet.app.client.stream :as stream]
+  (:require [babashka.fs :as fs]
+            [kmet.app.client.stream :as stream]
             [kmet.app.client.world :as world]
             [kmet.app.events :as events]
             [kmet.app.protocol :as protocol]
             [kmet.host.concurrent :as concurrent]
+            [kmet.app.session.core :as session]
             [kmet.app.session.lifecycle :as lifecycle]
             [kmet.app.session.resume :as session-resume]
             [kmet.app.session.runtime :as runtime]
@@ -261,12 +263,16 @@
 
    :create-session
    (fn [command]
-     (attach-and-respond!
-      client command :create-session
-      ((:create! registry) {:dir (:dir command)
-                            :cwd (:cwd command)
-                            :create-opts (:create-opts command)})
-      [:session-id :session-file :leaf-id]))
+     ;; :dir is the connection's session root; the file lives in the cwd's
+     ;; encoded subdirectory, the layout the engine and resume hint assume.
+     (let [cwd (or (:cwd command) (str (fs/cwd)))
+           dir (some-> (:dir command) (session/session-dir-for-cwd cwd))]
+       (attach-and-respond!
+        client command :create-session
+        ((:create! registry) {:dir dir
+                              :cwd (:cwd command)
+                              :create-opts (:create-opts command)})
+        [:session-id :session-file :leaf-id])))
 
    :load-session
    (fn [command]
