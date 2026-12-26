@@ -351,6 +351,17 @@
          (protocol/read-line-bounded (java.io.StringReader. "abc\nrest") 10)))
   (is (= {:line "abc"}
          (protocol/read-line-bounded (java.io.StringReader. "abc\r\n") 10)))
+  (is (= {:line ""}
+         (protocol/read-line-bounded (java.io.StringReader. "\n") 10)))
+  (is (= {:line "a\rb"}
+         (protocol/read-line-bounded (java.io.StringReader. "a\rb\n") 10))
+      "only a CR before LF is a terminator; an embedded CR is content")
+  (is (= {:line "a\r"}
+         (protocol/read-line-bounded (java.io.StringReader. "a\r") 10))
+      "a trailing CR at EOF is content")
+  (is (= :line-too-long
+         (:error (protocol/read-line-bounded (java.io.StringReader. "a\rb\n") 2)))
+      "embedded CR counts toward the line bound")
   (is (= :line-too-long
          (:error (protocol/read-line-bounded (java.io.StringReader. "abcdef\n") 5)))))
 

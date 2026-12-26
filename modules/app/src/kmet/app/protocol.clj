@@ -91,21 +91,39 @@
   "Read one LF-terminated line from RDR with at most MAX-BYTES UTF-8 bytes.
    Returns nil at EOF with nothing read, `{:line s}` for a line, or
    `{:error :line-too-long :max-bytes n}` when the bound is crossed. A CR
-   before LF is dropped, matching a buffered line reader."
+   immediately before LF is dropped, matching a buffered line reader; any
+   other CR is line content and counts toward the bound."
   [rdr max-bytes]
   (let [sb (StringBuilder.)]
-    (loop [bytes 0]
+    (loop [bytes 0 cr? false]
       (let [c (.read rdr)]
         (cond
-          (neg? c) (when (pos? (.length sb)) {:line (str sb)})
+          (neg? c)
+          (if cr?
+            (if (> (inc bytes) max-bytes)
+              {:error :line-too-long :max-bytes max-bytes}
+              (do (.append sb \return)
+                  {:line (str sb)}))
+            (when (pos? (.length sb)) {:line (str sb)}))
+
           (= c 10) {:line (str sb)}
-          (= c 13) (recur bytes)
+
+          (= c 13)
+          (if cr?
+            (if (> (inc bytes) max-bytes)
+              {:error :line-too-long :max-bytes max-bytes}
+              (do (.append sb \return)
+                  (recur (inc bytes) true)))
+            (recur bytes true))
+
           :else
-          (let [n (+ bytes (utf8-char-bytes c))]
+          (let [bytes (if cr? (inc bytes) bytes)
+                _ (when cr? (.append sb \return))
+                n (+ bytes (utf8-char-bytes c))]
             (if (> n max-bytes)
               {:error :line-too-long :max-bytes max-bytes}
               (do (.append sb (char c))
-                  (recur n)))))))))
+                  (recur n false)))))))))
 
 (defn encoded-line-size
   "UTF-8 byte size of RECORD as one newline-terminated protocol line."

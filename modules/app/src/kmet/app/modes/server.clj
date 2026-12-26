@@ -224,8 +224,8 @@
    thread the queue exists for: it parks in a read and never touches the kernel.
    The inbound budget pauses it when the connection already has LIMIT
    lines/commands outstanding, applying backpressure instead of growing the
-   queue without bound; a line over `protocol/max-line-bytes` is refused and
-   closes the connection."
+   queue without bound; a line over `protocol/max-line-bytes` is discarded and
+   answered without closing the connection."
   [q conn]
   (try
     (with-open [rdr (:in conn)]

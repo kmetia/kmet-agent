@@ -1343,9 +1343,10 @@ records (`kmet.app.ui-port/record-port` wraps the hub provider's port):
 `ui-notify`, `ui-set-status`, `ui-set-title`, `ui-chat-info`,
 `ui-set-editor-text` and `ui-paste-to-editor` publish records on the session's
 stream, in order with the event records and carrying the session's `:seq`.
-They are notifications, not replayable log entries, so an attach does not
-repeat them. `ui-set-widget` records only string lines, for the same reason
-RPC does. The TUI event handler applies every output method through its local
+They are stamped session-stream records in the replay ring like other stream
+records; a late subscriber also receives the last stateful output (statuses,
+widgets, title) as a `:ui-state` snapshot. `ui-set-widget` records only string
+lines, as RPC does. The TUI event handler applies every output method through its local
 terminal surface (`ui-notify`, `ui-set-status`, `ui-set-widget` lines,
 `ui-set-title`, `ui-chat-info`, `ui-set-editor-text`, `ui-paste-to-editor`); a
 replayed `:ui-state` snapshot replaces extension statuses/widgets and sets the

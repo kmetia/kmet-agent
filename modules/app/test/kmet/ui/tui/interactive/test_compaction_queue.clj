@@ -173,6 +173,24 @@
       (t/is (empty? (runtime/compaction-queued (:engine cs))) "not queued")
       (commands/clear-commands!))))
 
+(deftest test-compaction-queued-extension-command-binds-session-context
+  (testing "a compaction-queued extension command runs with its session context"
+    (commands/clear-commands!)
+    (let [cs (support/compaction-cs)
+          handle (:engine cs)
+          seen (atom [])]
+      (commands/register-command!
+       {:name "queued-ctx-cmd" :description "test"
+        :extension-handler (fn [ctx _args] (swap! seen conj (:cwd ctx)))})
+      (try
+        (reset! (:cwd handle) "/kmet-queued-extension-cwd")
+        (reset! (:compaction-queued handle)
+                [{:text "/queued-ctx-cmd" :mode :steer}])
+        ((:flush-compaction-queue! handle) false)
+        (t/is (= ["/kmet-queued-extension-cwd"] @seen)
+              "the flush binds the engine's session context")
+        (finally (commands/unregister-command! "queued-ctx-cmd"))))))
+
 (deftest test-restore-queued-includes-compaction-queue
   (testing "Alt+Up / cancel restores the compaction queue alongside the
             session queues (pi: restoreQueuedMessagesToEditor → clearAllQueues)"

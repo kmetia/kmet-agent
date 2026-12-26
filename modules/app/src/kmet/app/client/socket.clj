@@ -201,11 +201,14 @@
 (defn- write-record!
   [state record]
   (let [record (protocol/project-edn record)
-        _ (when (> (protocol/encoded-line-size record) protocol/max-line-bytes)
-            (throw (ex-info (str "record exceeds max-line-bytes ("
-                                 protocol/max-line-bytes ")")
+        ;; encoded-line-size counts the trailing LF; the record bound applies to
+        ;; the record itself, matching project-command and outbound-record.
+        _ (when (> (dec (protocol/encoded-line-size record))
+                   protocol/max-record-bytes)
+            (throw (ex-info (str "record exceeds max-record-bytes ("
+                                 protocol/max-record-bytes ")")
                             {:type :kmet.app.protocol/record-too-large
-                             :max-line-bytes protocol/max-line-bytes})))
+                             :max-record-bytes protocol/max-record-bytes})))
         lock (:out-lock @state)]
     (locking lock
       (when @(:closed? @state)

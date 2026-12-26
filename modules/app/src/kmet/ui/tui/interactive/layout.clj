@@ -717,7 +717,8 @@
       :stream-gap
       (when-let [cs @(:cs-ref deps)]
         (when (:reset? evt)
-          (interactive-dialogs/dismiss-all! cs))
+          (interactive-dialogs/dismiss-all! cs)
+          (ui-registry/reset-state! cs))
         (session-admin/adopt-gap! cs evt))
 
       :error

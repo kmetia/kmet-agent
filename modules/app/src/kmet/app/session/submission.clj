@@ -138,7 +138,8 @@
    queues via steer/followUp."
   [engine m {:keys [allow-prompt? start!]}]
   (if (extension-command? (:text m))
-    (execute-extension-command! (:text m))
+    (execute-extension-command! (:text m)
+                                (runtime/extension-agent-context engine))
     (let [queue! (fn [txt]
                    (if (= :follow-up (:mode m))
                      (loop-state/follow-up! (runtime/agent-state engine) txt)

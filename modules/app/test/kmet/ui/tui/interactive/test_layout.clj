@@ -709,6 +709,17 @@
         (t/is (empty? @sent)
               "a dialog answered elsewhere sends no second respond")))))
 
+(deftest test-a-reset-gap-clears-extension-ui-state
+  (let [states (atom [])
+        cs {:extension-ui {:apply-state (fn [r] (swap! states conj r))}
+            :tui {} :engine {}}
+        handler ((var layout/make-agent-event-handler)
+                 {:cs-ref (atom cs)})]
+    (with-redefs [session-admin/adopt-gap! (fn [_ _] nil)]
+      (handler {:type :stream-gap :reset? true :session "new"}))
+    (t/is (= [{:statuses {} :widgets {} :title nil}] @states)
+          "a stream reset clears extension statuses, widgets and title")))
+
 (deftest test-client-dialog-mount-does-not-block-the-listener
   (let [closed (atom 0)
         sent (atom [])

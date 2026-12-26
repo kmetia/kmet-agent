@@ -770,8 +770,11 @@
                        (doseq [[k v] widgets]
                          ((:set-widget registry) k (widget-lines-tree (:lines v))
                                                  {:placement (:placement v)}))
-                       (when (some? title)
-                         ((:set-title registry) title))
+                       (if (some? title)
+                         ((:set-title registry) title)
+                         (when (:engine cs)
+                           (try (state/update-terminal-title! cs)
+                                (catch Throwable _ nil))))
                        nil)
         context-sink (fn [msg] (runtime/add-context-message! (:engine cs) msg))
         entry-sink (fn [entry]
@@ -806,3 +809,9 @@
   (when-let [apply! (get-in cs [:extension-ui :apply-state])]
     (apply! record))
   nil)
+
+(defn reset-state!
+  "Clear extension statuses and widgets and restore the default terminal title
+   when the session stream resets."
+  [cs]
+  (apply-state! cs {:statuses {} :widgets {} :title nil}))

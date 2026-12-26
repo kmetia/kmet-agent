@@ -350,8 +350,8 @@ UI records are projected to EDN too: `:type`, `:id` and the live `:signal`
 control object belong to the registry, not the client, so they are replaced
 or dropped before the record enters the stream. Every UI record — a dialog or an
 output call (`:notify`, `:set-status`, `:set-widget`, `:set-title`,
-`:chat-info`, `:set-editor-text`) — enters the replay ring like any other stream
-record.
+`:chat-info`, `:set-editor-text`, `:paste-to-editor`) — enters the replay ring
+like any other stream record.
 
 A pending dialog is replayed to a late subscriber whose cursor has not seen it,
 even when the ring evicted it. When a response, a timeout (`:cause :timeout` on `:respond`) or a
