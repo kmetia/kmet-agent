@@ -336,6 +336,19 @@
                  (rest fields)
                  (- chars (field-chars field))))))))
 
+(defn- session-op!
+  "Run REGISTRY's OP for COMMAND with its EVENT-KEYS and answer the session
+   `:value` under the command's type."
+  [client registry command op event-keys]
+  (on-session
+   client command
+   (fn [id]
+     (respond! client command
+               (protocol/success
+                (:type command)
+                {:value ((get registry op) id
+                                           (select-keys command event-keys))})))))
+
 (defn- command-handlers
   "The client's command table: one small handler per `kmet.app.protocol/client-commands`
    type. The table is built per connection because every handler answers this
@@ -407,47 +420,20 @@
                               :execute-extension-command nil)))))
    :session-start
    (fn [command]
-     (on-session client command
-                 (fn [id]
-                   (respond! client command
-                             (protocol/success
-                              :session-start
-                              {:value ((:session-start! registry)
-                                       id (select-keys command
-                                                       [:reason
-                                                        :previous-session-file]))})))))
+     (session-op! client registry command :session-start!
+                  [:reason :previous-session-file]))
    :session-shutdown
    (fn [command]
-     (on-session client command
-                 (fn [id]
-                   (respond! client command
-                             (protocol/success
-                              :session-shutdown
-                              {:value ((:session-shutdown! registry)
-                                       id (select-keys command
-                                                       [:reason
-                                                        :target-session-file]))})))))
+     (session-op! client registry command :session-shutdown!
+                  [:reason :target-session-file]))
    :session-before-tree
    (fn [command]
-     (on-session client command
-                 (fn [id]
-                   (respond! client command
-                             (protocol/success
-                              :session-before-tree
-                              {:value ((:session-before-tree! registry)
-                                       id (select-keys command [:preparation]))})))))
+     (session-op! client registry command :session-before-tree!
+                  [:preparation]))
    :user-bash
    (fn [command]
-     (on-session client command
-                 (fn [id]
-                   (respond! client command
-                             (protocol/success
-                              :user-bash
-                              {:value ((:user-bash! registry)
-                                       id (select-keys command
-                                                       [:command
-                                                        :exclude-from-context?
-                                                        :cwd]))})))))
+     (session-op! client registry command :user-bash!
+                  [:command :exclude-from-context? :cwd]))
    :ui (fn [command]
          (on-session client command
                      (fn [id]
