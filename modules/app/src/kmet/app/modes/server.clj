@@ -380,6 +380,10 @@
           (release-inbound! conn)
           (recur))))))
 
+(defn- server-limits
+  [server]
+  (protocol/limits {:max-in-flight-commands (:queue-depth server)}))
+
 (defn- handshake-error
   "The refusal message for AUTH's version or capabilities, or nil when the
    handshake is acceptable."
@@ -439,9 +443,7 @@
                          :protocol-version protocol/protocol-version
                          :capabilities protocol/protocol-capabilities
                          :client-capabilities accepted
-                         :limits (protocol/limits
-                                  {:max-in-flight-commands
-                                   (:queue-depth server)})})
+                         :limits (server-limits server)})
             conn)
           (catch Throwable t
             (refuse! server conn
@@ -466,9 +468,7 @@
                            :auth-required true
                            :protocol-version protocol/protocol-version
                            :capabilities protocol/protocol-capabilities
-                           :limits (protocol/limits
-                                    {:max-in-flight-commands
-                                     (:queue-depth server)})}
+                           :limits (server-limits server)}
                     (:transport server) (assoc :transport (:transport server))
                     (:port server) (assoc :port (:port server))
                     (:socket server) (assoc :socket (:socket server))))

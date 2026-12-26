@@ -423,6 +423,14 @@
                         (extensions/call-in-context (entry-context entry) f))
          event-ctx (fn [entry]
                      (or (some-> @(:handle entry) :ctx) scope))
+         session-event! (fn [entry type event after]
+                          (with-context
+                            entry
+                            (fn []
+                              (let [ctx (event-ctx entry)
+                                    result (events/emit! ctx (assoc event :type type))]
+                                (when after (after ctx))
+                                result))))
          add-entry (fn [session create-opts]
                      (locking rekey-lock
                        (create-entry! entries session create-opts)))
@@ -856,47 +864,27 @@
        :with-context (fn [id f]
                        (with-context (find-entry entries id) f))
        :session-start! (fn [id event]
-                         (let [entry (find-entry entries id)]
-                           (with-context
-                             entry
-                             (fn []
-                               (let [ctx (event-ctx entry)
-                                     result (events/emit! ctx
-                                                          (assoc event
-                                                                 :type :session-start))]
-                                 (try
-                                   (extensions/discover-resources!
-                                    ctx
-                                    (if (= :reload (:reason event))
-                                      :reload
-                                      :startup))
-                                   (catch Throwable t
-                                     (debug/log "session-start: resource discovery failed: "
-                                                t)))
-                                 result)))))
+                         (session-event!
+                          (find-entry entries id) :session-start event
+                          (fn [ctx]
+                            (try
+                              (extensions/discover-resources!
+                               ctx
+                               (if (= :reload (:reason event))
+                                 :reload
+                                 :startup))
+                              (catch Throwable t
+                                (debug/log
+                                 "session-start: resource discovery failed: " t))))))
        :session-shutdown! (fn [id event]
-                            (let [entry (find-entry entries id)]
-                              (with-context
-                                entry
-                                (fn []
-                                  (events/emit! (event-ctx entry)
-                                                (assoc event
-                                                       :type :session-shutdown))))))
+                            (session-event! (find-entry entries id)
+                                            :session-shutdown event nil))
        :session-before-tree! (fn [id event]
-                               (let [entry (find-entry entries id)]
-                                 (with-context
-                                   entry
-                                   (fn []
-                                     (events/emit! (event-ctx entry)
-                                                   (assoc event
-                                                          :type :session-before-tree))))))
+                               (session-event! (find-entry entries id)
+                                               :session-before-tree event nil))
        :user-bash! (fn [id event]
-                     (let [entry (find-entry entries id)]
-                       (with-context
-                         entry
-                         (fn []
-                           (events/emit! (event-ctx entry)
-                                         (assoc event :type :user-bash))))))
+                     (session-event! (find-entry entries id)
+                                     :user-bash event nil))
        :attach! (fn [id subscriber {:keys [since]}]
                   (let [entry (find-entry entries id)
                         subscriber-id (subscriber-id! subscriber)

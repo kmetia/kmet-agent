@@ -643,35 +643,38 @@
                    [:extension-command?])))
 
 ;; events: the TUI's emission and subscription seam
+(defn- session-event!
+  "Send EVENT's EVENT-KEYS as a hub session event of TYPE and return its
+   `:value`."
+  [engine type event event-keys]
+  (:value (command-data! engine
+                         (assoc (select-keys event event-keys)
+                                :type type))))
+
 (defn session-start!
   "Ask the hub to emit :session-start for the attached session and run
    resource discovery with that session's extension context."
   [engine event]
-  (:value (command-data! engine
-                         (assoc (select-keys event [:reason :previous-session-file])
-                                :type :session-start))))
+  (session-event! engine :session-start event
+                  [:reason :previous-session-file]))
 
 (defn session-shutdown!
   "Ask the hub to emit :session-shutdown for the attached session."
   [engine event]
-  (:value (command-data! engine
-                         (assoc (select-keys event [:reason :target-session-file])
-                                :type :session-shutdown))))
+  (session-event! engine :session-shutdown event
+                  [:reason :target-session-file]))
 
 (defn session-before-tree!
   "Ask the hub to emit :session-before-tree for the attached session; returns
    the collect-last extension result map."
   [engine event]
-  (:value (command-data! engine (assoc (select-keys event [:preparation])
-                                       :type :session-before-tree))))
+  (session-event! engine :session-before-tree event [:preparation]))
 
 (defn user-bash!
   "Ask the hub to emit :user-bash for the attached session."
   [engine event]
-  (:value (command-data! engine
-                         (assoc (select-keys event
-                                             [:command :exclude-from-context? :cwd])
-                                :type :user-bash))))
+  (session-event! engine :user-bash event
+                  [:command :exclude-from-context? :cwd]))
 
 (defn unsubscribe!
   "Release a subscription: the close fn a client attachment returns, or a
