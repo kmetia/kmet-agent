@@ -87,6 +87,25 @@
   [s]
   (reduce (fn [n c] (+ n (utf8-char-bytes (int c)))) 0 s))
 
+(defn- line-too-long [max-bytes]
+  {:error :line-too-long :max-bytes max-bytes})
+
+(defn- append-cr!
+  "Append a pending CR when it fits MAX-BYTES; returns the new byte count."
+  [^StringBuilder sb bytes max-bytes]
+  (let [n (inc bytes)]
+    (when (<= n max-bytes)
+      (.append sb \return)
+      n)))
+
+(defn- append-line-char!
+  "Append C and return the new UTF-8 byte count, or nil past MAX-BYTES."
+  [^StringBuilder sb c bytes max-bytes]
+  (let [n (+ bytes (utf8-char-bytes c))]
+    (when (<= n max-bytes)
+      (.append sb (char c))
+      n)))
+
 (defn read-line-bounded
   "Read one LF-terminated line from RDR with at most MAX-BYTES UTF-8 bytes.
    Returns nil at EOF with nothing read, `{:line s}` for a line, or
@@ -100,30 +119,29 @@
         (cond
           (neg? c)
           (if cr?
-            (if (> (inc bytes) max-bytes)
-              {:error :line-too-long :max-bytes max-bytes}
-              (do (.append sb \return)
-                  {:line (str sb)}))
+            (if (append-cr! sb bytes max-bytes)
+              {:line (str sb)}
+              (line-too-long max-bytes))
             (when (pos? (.length sb)) {:line (str sb)}))
 
           (= c 10) {:line (str sb)}
 
           (= c 13)
           (if cr?
-            (if (> (inc bytes) max-bytes)
-              {:error :line-too-long :max-bytes max-bytes}
-              (do (.append sb \return)
-                  (recur (inc bytes) true)))
+            (if-let [n (append-cr! sb bytes max-bytes)]
+              (recur n true)
+              (line-too-long max-bytes))
             (recur bytes true))
 
           :else
-          (let [bytes (if cr? (inc bytes) bytes)
-                _ (when cr? (.append sb \return))
-                n (+ bytes (utf8-char-bytes c))]
-            (if (> n max-bytes)
-              {:error :line-too-long :max-bytes max-bytes}
-              (do (.append sb (char c))
-                  (recur n false)))))))))
+          (let [flushed (if cr?
+                          (append-cr! sb bytes max-bytes)
+                          bytes)]
+            (if flushed
+              (if-let [n (append-line-char! sb c flushed max-bytes)]
+                (recur n false)
+                (line-too-long max-bytes))
+              (line-too-long max-bytes))))))))
 
 (defn encoded-line-size
   "UTF-8 byte size of RECORD as one newline-terminated protocol line."
@@ -153,83 +171,69 @@
 (defn- positive-int? [x]
   (and (integer? x) (pos? x)))
 
+(defn- valid-limits? [record]
+  (let [limits (:limits record)]
+    (and (map? limits) (every? positive-int? (vals limits)))))
+
+(def ^:private shape-rules
+  "Ordered [predicate error-message] checks per known record type. Unknown
+   record types have no entry and pass through (tolerance)."
+  {:response
+   [[#(contains? % :command) ":response requires :command"]
+    [#(boolean? (:success %)) ":response requires boolean :success"]
+    [#(or (true? (:success %)) (string? (:error %)))
+     ":response failure requires string :error"]]
+
+   :hello
+   [[#(boolean? (:auth-required %)) ":hello requires boolean :auth-required"]
+    [#(positive-int? (:protocol-version %)) ":hello requires :protocol-version"]
+    [#(set? (:capabilities %)) ":hello requires :capabilities set"]
+    [valid-limits? ":hello requires positive :limits"]]
+
+   :ready
+   [[#(non-empty-string? (:client-id %)) ":ready requires :client-id"]
+    [#(positive-int? (:protocol-version %)) ":ready requires :protocol-version"]
+    [#(set? (:capabilities %)) ":ready requires :capabilities set"]
+    [#(set? (:client-capabilities %)) ":ready requires :client-capabilities set"]
+    [valid-limits? ":ready requires positive :limits"]]
+
+   :error
+   [[#(or (string? (:error %)) (contains? % :message))
+     ":error requires string :error (or a stream :message)"]]
+
+   :stream-gap
+   [[#(or (true? (:reset? %))
+          (and (integer? (:dropped %)) (not (neg? (:dropped %)))))
+     ":stream-gap requires non-negative :dropped or :reset? true"]]
+
+   :request
+   [[#(non-empty-string? (:id %)) ":request requires string :id"]
+    [#(keyword? (:method %)) ":request requires keyword :method"]]
+
+   :ui-request
+   [[#(non-empty-string? (:id %)) ":ui-request requires string :id"]
+    [#(or (keyword? (:method %)) (keyword? (:kind %)))
+     ":ui-request requires keyword :method or :kind"]
+    [#(or (nil? (:kind %)) (contains? dialog-kinds (:kind %)))
+     ":ui-request :kind is not a dialog kind"]]
+
+   :request-resolved
+   [[#(non-empty-string? (:id %)) ":request-resolved requires string :id"]
+    [#(keyword? (:reason %)) ":request-resolved requires keyword :reason"]]
+
+   :ui-state
+   [[#(map? (:statuses %)) ":ui-state requires map :statuses"]
+    [#(map? (:widgets %)) ":ui-state requires map :widgets"]
+    [#(contains? % :title) ":ui-state requires :title"]]})
+
 (defn- record-shape-error
   "The shape error for a known protocol record, or nil. Unknown record types
    are tolerated (nil): a newer peer may send one, and every consumer ignores
    records it does not understand."
   [record]
-  (case (:type record)
-    :response
-    (cond
-      (not (contains? record :command)) ":response requires :command"
-      (not (boolean? (:success record))) ":response requires boolean :success"
-      (and (false? (:success record))
-           (not (string? (:error record)))) ":response failure requires string :error"
-      :else nil)
-
-    :hello
-    (cond
-      (not (boolean? (:auth-required record))) ":hello requires boolean :auth-required"
-      (not (positive-int? (:protocol-version record))) ":hello requires :protocol-version"
-      (not (set? (:capabilities record))) ":hello requires :capabilities set"
-      (not (and (map? (:limits record))
-                (every? positive-int? (vals (:limits record)))))
-      ":hello requires positive :limits"
-      :else nil)
-
-    :ready
-    (cond
-      (not (non-empty-string? (:client-id record))) ":ready requires :client-id"
-      (not (positive-int? (:protocol-version record))) ":ready requires :protocol-version"
-      (not (set? (:capabilities record))) ":ready requires :capabilities set"
-      (not (set? (:client-capabilities record))) ":ready requires :client-capabilities set"
-      (not (and (map? (:limits record))
-                (every? positive-int? (vals (:limits record)))))
-      ":ready requires positive :limits"
-      :else nil)
-
-    :error
-    (when-not (or (string? (:error record))
-                  (contains? record :message))
-      ":error requires string :error (or a stream :message)")
-
-    :stream-gap
-    (cond
-      (and (not (true? (:reset? record)))
-           (not (and (integer? (:dropped record))
-                     (not (neg? (:dropped record))))))
-      ":stream-gap requires non-negative :dropped or :reset? true"
-      :else nil)
-
-    :request
-    (cond
-      (not (non-empty-string? (:id record))) ":request requires string :id"
-      (not (keyword? (:method record))) ":request requires keyword :method"
-      :else nil)
-
-    :ui-request
-    (cond
-      (not (non-empty-string? (:id record))) ":ui-request requires string :id"
-      (not (or (keyword? (:method record)) (keyword? (:kind record))))
-      ":ui-request requires keyword :method or :kind"
-      (and (some? (:kind record)) (not (contains? dialog-kinds (:kind record))))
-      ":ui-request :kind is not a dialog kind"
-      :else nil)
-
-    :request-resolved
-    (cond
-      (not (non-empty-string? (:id record))) ":request-resolved requires string :id"
-      (not (keyword? (:reason record))) ":request-resolved requires keyword :reason"
-      :else nil)
-
-    :ui-state
-    (cond
-      (not (map? (:statuses record))) ":ui-state requires map :statuses"
-      (not (map? (:widgets record))) ":ui-state requires map :widgets"
-      (not (contains? record :title)) ":ui-state requires :title"
-      :else nil)
-
-    nil))
+  (some (fn [[valid? message]]
+          (when-not (valid? record) message))
+        (get shape-rules (:type record))))
 
 (defn shape-error
   "The shape error for RECORD as a known protocol record, or nil when it is
@@ -331,13 +335,16 @@
     (assoc (with-session record session-id) :seq (next-seq seqs session-id))
     record))
 
+(defn- edn-scalar? [value]
+  (or (nil? value) (boolean? value) (string? value) (keyword? value)
+      (symbol? value) (char? value) (number? value)
+      (instance? java.util.UUID value)
+      (instance? java.util.Date value)))
+
 (defn- project-edn-value
   [value path]
   (cond
-    (or (nil? value) (boolean? value) (string? value) (keyword? value)
-        (symbol? value) (char? value) (number? value)
-        (instance? java.util.UUID value)
-        (instance? java.util.Date value))
+    (edn-scalar? value)
     value
 
     (map? value)

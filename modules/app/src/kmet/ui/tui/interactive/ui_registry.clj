@@ -93,6 +93,35 @@
                [:text {:padding-x 1 :padding-y 0} (str line)]))
         lines))
 
+(defn- replace-statuses!
+  "Replace the footer's extension statuses with STATUSES."
+  [registry ftr statuses]
+  (when ftr
+    (doseq [k (keys @(:extension-statuses-atom ftr))]
+      ((:set-status registry) k nil))
+    (doseq [[k v] statuses]
+      ((:set-status registry) k v))))
+
+(defn- replace-widgets!
+  "Replace WIDGETS in ABOVE/BELOW, disposing old extension widgets."
+  [registry above below widgets]
+  (doseq [[m placement] [[above :above-editor] [below :below-editor]]
+          :when m
+          k (keys @m)]
+    ((:set-widget registry) k nil {:placement placement}))
+  (doseq [[k v] widgets]
+    ((:set-widget registry) k (widget-lines-tree (:lines v))
+                            {:placement (:placement v)})))
+
+(defn- set-extension-title!
+  "Set TITLE, or restore the session's default terminal title when cleared."
+  [registry cs title]
+  (if (some? title)
+    ((:set-title registry) title)
+    (when (:engine cs)
+      (try (state/update-terminal-title! cs)
+           (catch Throwable _ nil)))))
+
 (defn- make-extension-widget-component
   "Widget content forms (pi: renderWidgets' map values):
    - hiccup element tree → compiled once to a stamped component (spliceable
@@ -756,25 +785,10 @@
                                             (:text record))
                           nil))
         apply-state! (fn [{:keys [statuses widgets title]}]
-                       (when ftr
-                         (doseq [k (keys @(:extension-statuses-atom ftr))]
-                           ((:set-status registry) k nil))
-                         (doseq [[k v] statuses]
-                           ((:set-status registry) k v)))
-                       (doseq [[m placement]
-                               [[widgets-above-atom :above-editor]
-                                [widgets-below-atom :below-editor]]
-                               :when m
-                               k (keys @m)]
-                         ((:set-widget registry) k nil {:placement placement}))
-                       (doseq [[k v] widgets]
-                         ((:set-widget registry) k (widget-lines-tree (:lines v))
-                                                 {:placement (:placement v)}))
-                       (if (some? title)
-                         ((:set-title registry) title)
-                         (when (:engine cs)
-                           (try (state/update-terminal-title! cs)
-                                (catch Throwable _ nil))))
+                       (replace-statuses! registry ftr statuses)
+                       (replace-widgets! registry widgets-above-atom
+                                         widgets-below-atom widgets)
+                       (set-extension-title! registry cs title)
                        nil)
         context-sink (fn [msg] (runtime/add-context-message! (:engine cs) msg))
         entry-sink (fn [entry]
@@ -794,21 +808,23 @@
            :apply-record apply-output!
            :apply-state apply-state!)))
 
+(defn- apply-extension-ui!
+  [cs key value]
+  (when-let [apply! (get-in cs [:extension-ui key])]
+    (apply! value))
+  nil)
+
 (defn apply-record!
   "Apply a non-dialog extension `:ui-request` output record (notify, status,
    widget, title, chat-info, editor text/paste) to CS's local terminal UI."
   [cs record]
-  (when-let [apply! (get-in cs [:extension-ui :apply-record])]
-    (apply! record))
-  nil)
+  (apply-extension-ui! cs :apply-record record))
 
 (defn apply-state!
   "Apply a `:ui-state` snapshot to CS's local terminal UI, replacing extension
    statuses and widgets and setting the title."
   [cs record]
-  (when-let [apply! (get-in cs [:extension-ui :apply-state])]
-    (apply! record))
-  nil)
+  (apply-extension-ui! cs :apply-state record))
 
 (defn reset-state!
   "Clear extension statuses and widgets and restore the default terminal title

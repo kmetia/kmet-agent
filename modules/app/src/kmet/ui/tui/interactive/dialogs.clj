@@ -405,6 +405,35 @@
         (try (boolean (runtime/cancel-signal engine))
              (catch Throwable _ false))))))
 
+(defn- approval-cancel-opts
+  "OPTS with the request's cancel signal, or CS's client cancel predicate,
+   and the abandon answer attached."
+  [cs request opts]
+  (let [signal (:signal request)
+        cancelled? (when (nil? signal) (client-cancel-predicate cs))
+        abandon (or (:abandon opts) permissions/cancelled-answer)]
+    (cond
+      signal (assoc opts :signal signal :abandon abandon)
+      (and cancelled? (not (:cancelled? opts)))
+      (assoc opts :cancelled? cancelled? :abandon abandon)
+      :else opts)))
+
+(defn- add-dialog-listener!
+  "Install OPTS's `:listener` on CS's terminal while its dialog is open;
+   returns whether one was installed."
+  [cs opts]
+  (let [listener (:listener opts)
+        tui (:tui cs)
+        listen? (and listener (:input-listeners tui))]
+    (when listen? (tui/tui-add-input-listener tui listener))
+    listen?))
+
+(defn- remove-dialog-listener!
+  [cs opts listen?]
+  (when listen?
+    (try (tui/tui-remove-input-listener (:tui cs) (:listener opts))
+         (catch Throwable _ nil))))
+
 (defn answer-approval!
   "Mount an approval `:request` record (`:method :ask`) on CS's terminal
    and return immediately; the listener stays free while the dialog is
@@ -416,25 +445,8 @@
    (let [id (:id request)]
      (when (and id (= :ask (:method request))
                 (not (get @pending-client-dialogs id)))
-       (let [opts (or opts {})
-             signal (:signal request)
-             cancelled? (when (nil? signal) (client-cancel-predicate cs))
-             opts (cond
-                    signal
-                    (assoc opts :signal signal
-                           :abandon (or (:abandon opts)
-                                        permissions/cancelled-answer))
-
-                    (and cancelled? (not (:cancelled? opts)))
-                    (assoc opts :cancelled? cancelled?
-                           :abandon (or (:abandon opts)
-                                        permissions/cancelled-answer))
-
-                    :else opts)
-             tui (:tui cs)
-             listener (:listener opts)
-             listen? (and listener (:input-listeners tui))]
-         (when listen? (tui/tui-add-input-listener tui listener))
+       (let [opts (approval-cancel-opts cs request (or opts {}))
+             listen? (add-dialog-listener! cs opts)]
          (try
            (mount-client-dialog!
             cs id
@@ -444,7 +456,7 @@
                answer! #(answer! nil) (th/get-current-theme)))
             (assoc opts
                    :on-close (when listen?
-                               #(tui/tui-remove-input-listener tui listener))
+                               #(remove-dialog-listener! cs opts true))
                    :on-answer (fn [answer]
                                 (send-response!
                                  cs
@@ -453,9 +465,7 @@
                                   :data (approval-data (ask-answer answer))}))))
            nil
            (catch Throwable t
-             (when listen?
-               (try (tui/tui-remove-input-listener tui listener)
-                    (catch Throwable _ nil)))
+             (remove-dialog-listener! cs opts listen?)
              (debug/log "approval dialog failed: " t)
              (send-response! cs {:type :respond :id id
                                  :data permissions/cancelled-answer})

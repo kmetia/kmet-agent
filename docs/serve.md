@@ -202,8 +202,8 @@ exists; the old raw `emit-event`/`emit-session-start` commands are retired.
 `list-sessions` takes a `:dir` (the session root) and optional `:cwd`
 (scope the listing to that project's cwd-encoded and legacy directories); a
 listing whose wire projection would exceed `max-record-bytes` progressively
-drops `:all-messages-text`, `:first-message` and `:name` (least text first)
-until the response fits. `create-session` takes `:dir`, `:cwd` and
+drops the largest of `:all-messages-text`, `:first-message` and `:name` until
+the response fits. `create-session` takes `:dir`, `:cwd` and
 `:create-opts`. `:dir` is the session root: the created file lives in its
 cwd-encoded subdirectory for `:cwd`, the same layout the engine and resume hint
 use. `new-session` takes optional `:cwd` and `:create-opts`: without `:cwd` it

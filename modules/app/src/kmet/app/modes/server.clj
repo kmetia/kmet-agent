@@ -380,6 +380,21 @@
           (release-inbound! conn)
           (recur))))))
 
+(defn- handshake-error
+  "The refusal message for AUTH's version or capabilities, or nil when the
+   handshake is acceptable."
+  [command]
+  (let [version (or (:protocol-version command) protocol/protocol-version)
+        requested (:capabilities command)]
+    (cond
+      (not= version protocol/protocol-version)
+      (str "unsupported protocol version " (pr-str version)
+           "; this server speaks " protocol/protocol-version)
+
+      (and (some? requested)
+           (not (and (set? requested) (every? keyword? requested))))
+      "auth :capabilities must be a set of keywords")))
+
 (defn- authenticate!
   "CONN's first record: an `:auth` carrying the process's token creates the
    protocol client and answers `:ready`; every other first record is a refusal
@@ -400,22 +415,9 @@
       (refuse! server conn {:type :error :error "authentication failed"}))
 
     :else
-    (let [version (or (:protocol-version command) protocol/protocol-version)
-          requested (:capabilities command)]
-      (cond
-        (not= version protocol/protocol-version)
-        (refuse! server conn
-                 {:type :error
-                  :error (str "unsupported protocol version " (pr-str version)
-                              "; this server speaks " protocol/protocol-version)})
-
-        (and (some? requested)
-             (not (and (set? requested) (every? keyword? requested))))
-        (refuse! server conn
-                 {:type :error
-                  :error "auth :capabilities must be a set of keywords"})
-
-        :else
+    (if-let [error (handshake-error command)]
+      (refuse! server conn {:type :error :error error})
+      (let [requested (:capabilities command)]
         (try
           (let [client ((:connect! (client/service (:registry server))))
                 accepted (if (some? requested)
