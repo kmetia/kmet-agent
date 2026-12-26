@@ -30,8 +30,8 @@
    events, a session start and an unknown stream gap. Run flags, queues, the
    system prompt and tool selection read live, so their events need no
    invalidation."
-  #{:agent-start :model-select :thinking-level-select :session-start
-    :stream-gap})
+  #{:agent-start :model-select :thinking-level-select :session-info-changed
+    :session-state-changed :session-start :stream-gap})
 
 (defn state-record?
   "Whether RECORD can change a session-state field, so a cached view must be
@@ -55,8 +55,8 @@
    cached session must refetch its suffix before a footer/tree read."
   #{:message-start :message-end :tool-execution-end :user-bash
     :model-select :thinking-level-select :compaction-end :session-compact
-    :session-info-changed :session-start :session-tree :queue-update
-    :stream-gap})
+    :session-info-changed :session-state-changed :session-start :session-tree
+    :queue-update :stream-gap})
 
 (defn session-record? [record]
   (contains? session-record-types (:type record)))
@@ -654,11 +654,17 @@
   (boolean (live-read engine :turn-running?)))
 
 ;; lifecycle and submission: the session moves and the input chain
-(defn execute-extension-command! [engine text]
+(defn execute-extension-command!
+  "Execute a hub-owned slash command (an extension command or a hub builtin)
+   through the attached connection. The hub binds the session's extension
+   context and emits command output as session UI records."
+  [engine text]
   (let [value (get-in (command-data! engine
                                      {:type :execute-extension-command
-                                      :message text})
+                                      :message text
+                                      :frontend :interactive})
                       [:value])]
+    (invalidate-state! engine)
     (invalidate-session! engine)
     value))
 
@@ -672,9 +678,14 @@
       (set-ui! ui)))
   nil)
 
-(defn extension-command? [engine text]
+(defn extension-command?
+  "True when TEXT names a hub-owned slash command available to the
+   interactive front end. The protocol keys keep their extension-era names;
+   the check covers extension commands and hub builtins."
+  [engine text]
   (boolean (get-in (command-data! engine {:type :extension-command?
-                                          :message text})
+                                          :message text
+                                          :frontend :interactive})
                    [:extension-command?])))
 
 ;; events: the TUI's emission and subscription seam

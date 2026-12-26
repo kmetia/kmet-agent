@@ -159,6 +159,10 @@
     (is (nil? @(:view engine)) "the mutation drops the cached view")
     (is (ui-client/state-record? {:type :model-select}))
     (is (ui-client/state-record? {:type :agent-start}))
+    (is (ui-client/state-record? {:type :session-state-changed
+                                  :field :active-tools}))
+    (is (ui-client/session-record? {:type :session-state-changed
+                                    :field :active-tools}))
     (is (not (ui-client/state-record? {:type :response}))))
   (testing "a settings command with a multi-field payload"
     (let [commands (atom [])

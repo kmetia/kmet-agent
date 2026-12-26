@@ -59,6 +59,23 @@ recomposition (open below).
   left `:pending` after a provider disappears is reported in the reload result
   as `:restart-required true` with `:pending`; composition edits remain
   restart-required.
+- **The hub owns hub commands; front-end view commands stay local.** The
+  hub command catalog (`get-commands`, filtered by `:frontend`) carries
+  extension commands and portable hub builtins; remote slash-command input
+  checks and executes them through the hub command check/executor (with local
+  builtins as the explicit fallback). `/help` and autocomplete merge that
+  catalog with local front-end view commands, and `/units` renders the hub's
+  process root.
+- **Client-originated dialogs use the pending-request path.** The protocol
+  `:dialog` command publishes a `:ui-request` on the attached session, replays
+  it to late subscribers, and settles on the first `:respond` or on
+  timeout/cancel/disconnect, publishing `:request-resolved` to every client;
+  the socket client's `:request!` uses it and falls back locally when refused.
+- **Every cached session-state mutation broadcasts.** A hub mutation that
+  changes config, scoped models, run options, queue modes, image blocking,
+  HTTP timeouts, active tools, system prompt or session entries publishes
+  `:session-state-changed {:field …}` so every attached client invalidates its
+  `get-state` and session caches.
 - **`:auth` credentials are process-wide by decision** (phase 1 is one
   principal); multi-tenancy later is `token → principal → child ctx`, above
   agents.

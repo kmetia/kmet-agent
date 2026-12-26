@@ -76,3 +76,23 @@
                             (record! base write :paste-to-editor
                                      {:method :paste-to-editor :text text}
                                      [text]))))
+
+(defn- port-call
+  "Call PORT's CAPABILITY with ARGS when the provider exposes it; absent
+   capabilities are inert, as the shared command-UI contract expects."
+  [port capability & args]
+  (when-let [f (get port capability)]
+    (apply f args)))
+
+(defn command-ui
+  "The shared command-UI value over a provider PORT: `:message`/`:info`
+   become `:chat-info`, `:warning` becomes a warning `:notify`, `:status`
+   becomes the `status` status row, and `:notify` stays a notification. The
+   terminal title is not a wire capability (like RPC): a renamed session
+   updates it through `:session-info-changed`."
+  [port]
+  {:message (fn [text] (port-call port :chat-info nil text))
+   :info (fn [label content] (port-call port :chat-info label content))
+   :warning (fn [text] (port-call port :notify text :warning))
+   :status (fn [text] (port-call port :set-status "status" text))
+   :notify (fn [text] (port-call port :notify text))})

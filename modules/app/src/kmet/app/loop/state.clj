@@ -1113,7 +1113,8 @@ Be precise and concise in your responses."}}]
       (swap! (:pending-bash agent) conj entry)
       (do (append-message! agent entry)
           (when-let [sess (:session agent)]
-            (session/append-entry sess entry))))
+            (session/append-entry sess entry))
+          (emit agent {:type :session-state-changed :field :session})))
     nil))
 
 (defn flush-pending-bash-messages!
@@ -1136,6 +1137,7 @@ Be precise and concise in your responses."}}]
             (append-context-message! agent entry)
             (when sess
               (session/append-entry sess entry)))
+          (emit agent {:type :session-state-changed :field :session})
           (recur))))))
 
 (defn add-context-message!

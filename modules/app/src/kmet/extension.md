@@ -1176,9 +1176,13 @@ read, not a client-local extension runtime and not part of the protocol.
 
 #### What stays front-end local
 
-Session-affecting extensions and hooks live on the hub. Front-end-only
-extension surfaces remain local to a front end and are not carried to remote
-clients: the local command catalog and autocomplete/help lookup, CLI flags
+Session-affecting extensions and hooks live on the hub. The hub command
+catalog (`get-commands`) carries extension commands and portable hub builtins,
+filtered by `:frontend`; remote slash-command input checks and executes those
+commands on the hub, merging the hub catalog with local front-end view
+commands for `/help` and autocomplete. Front-end-only view commands stay local
+to the front end that renders them, and local builtins are the explicit
+fallback. The remaining front-end-only extension surfaces are CLI flags
 (`--ext-*` process argv), extension-contributed themes and keybindings/
 shortcuts, and the local terminal widget/dialog capability map
 (`kmet.ui.tui.interactive.ui-registry`). Extension renderer functions are
@@ -1297,7 +1301,12 @@ than a process-wide install. The TUI event handler mounts the terminal dialog
 for both a `:ui-request` and an approval `:request` (`:method :ask`), and
 answers with `:respond`, so the local and remote paths share one protocol flow.
 The attached client's terminal provider also exposes a local `:request` for
-terminal dialogs when no client listener answers. Kinds without a dedicated
+terminal dialogs when no client listener answers. A client can originate the
+same pending-dialog path with the protocol's `:dialog` command: it publishes a
+`:ui-request` on its attached session, replays to late subscribers, settles on
+the first `:respond`, and dismisses with `:request-resolved` on timeout or
+disconnect; the socket client's `:request!` uses it and falls back locally when
+the transport has no answer. Kinds without a dedicated
 surface auto-answer — `:select` → nil, `:confirm` → false,
 `:input`/`:editor`/`:custom` → nil — and `dispose!` resolves any request still
 pending with the request's default. No built-in extension capability routes

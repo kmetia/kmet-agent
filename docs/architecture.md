@@ -299,7 +299,7 @@ switches) and the session lifecycle (`new-session!`, `resume-session!`,
 `:cwd`, `:turn-running?`, the queue atoms); every mutator is a registry op, so
 a front end never reaches the driver.
 
-The **server** is this runtime over a socket (`kmet.app.modes.server`): a connection becomes a protocol client over `:sessionRegistry`, with `kmet.app.protocol/client-commands` as its command table. Each connection serves commands on three lanes — serial, session controls, and cancellation/response — so a long command does not block session moves, aborts or replies. Connection rules — token, world, lane/gap, approvals, dialogs, limits — live in [`serve.md`](serve.md).
+The **server** is this runtime over a socket (`kmet.app.modes.server`): a connection becomes a protocol client over `:sessionRegistry`, with `kmet.app.protocol/client-commands` as its command table. Each connection serves commands on three lanes — serial, session controls, and cancellation/response — so a long command does not block session moves, aborts or replies. Connection rules — token, world, lane/gap, approvals, dialogs, limits — live in [`serve.md`](serve.md). The hub owns the command catalog: portable builtins and extension commands are checked and executed on the hub with the session context bound (`extension-command?`/`execute-extension-command`); front-end-only view commands stay in their client. A client-originated `:dialog` publishes a pending dialog on its attached session and waits for the first `:respond`, with the same replay/timeout/dismissal rules as an extension dialog.
 
 The **session-keyed runtime** (`:sessionRegistry`) lets a session own its live agent, `:seq` stream, replay ring, pending questions and UI output state. Creating or loading a session does not create an agent; the first send/submit/steer does, `attach` subscribes and replays the stream plus pending questions and a stateful UI snapshot, `detach` leaves the run alive, and the reaper disposes an idle unattached agent without touching the log; a persisted session released from memory is reloaded on the next access, and its projection cache is dropped. A move onto an already-registered id merges entries and disposes the previous agent, so one session keeps at most one live agent; an in-process `:tui` run and the server profile mount this runtime.
 
@@ -311,8 +311,15 @@ The TUI's client carries the session-state projection (`get-state`) and
 settings commands; `kmet.ui.client` is protocol-only and keeps no local-engine
 fallback. Stable fields are cached on the engine handle and invalidated by the
 records that can change them (`:model-select`, `:thinking-level-select`,
-`:session-start`, `:stream-gap`) or by the mutation, so repeated frame reads
-cost one request per change. Session creation, resolution, moves, imports,
+`:session-state-changed`, `:session-start`, `:stream-gap`) or by the mutation,
+so repeated frame reads cost one request per change; every hub mutation that
+changes cached session state publishes `:session-state-changed {:field …}` so
+the other attached clients converge too. Remote slash-command input checks and
+executes hub commands through the server's check/executor (extension commands
+and portable builtins), keeping front-end-only view commands local; `/help`
+and autocomplete merge the hub `get-commands` catalog with the local view
+commands, with local builtins as the explicit fallback, and `/units` runs on
+the hub's process root. Session creation, resolution, moves, imports,
 exports, prompt rebuilds, and live reads/mutations are protocol commands
 whether the transport is in-process or a socket; the two transports share the
 connection-world defaults (`kmet.app.client.world`) and the receive-side

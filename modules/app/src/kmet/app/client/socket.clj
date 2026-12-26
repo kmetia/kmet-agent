@@ -15,12 +15,14 @@
    authenticates and waits for `:ready`; a refusal before `:ready` fails the
    connect call rather than returning a half-open connection.
 
-   `:request!` stays local-only: a UI request is answered by the renderer that
-   has the dialog surface, and a remote renderer falls back to its local dialog
-   when the transport has no answer. A listener added after records arrived
-   sees only later records unless it asks for `{:replay? true}`, which delivers
-   the ring first; the connection advertises this as `:replay-on-subscribe?` so
-   the TUI client seam can request it. Remote clients are a documented subset
+   A dialog request (`:request!`) uses the hub's pending request/respond path:
+   the `:dialog` command publishes a `:ui-request` on the attached session's
+   stream and waits for the first `:respond`; a refused or failed request
+   answers `protocol/no-listener`, so a renderer with its own dialog surface
+   can fall back locally. A listener added after records arrived sees only
+   later records unless it asks for `{:replay? true}`, which delivers the ring
+   first; the connection advertises this as `:replay-on-subscribe?` so the TUI
+   client seam can request it. Remote clients are a documented subset
    (`docs/serve.md`). The receive side is `kmet.app.client.stream`, shared with
    the in-process client."
   (:require [babashka.fs :as fs]
@@ -239,7 +241,11 @@
   "Write projected COMMAND under ID and wait for its correlated response."
   [state command id]
   (let [answer (promise)
-        timeout (:command-timeout-ms @state)]
+        ;; A dialog request has its own server-side deadline; a local command
+        ;; timeout would abandon it and let the caller fall back to a second
+        ;; dialog while the hub request stays pending.
+        timeout (when-not (= :dialog (:type command))
+                  (:command-timeout-ms @state))]
     (swap! state assoc-in [:pending id] answer)
     (try
       (write-record! state (assoc command :id id))
@@ -297,9 +303,17 @@
    :protocol-version (:protocol-version ready)
    :capabilities (:client-capabilities ready)
    :send! (fn [command] (send-command! state command))
-   ;; A remote renderer has its own dialog surface: the request cannot be
-   ;; answered by this transport, so the caller's local fallback answers.
-   :request! (fn [_request] protocol/no-listener)
+   :request! (fn [request]
+               (let [payload (cond-> request (map? request) (dissoc :id))
+                     response (try
+                                (send-command! state {:type :dialog
+                                                      :request payload})
+                                (catch Throwable t
+                                  (debug/log "socket request failed: " t)
+                                  nil))]
+                 (if (and (map? response) (:success response))
+                   (get-in response [:data :value])
+                   protocol/no-listener)))
    :records (fn [] (:records @state))
    :session (fn [] (:session @state))
    :subscribe! (fn

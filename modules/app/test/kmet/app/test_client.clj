@@ -601,6 +601,18 @@
     (is (nil? ((:request! c) {:kind :input :title "Name?"}))
         "a cancelled request answers nil")))
 
+(deftest test-a-ui-request-mints-a-fresh-id
+  (let [registry (fake-registry)
+        c ((:connect! (client/service registry)))]
+    ((:send! c) {:type :create-session :id "c1" :dir "dir" :cwd "/tmp/project"})
+    ((:subscribe! c) "ui" (fn [_] nil))
+    (is (= "picked" ((:request! c) {:kind :select :title "Pick"
+                                    :id "req-forged"})))
+    (is (not= "req-forged" (:id @(:last-request registry)))
+        "a caller-supplied id cannot address another pending request")
+    (is (string? (:id @(:last-request registry)))
+        "the client mints the pending request id")))
+
 (deftest test-a-dialog-request-times-out
   (let [answered (atom nil)
         registry (assoc (fake-registry)

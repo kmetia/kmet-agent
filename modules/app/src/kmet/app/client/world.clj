@@ -186,6 +186,18 @@
                    {:path path}))
           canonical))))
 
+(defn check-export-path!
+  "The trust-boundary check for an export target PATH under WORLD. A nil
+   path stays nil, a trusted/no-policy world passes PATH through, and an
+   untrusted connection's path must stay under the allowed roots and name a
+   file (not a directory). Returns the canonical path."
+  [world path]
+  (cond
+    (nil? path) nil
+    (policy-active? world) (allowed-file! world path
+                                          "export-session :path" false)
+    :else path))
+
 (defn- check-cwd-in!
   "CWD validated as an existing directory under ALLOWED-ROOTS; returns the
    absolutized string."
@@ -276,8 +288,7 @@
       :export-session
       (cond-> command
         (some? (:path command))
-        (assoc :path (allowed-file! world (:path command)
-                                    "export-session :path" false)))
+        (assoc :path (check-export-path! world (:path command))))
 
       (:rename-session :delete-session :read-session-header)
       (session-root-field! world command :base-dir (str (name type) " :base-dir"))

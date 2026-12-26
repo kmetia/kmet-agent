@@ -438,6 +438,34 @@
               :export! #(runtime/export-session! engine %)
               :agent-ctx #(runtime/agent-ctx engine)}}))
 
+(defn- run-local-command!
+  [cs c args]
+  ((:handler c) (command-context cs) args))
+
+(defn- dispatch-slash-command!
+  "Handle TRIMMED, parsed as COMMAND (:name/:args), returning true when it was
+   a slash command and false when it falls through to prompt expansion. A
+   front-end-only view command stays local; extension commands and hub builtins
+   route through the protocol's hub command check/executor, with a local
+   handler as the explicit fallback when the hub does not know the command."
+  [cs {:keys [name args]} trimmed]
+  (let [c (commands/find-command name :interactive)
+        engine (:engine cs)]
+    (cond
+      (and c (commands/frontend-only? c))
+      (do (run-local-command! cs c args) true)
+
+      (and c (:extension-handler c))
+      (do (runtime/execute-extension-command! engine trimmed) true)
+
+      (runtime/extension-command? engine trimmed)
+      (do (runtime/execute-extension-command! engine trimmed) true)
+
+      (and c (:handler c))
+      (do (run-local-command! cs c args) true)
+
+      :else false)))
+
 (defn handle-submit [cs text]
   (let [trimmed (str/trim text)
         compacting? (runtime/compacting? (:engine cs))
@@ -450,24 +478,18 @@
         ;; parses — a pasted block whose first line starts with / must not
         ;; dispatch (see commands/parse-command-line).
         command
-        (let [{:keys [name args]} command]
-          (if-let [c (commands/find-command name :interactive)]
-            (do (if (:extension-handler c)
-                  ;; extension commands execute on the hub with the session's
-                  ;; extension context; builtins keep the local command ctx
-                  (runtime/execute-extension-command! (:engine cs) trimmed)
-                  ((:handler c) (command-context cs) args))
-                (state/update-footer! cs))
-            ;; pi: input hooks → skill command → prompt template → fall
-            ;; through to the agent (unknown /cmd is sent as a message).
-            ;; During compaction the raw text queues like a plain message —
-            ;; the flush applies hooks + skill/template expansion at
-            ;; delivery like a normal submit (pi: unknown commands fall
-            ;; through to the compaction check and queue raw text).
-            (if compacting?
-              (do (tui/editor-add-to-history! @(:current-editor-atom cs) trimmed)
-                  (queue-compaction-message! cs trimmed :steer))
-              (submit-through-runtime! cs trimmed {:expand? true :history? false}))))
+        (if (dispatch-slash-command! cs command trimmed)
+          (state/update-footer! cs)
+          ;; pi: input hooks → skill command → prompt template → fall
+          ;; through to the agent (unknown /cmd is sent as a message).
+          ;; During compaction the raw text queues like a plain message —
+          ;; the flush applies hooks + skill/template expansion at
+          ;; delivery like a normal submit (pi: unknown commands fall
+          ;; through to the compaction check and queue raw text).
+          (if compacting?
+            (do (tui/editor-add-to-history! @(:current-editor-atom cs) trimmed)
+                (queue-compaction-message! cs trimmed :steer))
+            (submit-through-runtime! cs trimmed {:expand? true :history? false})))
 
         ;; Bash command (! or !!) — single-line like slash commands
         (and (str/starts-with? trimmed "!")

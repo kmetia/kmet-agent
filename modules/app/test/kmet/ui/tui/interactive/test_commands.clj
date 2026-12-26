@@ -85,6 +85,66 @@
       (t/is (some #(str/includes? (str (:content %)) "Available commands") @msgs)
             "the view-bound handler saw the CoreState through :state"))))
 
+(deftest test-remote-slash-command-routes-through-the-hub
+  (testing "a slash command the local registry does not own asks the hub's
+            command check/executor instead of falling through as prompt text"
+    (commands/clear-commands!)
+    (let [sent (atom [])
+          conn {:send! (fn [command]
+                         (swap! sent conj command)
+                         (case (:type command)
+                           :get-live-state
+                           {:type :response :command :get-live-state
+                            :success true
+                            :data {:turn-running? false :compacting? false
+                                   :queues {:steering [] :follow-up []}
+                                   :compaction-queued []
+                                   :has-queued-messages? false
+                                   :cancel-signal false}}
+                           :extension-command?
+                           {:type :response :command :extension-command?
+                            :success true
+                            :data {:extension-command? true}}
+                           {:type :response :command (:type command)
+                            :success true :data {:value nil}}))}
+          handle (assoc (hs/new-handle)
+                        :tui-client conn
+                        :tui-state (atom nil)
+                        :tui-session (atom nil)
+                        :tui-resources (atom nil))
+          cs (hs/core-state handle)]
+      (with-redefs [state/update-footer! (fn [_] nil)
+                    tui/tui-request-render (fn [_] nil)]
+        ((var turn/handle-submit) cs "/hub-ext arg1"))
+      (let [sent-commands (remove #(= :get-live-state (:type %)) @sent)]
+        (t/is (= [:extension-command? :execute-extension-command]
+                 (mapv :type sent-commands))
+              "check then execute; no prompt is sent")
+        (t/is (= "/hub-ext arg1" (:message (second sent-commands))))
+        (t/is (= :interactive (:frontend (second sent-commands))))))))
+
+(deftest test-command-catalog-merges-hub-and-local-frontend-commands
+  (commands/clear-commands!)
+  (commands/register-command!
+   {:name "theme" :description "local view" :frontend :interactive
+    :scope :frontend :handler (fn [_ _] nil)})
+  (commands/register-command!
+   {:name "units" :description "local fallback" :scope :hub
+    :handler (fn [_ _] nil)})
+  (let [conn {:send! (fn [command]
+                       (t/is (= :get-commands (:type command)))
+                       (t/is (= :interactive (:frontend command)))
+                       {:type :response :command :get-commands :success true
+                        :data {:commands [{:name "units" :source :builtin
+                                           :description "hub units"}
+                                          {:name "prompt-one" :source :prompt}]}})}
+        catalog (builtins/command-catalog {:tui-client conn})
+        by-name (into {} (map (juxt :name identity)) catalog)]
+    (t/is (= ["units" "prompt-one" "theme"] (mapv :name catalog)))
+    (t/is (= "hub units" (:description (by-name "units")))
+          "the hub entry wins over the local fallback of the same name")
+    (t/is (= :frontend (:scope (commands/find-command "theme"))))))
+
 (deftest test-name-command-portable
   (testing "/name runs from the command ctx over a handle: it renames the live
             session the handle answers and reports through the shared UI

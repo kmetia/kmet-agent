@@ -14,9 +14,10 @@
    list and lifecycle, prompts and their queues, state/entries replay, the
    tool/resource/command views, model/thinking/run-option settings, tool
    selection and reload operations, session moves, approvals (`respond`) and
-   extension UI records (`ui!`). A dialog goes the other way: `:request!`
-   publishes a `:ui-request` on the session stream and blocks until the
-   client's `:respond` command resolves it. The receive side — bounded record
+   extension UI records (`ui!`). A dialog goes the other way: `:request!` (and
+   the protocol's client-originated `:dialog` command) publishes a
+   `:ui-request` on the session stream and blocks until the first `:respond`
+   resolves it, with timeout and dismissal semantics. The receive side — bounded record
    ring, listener lane and its gap, replay-on-subscribe, reset-gap adoption —
    is `kmet.app.client.stream`, shared with the socket client."
 
@@ -30,7 +31,6 @@
             [kmet.app.session.resume :as session-resume]
             [kmet.app.session.runtime :as runtime]
             [kmet.app.session.submission :as submission]
-            [kmet.app.session.tree :as session-tree]
             [kmet.app.session.views :as views]
             [kmet.srce.core :as srce]))
 
@@ -117,6 +117,73 @@
         (with-context session #(f session))
         (f session)))
     (fail! client command (str (name (:type command)) " requires an attached session"))))
+
+(defn- request-ui!
+  "Publish REQUEST as a pending dialog on SESSION through the registry and wait
+   for its answer. Returns `{:request-id :value}`, or nil when the registry
+   cannot queue it. The request id is always server-minted so a caller cannot
+   collide with or overwrite another pending request. A timeout, connection
+   close or attachment change dismisses the pending request with the matching
+   cause and answers the dialog default."
+  [client session request]
+  (when (and session (map? request))
+    (let [registry (:registry @client)
+          request-id (str "ui-" (random-uuid))
+          request (assoc request :id request-id)]
+      (when-let [answer (when-let [request! (:request! registry)]
+                          (request! session request))]
+        (let [deadline (+ (concurrent/monotonic-ms)
+                          (long ui-request-timeout-ms))
+              cause (loop []
+                      (cond
+                        (realized? answer) nil
+                        (:closed? @client) :cancelled
+                        (not= session (:session @client)) :cancelled
+                        (>= (concurrent/monotonic-ms) deadline) :timeout
+                        :else
+                        (do
+                          (try (Thread/sleep 20)
+                               (catch InterruptedException _ nil))
+                          (recur))))]
+          (when cause
+            (when-not (realized? answer)
+              (when-let [respond! (:respond! registry)]
+                (try (respond! session {:id request-id
+                                        :cause cause
+                                        :data {:cancelled true :value nil}})
+                     (catch Throwable _ nil)))))
+          {:request-id request-id
+           :value (if (realized? answer)
+                    (protocol/ui-request-answer @answer request)
+                    (protocol/ui-request-answer {:cancelled true} request))})))))
+
+(defn- answer-dialog-command
+  "Serve a client-originated `:dialog` command: publish the dialog on the
+   attached session, wait for the first `:respond`, and answer with the scalar
+   value and the generated request id."
+  [client command]
+  (on-session
+   client command
+   (fn [session]
+     (let [request (:request command)]
+       (cond
+         (not= session (:session @client))
+         (fail! client command
+                "request targets a session this client is not attached to")
+
+         (not (map? request))
+         (fail! client command ":dialog requires a :request map")
+
+         (not (contains? protocol/dialog-kinds (:kind request)))
+         (fail! client command ":dialog :kind is not a dialog kind")
+
+         :else
+         (if-let [{:keys [request-id value]} (request-ui! client session request)]
+           (respond! client command
+                     (protocol/success :dialog
+                                       {:request-id request-id :value value}))
+           (fail! client command
+                  "no attached client can answer this request")))))))
 
 (defn- session-summary
   [attached]
@@ -412,15 +479,20 @@
                                    (protocol/success
                                     :extension-command?
                                     {:extension-command?
-                                     (submission/extension-command? (:message command))})))
+                                     (submission/hub-command? (:message command)
+                                                              (:frontend command))})))
    :execute-extension-command
    (fn [command]
      (on-session client command
-                 (fn [_id]
-                   (submission/execute-extension-command! (:message command))
+                 (fn [id]
+                   ((:execute-command! registry) id
+                                                 (:message command)
+                                                 (:frontend command)
+                                                 (:world @client))
                    (respond! client command
                              (protocol/success
                               :execute-extension-command nil)))))
+   :dialog (fn [command] (answer-dialog-command client command))
    :session-start
    (fn [command]
      (session-op! client registry command :session-start!
@@ -487,8 +559,8 @@
                                     (respond! client command
                                               (protocol/success
                                                :set-entry-label
-                                               {:value (session-tree/set-label!
-                                                        ((:session registry) id)
+                                               {:value ((:set-entry-label! registry)
+                                                        id
                                                         (:entry-id command)
                                                         (:label command))})))))
    :get-entries (query client :get-entries
@@ -723,6 +795,7 @@
                 {:id (str "client-" (random-uuid))
                  :registry registry
                  :world world
+                 :closed? false
                  :branch-summaries {}})
         handlers (command-handlers client registry)]
     (concurrent/spawn (fn [] (stream/listen! client)))
@@ -735,24 +808,9 @@
      :send! (fn [command] (send! client handlers command))
      :request! (fn [request]
                  (let [session (when (seq (:listeners @client))
-                                 (:session @client))
-                       registry (:registry @client)
-                       request-id (or (:id request) (str "ui-" (random-uuid)))
-                       request (assoc request :id request-id)]
-                   (if-let [request! (and session (:request! registry))]
-                     (if-let [answer (request! session request)]
-                       (let [value (try
-                                     (deref answer ui-request-timeout-ms ::timeout)
-                                     (catch InterruptedException _
-                                       ::timeout))]
-                         (if (= ::timeout value)
-                           (do (when-let [respond! (:respond! registry)]
-                                 (respond! session {:id request-id
-                                                    :cause :timeout
-                                                    :data {:cancelled true}}))
-                               (protocol/ui-request-answer {:cancelled true} request))
-                           (protocol/ui-request-answer value request)))
-                       protocol/no-listener)
+                                 (:session @client))]
+                   (if-let [{:keys [value]} (request-ui! client session request)]
+                     value
                      protocol/no-listener)))
      :records (fn [] (:records @client))
      :session (fn [] (:session @client))
@@ -769,6 +827,7 @@
             (when-let [session (:session @client)]
               ((:ui! (:registry @client)) session record)))
      :close! (fn []
+               (swap! client assoc :closed? true)
                (doseq [[_ signal] (:branch-summaries @client)]
                  (reset! signal true))
                (swap! client assoc :branch-summaries {})

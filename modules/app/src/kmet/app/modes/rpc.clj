@@ -107,16 +107,10 @@
     (if running? :queued :started)))
 
 (defn- command-ui
-  "The command-UI value the portable builtins receive over the wire: the shared
-   capabilities mapped onto the port's output channels (pi: the RPC command
-   UI). `:set-title` is absent — a terminal title has no wire meaning; /name's
-   reply carries the name."
+  "The command-UI value the portable builtins receive over the wire, built
+   from the shared adapter over the port's output channels (`kmet.app.ui-port`)."
   [port]
-  {:message (fn [text] ((:chat-info port) nil text))
-   :info (:chat-info port)
-   :warning (fn [text] ((:notify port) text :warning))
-   :status (fn [text] ((:set-status port) "status" text))
-   :notify (:notify port)})
+  (ui-records/command-ui port))
 
 (defn- dispatch-command
   "A slash-command prompt is the registry's before it is the agent's (pi:

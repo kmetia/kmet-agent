@@ -7,6 +7,7 @@
    instead. The interactive mode registers its view-bound commands itself
    (kmet.ui.tui.interactive.builtins)."
   (:require [clojure.string :as str]
+            [kmet.app.client.world :as client-world]
             [kmet.app.debug :as debug]
             [kmet.app.commands :as commands]
             [kmet.app.loop.state :as loop-state]
@@ -90,20 +91,25 @@
 
 (defn- export-path
   "Write SESS as FORMAT. A remote front end must supply `:export!`; a
-   remote handle without one fails instead of silently writing on the client."
-  [remote engine sess format arg]
+   remote handle without one fails instead of silently writing on the client.
+   A hub command carries the connection `:world`, so an explicit target path
+   is checked against the hub's trust boundary before writing."
+  [remote engine sess format arg world]
   (if remote
     (if-let [export! (:export! remote)]
       (export! {:format format :path arg})
       (throw (ex-info "this remote front end has no server-side export"
                       {:type :kmet.app/unsupported-export
                        :format format})))
-    (if (= :ednl format)
-      (session-export/export-to-ednl! sess arg)
-      (runtime/export-html! engine {:path arg}))))
+    (let [target (if (and world (some? arg))
+                   (client-world/check-export-path! world arg)
+                   arg)]
+      (if (= :ednl format)
+        (session-export/export-to-ednl! sess target)
+        (runtime/export-html! engine {:path target})))))
 
 (defn- handle-export
-  [{:keys [ui remote] engine :runtime} args]
+  [{:keys [ui remote world] engine :runtime} args]
   (let [sess (if remote ((:session remote)) (runtime/session engine))
         arg (path/parse-path-argument args)
         arg-lower (str/lower-case (or arg ""))]
@@ -117,7 +123,7 @@
       :else
       (try
         (let [format (if (str/ends-with? arg-lower ".ednl") :ednl :html)
-              path (export-path remote engine sess format arg)]
+              path (export-path remote engine sess format arg world)]
           (out ui :info "Export" (str "Session exported to: " path)))
         (catch Exception e
           (out ui :info "Export" (str "Failed to export session: "
@@ -204,36 +210,44 @@
                           (if remote ((:agent-ctx remote)) (runtime/agent-ctx engine))))))
 
 (defn register-runtime-commands!
-  "Register the engine-portable builtins (untagged: every front end
-   dispatches them) on the app root. A front end calls this with its builtin
-   registration and ROOT-CTX-FN, the process root ctx `/units` renders — read
-   per invocation, so a root booted after registration is the one rendered."
+  "Register the engine-portable, hub-owned builtins on the app root. A
+   front end calls this with its builtin registration and ROOT-CTX-FN, the
+   process root ctx `/units` renders — read per invocation, so a root booted
+   after registration is the one rendered. The commands carry `:scope :hub`
+   and are exposed through `get-commands`; `/units` runs without creating an
+   agent (`:requires-agent? false`)."
   [root-ctx-fn]
   (commands/register-builtin!
 
    {:name "units"
     :description "List the ctx tree: mounted units, their state and what they wait for"
+    :scope :hub
+    :requires-agent? false
     :handler (partial handle-units root-ctx-fn)})
   (commands/register-builtin!
 
    {:name "continue"
     :description "Continue where the agent left off (e.g. after a network error)"
+    :scope :hub
     :handler handle-continue})
   (commands/register-builtin!
 
    {:name "name"
     :description "Set session display name"
     :argument-hint "<name>"
+    :scope :hub
     :handler handle-name})
   (commands/register-builtin!
 
    {:name "export"
     :description "Export session to HTML or EDNL (JSONL is not supported)"
     :argument-hint "<path.html|path.ednl>"
+    :scope :hub
     :handler handle-export})
   (commands/register-builtin!
 
    {:name "compact"
     :description "Manually compact the session context"
     :argument-hint "[keep:N] [instructions]"
+    :scope :hub
     :handler handle-compact}))

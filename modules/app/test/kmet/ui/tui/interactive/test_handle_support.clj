@@ -217,10 +217,17 @@
                                         (dissoc command :type)))
     :emit-event (value type (events/emit! (runtime/agent-ctx handle) (:event command)))
     :execute-extension-command
-    (value type (submission/execute-extension-command! (:message command)))
+    (do
+      (submission/execute-hub-command!
+       (:message command)
+       {:runtime handle
+        :ui {}
+        :frontend (:frontend command)})
+      (value type nil))
     :extension-command?
     (ok type {:extension-command?
-              (submission/extension-command? (:message command))})
+              (submission/hub-command? (:message command)
+                                       (:frontend command))})
     :read-session-header
     (ok type {:header (listing/read-session-header (:path command))})
     :resume-command

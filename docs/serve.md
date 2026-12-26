@@ -164,8 +164,25 @@ The command vocabulary is `kmet.app.protocol/client-commands`; the handlers are
 - `respond` requires an attached session and is scoped to it: a pending id in
   the attached session is answered, an id pending in another session answers
   `:answered false`, and a command naming another `:session` is refused;
+- `dialog` is the client-originated dialog path: it requires an attached
+  session, carries `:request {:kind … :title … …}` (a dialog kind from
+  `protocol/dialog-kinds`), publishes a pending `:ui-request` record on the
+  session stream, and waits for the first `:respond`. A late subscriber sees
+  the pending request; a timeout, cancellation or disconnect of the requesting
+  client dismisses it with a `:request-resolved` record (`:timeout`,
+  `:cancelled` or `:detached`) and answers the caller with the dialog default.
+  The response carries `{:request-id ID :value ANSWER}`;
+- `extension-command?` and `execute-extension-command` are the hub command
+  check/executor (the names predate hub builtins): they cover extension commands
+  and hub-owned builtins, filtered by the command's `:frontend` field, and run
+  with the session's context bound. Front-end-only view commands stay in the
+  client that renders them;
 - a run's events are stream records carrying `:session` and a monotonic
-  `:seq`;
+  `:seq`; every hub session mutation that changes cached state (settings,
+  config, scoped models, run options, queue/compaction modes, image blocking,
+  HTTP timeouts, active tools, system prompt, session entries) publishes
+  `:session-state-changed {:field …}` so attached clients invalidate their
+  `get-state`/session caches;
 - a session move (a rekey or merge) replaces the stream: `:seq` restarts and
   the server sends `:stream-gap` with `:reset? true` and the new `:session` id
   to every attached client. The initiating client also gets the new id in its
@@ -454,9 +471,11 @@ records and answers with `:respond`, the same path an attached client uses.
 
 The socket carries the protocol records, but not every local-only surface:
 
-- `:request!` is local-only: a remote renderer answers a dialog through its own
-  dialog surface, and `kmet.ui.client/request!` falls back to it when the
-  transport has no answer.
+- `:request!` uses the protocol's client-originated `:dialog` command: the
+  requester's attached session publishes a pending dialog and waits for the
+  first `:respond` (replay, timeout and dismissal follow the same rules as an
+  extension dialog). A transport failure answers no-listener, so
+  `kmet.ui.client/request!` falls back to the local dialog surface.
 - The in-process extension host is local-only by design — it carries services
   and functions, not EDN. An attached client's composition mounts no
   `:extensions` row and no `:ext/…` rows; its front-end extension hooks and
@@ -475,11 +494,16 @@ The socket carries the protocol records, but not every local-only surface:
   dialog shapes (`extension.md` § Renderers and custom UI data).
 - Front-end-only extension surfaces remain local: CLI flags, contributed
   themes/keybindings/shortcuts, renderers, and the terminal widget/dialog
-  capability map. The command catalog (`get-commands`, autocomplete, `/help`)
-  and loaded context/skills/prompts (`get-loaded-resources`) come from the
-  hub session world; local registries are only a no-client fallback.
-  Session-affecting extensions, commands and hooks run on the hub with the
-  session context bound.
+  capability map. The hub command catalog (`get-commands`) carries extension
+  commands and portable hub builtins (filtered by `:frontend`); front-end-only
+  view commands stay in the client that renders them. Remote slash-command
+  input checks and executes hub commands through the server's command
+  check/executor, merging the hub catalog with local view commands for `/help`
+  and autocomplete, with local builtins as the explicit fallback. Loaded
+  context/skills/prompts (`get-loaded-resources`) come from the hub session
+  world too; local registries are only a no-client fallback. Session-affecting
+  extensions, commands and hooks run on the hub with the session context
+  bound.
 - `/reload` is a hub command (settings, extensions, `models.edn`/provider
   catalogs, global resources and each session's world/prompt;
   `:session-start :reload` published to every attached client). Composition

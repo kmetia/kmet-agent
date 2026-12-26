@@ -21,10 +21,7 @@
             [kmet.reakt.core :as r]
             [kmet.app.session.core :as session]
             [kmet.ui.client :as runtime]
-            [kmet.app.commands :as commands]
             [kmet.app.extensions.core :as extensions]
-            [kmet.app.prompts :as prompts]
-            [kmet.app.skills :as skills]
             [kmet.app.ui-port :as ui-port]
             [kmet.ui.tui.theme-controller :as theme-ctrl]
             [kmet.ui.tui.chat-history :as chat-history]
@@ -47,21 +44,16 @@
 ;; closures capture the layout pieces they mutate.
 
 (defn autocomplete-commands
-  "The input-completion commands from the hub session's command catalog (the
-   builtin/extension commands and the session world's enabled prompt templates
-   and skills). Falls back to the local registry only when no hub catalog is
-   available. Read per call, so a `/settings` toggle or `/config` write is
-   picked up on the next autocomplete open."
+  "The input-completion commands from the TUI command catalog: the hub
+   session's builtins/extension commands and session-world prompts and skills,
+   merged with the local front-end view commands and local fallback. Read per
+   call, so a `/settings` toggle or `/config` write is picked up on the next
+   autocomplete open."
   [engine]
-  (if-let [catalog (runtime/commands engine :interactive)]
+  (let [catalog (builtins/command-catalog engine)]
     (if (cfg/get-enable-skill-commands (runtime/config engine))
       catalog
-      (vec (remove #(= :skill (:source %)) catalog)))
-    (let [res (runtime/resources engine)]
-      (vec (concat (commands/get-commands :interactive)
-                   (prompts/enabled-command-maps res)
-                   (when (cfg/get-enable-skill-commands (runtime/config engine))
-                     (skills/enabled-command-maps res)))))))
+      (vec (remove #(= :skill (:source %)) catalog)))))
 
 (defn make-widget-area-above
   "The above-editor widget strip as a fn component (dsl.md stage 4, pi:

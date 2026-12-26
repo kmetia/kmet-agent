@@ -730,6 +730,11 @@
         (state/update-terminal-title! cs)
         (tui/tui-request-render (:tui cs)))
 
+      :session-state-changed
+      (when-let [cs @(:cs-ref deps)]
+        (state/update-footer! cs)
+        (tui/tui-request-render (:tui cs)))
+
       (:ui-request :ui-state :request-resolved :request)
       (when-let [cs @(:cs-ref deps)]
         (handle-extension-record! cs evt))

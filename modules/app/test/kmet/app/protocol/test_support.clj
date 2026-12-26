@@ -214,6 +214,7 @@
    :add-context-message {:message {:role :user :content "note"}}
    :add-bash-result {:shell-command "ls" :result {:output "x" :exit-code 0}
                      :exclude-from-context true}
+   :dialog {:request {:kind :confirm :title "Proceed?"}}
    :respond {:id "req-1" :data {:decision :allow :scope :workspace}}
    :rebuild-system-prompt {:cwd "/tmp/project"
                            :custom-prompt "be brief"

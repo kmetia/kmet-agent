@@ -157,7 +157,7 @@
      (vec (concat
            (map (fn [c]
                   (command-view (if (:extension-handler c) :extension :builtin) c))
-                (commands/get-commands frontend))
+                (remove commands/frontend-only? (commands/get-commands frontend)))
            (map #(command-view :prompt %)
                 (prompts/enabled-command-maps res templates))
            (map #(command-view :skill %)

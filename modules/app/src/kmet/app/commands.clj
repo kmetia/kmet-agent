@@ -4,8 +4,13 @@
       :description string
       :argument-hint optional string
       :frontend optional :interactive|:gui|… — nil means every front end
+      :scope optional :hub|:frontend — :frontend keeps a view command local;
+         nil/:hub is a hub-owned command (extension command or builtin handler)
+      :requires-agent? optional false — a hub builtin that runs without creating
+         the session's agent (`/units`)
       :get-argument-completions optional (fn [arg-prefix] -> items)
-      :handler (fn [ctx args] ...)}
+      :handler (fn [ctx args] ...)
+      :extension-handler optional (fn [ctx args] ...)}
    Handlers receive the command context: :runtime (the
    kmet.app.session.runtime engine), :ui (the front end's command-UI value)
    and :frontend (the front-end kind). Engine work calls the runtime; output
@@ -152,6 +157,35 @@
   ([name frontend]
    (when-let [cmd (command-for name)]
      (when (available-to? frontend cmd) cmd))))
+
+(defn frontend-only?
+  "True when CMD is a front-end-only view command (`:scope :frontend`).
+   Such a command stays in the client that renders its view; the hub never
+   executes or advertises it."
+  [cmd]
+  (= :frontend (:scope cmd)))
+
+(defn hub-command?
+  "True when CMD is a hub-owned command: an extension command or a hub
+   builtin handler, never a front-end-only view command. The hub registry
+   runs these through the protocol's command check/executor."
+  [cmd]
+  (boolean (and cmd
+                (not (frontend-only? cmd))
+                (or (:extension-handler cmd) (:handler cmd)))))
+
+(defn find-command-line
+  "Parse one slash-command line TEXT and look it up, filtering by FRONTEND
+   when given (a nil FRONTEND matches any command). Returns
+   `{:name NAME :args ARGS :command CMD}` or nil when TEXT is not a command
+   line or names no command."
+  [text frontend]
+  (when (string? text)
+    (when-let [{:keys [name args]} (parse-command-line (str/trim text))]
+      (when-let [cmd (if frontend
+                       (find-command name frontend)
+                       (find-command name))]
+        {:name name :args args :command cmd}))))
 
 (defn register-builtin!
   "Register CMD as an app builtin. A reserved name (see

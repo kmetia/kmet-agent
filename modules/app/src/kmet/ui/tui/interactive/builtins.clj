@@ -110,12 +110,24 @@
                 "\". Available levels: "
                 (str/join ", " (map name levels)) ".")))))))
 
-(defn- help-text
-  "Help message derived from the hub session's command catalog, falling back
-   to the local registry when no hub catalog is available."
+(defn command-catalog
+  "The TUI's one command catalog: the hub session's command catalog when an
+   attached connection answers, merged with local registry commands whose names
+   it does not carry (front-end-only view commands and the explicit local
+   fallback). Without a hub catalog the local registry is the fallback."
   [engine]
-  (let [catalog (or (when engine (runtime/commands engine :interactive))
-                    (commands/get-commands :interactive))
+  (let [local (commands/get-commands :interactive)
+        hub (when engine (runtime/commands engine :interactive))]
+    (if hub
+      (let [names (into #{} (map :name) hub)]
+        (vec (concat hub (remove #(contains? names (:name %)) local))))
+      local)))
+
+(defn- help-text
+  "Help message derived from the TUI's command catalog (hub commands plus the
+   local front-end view commands)."
+  [engine]
+  (let [catalog (command-catalog engine)
         cmd-lines
         (mapv (fn [c]
                 (let [name (:name c)
@@ -302,6 +314,7 @@
 
    (assoc cmd
           :frontend :interactive
+          :scope :frontend
           :handler (fn [ctx args]
                      ((:handler cmd)
                       (if (contains? ctx :runtime) (:state (:ui ctx)) ctx)

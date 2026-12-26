@@ -266,7 +266,7 @@
     :get-commands :get-loaded-resources :get-tools
     :get-resources :set-resource :set-active-tools :add-context-message
     :add-bash-result
-    :respond :rebuild-system-prompt :import-session
+    :dialog :respond :rebuild-system-prompt :import-session
     :set-model :switch-model :cycle-model :set-thinking-level
     :cycle-thinking-level :set-config :set-scoped-models :set-run-options
     :set-auto-compact :set-steering-mode :set-follow-up-mode

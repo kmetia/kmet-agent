@@ -48,6 +48,31 @@
               (extensions/build-extension-context)
               (or args "")))))))
 
+(defn hub-command?
+  "True when TEXT names a hub-owned slash command available to FRONTEND: an
+   extension command or a hub builtin handler, never a front-end-only view
+   command. The protocol check and remote TUI dispatch use this predicate."
+  [text frontend]
+  (boolean (some-> (commands/find-command-line text frontend)
+                   :command
+                   commands/hub-command?)))
+
+(defn execute-hub-command!
+  "Execute the hub-owned slash command TEXT as the command context CTX
+   (`:runtime`, `:ui`, `:frontend`, optional `:agent-context`). Extension
+   commands run with the bound extension context (`:agent-context` overrides
+   it) and builtins receive the shared command context. Returns the handler's
+   value, or nil when TEXT names no hub command."
+  [text {:keys [runtime ui frontend world agent-context]}]
+  (when-let [{:keys [command args]} (commands/find-command-line text frontend)]
+    (if-let [handler (:extension-handler command)]
+      (extensions/call-in-context
+       agent-context
+       (fn [] (handler (extensions/build-extension-context) (or args ""))))
+      (when-let [handler (:handler command)]
+        (handler {:runtime runtime :ui ui :frontend frontend :world world}
+                 (or args ""))))))
+
 (defn expand-text
   "TEXT through ENGINE's own expansion chain (`:expand-input`) — the legacy CLI's skill
    commands and prompt templates — or as written when the front end named

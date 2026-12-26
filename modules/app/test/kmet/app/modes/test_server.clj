@@ -16,6 +16,7 @@
             [clojure.java.io :as io]
             [clojure.string :as str]
             [clojure.test :refer [deftest is]]
+            [kmet.app.client :as app-client]
             [kmet.app.client.socket :as socket-client]
             [kmet.app.config :as cfg]
             [kmet.app.commands :as commands]
@@ -1240,6 +1241,19 @@
                       (str label " is refused"))
                   (is (str/includes? (str (:error response)) needle)
                       (str label " names why: " (:error response)))))
+              (let [before (count ((:records c)))]
+                (is (true? (:success
+                            (call {:type :execute-extension-command
+                                   :message "/export /nonexistent-outside-kmet/out.html"
+                                   :frontend :interactive}))))
+                (is (support/wait-until
+                     #(some (fn [r]
+                              (and (= :ui-request (:type r))
+                                   (= :chat-info (:method r))
+                                   (str/includes? (str (:content r)) "allowed roots")))
+                            (drop before ((:records c))))
+                     5000)
+                    "/export applies the same allowed-roots policy as export-session"))
               (finally ((:close! c))))))))))
 
 (deftest a-remote-resume-selector-edits-the-server-log
@@ -1434,6 +1448,313 @@
           (finally
             ((:close! a))
             ((:close! b))))))))
+
+(deftest a-client-can-originate-a-ui-request
+  ;; The client-originated :dialog command publishes a pending dialog on the
+  ;; attached session's stream; a late subscriber sees it, the first :respond
+  ;; wins, the answer returns to the requester, and the resolution is
+  ;; broadcast as :request-resolved.
+  (with-server
+    (fn [server]
+      (let [c (protocol-client server)
+            d (protocol-client server)]
+        (try
+          (let [sid (get-in (create-session! c) [:data :session-id])
+                pending (future ((:send! c) {:type :dialog :id "q1"
+                                             :request {:kind :input
+                                                       :title "Name?"}}))]
+            (is (support/wait-until
+                 #(some (fn [r] (and (= :ui-request (:type r))
+                                     (= :input (:kind r))))
+                        ((:records c)))
+                 5000)
+                "the requester sees the pending dialog on the stream")
+            (is (true? (:success ((:send! d) {:type :attach :id "late"
+                                              :session sid :since 0})))
+                "a late subscriber attaches while the dialog is pending")
+            (is (support/wait-until
+                 #(some (fn [r] (and (= :ui-request (:type r))
+                                     (= :input (:kind r))))
+                        ((:records d)))
+                 5000)
+                "a late subscriber receives the pending dialog")
+            (let [req (first (filter #(and (= :ui-request (:type %))
+                                           (= :input (:kind %)))
+                                     ((:records d))))]
+              (is (string? (:id req)))
+              (is (true? (get-in ((:send! d) {:type :respond :id (:id req)
+                                              :value "Ada"})
+                                 [:data :answered])))
+              (let [response (deref pending 5000 ::timeout)]
+                (is (= :response (:type response)))
+                (is (= "Ada" (get-in response [:data :value])))
+                (is (= (:id req) (get-in response [:data :request-id]))))
+              (doseq [conn [c d]]
+                (is (support/wait-until
+                     #(some (fn [r] (and (= :request-resolved (:type r))
+                                         (= (:id req) (:id r))
+                                         (= :answered (:reason r))))
+                            ((:records conn)))
+                     5000)
+                    "every attached client sees the resolution"))))
+          (finally
+            ((:close! c))
+            ((:close! d))))))))
+
+(deftest a-client-originated-request-times-out-and-dismisses
+  (with-server
+    (fn [server]
+      (let [c (protocol-client server)
+            d (protocol-client server)]
+        (try
+          (let [sid (get-in (create-session! c) [:data :session-id])]
+            ((:send! d) {:type :attach :id "d1" :session sid :since 0})
+            (with-redefs [app-client/ui-request-timeout-ms 40]
+              (let [response (deref (future ((:send! c)
+                                             {:type :dialog :id "q2"
+                                              :request {:kind :confirm
+                                                        :title "Sure?"}}))
+                                    5000 ::timeout)]
+                (is (= :response (:type response)))
+                (is (false? (get-in response [:data :value]))
+                    "a confirm timeout takes the dialog default")
+                (let [req (first (filter #(and (= :ui-request (:type %))
+                                               (= :confirm (:kind %)))
+                                         ((:records d))))]
+                  (is (some? req))
+                  (is (support/wait-until
+                       #(some (fn [r] (and (= :request-resolved (:type r))
+                                           (= (:id req) (:id r))
+                                           (= :timeout (:reason r))))
+                              ((:records d)))
+                       5000)
+                      "the timeout dismisses the dialog for every client")))))
+          (finally
+            ((:close! c))
+            ((:close! d))))))))
+
+(deftest a-detaching-requester-dismisses-its-pending-request
+  (with-server
+    (fn [server]
+      (let [c (protocol-client server)
+            d (protocol-client server)]
+        (try
+          (let [sid (get-in (create-session! c) [:data :session-id])]
+            ((:send! d) {:type :attach :id "d1" :session sid :since 0})
+            (let [pending (future ((:send! c) {:type :dialog :id "q3"
+                                               :request {:kind :input
+                                                         :title "Name?"}}))]
+              (is (support/wait-until
+                   #(some (fn [r] (= :ui-request (:type r))) ((:records d)))
+                   5000))
+              (let [req (first (filter #(= :ui-request (:type %)) ((:records d))))
+                    detached ((:send! c) {:type :detach :id "detach-q"})]
+                (is (true? (:success detached)))
+                (is (support/wait-until
+                     #(some (fn [r] (and (= :request-resolved (:type r))
+                                         (= (:id req) (:id r))
+                                         (= :cancelled (:reason r))))
+                            ((:records d)))
+                     5000)
+                    "detaching the requester dismisses the pending dialog")
+                (is (= :response (:type (deref pending 5000 ::timeout)))))))
+          (finally
+            ((:close! c))
+            ((:close! d))))))))
+
+(deftest session-state-mutations-reach-other-clients
+  ;; Client A mutates session settings/state; client B receives a
+  ;; :session-state-changed event and its get-state/get-active-tools/get-session
+  ;; views converge on the new values.
+  (with-server
+    (fn [server]
+      (let [a (protocol-client server)
+            b (protocol-client server)]
+        (try
+          (let [sid (get-in (create-session! a) [:data :session-id])
+                _ ((:send! b) {:type :attach :id "b1" :session sid :since 0})]
+            ((:send! a) {:type :prompt :id "p1" :message "hello"})
+            (is (wait-for-type a :agent-settled 30000))
+            (let [seen (fn [field]
+                         (count (filter #(and (= :session-state-changed (:type %))
+                                              (= field (:field %)))
+                                        ((:records b)))))
+                  mutate! (fn [command field]
+                            (let [before (seen field)
+                                  response ((:send! a) command)]
+                              (is (true? (:success response))
+                                  (str (:type command) " succeeds"))
+                              (is (support/wait-until
+                                   #(> (seen field) before)
+                                   5000)
+                                  (str "client B sees the state-change field "
+                                       (name field)))))
+                  state #(get-in ((:send! b) {:type :get-state :id "state"})
+                                 [:data])]
+              (mutate! {:type :set-scoped-models :models ["test/m1"]}
+                       :scoped-models)
+              (is (= ["test/m1"] (:scoped-models (state))))
+              (mutate! {:type :set-run-options
+                        :options {:max-retries 4}}
+                       :run-options)
+              (is (= 4 (get-in (state) [:run-options :max-retries])))
+              (mutate! {:type :set-auto-compact :enabled true} :auto-compact)
+              (is (true? (get-in (state) [:run-options :auto-compact])))
+              (mutate! {:type :set-steering-mode :mode :one-at-a-time}
+                       :steering-mode)
+              (is (= :one-at-a-time
+                     (get-in (state) [:run-options :steering-mode])))
+              (mutate! {:type :set-follow-up-mode :mode :one-at-a-time}
+                       :follow-up-mode)
+              (is (= :one-at-a-time
+                     (get-in (state) [:run-options :follow-up-mode])))
+              (mutate! {:type :set-block-images :blocked? true} :block-images)
+              (is (true? (get-in (state) [:run-options :block-images])))
+              (mutate! {:type :set-http-idle-timeout :ms 1234}
+                       :http-idle-timeout)
+              (is (= 1234 (get-in (state) [:run-options :http-idle-timeout-ms])))
+              (mutate! {:type :set-http-total-timeout :ms 5678}
+                       :http-total-timeout)
+              (is (= 5678 (get-in (state) [:run-options :http-total-timeout-ms])))
+              (mutate! {:type :set-config :config {:theme "light"}} :config)
+              (is (= "light" (get-in (state) [:config :theme])))
+              (mutate! {:type :set-active-tools :names ["read"]} :active-tools)
+              (is (= ["read"]
+                     (mapv :name (get-in ((:send! b) {:type :get-active-tools
+                                                      :id "at"})
+                                         [:data]))))
+              (let [entries (get-in ((:send! b) {:type :get-entries :id "e0"})
+                                    [:data :entries])
+                    entry-id (:id (first entries))]
+                (mutate! {:type :set-entry-label :entry-id entry-id
+                          :label "checkpoint"}
+                         :session)
+                (is (some #(and (= :label (:role %))
+                                (= entry-id (:target-id %))
+                                (= "checkpoint" (:label %)))
+                          (get-in ((:send! b) {:type :get-entries :id "e1"})
+                                  [:data :entries]))
+                    "client B's session view carries the label"))
+              (let [before (count (get-in ((:send! b) {:type :get-session :id "s0"})
+                                          [:data :entries]))]
+                (mutate! {:type :add-bash-result :shell-command "ls"
+                          :result {:output "x" :exit-code 0}
+                          :exclude-from-context true}
+                         :session)
+                (is (> (count (get-in ((:send! b)
+                                       {:type :get-session :id "s1"})
+                                      [:data :entries]))
+                       before)
+                    "client B's session view refetches the bash result"))))
+          (finally
+            ((:close! a))
+            ((:close! b))))))))
+
+(deftest resource-selection-changes-reach-affected-sessions
+  ;; A resource selection write refreshes every session it affects and
+  ;; publishes :resources-change to their subscribers.
+  (let [agent-dir (test-tmp/temp-dir! "resource-sessions-")]
+    (with-server
+      {:args ["--agent-dir" agent-dir]}
+      (fn [server]
+        (let [a (protocol-client server)
+              b (protocol-client server)]
+          (try
+            (let [sid-a (get-in (create-session! a) [:data :session-id])
+                  sid-b (get-in (create-session! b) [:data :session-id])]
+              (is (not= sid-a sid-b))
+              (is (true? (:success
+                          ((:send! a) {:type :set-resource :kind :tool
+                                       :name "read" :scope :global
+                                       :value false}))))
+              (is (support/wait-until
+                   #(some (fn [r] (and (= :resources-change (:type r))
+                                       (= [:tool] (:types r))))
+                          ((:records b)))
+                   5000)
+                  "another session's attached client gets :resources-change"))
+            (finally
+              ((:close! a))
+              ((:close! b)))))))))
+
+(deftest hub-command-catalog-filters-frontends-and-runs-hub-builtins
+  ;; The hub catalog carries builtins and extension commands with front-end
+  ;; filtering; a remote slash command executes on the hub, and /units renders
+  ;; the hub process root rather than the client's.
+  (let [web-cmd "server-web-only-cmd"
+        hub-cmd "server-hub-cmd"]
+    (try
+      (with-server
+        (fn [server]
+          (let [c (protocol-client server)]
+            (try
+              (commands/register-command!
+               {:name web-cmd :description "web only" :frontend :web
+                :extension-handler (fn [_ _] :ok)}
+               [:app :extensions web-cmd])
+              (commands/register-command!
+               {:name hub-cmd :description "hub"
+                :extension-handler (fn [_ _] :ok)}
+               [:app :extensions hub-cmd])
+              (let [sid (get-in (create-session! c) [:data :session-id])
+                    _ ((:send! c) {:type :attach :id "a" :session sid
+                                   :since 0})
+                    interactive (get-in ((:send! c)
+                                         {:type :get-commands :id "g1"
+                                          :frontend :interactive})
+                                        [:data :commands])
+                    web (get-in ((:send! c)
+                                 {:type :get-commands :id "g2"
+                                  :frontend :web})
+                                [:data :commands])]
+                (is (some #(and (= "units" (:name %))
+                                (= :builtin (:source %)))
+                          interactive)
+                    "the hub catalog carries the portable hub builtins")
+                (is (not-any? #(= web-cmd (:name %)) interactive)
+                    "another front end's command is filtered out")
+                (is (some #(= web-cmd (:name %)) web))
+                (is (true? (get-in ((:send! c)
+                                    {:type :extension-command? :id "q1"
+                                     :message "/units"
+                                     :frontend :interactive})
+                                   [:data :extension-command?])))
+                (is (false? (get-in ((:send! c)
+                                     {:type :extension-command? :id "q2"
+                                      :message (str "/" web-cmd)
+                                      :frontend :interactive})
+                                    [:data :extension-command?])))
+                (is (true? (get-in ((:send! c)
+                                    {:type :extension-command? :id "q3"
+                                     :message (str "/" web-cmd)
+                                     :frontend :web})
+                                   [:data :extension-command?])))
+                (is (true? (:success ((:send! c)
+                                      {:type :execute-extension-command
+                                       :id "x1" :message "/units"
+                                       :frontend :interactive}))))
+                (is (support/wait-until
+                     #(some (fn [r]
+                              (and (= :ui-request (:type r))
+                                   (= :chat-info (:method r))
+                                   (str/includes? (str (:content r)) "[:app]")))
+                            ((:records c)))
+                     5000)
+                    "/units renders the hub process tree")
+                (is (true? (:success ((:send! c)
+                                      {:type :execute-extension-command
+                                       :id "x2" :message (str "/" hub-cmd)
+                                       :frontend :interactive})))
+                    "a typed extension command runs through the hub executor"))
+              (finally
+                (commands/unregister-command! web-cmd
+                                              [:app :extensions web-cmd])
+                (commands/unregister-command! hub-cmd
+                                              [:app :extensions hub-cmd])
+                ((:close! c)))))))
+      (finally
+        (commands/unregister-command! web-cmd [:app :extensions web-cmd])
+        (commands/unregister-command! hub-cmd [:app :extensions hub-cmd])))))
 
 (deftest a-connections-cwd-must-exist
   (with-server
@@ -1890,6 +2211,20 @@
                                       :exclude-from-context? true})
                     (call :ui {:record {:method :notify :message "hi"
                                         :notify-type :warning}})
+                    (let [answered (atom false)
+                          listener-id "request-responder"]
+                      ((:subscribe! c) listener-id
+                                       (fn [record]
+                                         (when (and (= :ui-request (:type record))
+                                                    (= :confirm (:kind record))
+                                                    (compare-and-set! answered false true))
+                                           ((:send! c) {:type :respond :id (:id record)
+                                                        :confirmed true}))))
+                      (try
+                        (call :dialog {:request {:kind :confirm
+                                                 :title "Proceed?"}})
+                        (is (true? @answered) "the request was answered")
+                        (finally ((:unsubscribe! c) listener-id))))
                     (call :respond {:id "missing" :data {:decision :allow}})
                     (call :set-resource {:kind :tool :name "read"
                                          :scope :global :value true})
