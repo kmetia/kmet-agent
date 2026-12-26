@@ -493,6 +493,16 @@
       (is (= [{:role :user :content "only"}]
              (ch/chat-history-get-messages ch))))))
 
+(deftest test-rebuild-leaves-disposed-components-render-safe
+  (testing "a component disposed by chat-history-rebuild! renders empty
+            (compaction context-replaced rebuild can race a render frame)"
+    (let [ch (ch/make-chat-history)
+          comp (ch/chat-history-add-message! ch {:role :error :content "boom"})]
+      (is (some? comp))
+      (ch/chat-history-rebuild! ch [{:role :user :content "fresh"}])
+      (is (= [] (core/render comp 40))
+          "the disposed message component renders empty"))))
+
 (deftest test-rebuild-skips-wire-only-tool-change-markers
   (testing "a declared-set marker is a wire message, never a chat row"
     (let [ch (ch/make-chat-history)]
