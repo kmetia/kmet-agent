@@ -20,7 +20,7 @@
   [{:keys [mode has-ui ui] :as opts}]
   (assoc (select-keys opts [:context-sink :entry-sink])
          :mode (or mode :print)
-         :has-ui (boolean (if (some? has-ui) has-ui (some? ui)))
+         :has-ui (if (some? has-ui) (boolean has-ui) (some? ui))
          :ui (or ui {})))
 
 (defn publish!

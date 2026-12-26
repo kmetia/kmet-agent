@@ -630,6 +630,40 @@
 
 (declare tool-display-listener)
 
+(defn- handle-extension-record!
+  "Route extension stream records: dialogs and approvals mount on the dock,
+   output records apply to the local UI registry, snapshots replace UI state,
+   and resolutions dismiss matching dialogs."
+  [cs evt]
+  (case (:type evt)
+    :ui-request (if (:kind evt)
+                  (interactive-dialogs/answer-client! cs evt)
+                  (ui-registry/apply-record! cs evt))
+    :ui-state (ui-registry/apply-state! cs evt)
+    :request-resolved (interactive-dialogs/resolve-client-request! cs evt)
+    :request (interactive-dialogs/answer-approval!
+              cs evt {:listener (tool-display-listener cs)})
+    nil))
+
+(defn- handle-stream-gap!
+  "Adopt a reset or dropped gap: a reset also clears extension UI state and
+   dismisses its open dialogs."
+  [cs evt]
+  (when (:reset? evt)
+    (interactive-dialogs/dismiss-all! cs)
+    (ui-registry/reset-state! cs))
+  (session-admin/adopt-gap! cs evt))
+
+(defn- handle-transport-closed!
+  "Show a lost transport in the transcript after dismissing its dialogs."
+  [cs evt]
+  (interactive-dialogs/dismiss-all! cs)
+  (turn/on-agent-error cs (or (:error evt)
+                              "the connection to the server closed"))
+  (chat-history/chat-history-show-status!
+   (:chat-history cs) "Connection lost — restart to reattach")
+  (tui/tui-request-render (:tui cs)))
+
 (defn- make-agent-event-handler
   "Build the agent-loop :on-event callback for the interactive UI: routes
    lifecycle events to the chat history, pending-messages display, footer,
@@ -695,31 +729,13 @@
         (state/update-terminal-title! cs)
         (tui/tui-request-render (:tui cs)))
 
-      :ui-request
+      (:ui-request :ui-state :request-resolved :request)
       (when-let [cs @(:cs-ref deps)]
-        (if (:kind evt)
-          (interactive-dialogs/answer-client! cs evt)
-          (ui-registry/apply-record! cs evt)))
-
-      :ui-state
-      (when-let [cs @(:cs-ref deps)]
-        (ui-registry/apply-state! cs evt))
-
-      :request-resolved
-      (when-let [cs @(:cs-ref deps)]
-        (interactive-dialogs/resolve-client-request! cs evt))
-
-      :request
-      (when-let [cs @(:cs-ref deps)]
-        (interactive-dialogs/answer-approval!
-         cs evt {:listener (tool-display-listener cs)}))
+        (handle-extension-record! cs evt))
 
       :stream-gap
       (when-let [cs @(:cs-ref deps)]
-        (when (:reset? evt)
-          (interactive-dialogs/dismiss-all! cs)
-          (ui-registry/reset-state! cs))
-        (session-admin/adopt-gap! cs evt))
+        (handle-stream-gap! cs evt))
 
       :error
       ;; a terminal error (the loop reports it once, before the settle); the
@@ -731,12 +747,7 @@
       ;; The socket client's read loop ended unexpectedly: show the loss in
       ;; the transcript instead of leaving the TUI silently unusable.
       (when-let [cs @(:cs-ref deps)]
-        (interactive-dialogs/dismiss-all! cs)
-        (let [message (or (:error evt) "the connection to the server closed")]
-          (turn/on-agent-error cs message)
-          (chat-history/chat-history-show-status!
-           (:chat-history cs) "Connection lost — restart to reattach")
-          (tui/tui-request-render (:tui cs))))
+        (handle-transport-closed! cs evt))
 
       ;; Remaining vocabulary events need no UI action: streaming deltas are
       ;; :message-update (on-message), message finalization + the idle
