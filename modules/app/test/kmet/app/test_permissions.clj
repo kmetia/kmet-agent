@@ -308,6 +308,21 @@
     (is (nil? (srce/get ctx :permissions))
         "the row does not install a policy: deciding is per agent")))
 
+(deftest a-settings-config-names-a-per-permissions-service
+  ;; `:permissions {:policy :ask-all}` in the hub-derived session config is the
+  ;; hub/session policy the driver mounts per agent, without a profile or patch.
+  (let [ask (permissions/configured {:permissions {:policy :ask-all}})
+        allow (permissions/configured {:permissions {:policy :allow-all}})]
+    (is (= :ask ((:policy ask) (srce/root) bash-call)))
+    (is (= :allow ((:policy allow) (srce/root) bash-call)))
+    (is (nil? (permissions/configured {})))
+    (is (= :kmet.app/bad-service
+           (try (permissions/configured {:permissions :ask-all}) nil
+                (catch clojure.lang.ExceptionInfo e (:type (ex-data e))))))
+    (is (= :kmet.app/bad-service
+           (try (permissions/configured {:permissions {:policy :nope}}) nil
+                (catch clojure.lang.ExceptionInfo e (:type (ex-data e))))))))
+
 (deftest the-policy-row-carries-a-config
   (let [ctx (srce/root)]
     (srce/plugin! ctx permissions/permissions {:policy (fn [_ _] :deny)})

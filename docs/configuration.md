@@ -69,6 +69,49 @@ same way, and `kmet plugins` removes or restores them; their live selection
 is `:resources` at runtime. The retired `:default-tools`/`:enabled-tools`
 keys below are ignored (`/config` edits the live `:resources` selection).
 
+## Protocol trust boundary
+
+A socket server connection (`--profile server`, or a TUI attaching with
+`--port`/`--socket`) is untrusted input even though phase 1 has one token and
+one principal. The hub owns what a connection cannot set:
+
+- **Session root.** `:session-dir` (from the hub's settings/launch flags) is
+  the only root session files are loaded from, listed under, imported into or
+  exported from. A connection cannot send `:session-dir` in its auth record or
+  creation options, cannot redirect `:dir`/`:base-dir`, and every
+  session-file command (`load-session`, `resolve-session`, `list-sessions`,
+  `import-session`, `export-session`, the session-admin commands and
+  `switch-session`) is refused when it names a path outside it.
+- **Allowed roots.** `:allowed-roots ["/srv/projects" "~/work"]` is the
+  hub-owned allowlist for a session cwd and for `import-session`/
+  `export-session` paths. When the key is absent or empty the defaults are
+  the user's home directory and the process cwd, plus the session root.
+  Paths are canonicalized before comparison, so a symlinked parent cannot
+  escape the allowlist. Set the key in the hub's global settings (not a
+  project settings file) to name the project directories a server serves.
+- **Policy and composition.** A connection cannot supply `:config` or
+  `:presets` in its auth record or any command's `:create-opts`, nor set
+  `:session-dir`, `:permissions` or `:allowed-roots` through `set-config`.
+  It may send the explicit run overrides (`:model`, `:provider`, `:thinking`,
+  `:models`, `:tools`, `:no-context-files`, `:system-prompt`,
+  `:append-system-prompt`) and a `:cwd` under the allowed roots.
+
+The in-process client is the same process and remains trusted. The policy is
+checked by the hub client for both transports, so the in-process TUI keeps its
+existing session-root and config behaviour.
+
+Ask-all is a hub/session policy rather than a profile: put
+`:permissions {:policy :ask-all}` (or `:allow-all`) in settings, and the
+hub provisions the policy on each agent's child ctx when no composition row or
+preset already provides `:permissions`. The hub's `:approvals` seam routes
+the question to the session's subscribers; local, attached TUI and web
+clients only render the request and answer through `:respond` (first answer
+wins). `:bundle/gated` remains the reusable composition bundle for a patch
+layer, and `:rpc-ask` remains its RPC stack.
+
+Unix-domain sockets are created owner-only (`rw-------`) after binding; the
+protocol token is still required for every connection.
+
 ## Provider catalogs
 
 `kmet` reads its provider catalog from the `ai` project's
@@ -456,9 +499,14 @@ disables it; `nil` tracks the idle timeout, and a positive value sets an
 independent deadline. Disabling the total deadline does not disable the
 per-byte idle timeout or the response-start deadline.
 
-`/reload` re-reads settings, reloads extensions/skills/prompts/themes, re-discovers
-context files, and rebuilds the system prompt (pi: `session.reload`). It refuses
-while a response is streaming.
+`/reload` is a hub command: it re-reads settings, reloads extensions,
+`models.edn`/provider catalogs, global skills/prompts and resources, re-derives
+every session's world and prompt, and publishes `:session-start :reload` to
+attached clients. It refuses while the requesting session is streaming.
+Composition edits (`kmet plugins`, patch files) remain restart-required; a reload
+that leaves a required row `:pending` after a provider is removed reports
+`:restart-required true` with the pending rows (`:pending`) instead of waiting
+for a provider that will not return.
 
 ## Prompt caching
 

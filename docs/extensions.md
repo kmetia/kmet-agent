@@ -289,7 +289,8 @@ and unloading disposes what it registered. A name is a service keyword the
 composition provides at the root — for the built-in profiles `:logger`,
 `:events`, `:tools`, `:commands`, `:prompts`, `:skills`, `:system-prompt`,
 `:sessionPersistence`, `:sessions`, `:projections`, `:agents`, `:agentLoop`,
-`:approvals` and `:ui` (`:permissions` in a gated profile) — or one an app
+`:approvals` and `:ui` (`:permissions` in a gated composition or under the
+`:permissions {:policy :ask-all}` setting) — or one an app
 defines itself; `:optional` entries do not hold the mount, and a name nothing
 provides keeps the extension pending, so declare only what you need. Per-agent
 services (`:shell`, `:sandbox`) mount under an agent's ctx, not the root, so an

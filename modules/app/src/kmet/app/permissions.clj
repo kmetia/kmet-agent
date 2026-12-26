@@ -264,6 +264,34 @@
                          :service :permissions
                          :policy named})))))
 
+(defn- service-value
+  "The `:permissions` service value a row or settings config names: POLICY
+   defaults to allow-all; a caller's own :remember! keeps the decision where it
+   wants it, while the default is the per-agent/per-workspace memory the driver
+   provides."
+  [config]
+  (let [decide (policy-fn (or (:policy config) :allow-all))
+        remember! (:remember! config)]
+    (if (fn? remember!)
+      (policy decide remember!)
+      (remembering decide))))
+
+(defn configured
+  "The `:permissions` service a session config's `:permissions` setting names
+   (`{:policy :ask-all}`), or nil when the config names none. The driver
+   provides it on the agent's own child ctx when no preset or ancestor already
+   provides `:permissions`, so a hub settings file can gate every session's
+   agent without a profile or patch."
+  [config]
+  (when-let [spec (:permissions config)]
+    (when-not (map? spec)
+      (throw (ex-info (str ":permissions setting must be a map like {:policy :ask-all}, got "
+                           (pr-str spec))
+                      {:type :kmet.app/bad-service
+                       :service :permissions
+                       :config spec})))
+    (service-value spec)))
+
 (defn- serve-policy
   "The `:permissions` row: provide a policy (the row's `:config` may name a
    stricter one) into the mount site's scope, so siblings and child ctxs see it
@@ -273,16 +301,8 @@
    policy may also be **named**: `:allow-all` and `:ask-all` are the two a
    profile can mount without code."
   [ctx config]
-  (let [decide (policy-fn (or (:policy config) :allow-all))
-        ;; a caller that supplies its own :remember! keeps the decision where it
-        ;; wants it; the default is the per-agent/per-workspace memory the
-        ;; driver provides
-        remember! (:remember! config)]
-    (srce/provide! ctx :permissions
-                   (if (fn? remember!)
-                     (policy decide remember!)
-                     (remembering decide))
-                   {:in (:parent ctx)})))
+  (srce/provide! ctx :permissions (service-value config)
+                 {:in (:parent ctx)}))
 
 (defn- serve-approvals
   "The `:approvals` row: provide the delivery seam. The default has no one to

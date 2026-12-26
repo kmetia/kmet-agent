@@ -240,10 +240,7 @@
          (error-type #(core/parse-args ["--token" "secret"])))
       "a TUI --token needs --port or --socket")
   (is (= "secret" (:token (core/parse-args ["--profile" "server" "--token" "secret"])))
-      "the server uses --token with its own default transport")
-  (is (= :kmet.app/bad-args
-         (error-type #(core/parse-args ["--profile" "tui-ask" "--port" "7777"])))
-      "tui-ask is local-only"))
+      "the server uses --token with its own default transport"))
 
 (deftest the-maintenance-flags-run-where-their-contracts-put-them
   ;; `--debug` before any load, `--generate-models` before the world and without

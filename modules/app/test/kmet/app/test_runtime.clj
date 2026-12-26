@@ -11,6 +11,7 @@
             [kmet.app.events :as events]
             [kmet.app.packages :as packages]
             [kmet.app.runtime :as runtime]
+            [kmet.app.session.lifecycle :as lifecycle]
             [kmet.srce.core :as srce]))
 
 (def events-row
@@ -90,6 +91,30 @@
       (is (nil? (events/declaration ctx :my/child))
           "the vocabulary goes with the mount that added it")
       (finally (runtime/shutdown! {:ctx ctx})))))
+
+(deftest pending-fibers-reports-what-a-removed-provider-leaves-waiting
+  ;; A permanent provider removal is never live-recomposed: the kernel keeps
+  ;; the dependent `:pending`, and `/reload` reports those rows as
+  ;; `:restart-required` instead of leaving an unbounded wait.
+  (let [root (srce/root {:name :app})
+        provider (srce/plugin!
+                  root {:name :provide/foo :provide [:foo]
+                        :apply (fn [ctx _]
+                                 (srce/provide! ctx :foo 1 {:in (:parent ctx)})
+                                 nil)})
+        dependent (srce/plugin! root {:name :dep/foo
+                                      :inject [:foo]
+                                      :apply (fn [_ _] nil)})]
+    (try
+      (is (= [] (lifecycle/pending-fibers root)))
+      (is (= [] (lifecycle/pending-fibers ::not-a-ctx)))
+      (srce/dispose! provider)
+      (srce/settle! root)
+      (is (= [{:name :dep/foo :waiting-for [:foo]}]
+             (lifecycle/pending-fibers root))
+          "the dependent names the service it waits for")
+      (finally
+        (srce/dispose! dependent)))))
 
 (deftest boot-refuses-two-plugins-declaring-one-event-differently
   (let [declaring (fn [name mode doc]

@@ -305,6 +305,8 @@ The **session-keyed runtime** (`:sessionRegistry`) lets a session own its live a
 
 Each session's world is hub-derived (`kmet.app.session.world`): config from defaults < global settings < the session cwd's `.kmet/settings.edn`, project skills/prompt templates/context files and resource selection from that cwd, layered over the process's extension and programmatic registrations. The connection brings `:cwd`, explicit run overrides and `:create-opts`, not a loaded config (`:auth :config` is refused). Agents keep the world on the handle (`:session-world`), `switch-session!` re-derives it, and the system prompt, input expansion, `get-commands` and `get-resources` read it; the server loads only user-scope resources at startup. The header persists explicit creation overrides only; model/thinking changes are session entries and hub settings own reusable settings/resources.
 
+The hub owns the protocol trust boundary (`kmet.app.client.world`): an untrusted socket connection can send run overrides and a cwd under the hub's `:allowed-roots` (default home, process cwd and the session root), but cannot send `:config`, `:presets` or `:session-dir`, cannot replace hub-owned keys through `set-config`, and every session-file command stays under the hub session root (load/switch/resolve paths and base dirs, list dir, import source, export target, session-admin base dir, and create/new cwd). The unix socket is chmod'd owner-only. Ask-all is a hub/session policy too: `:permissions {:policy :ask-all}` in settings mounts the policy on each agent's child ctx when no composition row or preset provides one. `/reload` is a hub command that re-derives every session's world/prompt, publishes `:session-start :reload` to attached clients, and reports `:restart-required true` with the pending rows when a removed provider leaves a dependent `:pending`; composition edits remain restart-required.
+
 The TUI's client carries the session-state projection (`get-state`) and
 settings commands; `kmet.ui.client` is protocol-only and keeps no local-engine
 fallback. Stable fields are cached on the engine handle and invalidated by the
@@ -375,6 +377,14 @@ the session stream and waits for the client's `:respond`; the TUI event handler
 renders the question and answers through the same protocol path over either
 transport, headless answers with its configured default, and `:ui/request!`
 stays the generic dialog channel.
+
+The policy is hub-owned. Settings may name it (`:permissions {:policy
+:ask-all}` or `:allow-all`); the agent driver provides it on each agent's
+child ctx when no composition row or preset already provides `:permissions`.
+`:bundle/gated` stays the reusable composition bundle (and `:rpc-ask` its RPC
+stack); `:tui-ask` was retired in favour of the settings policy, so local,
+attached TUI and web clients only render approval requests and answer through
+`:respond` (first answer wins).
 
 The gate is the tool point's innermost `next` and runs **after** the extension
 hooks, so a hook's argument rewrite is judged by the policy instead of slipping
@@ -884,6 +894,14 @@ at the turn's closing boundary, never mid-turn.
   still `:starting` after that is a `:kmet.app/boot-failed` naming the setup
   that did not settle, not a hang. The kernel still awaits nothing — the
   owner's next `settle!` is what advances a delivered setup.
+- **A reload never waits for a removed provider.** `/reload` is a hub command:
+  it remounts mounted extension rows, reloads provider/model catalogs, settings
+  and global resources, re-derives every session's world and prompt, and
+  publishes `:session-start :reload` to attached clients. It does not recompose
+  rows: composition edits (`kmet plugins`, patch files) remain restart-required,
+  and a reload that leaves a dependent `:pending` after a provider disappears
+  answers `:restart-required true` with the pending rows (`:pending`) instead
+  of waiting.
 
 ## Inspection
 

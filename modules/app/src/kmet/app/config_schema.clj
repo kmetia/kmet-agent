@@ -26,7 +26,11 @@
    [:eval-only {:optional true} :boolean]
    [:http-idle-timeout-ms {:optional true} [:or :nil :int]]
    [:http-total-timeout-ms {:optional true} [:or :nil :int]]
-   [:resources {:optional true} Resources]])
+   [:resources {:optional true} Resources]
+   [:allowed-roots {:optional true} [:sequential :string]]
+   [:permissions {:optional true}
+    [:map {:closed false}
+     [:policy {:optional true} :keyword]]]])
 
 (defn validate-config?
   [c]

@@ -451,6 +451,12 @@
                                     result (events/emit! ctx (assoc event :type type))]
                                 (when after (after ctx))
                                 result))))
+         discover-resources! (fn [ctx reason]
+                               (try (extensions/discover-resources! ctx reason)
+                                    (catch Throwable t
+                                      (debug/log
+                                       "session-start: resource discovery failed: "
+                                       t))))
          add-entry (fn [session create-opts]
                      (locking rekey-lock
                        (create-entry! entries session create-opts)))
@@ -937,42 +943,53 @@
                     (when (and handle (runtime/turn-running? handle))
                       (throw (ex-info "Wait for the current response to finish before reloading."
                                       {:type :kmet.app/turn-running})))
-                    (session-event! entry :session-shutdown {:reason :reload} nil)
-                    (doseq [[_ e] @entries]
-                      (some-> (:world-cache e) (reset! nil))
-                      (some-> (:config-cache e) (reset! nil)))
-                    (let [result (lifecycle/reload-process!)]
-                      (doseq [[_ e] @entries
-                              :let [h @(:handle e)]
-                              :when h]
-                        (lifecycle/refresh-session-world! h (session-of! entries sessions e))
-                        (when-let [op (get agents :refresh-loop-stages!)] (op h)))
-                      (let [sess (session-of! entries sessions entry)
-                            config (or (some-> handle runtime/config)
-                                       (entry-config entry))]
-                        (session-event!
-                         entry :session-start {:reason :reload}
-                         (fn [ctx]
-                           (try (extensions/discover-resources! ctx :reload)
-                                (catch Throwable t
-                                  (debug/log
-                                   "session-start: resource discovery failed: " t)))))
-                        (assoc result
-                               :config config
-                               :session (views/session-info sess))))))
+                    (let [all (vec (vals @entries))
+                          emit-lifecycle!
+                          (fn [e type event after]
+                            (session-event! e type event after)
+                            (when-not @(:handle e)
+                              (publish! e event max-records)))]
+                      ;; Every session hears the shutdown before the extension host
+                      ;; is reloaded, then the start after its world and prompt are
+                      ;; re-derived — attached clients refresh their cached state
+                      ;; and extensions restore state on every session, not only
+                      ;; the connection that asked.
+                      (doseq [e all]
+                        (emit-lifecycle! e :session-shutdown
+                                         {:type :session-shutdown :reason :reload}
+                                         nil))
+                      (doseq [e all]
+                        (some-> (:world-cache e) (reset! nil))
+                        (some-> (:config-cache e) (reset! nil)))
+                      (let [result (lifecycle/reload-process!)]
+                        (doseq [e all]
+                          (let [h @(:handle e)]
+                            (when h
+                              (lifecycle/refresh-session-world!
+                               h (session-of! entries sessions e))
+                              (when-let [op (get agents :refresh-loop-stages!)]
+                                (op h)))
+                            (emit-lifecycle!
+                             e :session-start {:type :session-start :reason :reload}
+                             (fn [ctx] (discover-resources! ctx :reload)))))
+                        (let [sess (session-of! entries sessions entry)
+                              config (or (some-> handle runtime/config)
+                                         (entry-config entry))
+                              pending (lifecycle/pending-fibers scope)]
+                          (cond-> (assoc result
+                                         :config config
+                                         :session (views/session-info sess)
+                                         :restart-required (boolean (seq pending)))
+                            (seq pending) (assoc :pending pending)))))))
        :session-start! (fn [id event]
                          (session-event!
                           (find-entry entries id) :session-start event
                           (fn [ctx]
-                            (try
-                              (extensions/discover-resources!
-                               ctx
-                               (if (= :reload (:reason event))
-                                 :reload
-                                 :startup))
-                              (catch Throwable t
-                                (debug/log
-                                 "session-start: resource discovery failed: " t))))))
+                            (discover-resources!
+                             ctx
+                             (if (= :reload (:reason event))
+                               :reload
+                               :startup)))))
        :session-shutdown! (fn [id event]
                             (session-event! (find-entry entries id)
                                             :session-shutdown event nil))

@@ -46,6 +46,19 @@ recomposition (open below).
   process's extension registrations. Derived config is never persisted: the
   header keeps explicit creation overrides, model/thinking changes are session
   entries, and reusable settings/resources persist in hub settings files.
+- **The hub owns the protocol trust boundary.** A socket connection may send
+  run overrides and a cwd under `:allowed-roots` (default home, process cwd
+  and the session root), never `:config`, `:presets`, `:session-dir` or
+  hub-owned `set-config` keys; session-file commands stay under the session
+  root, and a unix socket is owner-only. Ask-all is a hub/session setting
+  (`:permissions {:policy :ask-all}`) provisioned per agent, not a profile;
+  `:bundle/gated` remains the reusable composition bundle.
+- **A reload reports a removed provider; it never waits.** `/reload` reloads
+  the mounted extension rows, catalogs, settings and session worlds and
+  publishes `:session-start :reload`, but never recomposes rows. A dependent
+  left `:pending` after a provider disappears is reported in the reload result
+  as `:restart-required true` with `:pending`; composition edits remain
+  restart-required.
 - **`:auth` credentials are process-wide by decision** (phase 1 is one
   principal); multi-tenancy later is `token → principal → child ctx`, above
   agents.
@@ -102,15 +115,14 @@ way to kill a runaway script; it waits on a measured need or a second consumer
 (a subagent tool, an editor embedding). A native per-call context would retain
 one loader per call until the upstream eviction fix lands.
 
-### 4. A permanent provider removal has no restart vocabulary
+### 4. Live recomposition of dropped providers
 
-A required dependent whose provider is permanently gone goes `:pending` and
-stays there, the same state a failed provider leaves. A reload that provides
-the name again satisfies it, but a permanent removal (an extension unload that
-provided into the app root, or deleting a composition row) has no answer beyond
-"restart the process". Decide whether the composition tool (§1) reports
-`:restart-required` or leaves the dependent pending, and test both paths; do
-not leave an unbounded wait.
+The restart answer is decided: a reload that leaves a required dependent
+`:pending` after its provider is permanently gone reports `:restart-required
+true` with the pending rows, and composition edits stay restart-required;
+the composition tool (§1) inherits that answer until live recomposition
+exists. What remains open is that recomposition path itself — mounting and
+unmounting the delta of lost rows instead of restarting the process.
 
 ## Not doing
 

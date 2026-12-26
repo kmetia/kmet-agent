@@ -25,7 +25,8 @@ only: phase 1 is one host and one principal — many clients, one identity — a
 there is no flag that exposes the socket on an interface. `--socket` needs a
 host with unix-domain sockets (the babashka and JVM builds have them, and Jolt
 from 0.8.32); where there is none (Jolt before 0.8.32) the server says so on
-stderr and falls back to TCP loopback. While the listener is open, a transient
+stderr and falls back to TCP loopback. A bound unix socket is chmod'd
+owner-only (`rw-------`); connect still requires the protocol token. While the listener is open, a transient
 accept failure is logged and retried with bounded backoff instead of ending the
 accept loop; a fatal failure logs and closes the server queue and listener,
 while closing the listener normally ends the loop quietly.
@@ -139,11 +140,14 @@ remain the server process's.
 cwd's newest stored session, and `--resume` lists the sessions; the picker's
 rename and delete actions go through the protocol. `/export` writes on the
 connection's side — the live agent supplies the system prompt and tools, and a
-relative path resolves there. `/reload` is a hub command: it reloads
-mounted extensions, `models.edn`, global resources and every live session's
-world/prompt, and re-emits `:session-start`. Composition edits (`kmet plugins`,
-patch files) remain restart-required. The same remote subset from
-[Remote clients are a subset](#remote-clients-are-a-subset) applies.
+relative path resolves there inside the hub's allowed roots. `/reload` is a hub
+command: it re-reads settings, reloads mounted extensions, `models.edn`/provider
+catalogs, global resources and every session's world/prompt, and publishes
+`:session-start` with `:reason :reload` to every attached client. A reload that
+removes a required service leaves its dependent rows `:pending` and answers
+`:restart-required true` with the pending rows (`:pending`); composition edits
+(`kmet plugins`, patch files) remain restart-required. The same remote subset
+from [Remote clients are a subset](#remote-clients-are-a-subset) applies.
 
 ## The session commands
 
@@ -203,16 +207,23 @@ owns session lifecycle events as operations — `session-start` (which also runs
 resource discovery), `session-shutdown`, `session-before-tree` and `user-bash` —
 so extension handlers run with that session's context even before its agent
 exists; the old raw `emit-event`/`emit-session-start` commands are retired.
-`list-sessions` takes a `:dir` (the session root) and optional `:cwd`
+`list-sessions` takes a `:dir` (the hub session root; another directory is
+refused) and optional `:cwd`
 (scope the listing to that project's cwd-encoded and legacy directories); a
 listing whose wire projection would exceed `max-record-bytes` progressively
 drops the largest of `:all-messages-text`, `:first-message` and `:name` until
 the response fits. `create-session` takes `:dir`, `:cwd` and
-`:create-opts`. `:dir` is the session root: the created file lives in its
-cwd-encoded subdirectory for `:cwd`, the same layout the engine and resume hint
-use. `new-session` takes optional `:cwd` and `:create-opts`: without `:cwd` it
-starts in the connection's `:cwd` (the client folder), and `:create-opts` are
-persisted on the new session's header.
+`:create-opts`. `:dir` is the hub session root (naming another directory is
+refused): the created file lives in its cwd-encoded subdirectory for `:cwd`,
+the same layout the engine and resume hint use. `new-session` takes optional
+`:cwd` and `:create-opts`: without `:cwd` it starts in the connection's `:cwd`
+(the client folder), and `:create-opts` are persisted on the new session's
+header. Every session-file command is confined to the hub root and the
+allowed roots below: `load-session` and `switch-session` paths, the
+`resolve-session` `:path`/`:base-dir`, `list-sessions` `:dir`,
+`import-session` source, `export-session` target, the session-admin
+`:base-dir`, and `create-session`/`new-session` `:cwd` are refused outside
+their policy instead of touching a server path the connection does not own.
 
 ## The world a session brings
 
@@ -222,8 +233,8 @@ working directory and explicit run overrides, never a loaded settings map:
 | Field | Meaning |
 |---|---|
 | `:cwd` | the directory the session's agent runs in: relative paths, the shell and the tool layer all resolve there; also the default folder for `new-session` when it names none; also selects the session's project settings/resources |
-| `:model`, `:provider`, `:thinking`, `:models`, `:tools`, `:no-context-files`, `:system-prompt`, `:append-system-prompt`, `:session-dir` | the per-run overrides `--model` and friends set for one run |
-| `:create-opts` | explicit creation overrides (the run override keys above, an explicit `:config` override map, and hub composition `:presets`); the command's own fields win over both |
+| `:model`, `:provider`, `:thinking`, `:models`, `:tools`, `:no-context-files`, `:system-prompt`, `:append-system-prompt` | the per-run overrides `--model` and friends set for one run (a socket connection may send these) |
+| `:create-opts` | explicit creation overrides; a socket connection may send only the run override keys above — the hub owns `:config`, `:presets` and `:session-dir` (unknown keys are refused), while the hub launch/in-process client may carry hub composition options; the command's own fields win |
 
 ```clojure
 {:type :auth :token "…"
@@ -232,13 +243,17 @@ working directory and explicit run overrides, never a loaded settings map:
 ```
 
 `:config` on the auth record is retired and refused by name: a client sends
-run overrides, not its loaded settings. Socket connections also cannot supply
-`:config` or `:presets` inside `:create-opts`; those client-supplied options
-are refused by policy, so hub composition owns presets and policy. A relative `:cwd` resolves against the
-server's working directory; a `:cwd` that is not an existing directory is
-refused rather than turned into an agent whose every tool call resolves against
-a path nobody meant. The client's own `create-session` and `new-session` fields
-win over the auth defaults.
+run overrides, not its loaded settings. A socket connection also cannot supply
+`:config`, `:presets` or `:session-dir` inside `:create-opts`, nor set
+`:session-dir`, `:permissions` or `:allowed-roots` through `set-config`; those
+client-supplied options are refused by policy, so the hub owns composition,
+policy and the session root. A relative `:cwd` resolves against the server's
+working directory; a `:cwd` that is not an existing directory or lies outside
+the hub's `:allowed-roots` (default: the home directory, the process cwd and
+the session root) is refused rather than turned into an agent whose every tool
+call resolves against a path nobody meant. The client's own `create-session`
+and `new-session` `:cwd` wins over the auth default only when it too is under
+the allowed roots.
 
 The hub derives each session's config from the session cwd:
 `defaults < global <agent-dir>/settings.edn < <session-cwd>/.kmet/settings.edn <
@@ -251,9 +266,12 @@ context files (`AGENTS.md`/`CLAUDE.md`) walk up from the session cwd plus the
 agent dir. The server loads only user-scope skills and prompts at startup, and
 project resources come from each session's world. Session creation, load and
 switches re-derive the world; the system prompt, input expansion,
-`get-commands` and `get-resources` read it. Policy presets are a hub
-composition concern (`:presets` in creation options); the hub derives no
-policy from client settings.
+`get-commands` and `get-resources` read it. Policy is hub-owned too: the hub
+settings key `:permissions {:policy :ask-all}` (or `:allow-all`) makes the
+driver provision the policy on each agent's child ctx when no composition row
+or preset already provides `:permissions`; composition may still mount
+`:bundle/gated` or a `:permissions` patch. A client cannot derive or replace
+that policy.
 
 Where settings persist: the session header stores explicit creation overrides
 (`:create-opts`) only — never the derived config, which is re-derived from the
@@ -359,9 +377,16 @@ another is attached leaves the question open, and when the session's last
 subscriber detaches the registry answers its outstanding questions with a deny
 and publishes `:request-resolved` with `:reason :detached`.
 
-The *policy* is not mounted by the profile. Stack `:bundle/gated` (or patch
-`{:id :permissions :plugin kmet.app.permissions/permissions :config {:policy :ask-all}}`)
-to have the gate decide per agent; the hub rows are only the delivery seam.
+Ask-all is a hub/session policy, not a profile: set
+`:permissions {:policy :ask-all}` in the hub's settings, and the agent driver
+provisions the policy on each agent's child ctx when no composition row or
+preset already provides `:permissions`. Composition can still stack
+`:bundle/gated` or patch
+`{:id :permissions :plugin kmet.app.permissions/permissions :config {:policy :ask-all}}`.
+`:tui-ask` is retired (the plain `:tui` profile works with the setting);
+`:rpc-ask` remains the RPC stack for `:bundle/gated`. Every client — the
+in-process TUI, an attached TUI and a future web client — only renders the
+request and answers through `:respond`; the hub rows are the delivery seam.
 
 ## Extension dialogs
 
@@ -455,9 +480,12 @@ The socket carries the protocol records, but not every local-only surface:
   hub session world; local registries are only a no-client fallback.
   Session-affecting extensions, commands and hooks run on the hub with the
   session context bound.
-- `/reload` is a hub command (extensions, `models.edn`, global resources and
-  each live session's world/prompt; `:session-start` re-emitted). Composition
-  edits (`kmet plugins`, patch files) remain restart-required.
+- `/reload` is a hub command (settings, extensions, `models.edn`/provider
+  catalogs, global resources and each session's world/prompt;
+  `:session-start :reload` published to every attached client). Composition
+  edits (`kmet plugins`, patch files) remain restart-required; a provider
+  removal left `:pending` answers `:restart-required true` with the pending
+  rows.
 
 `kmet.app.client.socket/connect!` is the reference client for this subset.
 The receive side (`kmet.app.client.stream`) is shared with the in-process

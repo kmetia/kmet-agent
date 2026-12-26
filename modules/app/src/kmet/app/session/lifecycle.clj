@@ -129,6 +129,21 @@
       (runtime/refresh-loop-stages! engine))
     (assoc result :config (some-> engine runtime/config))))
 
+(defn pending-fibers
+  "Every mounted fiber under CTX that is still `:pending` after a reload, as
+   EDN maps `{:name plugin-name :waiting-for [service …]}`. A permanent
+   provider removal leaves its dependents here instead of waiting forever: the
+   hub reports them as `:restart-required` because composition rows do not
+   recompose at runtime. Empty when CTX is not a kernel ctx."
+  [ctx]
+  (if-not (srce/ctx? ctx)
+    []
+    (->> (srce/fibers ctx)
+         (filter #(= :pending (:state %)))
+         (mapv (fn [{:keys [name waiting-for]}]
+                 {:name name
+                  :waiting-for (vec waiting-for)})))))
+
 (defn apply-session-cwd!
   "Point the runtime at SESS's working directory (pi: createRuntime's cwd +
    footerDataProvider.setCwd — a resumed or imported session brings its

@@ -40,7 +40,9 @@
    file because they named it. While the listener is open an accept failure
    throws; after close, accept answers nil. `:socket` is the path it bound
    (the `:listening` record announces it), and `:port` is absent — there is no
-   port to announce."
+   port to announce. The bound socket is chmod'd owner-only (`rw-------`):
+   possession of the path never grants another user the right to connect
+   without the process token."
   [path]
   (let [path (str (fs/absolutize path))
         _ (when-let [parent (fs/parent path)] (fs/create-dirs parent))
@@ -51,6 +53,7 @@
         server (ServerSocketChannel/open StandardProtocolFamily/UNIX)
         closed? (atom false)]
     (.bind server (UnixDomainSocketAddress/of path))
+    (fs/set-posix-file-permissions path "rw-------")
     {:kind :unix
      :socket path
      :closed? (fn [] @closed?)

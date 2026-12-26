@@ -233,8 +233,12 @@ passing more than one is a usage error rather than a silent pick.
 | `rpc` | the long-lived EDN protocol on stdin/stdout — see [`rpc.md`](rpc.md) |
 | `server` | the session protocol on a socket: connections create or attach sessions; `--port` (0 asks the OS) or `--socket`, a bearer token, `--max-sessions` — see [`serve.md`](serve.md) |
 
-`tui-ask` is the local-only gated variant of `tui`; it refuses `--port`,
-`--socket` and `--token` (attach with `tui` instead).
+Ask-all is a hub/session policy, not a profile: set `:permissions {:policy
+:ask-all}` in settings to make every session's tool calls ask through the
+hub's `:approvals` path (the in-process hub, an attached TUI and a future web
+client all answer through `:respond`, first answer wins). `:bundle/gated`
+remains the reusable policy bundle for a composition layer, and `:rpc-ask`
+remains the RPC stack.
 
 A profile whose mode row a layer removed is not an error: the boot mounts the
 remaining rows, reports what it mounted, and exits, which is how you inspect a

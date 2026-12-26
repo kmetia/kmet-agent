@@ -354,7 +354,7 @@
 (defn- execute-command!
   [server conn command]
   (when-let [client @(:client conn)]
-    (try ((:send! client) (world/apply-world @(:world conn) command))
+    (try ((:send! client) command)
          (catch Throwable t
            (srce/log! (:scope server) :error "server command failed" t)))))
 

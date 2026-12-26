@@ -17,6 +17,7 @@
             [clojure.string :as str]
             [clojure.test :refer [deftest is]]
             [kmet.app.client.socket :as socket-client]
+            [kmet.app.config :as cfg]
             [kmet.app.commands :as commands]
             [kmet.app.extensions.core :as extensions]
             [kmet.app.hub :as hub]
@@ -1158,6 +1159,89 @@
                 (is (str/includes? (:error response) "cannot supply :config or :presets"))))
             (finally ((:close! c)))))))))
 
+(deftest a-socket-connection-is-confined-to-the-hub-root-and-allowed-roots
+  ;; The trust boundary for client-supplied auth and command fields: the hub
+  ;; owns the session root, policy keys and allowed roots; every session-file
+  ;; command and session cwd stays inside them.
+  (let [outside (test-tmp/temp-dir! "server-outside-")
+        outside-file (str (fs/path outside "outside.ednl"))
+        _ (spit outside-file "{}")
+        remote-outside "/nonexistent-outside-kmet/x.ednl"]
+    (with-server
+      (fn [server]
+        (let [opts {:port (:port server) :token (:token server)}]
+          (is (thrown-with-msg?
+               clojure.lang.ExceptionInfo #"session-dir"
+               (socket-client/connect!
+                (assoc opts :auth {:cwd (project-cwd)
+                                   :session-dir "/tmp/other"}))))
+          (is (thrown-with-msg?
+               clojure.lang.ExceptionInfo #"session-dir"
+               (socket-client/connect!
+                (assoc opts :auth {:cwd (project-cwd)
+                                   :create-opts {:session-dir "/tmp/other"}}))))
+          (is (thrown-with-msg?
+               clojure.lang.ExceptionInfo #"creation option"
+               (socket-client/connect!
+                (assoc opts :auth {:cwd (project-cwd)
+                                   :create-opts {:not-a-run-override 1}}))))
+          (is (thrown-with-msg?
+               clojure.lang.ExceptionInfo #"allowed roots"
+               (socket-client/connect!
+                (assoc opts :auth {:cwd "/"}))))
+          (let [c (socket-client/connect!
+                   (assoc opts :auth {:cwd (project-cwd)}))
+                call (fn [command]
+                       ((:send! c) (assoc command :id (str "t-" (random-uuid)))))]
+            (try
+              (is (true? (:success (call {:type :create-session
+                                          :dir (str (support/sessions-dir))
+                                          :cwd (project-cwd)}))))
+              (doseq [[label command needle]
+                      [["create :dir" {:type :create-session :dir outside
+                                       :cwd (project-cwd)}
+                        "hub session root"]
+                       ["create :cwd" {:type :create-session
+                                       :cwd "/"}
+                        "allowed roots"]
+                       ["create-opts :session-dir"
+                        {:type :create-session
+                         :create-opts {:session-dir outside}}
+                        "session-dir"]
+                       ["load-session" {:type :load-session :path outside-file}
+                        "hub session root"]
+                       ["resolve base-dir"
+                        {:type :resolve-session :base-dir outside :path "abc"}
+                        "hub session root"]
+                       ["resolve path"
+                        {:type :resolve-session :path remote-outside}
+                        "hub session root"]
+                       ["list-sessions dir"
+                        {:type :list-sessions :dir outside}
+                        "hub session root"]
+                       ["import-session"
+                        {:type :import-session :path remote-outside}
+                        "allowed roots"]
+                       ["export-session"
+                        {:type :export-session :format :html
+                         :path "/nonexistent-outside-kmet/out.html"}
+                        "allowed roots"]
+                       ["new-session cwd" {:type :new-session :cwd "/"}
+                        "allowed roots"]
+                       ["set-config session-dir"
+                        {:type :set-config :config {:session-dir "/tmp/x"}}
+                        "hub-owned config"]
+                       ["set-config permissions"
+                        {:type :set-config
+                         :config {:permissions {:policy :allow-all}}}
+                        "hub-owned config"]]]
+                (let [response (call command)]
+                  (is (false? (:success response))
+                      (str label " is refused"))
+                  (is (str/includes? (str (:error response)) needle)
+                      (str label " names why: " (:error response)))))
+              (finally ((:close! c))))))))))
+
 (deftest a-remote-resume-selector-edits-the-server-log
   ;; The resume selector lists the server's sessions; rename and delete must
   ;; write the server's log, not a client-side file.
@@ -1265,6 +1349,38 @@
               ((:close! c))
               (fs/delete-if-exists path))))))))
 
+(deftest reload-reloads-settings-and-refreshes-attached-clients
+  ;; /reload is a hub command: it re-derives every session's world from the
+  ;; current settings, refreshes attached clients, and reports whether a
+  ;; provider removal left rows pending (a restart is required for those).
+  (with-server
+    (fn [server]
+      (let [a (protocol-client server)
+            b (protocol-client server)]
+        (try
+          (let [created (create-session! a)
+                sid (get-in created [:data :session-id])
+                _ ((:send! b) {:type :attach :id "b1" :session sid :since 0})
+                settings (support/settings)
+                reloaded (with-redefs [cfg/load-config
+                                       (fn [& _] (assoc settings :theme "light"))]
+                           ((:send! a) {:type :reload :id "r1"}))]
+            (is (true? (:success reloaded)))
+            (is (false? (get-in reloaded [:data :restart-required]))
+                "a clean reload has no pending rows")
+            (is (nil? (get-in reloaded [:data :pending])))
+            (is (= "light" (get-in reloaded [:data :config :theme]))
+                "reload re-derives the session config from the current settings")
+            (is (support/wait-until
+                 #(some (fn [r] (and (= :session-start (:type r))
+                                     (= :reload (:reason r))))
+                        ((:records b)))
+                 5000)
+                "attached clients are refreshed with a session-start record"))
+          (finally
+            ((:close! a))
+            ((:close! b))))))))
+
 (deftest two-remote-clients-share-a-session-across-a-move
   ;; Two TUI-shaped clients create/attach one session, see the same stream,
   ;; and survive a move: the non-initiating client learns the new id from the
@@ -1341,6 +1457,9 @@
             (do
               (is (= :unix (:transport server)))
               (is (= (str (fs/absolutize path)) (:socket server)))
+              (is (= #{"OWNER_READ" "OWNER_WRITE"}
+                     (set (map str (fs/posix-file-permissions (:socket server)))))
+                  "the socket is owner-only")
               (let [c (protocol-client server)]
                 (try
                   (create-session! c)

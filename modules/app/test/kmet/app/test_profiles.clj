@@ -7,10 +7,11 @@
 
 (deftest builtin-table-is-complete
   (let [table (profiles/builtin)]
-    (is (= #{:tui :tui-ask :print :rpc :rpc-ask :server}
+    (is (= #{:tui :print :rpc :rpc-ask :server}
            (set (keys (:profiles table))))
-        "the shipped profiles: the single :tui (no :tui-remote), its gated
-         variant, print, rpc and the server")
+        "the shipped profiles: the single :tui (no :tui-remote), print, rpc,
+         the rpc gate and the server; ask-all is a settings policy, not a
+         profile")
     (is (not (contains? (:profiles table) :tui-remote))
         "the single :tui profile replaced the remote variant")
     (is (contains? (:bundles table) :bundle/minimal))

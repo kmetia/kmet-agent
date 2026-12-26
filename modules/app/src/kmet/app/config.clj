@@ -314,6 +314,17 @@
                    (:session-dir default-config)
                    dir))))
 
+(defn get-allowed-roots
+  "The hub-owned path allowlist for a protocol client: the config's
+   :allowed-roots entries (~ expanded, relative anchored at the process cwd),
+   or the user's home directory and the process cwd when the key is absent or
+   empty. Every returned path is absolute and normalized; a caller
+   canonicalizes before comparing so a symlinked target cannot escape."
+  [config]
+  (let [roots (or (seq (:allowed-roots config))
+                  [(str (fs/home)) (str (fs/cwd))])]
+    (mapv #(str (fs/normalize (fs/absolutize (expand-path (str %))))) roots)))
+
 (def ^:private agent-dir-env-var
   "Env var overriding the agent dir (pi: ENV_AGENT_DIR =
    <APP>_CODING_AGENT_DIR)."

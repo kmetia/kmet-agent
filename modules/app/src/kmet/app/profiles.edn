@@ -187,27 +187,6 @@
            :session-lifecycle true}]
    :patch [{:id :approvals :plugin kmet.app.hub/approvals}]}
 
-  ;; the local-only gated TUI: the row names the preset a run's child ctx
-  ;; mounts, so every tool call of an agent created by this profile asks, and
-  ;; the hub's approvals row sends the question to the session's subscribers
-  ;; (the attached TUI answers through the same `:ask` record path as `:tui`).
-  ;; Attaching to a server is `:tui` with --port/--socket. The gate is a
-  ;; *preset* here, not a root bundle, because a policy decides per agent and
-  ;; the kernel forbids a child shadowing a service its ancestor provides
-  ;; (`:bundle/gated`'s row is the only `:permissions` provider on the agent's
-  ;; chain).
-  :tui-ask
-  {:bundles [[:bundle/minimal {}] [:bundle/terminal {}]]
-   :rows [{:id :session-registry :plugin kmet.app.session.registry/plugin
-           :when :local}
-          {:id :hub-ui :plugin kmet.app.hub/ui :when :local
-           :config {:extension-mode :interactive}}
-          {:id :client :plugin kmet.app.client/plugin :when :local}
-          {:id :mode-tui :plugin kmet.ui.tui/plugin :mode true
-           :session-lifecycle true
-           :config {:presets [:bundle/gated]}}]
-   :patch [{:id :approvals :plugin kmet.app.hub/approvals}]}
-
   ;; print is the first profile with a mode row: one prompt, one run, its text
   ;; on stdout, the exit code in `kmet.app.core`. `:mode true` marks the row the
   ;; entry point hands the invocation's input to (the prompt, where to report).

@@ -258,6 +258,13 @@
         _ (srce/provide! child permissions/memory-key
                          (or approvals-memory
                              (permissions/memory (atom #{}))))
+        ;; A hub-derived session config may name `:permissions {:policy
+        ;; :ask-all}`; the driver mounts it on this agent's own ctx when no
+        ;; preset or ancestor already provided `:permissions` (a composition
+        ;; row or preset wins and is never shadowed).
+        _ (when-not (srce/get child :permissions)
+            (when-let [service (permissions/configured config)]
+              (srce/provide! child :permissions service)))
         engine-ref (atom nil)
         ;; the compaction stage calls the state's flush after the completion
         ;; events; it closes over functions defined below, so the reference is

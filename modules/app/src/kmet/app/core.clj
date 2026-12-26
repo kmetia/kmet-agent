@@ -411,8 +411,7 @@
    they are different views of one composition, so a silent pick would hide
    the other requests. An explicit `--session` drops the two continuation
    flags, so every mode sees one answer. A TUI `--token` with no `--port` or
-   `--socket` is a usage error: a token only qualifies an attached target,
-   and `tui-ask` is local-only."
+   `--socket` is a usage error: a token only qualifies an attached target."
   [opts]
   (let [opts (-> (resolve-mode opts)
                  (update :profile #(or % profiles/default-profile))
@@ -427,9 +426,6 @@
                (:token opts)
                (= :local (invocation/composition-role opts)))
       (throw (bad-args "--token needs --port or --socket in the TUI")))
-    (when (and (= :tui-ask (:profile opts))
-               (or (:port opts) (:socket opts) (:token opts)))
-      (throw (bad-args "profile tui-ask is local-only; attach with --profile tui --port or --socket")))
     opts))
 
 (defn parse-args

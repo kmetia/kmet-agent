@@ -266,6 +266,7 @@
    is the op's return value; a cancellation or an error moves nothing."
   [client result]
   (when-let [session (result-session result)]
+    (world/check-session! (:world @client) session)
     (let [registry (:registry @client)
           old-id (:session @client)
           new-id (:id session)]
@@ -364,19 +365,20 @@
      ;; :dir is the connection's session root; the file lives in the cwd's
      ;; encoded subdirectory, the layout the engine and resume hint assume.
      (let [cwd (or (:cwd command) (str (fs/cwd)))
-           dir (some-> (:dir command) (session/session-dir-for-cwd cwd))]
-       (attach-and-respond!
-        client command :create-session
-        ((:create! registry) {:dir dir
-                              :cwd (:cwd command)
-                              :create-opts (:create-opts command)})
-        [:session-id :session-file :leaf-id])))
+           dir (some-> (:dir command) (session/session-dir-for-cwd cwd))
+           created ((:create! registry) {:dir dir
+                                         :cwd (:cwd command)
+                                         :create-opts (:create-opts command)})]
+       (world/check-session! (:world @client) created)
+       (attach-and-respond! client command :create-session created
+                            [:session-id :session-file :leaf-id])))
 
    :load-session
    (fn [command]
      (let [loaded (if-let [opts (:create-opts command)]
                     ((:load! registry) (:path command) opts)
                     ((:load! registry) (:path command)))]
+       (world/check-session! (:world @client) loaded)
        (attach-and-respond! client command :load-session loaded
                             [:session-id :session-file :leaf-id :seq
                              :replayed :truncated?])))
@@ -386,6 +388,7 @@
      (let [resolved (if-let [opts (:create-opts command)]
                       ((:resolve! registry) (:path command) (:base-dir command) opts)
                       ((:resolve! registry) (:path command) (:base-dir command)))]
+       (world/check-session! (:world @client) resolved)
        (attach-and-respond! client command :resolve-session resolved
                             [:session-id :session-file :leaf-id :seq
                              :replayed :truncated?])))
@@ -696,25 +699,23 @@
 
 (defn- send!
   "Serve COMMAND through the client's HANDLERS table under the connection's
-   world defaults. The command is projected to EDN-safe data first; a
-   malformed command, a non-EDN payload and a handler that throws are that
-   command's failure, not the connection's."
+   world defaults and trust boundary. The command is projected to EDN-safe data
+   first; a malformed command, a non-EDN payload, a refused path or create
+   option and a handler that throw are that command's failure, not the
+   connection's."
   [client handlers command]
-  (let [command (world/apply-world (:world @client) command)]
-    (try
-      (let [projected (protocol/project-command command)]
-        (when (and (not (:trusted? (:world @client)))
-                   (seq (select-keys (:create-opts projected) [:config :presets])))
-          (throw (ex-info "this connection cannot supply :config or :presets creation options"
-                          {:type :kmet.app/forbidden-create-option
-                           :create-opts (select-keys (:create-opts projected)
-                                                     [:config :presets])})))
-        (if-let [handler (get handlers (:type projected))]
-          (handler projected)
-          (fail! client projected
-                 (str "Unknown command: " (pr-str (:type projected))))))
-      (catch Throwable t
-        (fail! client command (or (ex-message t) (str t)))))))
+  (try
+    (let [projected (protocol/project-command command)
+          world (:world @client)
+          command (world/apply-world world projected)
+          _ (when (= :set-config (:type command))
+              (world/check-config! world (:config command)))]
+      (if-let [handler (get handlers (:type command))]
+        (handler command)
+        (fail! client command
+               (str "Unknown command: " (pr-str (:type command))))))
+    (catch Throwable t
+      (fail! client command (or (ex-message t) (str t))))))
 
 (defn- client
   [registry world]

@@ -1,11 +1,10 @@
 (ns kmet.ui.tui.test-tui-ask
-  "T-3: a preset reaches a TUI run's child ctx.
-
-   The row's config names the bundles, `run-opts` carries the names into the
-   run, and `build-layout`'s create opts mount them under the agent's child ctx
-   before the agent exists (7b-ii's `:setup`). `:profile tui-ask` is the
-   built-in that names the gate; the plain `:tui` profile names none, so the
-   default TUI is unchanged.
+  "T-3: per-agent gating reaches a TUI run's child ctx two ways: the row's
+   preset config (`:presets [:bundle/gated]`, carried through `run-opts` into
+   the session's creation options and mounted under the agent's child ctx before
+   the agent exists) and the hub settings policy (`:permissions {:policy
+   :ask-all}` in the session world the driver reads). The plain `:tui` profile
+   names no preset; `:tui-ask` is retired and ask-all is a hub/session policy.
 
    No terminal: the composition's terminal approver is what a gated agent's tool
    call asks, and its answer with no terminal running is the denial asserted
@@ -14,6 +13,7 @@
             [clojure.test :refer [deftest is]]
             [kmet.app.core :as core]
             [kmet.app.permissions :as permissions]
+            [kmet.app.profiles :as profiles]
             [babashka.fs :as fs]
             [kmet.app.config :as cfg]
             [kmet.app.runtime :as runtime]
@@ -58,11 +58,33 @@
          (interactive/ask-answer permissions/cancelled-answer))
       "a ready answer — the deny a cancelled run gives — passes through"))
 
-(deftest the-profile-names-the-gate-and-the-plain-tui-names-none
-  (is (= [:bundle/gated] (get-in (mode-row :tui-ask) [:config :presets]))
-      "tui-ask: the row names the gate as a per-agent preset")
+(deftest the-plain-tui-names-no-preset-and-tui-ask-is-retired
+  (is (not (contains? (:profiles (profiles/builtin)) :tui-ask))
+      "ask-all is a hub/session policy, not a profile")
   (is (nil? (get-in (mode-row :tui) [:config :presets]))
       "the default TUI names no preset: its agent's world is the root's"))
+
+(deftest the-settings-key-mounts-the-gate-per-agent
+  ;; `:permissions {:policy :ask-all}` is the hub-owned settings policy: the
+  ;; driver mounts it on each agent's own child ctx when no composition row
+  ;; already provides the policy, so every session in any profile/transport
+  ;; asks through the hub's approval path.
+  (let [boot (runtime/boot (core/compose-config {:profile :tui}) {})
+        ctx (:ctx boot)
+        registry (srce/get ctx :sessionRegistry)
+        dir (cfg/get-session-dir config)
+        cwd (str (fs/cwd))]
+    (try
+      (let [gate-config {:permissions {:policy :ask-all}}
+            s ((:create! registry) {:dir dir :cwd cwd
+                                    :create-opts {:config gate-config}})
+            gated ((:ensure! registry) (:id s))]
+        (is (= "no approval channel is mounted — this run cannot ask"
+               (:reason (permissions/check (:ctx gated) a-call)))
+            "the config's :permissions policy gates the agent")
+        (is (nil? (srce/get ctx :permissions))
+            "the policy row is the agent's, not the root's"))
+      (finally (srce/dispose-subtree! ctx)))))
 
 (deftest one-name-or-a-list-and-an-empty-list-is-none
   ;; The row's config is EDN a profile author writes: one name is as natural as
@@ -76,10 +98,10 @@
     (is (nil? (presets-of nil)) "and no key at all is the plain TUI")))
 
 (deftest the-rows-preset-is-carried-into-the-run-and-mounted-per-agent
-  (let [presets (get-in (mode-row :tui-ask) [:config :presets])
+  (let [presets [:bundle/gated]
         opts ((var tui-row/run-opts) {:presets presets})]
     (is (= presets (:presets opts)) "the row's names reach the run opts")
-    (let [boot (runtime/boot (core/compose-config {:profile :tui-ask}) {})
+    (let [boot (runtime/boot (core/compose-config {:profile :tui}) {})
           ctx (:ctx boot)
           registry (srce/get ctx :sessionRegistry)]
       (try
@@ -110,7 +132,7 @@
   ;; the tool's own one-line title (`$ <command>` for bash, the path for the
   ;; file tools), plus a bounded preview of a code call's strings payload.
   ;; A human approves what they can see.
-  (let [boot (runtime/boot (core/compose-config {:profile :tui-ask}) {})
+  (let [boot (runtime/boot (core/compose-config {:profile :tui}) {})
         ctx (:ctx boot)]
     (try
       (is (= "Allow bash?\n$ echo hi"

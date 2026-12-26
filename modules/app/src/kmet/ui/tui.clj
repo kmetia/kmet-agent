@@ -31,7 +31,9 @@
    named by the row's config (`{:presets [:bundle/gated]}`); the
    connection's creation options carry the names and the session registry
    mounts them under the agent's child ctx before the agent exists
-   (`kmet.app.presets`), which is what `:profile tui-ask` names.
+   (`kmet.app.presets`). Ask-all itself is a hub/session policy
+   (`:permissions {:policy :ask-all}` in settings), not a profile; the
+   driver provisions it on each agent's child ctx.
 
    **The invocation is the run's, and this row only maps it.** `-c`/
    `--continue`, `-r`/`--resume` and `--session <id>` arrive in the row's config

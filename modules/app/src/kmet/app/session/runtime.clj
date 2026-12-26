@@ -137,10 +137,12 @@
   (loop-stages/refresh! (:ctx (agent-state engine))))
 
 (defn set-config!
-  "Replace the live process config (/reload re-reads settings.edn and
-   extensions); session-dir and run-option lookups follow it."
+  "Merge CONFIG into the live process config (the /reload path re-reads
+   settings.edn and extensions); session-dir and run-option lookups follow it.
+   Merging keeps hub-owned keys such as `:session-dir` unless CONFIG replaces
+   them explicitly."
   [engine config]
-  (reset! (:config engine) config)
+  (swap! (:config engine) merge config)
   nil)
 
 (defn cwd
