@@ -599,9 +599,9 @@ The socket carries the protocol records, but not every local-only surface:
   client-side upload; transcript and session-tree reads use `get-session`
   entries (and `get-tree` for a summary tree); `resume-command` formats the
   hub's resume hint for a client-supplied TTY state. The program-resume
-  reporter (OSC 7577) still reads the client's local session file for its
-  argv/cwd and is unavailable to an attached client; the exit hint uses the
-  protocol `resume-command`.
+  reporter (OSC 7577) runs only in the in-process TUI, where it reads the
+  local session file for its argv/cwd; an attached client leaves it off and
+  uses the protocol `resume-command` for the exit hint.
 - `/reload` is a hub command (settings, extensions, `models.edn`/provider
   catalogs, global resources and each session's world/prompt;
   `:session-start :reload` published to every attached client). Composition

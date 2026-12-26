@@ -169,7 +169,7 @@
   (debug/log "bash command: " command " (exclude-context: " exclude-from-context? ")")
 
   (cond
-    (runtime/remote? (:engine cs))
+    (not (runtime/local-process? (:engine cs)))
     (chat-history/show-warning! (:chat-history cs)
                                 "Interactive bash !/!! runs in the hub process and is unavailable to an attached client.")
 

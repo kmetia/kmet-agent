@@ -1,6 +1,6 @@
 (ns kmet.ui.test-client-guard
   "Guard: the TUI talks to the engine through `kmet.ui.client`, or through the
-   explicit shared allowlist and documented Phase 2 local gaps held below,
+   explicit shared allowlist and documented local-only surfaces held below,
    never through server-runtime, hub or concrete transport namespaces; the client seam
    itself is protocol-only, and neither UI sources nor the seam import
    host-specific socket classes. The in-process and socket clients are
@@ -162,7 +162,7 @@
 
 (defn- disallowed-requires
   "Required namespaces of PATH outside the shared allowlist and the
-   documented Phase 2 local exceptions."
+   documented local-only surfaces."
   [path]
   (remove (fn [dep]
             (or (some #(str/starts-with? (str dep) %) allowed-require-prefixes)

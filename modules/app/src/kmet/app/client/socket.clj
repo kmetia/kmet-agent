@@ -442,7 +442,15 @@
                           {:type :kmet.app/socket-connect-timeout}))
 
           (= :ready (:type answer))
-          (make-connection state answer)
+          (if (= protocol/protocol-version (:protocol-version answer))
+            (make-connection state answer)
+            (throw (ex-info (str "the server speaks protocol version "
+                                 (pr-str (:protocol-version answer))
+                                 "; this client speaks "
+                                 protocol/protocol-version)
+                            {:type :kmet.app/socket-incompatible-version
+                             :server-version (:protocol-version answer)
+                             :protocol-version protocol/protocol-version})))
 
           :else
           (throw (ex-info (str "the server refused the connection: "

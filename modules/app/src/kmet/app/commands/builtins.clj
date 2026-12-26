@@ -251,3 +251,34 @@
     :argument-hint "[keep:N] [instructions]"
     :scope :hub
     :handler handle-compact}))
+
+(defn- handle-reload
+  "Reload the hub's settings, extensions, resources, catalogs and every
+   session's world/prompt through the registry; report the outcome."
+  [{:keys [ui reload!]} _]
+  (if reload!
+    (try
+      (let [result (reload!)]
+        (if (:restart-required result)
+          (out ui :warning
+               (str "Reloaded; restart required for pending rows: "
+                    (str/join ", " (map #(or (:name %) "unnamed")
+                                        (:pending result)))))
+          (out ui :info "Reload"
+               "Reloaded settings, extensions, resources and session prompts.")))
+      (catch Exception e
+        (out ui :warning (str "Reload: " (or (ex-message e) (str e))))))
+    (out ui :warning "This front end cannot reload the process.")))
+
+(defn register-hub-commands!
+  "Register the hub-only slash commands that need the session registry
+   (currently `/reload`). The server calls this after the portable runtime
+   commands; a client-side registry does not expose it because its command
+   context carries no hub reload operation."
+  []
+  (commands/register-builtin!
+   {:name "reload"
+    :description "Reload settings, extensions, resources and every session's world"
+    :scope :hub
+    :requires-agent? false
+    :handler handle-reload}))

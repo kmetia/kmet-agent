@@ -1334,8 +1334,9 @@ The RPC mode (`kmet.app.modes.rpc`) publishes a per-session front-end surface
 `{:mode :rpc :has-ui true :ui port}` on its agent handle and bridges the output
 methods the protocol can carry (pi: `rpc-extension-ui.md`).
 Dialogs are not on this row yet: the extension ABI carries no host-built
-dialogs, and the in-process client is the first transport with the
-request/respond pair (see *UI requests* above).
+dialogs, and RPC mode's headless provider answers defaults. The hub session
+registry, in-process client and socket protocol provide the request/respond
+path (see *UI requests* above).
 
 - **output channels** — `ui-notify`, `ui-set-status`, `ui-set-title`,
   `ui-chat-info`, `ui-set-editor-text` and `ui-paste-to-editor` write
@@ -1349,10 +1350,10 @@ request/respond pair (see *UI requests* above).
 - **degraded** — everything else keeps the headless answers: `ui-custom`
   resolves nil, terminal input is a no-op unsubscriber, `get-editor-text`
   returns `""`, theme switching reports no UI, and the tool
-  expansion/display getters are neutral. `:custom` is not a dialog kind
-  either (pi's limitation).
+  expansion/display getters are neutral. In RPC mode every dialog kind
+  takes its ABI default.
 
-The engine-portable builtins (`/continue`, `/name`, `/export`, `/compact`)
+The engine-portable builtins (`/units`, `/continue`, `/name`, `/export`, `/compact`)
 are dispatchable over `prompt`: a single-line `/<name>` runs through the
 command registry with the RPC command-UI value, whose output capabilities
 write the records above. `/eval` is dispatchable the same way when the

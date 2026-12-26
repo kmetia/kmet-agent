@@ -796,7 +796,51 @@
                                                agent-registry/session-ops))
                                   ;; a resource refresh applies to a live agent; it
                                   ;; must not create an idle one
-                                 :refresh-resources! (dispatch-op :refresh-resources! false))]
+                                 :refresh-resources! (dispatch-op :refresh-resources! false))
+         reload-session! (fn [id]
+                           (let [entry (find-entry entries id)
+                                 handle @(:handle entry)]
+                             (when (and handle (runtime/turn-running? handle))
+                               (throw (ex-info "Wait for the current response to finish before reloading."
+                                               {:type :kmet.app/turn-running})))
+                             (let [all (vec (vals @entries))
+                                   emit-lifecycle!
+                                   (fn [e type event after]
+                                     (session-event! e type event after)
+                                     (when-not @(:handle e)
+                                       (publish! e event max-records)))]
+                               ;; Every session hears the shutdown before the extension host
+                               ;; is reloaded, then the start after its world and prompt are
+                               ;; re-derived — attached clients refresh their cached state
+                               ;; and extensions restore state on every session, not only
+                               ;; the connection that asked.
+                               (doseq [e all]
+                                 (emit-lifecycle! e :session-shutdown
+                                                  {:type :session-shutdown :reason :reload}
+                                                  nil))
+                               (doseq [e all]
+                                 (some-> (:world-cache e) (reset! nil))
+                                 (some-> (:config-cache e) (reset! nil)))
+                               (let [result (lifecycle/reload-process!)]
+                                 (doseq [e all]
+                                   (let [h @(:handle e)]
+                                     (when h
+                                       (lifecycle/refresh-session-world!
+                                        h (session-of! entries sessions e))
+                                       (when-let [op (get agents :refresh-loop-stages!)]
+                                         (op h)))
+                                     (emit-lifecycle!
+                                      e :session-start {:type :session-start :reason :reload}
+                                      (fn [ctx] (discover-resources! ctx :reload)))))
+                                 (let [sess (session-of! entries sessions entry)
+                                       config (or (some-> handle runtime/config)
+                                                  (entry-config entry))
+                                       pending (lifecycle/pending-fibers scope)]
+                                   (cond-> (assoc result
+                                                  :config config
+                                                  :session (views/session-info sess)
+                                                  :restart-required (boolean (seq pending)))
+                                     (seq pending) (assoc :pending pending)))))))]
      (merge
       {:create! (fn [{:keys [dir cwd create-opts]}]
                   (let [session ((:create! sessions)
@@ -1045,7 +1089,8 @@
                                     {:runtime handle
                                      :ui (ui-port/command-ui port)
                                      :frontend (or frontend :interactive)
-                                     :world world}))))))
+                                     :world world
+                                     :reload! #(reload-session! id)}))))))
        :tree (fn [id]
                (views/tree-view
                 (session-of! entries sessions (find-entry entries id))))
@@ -1060,50 +1105,7 @@
                           (when-let [handle @(:handle entry)]
                             (front-end/publish! handle (front-end-for))))
                         nil)
-       :reload! (fn [id]
-                  (let [entry (find-entry entries id)
-                        handle @(:handle entry)]
-                    (when (and handle (runtime/turn-running? handle))
-                      (throw (ex-info "Wait for the current response to finish before reloading."
-                                      {:type :kmet.app/turn-running})))
-                    (let [all (vec (vals @entries))
-                          emit-lifecycle!
-                          (fn [e type event after]
-                            (session-event! e type event after)
-                            (when-not @(:handle e)
-                              (publish! e event max-records)))]
-                      ;; Every session hears the shutdown before the extension host
-                      ;; is reloaded, then the start after its world and prompt are
-                      ;; re-derived — attached clients refresh their cached state
-                      ;; and extensions restore state on every session, not only
-                      ;; the connection that asked.
-                      (doseq [e all]
-                        (emit-lifecycle! e :session-shutdown
-                                         {:type :session-shutdown :reason :reload}
-                                         nil))
-                      (doseq [e all]
-                        (some-> (:world-cache e) (reset! nil))
-                        (some-> (:config-cache e) (reset! nil)))
-                      (let [result (lifecycle/reload-process!)]
-                        (doseq [e all]
-                          (let [h @(:handle e)]
-                            (when h
-                              (lifecycle/refresh-session-world!
-                               h (session-of! entries sessions e))
-                              (when-let [op (get agents :refresh-loop-stages!)]
-                                (op h)))
-                            (emit-lifecycle!
-                             e :session-start {:type :session-start :reason :reload}
-                             (fn [ctx] (discover-resources! ctx :reload)))))
-                        (let [sess (session-of! entries sessions entry)
-                              config (or (some-> handle runtime/config)
-                                         (entry-config entry))
-                              pending (lifecycle/pending-fibers scope)]
-                          (cond-> (assoc result
-                                         :config config
-                                         :session (views/session-info sess)
-                                         :restart-required (boolean (seq pending)))
-                            (seq pending) (assoc :pending pending)))))))
+       :reload! reload-session!
        :session-start! (fn [id event]
                          (session-event!
                           (find-entry entries id) :session-start event

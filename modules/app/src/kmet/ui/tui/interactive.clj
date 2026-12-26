@@ -162,6 +162,14 @@
 
 ;; ─── Run ───────────────────────────────────────────────────────────────────
 
+(defn- program-resume-reporter?
+  "Whether this TUI owns the terminal's OSC 7577 reporter. Only an in-process
+   TUI can read the live process's session file; an attached client leaves the
+   reporter off and uses the protocol resume hint."
+  [cs]
+  (boolean (and (program-resume/token)
+                (runtime/local-process? (:engine cs)))))
+
 (defn run
   "Start the interactive TUI with the given config and CLI opts.
    Loads extensions, resolves the session (:resume/:continue/new), builds the
@@ -257,7 +265,7 @@
                  (state/update-terminal-title! cs)))
              (catch Exception e
                (debug/log "terminal title: " e))))
-         (when (program-resume/token)
+         (when (program-resume-reporter? cs)
            (program-resume/start-reporter!
             {:write! #(tui-hooks/write! (:tui cs) %)
              :config config

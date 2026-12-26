@@ -959,7 +959,7 @@
                  {:cwd (str (fs/cwd))
                   :interactive? true
                   :create-opts (create-opts _config opts)})
-    (and (not (true? (:remote? client)))
+    (and (runtime/local-client? client)
          (or (contains? _config :session-dir)
              (contains? opts :session-dir)))
     (assoc :session-dir (cfg/get-session-dir
@@ -1007,7 +1007,7 @@
         ;; cwd; a local in-process run loads the process's user-scope resources,
         ;; while an attached socket client loads no local client resources.
          client-service (srce/get ctx :client)
-         _ (when-not (:remote? client-service)
+         _ (when (runtime/local-client? client-service)
              (packages/load-global-resources!))
          connection (connect-session! ctx config opts)
          session (:session connection)

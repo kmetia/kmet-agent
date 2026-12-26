@@ -403,11 +403,18 @@
   [engine]
   (client-data engine {:type :get-loaded-resources}))
 
-(defn remote?
-  "True when ENGINE is attached through a socket transport (the hub is
-   another process); false for the in-process client."
+(defn local-client?
+  "True when CLIENT (a connection or client service) shares this process —
+   the in-process transport. A socket-attached client belongs to another
+   process and has no local-only surfaces (credentials, interactive bash,
+   user-scope resource loading)."
+  [client]
+  (not (true? (:remote? client))))
+
+(defn local-process?
+  "True when ENGINE's client shares this process; see `local-client?`."
   [engine]
-  (boolean (some-> (client-conn engine) :remote?)))
+  (local-client? (client-conn engine)))
 
 (defn repo-root
   "The hub's package root (the nearest README.md directory) for the session

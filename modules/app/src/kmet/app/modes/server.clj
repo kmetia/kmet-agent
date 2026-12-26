@@ -12,6 +12,7 @@
   (:require [clojure.java.io :as io]
             [kmet.app.client :as client]
             [kmet.app.client.world :as world]
+            [kmet.app.commands.builtins :as builtins]
             [kmet.app.config :as cfg]
             [kmet.app.invocation :as invocation]
             [kmet.app.modes.out :as out]
@@ -692,6 +693,7 @@
     (when on-result
       (let [_ (packages/load-global-resources!)
             _ (rpc/register-commands! scope)
+            _ (builtins/register-hub-commands!)
             generated-token (nil? token)
             token (or token (str (random-uuid)))
             {:keys [cap depth idle-ms]} (limits config)

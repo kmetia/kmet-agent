@@ -34,6 +34,7 @@
             [kmet.ui.tui.subs :as subs]
             [kmet.ui.tui.session-selector :as session-selector]
             [kmet.app.packages :as packages]
+            [kmet.app.program-resume :as program-resume]
             [kmet.app.project-context :as context]
             [kmet.app.libs.host :as host]
             [kmet.host.process :as process]
@@ -541,6 +542,14 @@
                                 "unavailable to an attached client")
                 @(:messages-atom (:chat-history cs))))
       (is (not-any? #(= :bash (:role %)) @(:messages-atom (:chat-history cs)))))))
+
+(deftest program-resume-reporter-is-in-process-only
+  (with-redefs [program-resume/token (constantly "token")]
+    (is (true? ((var inter/program-resume-reporter?) {:engine {}})))
+    (is (false? ((var inter/program-resume-reporter?)
+                 {:engine {:tui-client {:remote? true}}}))))
+  (with-redefs [program-resume/token (constantly nil)]
+    (is (false? ((var inter/program-resume-reporter?) {:engine {}})))))
 
 (deftest share-session-maps-hub-results-to-chat-messages
   (doseq [[result expected]

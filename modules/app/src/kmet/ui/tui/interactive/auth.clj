@@ -465,7 +465,7 @@
    the provider catalog belong to the hub process, so a socket-attached client
    is refused; an in-process TUI shares the hub process."
   [cs provider-ref]
-  (if (runtime/remote? (:engine cs))
+  (if-not (runtime/local-process? (:engine cs))
     (chat-history/show-warning!
      (:chat-history cs)
      "Login is unavailable to an attached client: credentials belong to the hub process. Run /login in an in-process TUI or configure the hub's auth.edn.")
@@ -487,7 +487,7 @@
    credentials; selecting removes the credential (pi modelRuntime.logout).
    Refused for a socket-attached client: credentials are the hub's."
   [cs]
-  (if (runtime/remote? (:engine cs))
+  (if-not (runtime/local-process? (:engine cs))
     (chat-history/show-warning!
      (:chat-history cs)
      "Logout is unavailable to an attached client: credentials belong to the hub process.")

@@ -213,7 +213,7 @@
 ;; ─── a loopback server bridging the socket client to the fake registry ───
 
 (defn- serve-connection!
-  [socket registry]
+  [socket registry & [protocol-version]]
   (let [reader (io/reader (.getInputStream socket))
         writer (io/writer (.getOutputStream socket))
         write-lock (Object.)
@@ -232,7 +232,8 @@
                   ((:subscribe! conn) "wire" write!)
                   (write! {:type :ready
                            :client-id (:id conn)
-                           :protocol-version protocol/protocol-version
+                           :protocol-version (or protocol-version
+                                                 protocol/protocol-version)
                            :capabilities protocol/protocol-capabilities
                            :client-capabilities protocol/protocol-capabilities
                            :limits (protocol/limits {})})
@@ -249,14 +250,15 @@
     nil))
 
 (defn- start-server!
-  [registry]
+  [registry & [protocol-version]]
   (let [listener (ServerSocket. 0)]
     (concurrent/spawn
      (fn []
        (loop []
          (when-let [socket (try (.accept listener)
                                 (catch Throwable _ nil))]
-           (concurrent/spawn (fn [] (serve-connection! socket registry)))
+           (concurrent/spawn
+            (fn [] (serve-connection! socket registry protocol-version)))
            (recur)))))
     {:port (.getLocalPort listener)
      :stop! (fn []
@@ -425,3 +427,21 @@
             (str "the TUI flow sees the same protocol on " (name kind)))))
     (is (apply = (vals snapshots))
         "fake, in-process and socket connections behave interchangeably")))
+
+(deftest socket-client-rejects-an-incompatible-server-version
+  (let [bad-version (inc protocol/protocol-version)
+        server (start-server! (fake-registry) bad-version)]
+    (try
+      (let [err (try
+                  (socket-client/connect!
+                   {:port (:port server)
+                    :token "test-token"
+                    :connect-timeout-ms 2000})
+                  nil
+                  (catch Throwable t t))]
+        (is (= :kmet.app/socket-incompatible-version
+               (:type (ex-data err)))
+            (str "an incompatible server version is refused: "
+                 (ex-message err)))
+        (is (= bad-version (:server-version (ex-data err)))))
+      (finally ((:stop! server))))))

@@ -2151,6 +2151,10 @@
                                 (= :builtin (:source %)))
                           interactive)
                     "the hub catalog carries the portable hub builtins")
+                (is (some #(and (= "reload" (:name %))
+                                (= :builtin (:source %)))
+                          interactive)
+                    "the hub catalog carries /reload")
                 (is (not-any? #(= web-cmd (:name %)) interactive)
                     "another front end's command is filtered out")
                 (is (some #(= web-cmd (:name %)) web))
@@ -2185,7 +2189,12 @@
                                       {:type :execute-extension-command
                                        :id "x2" :message (str "/" hub-cmd)
                                        :frontend :interactive})))
-                    "a typed extension command runs through the hub executor"))
+                    "a typed extension command runs through the hub executor")
+                (is (true? (:success ((:send! c)
+                                      {:type :execute-extension-command
+                                       :id "x3" :message "/reload"
+                                       :frontend :interactive})))
+                    "/reload runs through the hub executor"))
               (finally
                 (commands/unregister-command! web-cmd
                                               [:app :extensions web-cmd])

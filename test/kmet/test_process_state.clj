@@ -47,7 +47,8 @@
      "kmet.ui.tui.interactive.dialogs/pending-answers"
      "kmet.ui.tui.interactive.dialogs/pending-client-dialogs"}
    :dynamic
-   #{"kmet.app.extensions.core/*agent-context*"
+   #{"kmet.app.config/*project-cwd*"
+     "kmet.app.extensions.core/*agent-context*"
      "kmet.app.libs.clj-edit/*match-clean*"
      "kmet.app.libs.clj-edit/*on-mutation*"
      "kmet.app.loop.state/*run-token*"
