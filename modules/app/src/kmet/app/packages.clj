@@ -918,13 +918,34 @@
    unified resolution — top-level entries, auto-dir scans and the bundled
    layer included — so the extension-row resolver and the resource loaders
    below see every layer; AGENT-DIR pins the user scope root
-   (KMET_CODING_AGENT_DIR sandboxing)."
+   (KMET_CODING_AGENT_DIR sandboxing). The project scope is the bound
+   kmet.app.config/*project-cwd* or the process cwd."
   ([] (resolve-configured-packages nil))
   ([agent-dir]
    (let [user (user-settings-map)
          project (project-settings-map)]
      (resolve-package-items user project agent-dir true
                             (bundled-items)))))
+
+(defn resolve-global-packages
+  "Resolve the user-scope packages only (global settings, user auto dirs,
+   user packages and bundled): what a multi-session hub loads once for its
+   process. Project resources are derived per session from the session cwd."
+  ([] (resolve-global-packages nil))
+  ([agent-dir]
+   (let [user (user-settings-map)]
+     (resolve-package-items user {} agent-dir false
+                            (bundled-items)))))
+
+(declare enabled-item-paths)
+
+(defn session-resource-paths
+  "Enabled item paths of TYPE for a session running in CWD: the unified
+   resolution with CWD bound as the project scope. Pure, no registries are
+   written."
+  [cwd type]
+  (binding [cfg/*project-cwd* (str (fs/absolutize (str cwd)))]
+    (enabled-item-paths (resolve-configured-packages) type)))
 
 ;; ─── Loading (pi: resource-loader — the unified resolution) ───────────────
 ;; Every layer (top-level entries, auto dirs, packages, bundled) resolves
@@ -961,13 +982,24 @@
 
 (defn load-resources!
   "Every enabled skill and prompt template of the unified resolution into the
-   app's registries — what a front end loads once per process, before the first
-   prompt is built. The local TUI's layout and each headless mode (print, rpc,
-   server) load once before creating an agent; the TUI's /reload clears and
-   calls this again."
+   app's registries — what a single-world headless mode (print, rpc) or the
+   TUI's /reload loads before creating an agent."
   []
   (load-skills!)
   (load-prompts!))
+
+(defn load-global-resources!
+  "Load only the user-scope skills and prompt templates into the app's
+   registries: what a multi-session hub loads once at startup. Project settings
+   and resources are derived per session from the session cwd."
+  []
+  (let [resolved (resolve-global-packages)
+        skill-paths (remove (into #{} (keep :file-path) (skills/get-skills))
+                            (enabled-item-paths resolved :skills))
+        prompt-paths (remove (into #{} (keep :file-path) (prompts/get-prompt-templates))
+                             (enabled-item-paths resolved :prompts))]
+    (skills/load-skills-from-files! (vec skill-paths))
+    (prompts/load-prompt-template-files! (vec prompt-paths))))
 
 (defn expand-input
   "the legacy CLI's input expansion: an extension-registered skill command or a prompt

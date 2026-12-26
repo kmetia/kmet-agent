@@ -1,8 +1,10 @@
 (ns kmet.app.client.world
-  "The session creation world a protocol connection brings: the defaults
-   an `:auth` record names, applied to the commands that create, load, start
-   or resolve a session. The socket server and the in-process client share
-   these rules so a front end sees the same protocol flow over either
+  "The connection defaults a protocol connection brings: the cwd and explicit
+   creation overrides an `:auth` record names, applied to the commands that
+   create, load, start or resolve a session. The hub derives the session's
+   config and resources from the session cwd (`kmet.app.session.world`), not
+   from a client-loaded config. The socket server and the in-process client
+   share these rules so a front end sees the same protocol flow over either
    transport: the command's own fields win over the connection defaults."
   (:require [babashka.fs :as fs]
             [kmet.app.config :as cfg]
@@ -22,27 +24,44 @@
     (str (fs/absolutize cwd))))
 
 (defn auth-world
-  "The session creation defaults a connection's AUTH record brings over
-   DEFAULTS (`:settings` the process settings, `:create-opts` the process
-   invocation overrides). The connection's full loaded `:config` is merged
-   over the process settings, its `:create-opts` over the invocation
-   defaults, and its `:cwd` is absolutized. The client's own command fields
-   win over any default."
-  [{:keys [settings create-opts]} auth]
+  "The connection defaults a protocol connection's AUTH record brings over
+   DEFAULTS (`:settings` the hub's loaded settings, `:create-opts` the hub
+   launch overrides): its `:cwd` (absolutized), and its run overrides — the
+   `--model`/`--provider`/`--thinking`/`--models`/`--tools`/prompt/session-dir
+   keys plus an explicit `:create-opts` map that wins over them.
+
+   A connection no longer brings a full loaded `:config`: the hub derives the
+   session config from the session cwd's project settings over the global
+   settings (`kmet.app.session.world`). `:config` on the auth record is refused
+   by name so an old client fails loudly instead of silently losing its world."
+  [{:keys [settings create-opts trusted?] :or {trusted? false}} auth]
   (let [auth (protocol/project-edn auth)
-        config (:config auth)]
-    (when (and (some? config) (not (map? config)))
-      (throw (ex-info "a connection's :config is a map of settings overrides"
-                      {:type :kmet.app/bad-connection-config :config config})))
-    (let [settings (merge settings config)
-          create-opts (cond-> (merge create-opts
-                                     (invocation/create-opts auth)
-                                     (:create-opts auth))
-                        config (assoc :config settings))]
+        auth-create-opts (:create-opts auth)]
+    (when (contains? auth :config)
+      (throw (ex-info (str "a connection's :config is retired: the hub derives "
+                           "the session world from the session cwd — send run "
+                           "overrides (e.g. :model) or :create-opts instead")
+                      {:type :kmet.app/bad-connection-config
+                       :config (:config auth)})))
+    (when (and (some? auth-create-opts) (not (map? auth-create-opts)))
+      (throw (ex-info "a connection's :create-opts must be a map"
+                      {:type :kmet.app/bad-connection-create-opts
+                       :create-opts auth-create-opts})))
+    (when (and (not trusted?)
+               (seq (select-keys auth-create-opts [:config :presets])))
+      (throw (ex-info (str "this connection cannot supply :config or :presets "
+                           "creation options")
+                      {:type :kmet.app/forbidden-create-option
+                       :create-opts (select-keys auth-create-opts [:config :presets])})))
+    (let [settings (or settings {})
+          create-opts (merge create-opts
+                             (invocation/create-opts auth)
+                             auth-create-opts)]
       {:cwd (absolute-cwd! auth)
        :dir (or (:session-dir create-opts)
                 (cfg/get-session-dir settings))
-       :create-opts create-opts})))
+       :create-opts create-opts
+       :trusted? trusted?})))
 
 (defn apply-world
   "COMMAND with WORLD's defaults under it when it creates, starts, loads or

@@ -396,6 +396,31 @@
 (defn- resource-rows [data kind]
   (filterv #(= kind (:type %)) (:available data)))
 
+(defn commands
+  "The hub session's command catalog for FRONTEND, or nil when no attached
+   client answers."
+  [engine frontend]
+  (:commands (client-data engine {:type :get-commands :frontend frontend})))
+
+(defn loaded-resources
+  "The hub session's loaded-resource panel data (context paths, skills, prompt
+   templates), or nil when no attached client answers."
+  [engine]
+  (client-data engine {:type :get-loaded-resources}))
+
+(defn reload!
+  "Reload the hub's process state (extensions, models.edn, global resources) and
+   this session's world/prompt; returns the reload summary map."
+  [engine]
+  (let [conn (attached-conn engine)
+        response ((:send! conn) {:type :reload})]
+    (invalidate-state! engine)
+    (invalidate-session! engine)
+    (reset-resources! engine)
+    (if (:success response)
+      (:data response)
+      (command-failure response))))
+
 (defn resources
   "The client's `:resources` service shape over the projected catalog, so the
    config/autocomplete selectors use the same reads and writes in every

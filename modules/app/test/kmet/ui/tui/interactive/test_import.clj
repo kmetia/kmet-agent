@@ -158,6 +158,7 @@
           foreign (str dir "/foreign-project")]
       (try
         (fs/create-dirs foreign)
+        (spit (str (fs/path foreign "AGENTS.md")) "IMPORTED PROJECT CONTEXT\n")
         ;; the imported session was recorded in another project — pi's import
         ;; moves the runtime cwd there (createRuntime's cwd)
         (let [src (session/create-session (str dir "/src") {:cwd foreign})]
@@ -204,22 +205,28 @@
                     "and the system prompt options")
               (t/is (str/includes? (slash @(:system (runtime/agent-state (:engine cs)))) (slash foreign))
                     "the model is told where its tools will run")
-              (t/is (= [{:path "AGENTS.md" :content "LAUNCH-PROJECT CONTEXT"}]
-                       (get-in @(:system-prompt-opts (runtime/agent-state (:engine cs))) [:context-files]))
-                    "project context files stay with the launch project")
-              (t/is (str/includes? @(:system (runtime/agent-state (:engine cs))) "LAUNCH-PROJECT CONTEXT")
-                    "and stay in the rebuilt prompt"))))
+              (let [context-files (:context-files @(:system-prompt-opts (runtime/agent-state (:engine cs))))
+                    system @(:system (runtime/agent-state (:engine cs)))]
+                (t/is (some #(str/includes? (:content %) "IMPORTED PROJECT CONTEXT")
+                            context-files)
+                      "project context files follow the imported session's cwd")
+                (t/is (str/includes? system "IMPORTED PROJECT CONTEXT")
+                      "and appear in the rebuilt prompt")))))
         (finally (fs/delete-tree dir))))))
 
 (deftest test-session-switch-drops-runtime-tool-selection
   (testing "pi: a session switch (kmet -c at launch, /resume, /import)
             recreates the runtime from settings — the outgoing session's
             runtime tool selection must not leak into the resumed one"
-    (let [dir (test-tmp/temp-dir! "test-switch-tools-")]
+    (let [dir (test-tmp/temp-dir! "test-switch-tools-")
+          project (str (fs/path dir "project"))]
       (try
-        (let [outgoing (session/create-session (str dir "/out"))
+        (fs/create-dirs (fs/path project ".kmet"))
+        (spit (str (fs/path project ".kmet" "settings.edn"))
+              (pr-str {:resources {:tools ["-bash"]}}))
+        (let [outgoing (session/create-session (str dir "/out") {:cwd project})
               _ (append-message! outgoing "hello")
-              incoming (session/create-session (str dir "/in"))
+              incoming (session/create-session (str dir "/in") {:cwd project})
               _ (append-message! incoming "imported question")
               cs (import-test-cs outgoing)
               ag (fn [] (runtime/agent-state (:engine cs)))
@@ -228,13 +235,8 @@
                                   (into #{}
                                         (map :name)
                                         (get-in @(:system-prompt-opts (ag)) [:tools])))]
-          ;; the configured surface at startup (all live tools but bash)
-          (let [initial (active-names)]
-            (swap! (:agent-state (:engine cs))
-                   assoc :enabled-tool-names
-                   (constantly (disj (set initial) "bash"))))
           (t/is (not (contains? (active-names) "bash"))
-                "the configured surface excludes bash")
+                "the project's configured surface excludes bash")
           (testing "a /tools selection in the outgoing session enables bash"
             (loop-state/set-active-tools! (ag) (conj (vec (active-names)) "bash"))
             (t/is (contains? (active-names) "bash"))
@@ -246,7 +248,7 @@
           (t/is (nil? @(:active-tools (ag)))
                 "the runtime allowlist does not carry over")
           (t/is (not (contains? (active-names) "bash"))
-                "the configured surface governs the resumed session")
+                "the new session world's selection governs the resumed session")
           (t/is (not (contains? (prompt-tool-names) "bash"))
                 "and the rebuilt prompt options agree"))
         (finally (fs/delete-tree dir))))))

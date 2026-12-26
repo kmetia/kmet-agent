@@ -33,6 +33,7 @@
      kmet.app.session.registry
      kmet.app.session.runtime
      kmet.app.session.store
+     kmet.app.session.world
      kmet.app.session.submission
      kmet.app.session.tree
      kmet.app.session.views
@@ -72,6 +73,7 @@
      kmet.app.compaction.core
      kmet.app.config
      kmet.app.debug
+     kmet.app.invocation
      kmet.app.keybindings
      kmet.app.model-resolver
      kmet.app.program-resume

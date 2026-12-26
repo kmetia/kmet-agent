@@ -13,6 +13,7 @@
             [kmet.app.extensions.core :as extensions]
             [kmet.app.packages :as packages]
             [kmet.app.session.core :as session]
+            [kmet.app.session.world :as session-world]
             [kmet.ai.models :as models]
             [kmet.app.modes.rpc :as rpc]
             [kmet.app.test-support :as support :refer [answering
@@ -123,7 +124,7 @@
           (when-let [f (:on-done opts)] (f :stop))
           :done))
       (fn []
-        (with-redefs [packages/expand-input (fn [text _resources] (str "expanded:" text))]
+        (with-redefs [session-world/expand-input (fn [_world text] (str "expanded:" text))]
           (let [{:keys [code]} (run-rpc {:lines ["{:type :prompt :id \"p\" :message \"/greet world\"}"]
                                          :until ":agent-settled"})]
             (is (= 0 code))
@@ -684,7 +685,7 @@
   ;; `:on-result` the mode must stay inert — no agent, no stdin read, and no
   ;; process resource loading.
   (let [loaded (atom false)]
-    (with-redefs [packages/load-resources! (fn [] (reset! loaded true))]
+    (with-redefs [packages/load-global-resources! (fn [] (reset! loaded true))]
       (let [{:keys [code out]} (support/run-main-isolated ["--profile" "rpc" "--dump-state"])]
         (is (= 0 code))
         (is (some #(and (str/includes? % ":mode-rpc") (str/includes? % ":active"))

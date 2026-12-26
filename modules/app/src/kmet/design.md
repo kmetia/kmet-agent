@@ -38,9 +38,17 @@ recomposition (open below).
   `:default-tools` and `:enabled-tools` are retired.
 - **`resume!`'s record is the session header.** The log is the durable record;
   an agent store would be a second one.
-- **`:auth` is process-wide by decision** (phase 1 is one principal). A
-  connection brings `:cwd` and its full loaded `:config`, not credentials;
-  multi-tenancy later is `token → principal → child ctx`, above agents.
+- **The hub owns the session world.** A connection brings `:cwd` and
+  explicit run overrides, not a loaded config (`:auth :config` is refused). The
+  hub derives each session's config and resources from the session cwd —
+  defaults < global settings < `<cwd>/.kmet/settings.edn`, project
+  skills/prompts/context files and selection from that cwd, layered over the
+  process's extension registrations. Derived config is never persisted: the
+  header keeps explicit creation overrides, model/thinking changes are session
+  entries, and reusable settings/resources persist in hub settings files.
+- **`:auth` credentials are process-wide by decision** (phase 1 is one
+  principal); multi-tenancy later is `token → principal → child ctx`, above
+  agents.
 - **Extension renderers are not protocol data.** Renderer functions (message,
   entry, tool, markdown transformer, `ui-custom`) stay in the hub extension
   host and are unavailable to remote clients; clients render EDN entry/tool/

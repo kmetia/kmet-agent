@@ -530,6 +530,18 @@
 
 ;; ─── The service ───────────────────────────────────────────────────────────
 
+(defn- with-project-cwd
+  "Wrap every fn of SERVICE to bind the hub's project cwd on each call; nil
+   CWD returns SERVICE unchanged."
+  [service cwd]
+  (if cwd
+    (reduce-kv (fn [m k f]
+                 (assoc m k (fn [& args]
+                              (binding [cfg/*project-cwd* cwd]
+                                (apply f args)))))
+               {} service)
+    service))
+
 (defn service
   "The `:resources` service value over the live registry HANDLES
    (`{:tools :skills :prompts}`). Every read re-reads the settings files and
@@ -550,91 +562,96 @@
      (enabled-names kind)            ; available and selected names
      (unavailable kind scope)        ; stored entries no provider offers
      (set-global! kind name enabled-or-:inherit)
-     (set-project! kind name state)"
-  [handles]
-  (letfn [(snap [kind] (snapshot handles kind))
-          (snap-for [kind names]
-            (if (= kind :verb)
+     (set-project! kind name state)
+   OPTS :cwd pins the project settings scope for the service's reads and
+   project writes (a session world's cwd); nil keeps the process cwd."
+  ([handles] (service handles nil))
+  ([handles {:keys [cwd]}]
+   (let [impl
+         (letfn [(snap [kind] (snapshot handles kind))
+                 (snap-for [kind names]
+                   (if (= kind :verb)
               ;; no static provider: include the queried names so a missing
               ;; global list resolves against the default (verbs are on)
-              (snapshot handles kind {:extra names})
-              (snap kind)))]
-    {:catalog
-     (fn [kind]
-       (check-kind kind)
-       (catalog-rows handles kind))
+                     (snapshot handles kind {:extra names})
+                     (snap kind)))]
+           {:catalog
+            (fn [kind]
+              (check-kind kind)
+              (catalog-rows handles kind))
 
-     :available?
-     (fn [kind name]
-       (check-kind kind)
-       (boolean (some #(= name %) (available-names handles kind))))
+            :available?
+            (fn [kind name]
+              (check-kind kind)
+              (boolean (some #(= name %) (available-names handles kind))))
 
-     :global-selected?
-     (fn [kind name]
-       (check-kind kind)
-       (contains? (:global-set (snap-for kind [name])) name))
+            :global-selected?
+            (fn [kind name]
+              (check-kind kind)
+              (contains? (:global-set (snap-for kind [name])) name))
 
-     :project-state
-     (fn [kind name]
-       (check-kind kind)
-       (get (:project (snap kind)) name :inherit))
+            :project-state
+            (fn [kind name]
+              (check-kind kind)
+              (get (:project (snap kind)) name :inherit))
 
-     :selected?
-     (fn [kind name]
-       (check-kind kind)
-       (selected-in (snap-for kind [name]) name))
+            :selected?
+            (fn [kind name]
+              (check-kind kind)
+              (selected-in (snap-for kind [name]) name))
 
-     :selected-names
-     (fn [kind names]
-       (check-kind kind)
-       (let [names (vec names)
+            :selected-names
+            (fn [kind names]
+              (check-kind kind)
+              (let [names (vec names)
              ;; one settings read for a whole catalog or source
-             state (snap-for kind names)]
-         (into #{} (filter #(selected-in state %)) names)))
+                    state (snap-for kind names)]
+                (into #{} (filter #(selected-in state %)) names)))
 
-     :enabled?
-     (fn [kind name]
-       (check-kind kind)
-       (let [state (snap kind)]
-         (and (contains? (:available-set state) name)
-              (selected-in state name))))
+            :enabled?
+            (fn [kind name]
+              (check-kind kind)
+              (let [state (snap kind)]
+                (and (contains? (:available-set state) name)
+                     (selected-in state name))))
 
-     :enabled-names
-     (fn [kind]
-       (check-kind kind)
-       (let [{:keys [available] :as state} (snap kind)]
-         (into #{} (filter #(selected-in state %)) available)))
+            :enabled-names
+            (fn [kind]
+              (check-kind kind)
+              (let [{:keys [available] :as state} (snap kind)]
+                (into #{} (filter #(selected-in state %)) available)))
 
-     :unavailable
-     (fn [kind scope]
-       (check-kind kind)
-       (check-scope scope)
-       (unavailable-rows handles kind scope))
+            :unavailable
+            (fn [kind scope]
+              (check-kind kind)
+              (check-scope scope)
+              (unavailable-rows handles kind scope))
 
-     :set-global!
-     (fn [kind name enabled-or-inherit]
-       (check-kind kind)
-       (check-name name)
-       (cond
-         (= :inherit enabled-or-inherit)
-         (forget-global! kind name)
+            :set-global!
+            (fn [kind name enabled-or-inherit]
+              (check-kind kind)
+              (check-name name)
+              (cond
+                (= :inherit enabled-or-inherit)
+                (forget-global! kind name)
 
-         (boolean? enabled-or-inherit)
-         (write-global! kind name enabled-or-inherit)
+                (boolean? enabled-or-inherit)
+                (write-global! kind name enabled-or-inherit)
 
-         :else
-         (throw (ex-info "enabled? must be true, false, or :inherit"
-                         {:type ::bad-enabled :name name
-                          :enabled enabled-or-inherit}))))
+                :else
+                (throw (ex-info "enabled? must be true, false, or :inherit"
+                                {:type ::bad-enabled :name name
+                                 :enabled enabled-or-inherit}))))
 
-     :set-project!
-     (fn [kind name state]
-       (check-kind kind)
-       (check-name name)
-       (when-not (contains? states state)
-         (throw (ex-info (str "state must be one of " (pr-str (vec (sort states))))
-                         {:type ::bad-state :name name :state state})))
-       (write-project! kind name state))}))
+            :set-project!
+            (fn [kind name state]
+              (check-kind kind)
+              (check-name name)
+              (when-not (contains? states state)
+                (throw (ex-info (str "state must be one of " (pr-str (vec (sort states))))
+                                {:type ::bad-state :name name :state state})))
+              (write-project! kind name state))})]
+     (with-project-cwd impl cwd))))
 
 ;; ─── The row ───────────────────────────────────────────────────────────────
 

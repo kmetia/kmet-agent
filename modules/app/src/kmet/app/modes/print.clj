@@ -40,6 +40,7 @@
             [kmet.app.wire :as wire]
             [kmet.app.packages :as packages]
             [kmet.app.session.runtime :as runtime]
+            [kmet.app.session.world :as session-world]
             [kmet.app.events :as events]
             [kmet.app.front-end :as front-end]
             [kmet.app.invocation :as invocation]
@@ -121,8 +122,9 @@
    subscription: the teardown can dispose it before the run ends, and this
    function never subscribes twice.
 
-   The process's skills and prompt templates load before the agent is created,
-   so its system prompt and the invocation's expansion see them.
+   The user-scope skills and prompt templates load before the agent is
+   created; the session world derives the cwd's project resources, so the
+   system prompt and the invocation's expansion see them.
 
    A stored session TARGET (`--session`, or `--continue`'s most recent) is
    opened through the registry's `:resume!`, so the agent is created on the
@@ -133,7 +135,7 @@
    event: a consumer reads the header to learn the id the events belong to."
   [scope agents {:keys [prompt format] :as config} settled error listener]
   (try
-    (packages/load-resources!)
+    (packages/load-global-resources!)
     (let [target (session-target config)
           opts (invocation/create-opts config)
           handle (if target
@@ -155,7 +157,9 @@
         ;; `/skill:` and prompt templates are the front end's chain (the legacy
         ;; print mode did the same one layer down)
         ((:send! agents) handle
-                         (packages/expand-input prompt (runtime/resources handle))
+                         (if-let [sw (runtime/session-world handle)]
+                           (session-world/expand-input sw prompt)
+                           (packages/expand-input prompt (runtime/resources handle)))
                          {:target :next-turn})
         (exit-code format (:outcome (deref settled)) @error)
         (finally

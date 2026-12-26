@@ -31,6 +31,7 @@
             [kmet.app.session.core :as session]
             [kmet.app.session.runtime :as runtime]
             [kmet.app.session.submission :as submission]
+            [kmet.app.session.world :as world]
             [kmet.app.tools.shell :as shell]
             [kmet.ai.models :as models]
             [kmet.srce.core :as srce]))
@@ -53,23 +54,27 @@
 
 (defn- prompt-options
   "The options the run's prompt is built from: what the config says, the run's
-   cwd, the project context files (unless the config sets :no-context-files), and the DECLARED tools the state will
-   resolve through its ctx — the same derivation the wire uses, so the prompt's
+   cwd, the session world's project context files and skills (unless the config
+   sets :no-context-files), and the DECLARED tools the state will resolve
+   through its ctx — the same derivation the wire uses, so the prompt's
    Available-tools list cannot offer what no request declares."
-  [config ctx {:keys [cwd enabled-tool-names session]}]
-  {:custom-prompt (cfg/get-custom-prompt config)
-   :append-prompt (cfg/get-append-system-prompt config)
-   :cwd cwd
-   :context-files (when-not (:no-context-files config)
-                    (context/load-project-context-files
-                     (cfg/get-agent-dir) (str (fs/cwd))))
-   :tools (loop-state/declared-tools-for-session
-           ctx session
-           {:enabled-tool-names enabled-tool-names
-            :eval-only? (cfg/get-eval-only config)
-            ;; a resumed session keeps the tools it was sent
-            :loaded (when session
-                      (loop-state/session-loaded-tools session))})})
+  [config ctx {:keys [cwd enabled-tool-names session session-world]}]
+  (cond-> {:custom-prompt (cfg/get-custom-prompt config)
+           :append-prompt (cfg/get-append-system-prompt config)
+           :cwd cwd
+           :context-files (when-not (:no-context-files config)
+                            (if session-world
+                              (:context-files session-world)
+                              (context/load-project-context-files
+                               (cfg/get-agent-dir) (str (fs/cwd)))))
+           :tools (loop-state/declared-tools-for-session
+                   ctx session
+                   {:enabled-tool-names enabled-tool-names
+                    :eval-only? (cfg/get-eval-only config)
+                    ;; a resumed session keeps the tools it was sent
+                    :loaded (when session
+                              (loop-state/session-loaded-tools session))})}
+    session-world (assoc :skills (world/enabled-skills session-world))))
 
 (defn agent-state
   "The loop's AgentState for CTX from CONFIG and the run's resolved pieces:
@@ -91,7 +96,7 @@
    Returns {:state <AgentState> :cwd <runtime cwd>} — the cwd is the engine's
    to keep for the next prompt rebuild, and the state carries the rest."
   [config ctx {:keys [session model provider cwd system-prompt-fn on-event
-                      flush-compaction-queue agent-opts]}]
+                      flush-compaction-queue agent-opts session-world]}]
   ;; no default is the rule, so a missing builder is a named failure here
   ;; rather than an NPE where the prompt is built
   (when-not (fn? system-prompt-fn)
@@ -99,15 +104,19 @@
                     {:type :kmet.app/no-system-prompt})))
   (let [{:keys [provider model model-record thinking]}
         (runtime/model-selection config {:provider provider :model model})
-        enabled-tool-names (when-let [resources (srce/get ctx :resources)]
+        enabled-tool-names (when-let [resources
+                                      (or (when (and session-world (:tools? session-world))
+                                            (:resources session-world))
+                                          (srce/get ctx :resources))]
                              (fn [] ((:enabled-names resources) :tool)))
         ;; the prompt's cwd line is the runtime cwd (the resumed session's,
-        ;; or a subagent's), but everything project-scoped — context files
-        ;; included — stays with the launch dir
+        ;; or a subagent's); the session world carries the project-scoped
+        ;; context files and resources for that cwd
         runtime-cwd (or cwd (session/session-cwd session) (str (fs/cwd)))
         prompt-opts (prompt-options config ctx {:cwd runtime-cwd
                                                 :enabled-tool-names enabled-tool-names
-                                                :session session})
+                                                :session session
+                                                :session-world session-world})
         system-prompt (apply system-prompt-fn (mapcat identity prompt-opts))
         run-options (runtime/config-run-options config model-record)
         state (apply loop/make-agent-state
@@ -161,11 +170,14 @@
 (defn- session-for
   "A fresh session for a new agent over LOG (the `:sessions` service), placed
    the way the engine places one: the cwd-encoded directory under the
-   config's sessions dir."
-  [log config cwd]
+   config's sessions dir. CREATE-OPTS, when given, are the explicit creation
+   overrides persisted on the session header."
+  [log config cwd create-opts]
   (let [dir (session/session-dir-for-cwd (cfg/get-session-dir config) cwd)]
     (fs/create-dirs dir)
-    ((:create! log) {:dir dir :cwd cwd})))
+    ((:create! log)
+     (cond-> {:dir dir :cwd cwd}
+       (seq create-opts) (assoc :create-opts create-opts)))))
 
 (defn- resume-session
   "The stored session ID (or a session file path) names over LOG: the session
@@ -215,7 +227,8 @@
    running inside, not another agent's front end or the process's; outside a
    run a command handler or an extension's own fiber still reads the process
    binding."
-  [child {:keys [id session config prompt-fn projections approvals-memory]}]
+  [child {:keys [id session config prompt-fn projections approvals-memory
+                 run-overrides]}]
   (let [;; The shell settings are this agent's, on this agent's ctx: a per-agent
         ;; value has to be the only provider on its chain (the kernel forbids a
         ;; child shadowing an ancestor's service), which is why this is not a
@@ -250,9 +263,13 @@
         ;; events; it closes over functions defined below, so the reference is
         ;; filled in once the handle exists
         flush-ref (atom nil)
+        session-cwd (or (session/session-cwd session) (str (fs/cwd)))
+        sw (world/derive-for-ctx child session-cwd
+                                 {:no-context-files? (:no-context-files config)})
         {:keys [state] runtime-cwd :cwd}
         (agent-state config child
                      {:session session
+                      :session-world sw
                       :system-prompt-fn prompt-fn
                       ;; a manual compaction deferred by a running prompt
                       ;; starts when the prompt settles (the handle's
@@ -290,16 +307,19 @@
                  :front-end (atom nil)
                  :session (fn [] (:session @live))
                  :config (atom config)
+                 :run-overrides run-overrides
+                 :session-world (atom sw)
                  :subscribers (atom [])
                  :last-run last-run
                  :disposed? disposed?
                  :cwd (atom runtime-cwd)
-                 ;; the process's expansion chain: a queued or submitted text
-                 ;; reaches the run with its skill commands and prompt
-                 ;; templates replaced, filtered by this ctx's resource
-                 ;; selection
+                 ;; the session world's expansion chain: a queued or submitted
+                 ;; text reaches the run with its skill commands and prompt
+                 ;; templates replaced, filtered by the session's cwd world
                  :expand-input (fn [text]
-                                 (packages/expand-input text resource-service))
+                                 (if-let [w (runtime/session-world @engine-ref)]
+                                   (world/expand-input w text)
+                                   (packages/expand-input text resource-service)))
                  :turn-running? running?
                  :compaction-queued (atom [])
                  :pending-compaction (atom [])
@@ -398,7 +418,9 @@
                :send-user-message
                (fn [text {:keys [deliver-as expand-prompt-templates?]}]
                  (let [text (if expand-prompt-templates?
-                              (packages/expand-input text resource-service)
+                              (if-let [w (runtime/session-world @engine-ref)]
+                                (world/expand-input w text)
+                                (packages/expand-input text resource-service))
                               text)]
                    (when text
                      (deliver! text (if (= :steer deliver-as) :next-step :next-turn) nil)))
@@ -603,17 +625,21 @@
         remembered-workspace (atom #{})]
     ((:register-factory! agents) scope
                                  (fn [child opts]
-                                   (let [config (-> (or (:config opts) (cfg/load-config))
-                                                    (cfg/apply-cli-overrides
-                                                     (invocation/resolve-create-opts opts)))
+                                   (let [run-cwd (or (:cwd opts) cwd)
+                                         create-opts (invocation/resolve-create-opts
+                                                      (select-keys opts invocation/run-override-keys))
+                                         base (or (:config opts)
+                                                  (world/config-for run-cwd opts))
+                                         config (cfg/apply-cli-overrides base create-opts)
                                          session (or (some->> (:resume opts)
                                                               (resume-session log config))
                                                      (:session opts)
-                                                     (session-for log config
-                                                                  (or (:cwd opts) cwd)))]
+                                                     (session-for log config run-cwd
+                                                                  (session/persistable-create-opts create-opts)))]
                                      (agent-handle child
                                                    {:id (:id opts)
                                                     :config config
+                                                    :run-overrides create-opts
                                                     :session session
                                                     :prompt-fn prompt-fn
                                                     :projections projections

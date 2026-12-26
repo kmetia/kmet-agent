@@ -423,16 +423,19 @@
       (refuse! server conn {:type :error :error error})
       (let [requested (:capabilities command)]
         (try
-          (let [client ((:connect! (client/service (:registry server))))
+          (let [world (world/auth-world {:settings (:settings server)
+                                         :create-opts (:create-opts server)}
+                                        command)
+                client ((:connect! (client/service (:registry server))))
                 accepted (if (some? requested)
                            (set (filter protocol/protocol-capabilities requested))
                            protocol/protocol-capabilities)]
+            (when-let [set-world! (:set-world! client)]
+              (set-world! world))
             ((:subscribe! client) "server" (fn [record] (send! conn record)))
             (reset! (:client conn) client)
             (reset! (:client-capabilities conn) accepted)
-            (reset! (:world conn) (world/auth-world {:settings (:settings server)
-                                                     :create-opts (:create-opts server)}
-                                                    command))
+            (reset! (:world conn) world)
             (reset! (:interactive? conn) (true? (:interactive? command)))
             (swap! (:conns server) assoc (:id conn) conn)
             (swap! (:workers conn) + (count (:lanes conn)))
@@ -671,9 +674,9 @@
    socket, announce it with the token, start the server and accept threads,
    then serve until stdin closes.
 
-   The process's skills and prompt templates load before any connection can
-   create a session, so its system prompt, expansion chain and `get-commands`
-   see them.
+   The user-scope skills and prompt templates load before any connection can
+   create a session; each session's world derives its cwd's project resources,
+   so its system prompt, expansion chain and `get-commands` see them.
 
    Each session's front-end surface is the hub UI provider's port, published
    on the session handle when its agent is created, so an extension dialog or
@@ -687,7 +690,7 @@
         registry (srce/get ctx :sessionRegistry)
         {:keys [on-result port socket token]} config]
     (when on-result
-      (let [_ (packages/load-resources!)
+      (let [_ (packages/load-global-resources!)
             _ (rpc/register-commands! scope)
             generated-token (nil? token)
             token (or token (str (random-uuid)))
@@ -707,7 +710,9 @@
                     :queue-depth depth
                     :idle-timeout-ms idle-ms
                     :create-opts (invocation/create-opts config)
-                    :settings (or (:config config) (cfg/load-config))
+                    :settings (or (cfg/load-config :project-settings? false
+                                                   :side-effects? false)
+                                  (:config config))
                     :conns (atom {})}
             server-thread (concurrent/spawn (fn [] (serve-connections! server)))
             in *in*]

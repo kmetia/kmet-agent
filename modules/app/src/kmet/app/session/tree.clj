@@ -216,8 +216,10 @@
                                                 [target-id l]))
                                             (resolve-labels entries)))
             fork (store/create-session (str (fs/parent (:file session)))
-                                       {:cwd (get-in session [:header :cwd])
-                                        :parent-session (:file session)})]
+                                       (cond-> {:cwd (get-in session [:header :cwd])
+                                                :parent-session (:file session)}
+                                         (get-in session [:header :create-opts])
+                                         (assoc :create-opts (get-in session [:header :create-opts]))))]
         (store/with-session-lock fork
           (store/write-entries! fork (into retained label-entries)))
         fork))))

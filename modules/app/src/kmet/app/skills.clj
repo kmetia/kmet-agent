@@ -271,6 +271,26 @@
    (add-skill-results! (or owner skills-owner)
                        (mapv load-skill-from-file file-paths))))
 
+(defn read-skill-files
+  "Parse explicit skill file paths into skill maps, first-wins by name in path
+   order, without registering them anywhere. Prints the same load diagnostics
+   as load-skills-from-files! and returns the skill maps."
+  [file-paths]
+  (let [results (mapv load-skill-from-file file-paths)
+        diagnostics (volatile! (vec (mapcat :diagnostics results)))
+        seen (volatile! #{})
+        skills (volatile! [])]
+    (doseq [{:keys [skill]} results]
+      (when skill
+        (if (contains? @seen (:name skill))
+          (vswap! diagnostics conj (skill-collision skill (:file-path skill)))
+          (do (vswap! seen conj (:name skill))
+              (vswap! skills conj skill)))))
+    (doseq [{:keys [type message path]} @diagnostics]
+      (binding [*out* *err*]
+        (println (str "Warning: skill " type " at " path ": " message))))
+    @skills))
+
 (defn register-extension-skill!
   "Register a skill from an extension's bundled SKILL.md content string
    (the extension reads its own resource via io/resource and hands the
@@ -349,20 +369,27 @@
    (pi: agent-session _expandSkillCommand). Extension skills disclose from
    their in-memory body; file skills re-slurp their SKILL.md. ENABLED-NAMES,
    when non-nil, is the set of skill names the `:resources` selection enables;
-   a skill outside it does not expand. Returns text unchanged when not a
-   /skill: command, the skill is unknown or not enabled, or the file cannot be
-   read. Reading the block back is `kmet.app.skill-block/parse` (the format's
-   own namespace, below every front end)."
-  ([text] (expand-skill-command text nil))
-  ([text enabled-names]
+   a skill outside it does not expand. SKILL-LIST, when given, is the lookup
+   list (a session world's skills); nil uses the process skill registry.
+   Returns text unchanged when not a /skill: command, the skill is unknown or
+   not enabled, or the file cannot be read. Reading the block back is
+   `kmet.app.skill-block/parse` (the format's own namespace, below every front
+   end)."
+  ([text] (expand-skill-command text nil nil))
+  ([text enabled-names] (expand-skill-command text enabled-names nil))
+  ([text enabled-names skill-list]
    (if-not (str/starts-with? text "/skill:")
      text
      (let [space-idx (str/index-of text " ")
            skill-name (if (nil? space-idx) (subs text 7) (subs text 7 space-idx))
-           args (if (nil? space-idx) "" (str/trim (subs text (inc space-idx))))]
+           args (if (nil? space-idx) "" (str/trim (subs text (inc space-idx))))
+           lookup (fn [name]
+                    (if skill-list
+                      (some #(when (= name (:name %)) %) skill-list)
+                      (get-skill name)))]
        (if-let [skill (and (or (nil? enabled-names)
                                (contains? enabled-names skill-name))
-                           (get-skill skill-name))]
+                           (lookup skill-name))]
          (try
            (let [raw-body (or (:body skill)
                               (:body (yaml/parse-frontmatter (slurp (:file-path skill)))))
@@ -391,10 +418,12 @@
 
 (defn enabled-command-maps
   "The skills the `:resources` selection enables, in slash-command shape. A
-   nil RESOURCES (the composition mounted no row) keeps every skill."
-  [resources]
-  (as-command-maps
-   (app-resources/enabled resources :skill (get-skills))))
+   nil RESOURCES (the composition mounted no row) keeps every skill. SKILL-LIST
+   when given is the session world's list; nil reads the process registry."
+  ([resources] (enabled-command-maps resources nil))
+  ([resources skill-list]
+   (as-command-maps
+    (app-resources/enabled resources :skill (or skill-list (get-skills))))))
 
 ;; ─── System prompt ────────────────────────────────────────────────────────
 ;; The builder itself lives in `kmet.app.system-prompt`, where every

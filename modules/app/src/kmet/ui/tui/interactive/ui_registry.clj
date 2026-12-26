@@ -47,16 +47,21 @@
 ;; closures capture the layout pieces they mutate.
 
 (defn autocomplete-commands
-  "The input-completion commands: the builtin slash commands, then the prompt
-   templates and `/skill:` commands the engine's `:resources` selection
-   enables. Read per call, so a `/settings` toggle or `/config` write is
+  "The input-completion commands from the hub session's command catalog (the
+   builtin/extension commands and the session world's enabled prompt templates
+   and skills). Falls back to the local registry only when no hub catalog is
+   available. Read per call, so a `/settings` toggle or `/config` write is
    picked up on the next autocomplete open."
   [engine]
-  (let [res (runtime/resources engine)]
-    (vec (concat (commands/get-commands :interactive)
-                 (prompts/enabled-command-maps res)
-                 (when (cfg/get-enable-skill-commands (runtime/config engine))
-                   (skills/enabled-command-maps res))))))
+  (if-let [catalog (runtime/commands engine :interactive)]
+    (if (cfg/get-enable-skill-commands (runtime/config engine))
+      catalog
+      (vec (remove #(= :skill (:source %)) catalog)))
+    (let [res (runtime/resources engine)]
+      (vec (concat (commands/get-commands :interactive)
+                   (prompts/enabled-command-maps res)
+                   (when (cfg/get-enable-skill-commands (runtime/config engine))
+                     (skills/enabled-command-maps res)))))))
 
 (defn make-widget-area-above
   "The above-editor widget strip as a fn component (dsl.md stage 4, pi:

@@ -21,9 +21,7 @@
   (str (fs/absolutize ".")))
 
 (def ^:private auth
-  {:config {:theme :dark :model "fake-model"}
-   :cwd cwd
-   :create-opts {:presets [:bundle/gated]}})
+  {:cwd cwd})
 
 (def ^:private fake-tools
   {:tools [{:name "read" :description "Read a file"
@@ -139,7 +137,7 @@
 (defn- fake-connection
   [auth]
   (let [cwd (:cwd auth)
-        config (:config auth)
+        config (get-in auth [:create-opts :config])
         seqs (atom {})
         state (stream/state {:id "fake-client"
                              :thinking-level :off})
@@ -392,7 +390,7 @@
         expected {:session-id "s1"
                   :session-file "s1.ednl"
                   :header-cwd cwd
-                  :config (:config auth)
+                  :config nil
                   :cwd cwd
                   :model "fake-model"
                   :level-before :off

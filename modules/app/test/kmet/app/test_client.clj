@@ -207,8 +207,9 @@
   (let [registry (fake-registry)
         cwd (str (fs/cwd))
         c ((:connect! (client/service registry))
-           {:config {:model "m" :session-dir "/tmp/sessions"}
-            :cwd cwd
+           {:cwd cwd
+            :model "m"
+            :session-dir "/tmp/sessions"
             :create-opts {:presets [:bundle/gated]}})
         response ((:send! c) {:type :create-session :id "c1"})]
     (is (true? (:success response)))
@@ -216,15 +217,22 @@
       (is (= cwd (:cwd opts)))
       (is (= (session/session-dir-for-cwd "/tmp/sessions" cwd) (:dir opts)))
       (is (= {:model "m" :session-dir "/tmp/sessions"}
-             (get-in opts [:create-opts :config])))
+             (select-keys (:create-opts opts) [:model :session-dir]))
+          "the connection's run overrides ride the creation options")
       (is (= [:bundle/gated] (get-in opts [:create-opts :presets]))))
     (let [resolved ((:send! c) {:type :resolve-session :id "r1" :path "abc"})
           call @(:last-resolve registry)]
       (is (true? (:success resolved)))
       (is (= "/tmp/sessions" (:base-dir call)))
       (is (= {:model "m" :session-dir "/tmp/sessions"}
-             (get-in call [:create-opts :config])))
+             (select-keys (:create-opts call) [:model :session-dir])))
       (is (= [:bundle/gated] (get-in call [:create-opts :presets]))))))
+
+(deftest test-auth-config-is-retired
+  (is (thrown-with-msg? clojure.lang.ExceptionInfo #"\:config is retired"
+                        ((:connect! (client/service (fake-registry)))
+                         {:cwd (str (fs/cwd)) :config {:model "m"}}))
+      "a connection's full loaded config is refused by name"))
 
 (deftest test-attach-replays-and-a-truncation-gap-comes-first
   (let [registry (fake-registry)

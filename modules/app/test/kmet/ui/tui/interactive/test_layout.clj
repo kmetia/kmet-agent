@@ -426,10 +426,10 @@
           {:keys [engine client-conn session]}
           (with-redefs [srce/get (fn [c k] (get c k))]
             (layout/connect-session! ctx config nil))]
-      (t/is (= config (:config @auth)))
+      (t/is (nil? (:config @auth))
+            "the connection carries no full loaded config: the hub derives it")
       (t/is (= (str (fs/cwd)) (:cwd @auth)))
-      (t/is (= {} (:create-opts @auth))
-            "the world folds :config into the creation options; the auth record carries it once")
+      (t/is (= {} (:create-opts @auth)))
       (t/is (= [{:type :create-session} {:type :get-session :since 0}]
                @commands))
       (t/is (= "s1" (:id session)))

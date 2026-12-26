@@ -151,6 +151,30 @@
         (swap! state (fn [v] (into [] (remove #(= tag (:tag %))) v)))
         nil))))
 
+(defn layered
+  "A read-only overlay over PRIMARY then FALLBACK: entries lists primary first
+   and fallback after (so the first occurrence of a name — PRIMARY — wins
+   lookup), by-owner merges both, and writes go to PRIMARY. A session world
+   uses it to keep its cwd-resolved resources in front of the process
+   registry, whose extension and programmatic registrations stay visible."
+  [primary fallback]
+  (let [fallback (or fallback (atom-registry))]
+    (reify Registry
+      (register! [_ tag name value owner]
+        (register! primary tag name value owner))
+      (deregister! [_ tag name owner]
+        (deregister! primary tag name owner))
+      (by-owner [_ tag name]
+        (merge (by-owner fallback tag name)
+               (by-owner primary tag name)))
+      (entries [_ tag]
+        (into (vec (entries primary tag))
+              (entries fallback tag)))
+      (deregister-owner! [_ tag owner]
+        (deregister-owner! primary tag owner))
+      (clear! [_ tag]
+        (clear! primary tag)))))
+
 (defn dispose-deregisters!
   "Run FNS — the deregisters an extension recorded for what lives outside the
    app's registries — in reverse registration order, each isolated so a

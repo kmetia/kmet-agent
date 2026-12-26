@@ -20,7 +20,6 @@
             [kmet.ui.tui.interactive.session-admin :as session-admin]
             [kmet.app.commands :as commands]
             [kmet.app.events :as events]
-            [kmet.app.extensions.rows :as extension-rows]
             [kmet.app.loop.state :as loop-state]
             [kmet.app.session.lifecycle :as lifecycle]
             [kmet.app.loop :as agent]
@@ -28,20 +27,18 @@
             [kmet.ui.tui.bash-execution :as bash-execution]
             [kmet.ui.tui.chat-history :as chat-history]
             [kmet.ui.tui.loaded-resources :as loaded-resources]
+            [kmet.ui.tui.interactive.resources :as resources]
             [kmet.ui.tui.status-indicator :as status-indicator]
             [kmet.ui.tui.footer-data-provider :as fdp]
             [kmet.ui.tui.subs :as subs]
             [kmet.ui.tui.session-selector :as session-selector]
             [kmet.app.packages :as packages]
-            [kmet.app.skills :as skills]
-            [kmet.app.prompts :as prompts]
             [kmet.app.project-context :as context]
             [kmet.app.libs.host :as host]
             [kmet.host.process :as process]
             [kmet.reakt.core :as reakt]
             [kmet.app.extensions.core :as extensions]
             [kmet.ui.tui.theme-controller :as theme-ctrl]
-            [kmet.ai.models :as models]
             [kmet.app.keybindings :as app-kb]
             [kmet.app.config :as cfg]
             [kmet.tui.components.container :as container]
@@ -145,8 +142,8 @@
               new-sess (runtime/session handle)]
           (is (not= (:id old-sess) (:id new-sess))
               "a fresh session is created")
-          (is (map? (get-in new-sess [:header :create-opts :config]))
-              "the new session carries the run's creation options")
+          (is (nil? (get-in new-sess [:header :create-opts :config]))
+              "the new session header does not store a derived config")
           (is (= new-sess (:session ag')) "agent points at the new session")
           (is (empty? @(:messages ag'))
               "the old conversation is not carried into the new session")
@@ -1040,27 +1037,17 @@
         ;; stale live state — the reloaded config must overwrite it
         (reset! subs/image-settings-atom {:show-images false :image-width-cells 5})
         (loop-state/set-block-images! ag false)
-        (with-redefs [cfg/init! (fn [] (assoc cfg/default-config
-                                              :terminal {:show-images true :image-width-cells 120}
-                                              :images {:block-images true}))
-                      ;; the minimal cs has no theme controller — the real
-                      ;; set-config! would NPE on the nil controller
+        (with-redefs [ui-client/reload!
+                      (fn [_]
+                        {:config (assoc cfg/default-config
+                                        :terminal {:show-images true
+                                                   :image-width-cells 120}
+                                        :images {:block-images true})
+                         :extensions []})
                       theme-ctrl/set-config! (fn [_ _] nil)
                       app-kb/reload-agent-keybindings! (fn [] nil)
-                      extension-rows/reload-all! (fn [] [])
                       packages/resolve-theme-paths (fn [] nil)
-                      models/load-models-config! (fn [_] nil)
-                      skills/clear-skills! (fn [] nil)
-                      prompts/clear-prompt-templates! (fn [] nil)
-                      packages/load-skills! (fn [] nil)
-                      packages/load-prompts! (fn [] nil)
-                      context/load-project-context-files (fn [_ _] [])
-                      chat-history/chat-history-set-thinking-mode! (fn [_ _] nil)
-                      loaded-resources/loaded-resources-set-sections! (fn [_ _] nil)
-                      extensions/ui-reset! (fn [] nil)
-                      extensions/clear-extensions! (fn [] nil)
-                      extensions/discover-resources! (fn [_ _] nil)
-                      events/emit! (fn [& _] nil)]
+                      resources/build-loaded-resource-sections (fn [_] [])]
           ((var builtins/handle-reload) cs nil))
         (is (= {:show-images true :image-width-cells 120} @subs/image-settings-atom)
             "live image settings re-seeded from the reloaded config")
@@ -1084,22 +1071,15 @@
                     :loaded-resources-comp lr)
           prev-settings @subs/image-settings-atom
           reload (fn [mode]
-                   (with-redefs [cfg/init! (fn [] (assoc cfg/default-config
-                                                         :tool-display-mode mode))
+                   (with-redefs [ui-client/reload!
+                                 (fn [_]
+                                   {:config (assoc cfg/default-config
+                                                   :tool-display-mode mode)
+                                    :extensions []})
                                  theme-ctrl/set-config! (fn [_ _] nil)
                                  app-kb/reload-agent-keybindings! (fn [] nil)
-                                 extension-rows/reload-all! (fn [] [])
                                  packages/resolve-theme-paths (fn [] nil)
-                                 models/load-models-config! (fn [_] nil)
-                                 skills/clear-skills! (fn [] nil)
-                                 prompts/clear-prompt-templates! (fn [] nil)
-                                 packages/load-skills! (fn [] nil)
-                                 packages/load-prompts! (fn [] nil)
-                                 context/load-project-context-files (fn [_ _] [])
-                                 extensions/ui-reset! (fn [] nil)
-                                 extensions/clear-extensions! (fn [] nil)
-                                 extensions/discover-resources! (fn [_ _] nil)
-                                 events/emit! (fn [& _] nil)]
+                                 resources/build-loaded-resource-sections (fn [_] [])]
                      ((var builtins/handle-reload) cs nil)))]
       (try
         (reload :expanded)
@@ -1113,49 +1093,25 @@
         (finally
           (reset! subs/image-settings-atom prev-settings))))))
 
-(deftest reload-keeps-the-runtime-cwd-and-the-launch-context
-  (testing "/reload rebuilds the prompt from the launch dir's config: the cwd
-            line keeps the session's runtime cwd (a foreign session's — it
-            must not revert to the launch dir) and context files keep loading
-            from the launch dir, whatever session is active"
+(deftest refresh-session-world-rebuilds-prompt-from-the-session-cwd
+  (testing "hub session-world refresh reads project context from the session
+            cwd and rebuilds the prompt's cwd line and context files"
     (let [handle (hs/new-handle)
           ag (runtime/agent-state handle)
-          runtime-cwd "/fake/runtime-project"
-          cs (hs/core-state handle {:chat-history (chat-history/make-chat-history :tool-fn (tu/tool-fn))
-                                    :footer-provider (fdp/make-footer-data-provider
-                                                      :cwd-atom (atom runtime-cwd))
-                                    :config cfg/default-config
-                                    :tui nil})
           loader-cwd (atom nil)]
-      (with-redefs [cfg/init! (fn [] cfg/default-config)
-                    theme-ctrl/set-config! (fn [_ _] nil)
-                    app-kb/reload-agent-keybindings! (fn [] nil)
-                    extension-rows/reload-all! (fn [] [])
-                    packages/resolve-theme-paths (fn [] nil)
-                    models/load-models-config! (fn [_] nil)
-                    skills/clear-skills! (fn [] nil)
-                    prompts/clear-prompt-templates! (fn [] nil)
-                    packages/load-skills! (fn [] nil)
-                    packages/load-prompts! (fn [] nil)
-                    context/load-project-context-files
+      (with-redefs [context/load-project-context-files
                     (fn [_ cwd]
                       (reset! loader-cwd cwd)
-                      [{:path "AGENTS.md" :content "LAUNCH CONTEXT"}])
-                    chat-history/chat-history-set-thinking-mode! (fn [_ _] nil)
-                    loaded-resources/loaded-resources-set-sections! (fn [_ _] nil)
-                    extensions/ui-reset! (fn [] nil)
-                    extensions/clear-extensions! (fn [] nil)
-                    extensions/discover-resources! (fn [_ _] nil)
-                    events/emit! (fn [& _] nil)]
-        ((var builtins/handle-reload) cs nil))
+                      [{:path "AGENTS.md" :content "SESSION CONTEXT"}])]
+        (lifecycle/refresh-session-world! handle (runtime/session handle)))
       (is (= (str (fs/cwd)) @loader-cwd)
-          "context files load from the launch dir, not the active session's cwd")
-      (is (= runtime-cwd (get-in @(:system-prompt-opts ag) [:cwd]))
-          "the rebuilt prompt options carry the runtime cwd")
-      (is (str/includes? @(:system ag) (str "<cwd>\n" runtime-cwd "\n</cwd>"))
-          "the prompt's cwd line does not revert to the launch dir")
-      (is (str/includes? @(:system ag) "LAUNCH CONTEXT")
-          "the launch dir's context files are in the rebuilt prompt"))))
+          "context files load from the session cwd")
+      (is (= (str (fs/cwd)) (get-in @(:system-prompt-opts ag) [:cwd]))
+          "the rebuilt prompt options carry the session cwd")
+      (is (str/includes? @(:system ag) (str "<cwd>\n" (fs/cwd) "\n</cwd>"))
+          "the prompt's cwd line follows the session cwd")
+      (is (str/includes? @(:system ag) "SESSION CONTEXT")
+          "the session cwd's context files are in the rebuilt prompt"))))
 
 (deftest reload-refuses-while-running
   (testing "/reload refuses while a run is active even when the status atom

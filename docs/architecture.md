@@ -303,6 +303,8 @@ The **server** is this runtime over a socket (`kmet.app.modes.server`): a connec
 
 The **session-keyed runtime** (`:sessionRegistry`) lets a session own its live agent, `:seq` stream, replay ring, pending questions and UI output state. Creating or loading a session does not create an agent; the first send/submit/steer does, `attach` subscribes and replays the stream plus pending questions and a stateful UI snapshot, `detach` leaves the run alive, and the reaper disposes an idle unattached agent without touching the log; a persisted session released from memory is reloaded on the next access, and its projection cache is dropped. A move onto an already-registered id merges entries and disposes the previous agent, so one session keeps at most one live agent; an in-process `:tui` run and the server profile mount this runtime.
 
+Each session's world is hub-derived (`kmet.app.session.world`): config from defaults < global settings < the session cwd's `.kmet/settings.edn`, project skills/prompt templates/context files and resource selection from that cwd, layered over the process's extension and programmatic registrations. The connection brings `:cwd`, explicit run overrides and `:create-opts`, not a loaded config (`:auth :config` is refused). Agents keep the world on the handle (`:session-world`), `switch-session!` re-derives it, and the system prompt, input expansion, `get-commands` and `get-resources` read it; the server loads only user-scope resources at startup. The header persists explicit creation overrides only; model/thinking changes are session entries and hub settings own reusable settings/resources.
+
 The TUI's client carries the session-state projection (`get-state`) and
 settings commands; `kmet.ui.client` is protocol-only and keeps no local-engine
 fallback. Stable fields are cached on the engine handle and invalidated by the
@@ -314,7 +316,9 @@ whether the transport is in-process or a socket; the two transports share the
 connection-world defaults (`kmet.app.client.world`) and the receive-side
 contract (records, listeners, replay-on-subscribe, reset gaps), so session
 creation and auth options take the same flow and either transport sits behind
-`:client`. Every command payload is projected to EDN (`kmet.app.protocol`)
+`:client`. The connection carries `:cwd` and explicit run overrides, never a
+loaded config; the hub derives each session's config and resources from the
+session cwd (`kmet.app.session.world`). Every command payload is projected to EDN (`kmet.app.protocol`)
 before dispatch and `:ui-request` records are projected before they enter a
 session stream, so live control objects such as abort atoms and functions never
 cross the protocol. Outbound records are projected too: a non-EDN response

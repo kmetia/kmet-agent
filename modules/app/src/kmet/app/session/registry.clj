@@ -39,8 +39,10 @@
             [kmet.app.session.export :as session-export]
             [kmet.app.session.listing :as listing]
             [kmet.app.session.resume :as session-resume]
+            [kmet.app.session.lifecycle :as lifecycle]
             [kmet.app.session.runtime :as runtime]
             [kmet.app.session.views :as views]
+            [kmet.app.session.world :as world]
             [kmet.app.ui-port :as ui-port]
             [kmet.app.wire :as wire]
             [kmet.host.concurrent :as concurrent]
@@ -152,6 +154,8 @@
    :create-opts create-opts
    :handle (atom nil)
    :listener (atom nil)
+   :world-cache (atom nil)
+   :config-cache (atom nil)
    :lock (ReentrantLock.)
    :ops (ReentrantLock.)
    :subscribers (atom {})
@@ -475,10 +479,14 @@
                                      (fn []
                                        (or @(:handle entry)
                                            (let [entry-opts (:create-opts entry)
+                                                 sess (session-of! entries sessions entry)
+                                                 cwd (or (session/session-cwd sess)
+                                                         (str (fs/cwd)))
+                                                 config (world/config-for cwd entry-opts)
                                                  opts (cond-> (-> entry-opts
                                                                   (dissoc :resume :cwd :session)
-                                                                  (assoc :session
-                                                                         (session-of! entries sessions entry)))
+                                                                  (assoc :session sess
+                                                                         :config config))
                                                         (:presets entry-opts)
                                                         (assoc :setup (presets/setup (:presets entry-opts))))
                                                  handle ((:create! agents) scope opts)]
@@ -567,6 +575,34 @@
                                                  (run! (if ensure?
                                                          (ensure-agent! entry)
                                                          @(:handle entry)))))))))))
+         entry-world (fn [entry]
+                       (or (some-> @(:handle entry) runtime/session-world)
+                           (let [sess (session-of! entries sessions entry)
+                                 cwd (or (session/session-cwd sess)
+                                         (str (fs/cwd)))
+                                 key [(:id sess) (:file sess) cwd]
+                                 cache (:world-cache entry)
+                                 hit (when (and cache (= key (:key @cache)))
+                                       (:world @cache))]
+                             (or hit
+                                 (let [derived (world/derive-for-ctx
+                                                scope cwd {:no-context-files? true})]
+                                   (when cache
+                                     (reset! cache {:key key :world derived}))
+                                   derived)))))
+         entry-config (fn [entry]
+                        (let [sess (session-of! entries sessions entry)
+                              cwd (or (session/session-cwd sess) (str (fs/cwd)))
+                              create-opts (:create-opts entry)
+                              key [(:id sess) (:file sess) cwd (hash create-opts)]
+                              cache (:config-cache entry)
+                              hit (when (and cache (= key (:key @cache)))
+                                    (:config @cache))]
+                          (or hit
+                              (let [derived (runtime/create-opts-config create-opts cwd)]
+                                (when cache
+                                  (reset! cache {:key key :config derived}))
+                                derived))))
          snapshot (fn [entry]
                     (let [handle @(:handle entry)
                           status (when (and handle (:status agents))
@@ -576,7 +612,8 @@
                                    handle
                                    (count @(:subscribers entry))
                                    status
-                                   (:create-opts entry))))
+                                   (:create-opts entry)
+                                   (when-not handle (entry-config entry)))))
          ensured (fn [id]
                    (let [entry (find-entry entries id)]
                      (locked (:lock entry)
@@ -845,15 +882,24 @@
        :state (fn [id]
                 (snapshot (find-entry entries id)))
        :commands (fn [id frontend]
-                   (views/commands-view @(:handle (find-entry entries id))
-                                        (or frontend :rpc)))
+                   (let [entry (find-entry entries id)]
+                     (views/commands-view @(:handle entry)
+                                          (or frontend :rpc)
+                                          (entry-world entry))))
+       :loaded-resources (fn [id]
+                           (let [entry (find-entry entries id)]
+                             (views/loaded-resources-view @(:handle entry)
+                                                          (entry-world entry))))
        :tools (fn [id]
                 (views/tools-view @(:handle (find-entry entries id))))
        :resources (fn [id]
-                    (views/resources-view @(:handle (find-entry entries id))))
+                    (let [entry (find-entry entries id)]
+                      (views/resources-view @(:handle entry)
+                                            (entry-world entry))))
        :set-resource! (fn [id {:keys [kind name value] resource-scope :scope}]
                         (let [entry (find-entry entries id)
                               res (or (some-> @(:handle entry) runtime/resources)
+                                      (:resources (entry-world entry))
                                       (srce/get scope :resources))]
                           (when-not res
                             (throw (ex-info "the composition mounted no :resources service"
@@ -885,6 +931,35 @@
                           (when-let [handle @(:handle entry)]
                             (front-end/publish! handle (front-end-for))))
                         nil)
+       :reload! (fn [id]
+                  (let [entry (find-entry entries id)
+                        handle @(:handle entry)]
+                    (when (and handle (runtime/turn-running? handle))
+                      (throw (ex-info "Wait for the current response to finish before reloading."
+                                      {:type :kmet.app/turn-running})))
+                    (session-event! entry :session-shutdown {:reason :reload} nil)
+                    (doseq [[_ e] @entries]
+                      (some-> (:world-cache e) (reset! nil))
+                      (some-> (:config-cache e) (reset! nil)))
+                    (let [result (lifecycle/reload-process!)]
+                      (doseq [[_ e] @entries
+                              :let [h @(:handle e)]
+                              :when h]
+                        (lifecycle/refresh-session-world! h (session-of! entries sessions e))
+                        (when-let [op (get agents :refresh-loop-stages!)] (op h)))
+                      (let [sess (session-of! entries sessions entry)
+                            config (or (some-> handle runtime/config)
+                                       (entry-config entry))]
+                        (session-event!
+                         entry :session-start {:reason :reload}
+                         (fn [ctx]
+                           (try (extensions/discover-resources! ctx :reload)
+                                (catch Throwable t
+                                  (debug/log
+                                   "session-start: resource discovery failed: " t)))))
+                        (assoc result
+                               :config config
+                               :session (views/session-info sess))))))
        :session-start! (fn [id event]
                          (session-event!
                           (find-entry entries id) :session-start event

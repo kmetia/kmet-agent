@@ -125,22 +125,24 @@ session-affecting extension. It always opens its `:client` connection and
 resolves, creates or loads the session through the session protocol: with no
 target the in-process client talks to the process's own session registry,
 while a server target mounts the socket client and leaves the local hub rows
-out. The same commands,
-session choices and auth record cross either transport; the connection world
-(`kmet.app.client.world`) turns the auth record into creation defaults. The
-client sends its full loaded config in the auth record's `:config` (merged over
-the server's settings for the session), along with `--model`, `--provider`,
-`--thinking`, prompt and session-dir overrides. The resulting creation options
-are stored in the session header, so a later load restores the same settings.
-Credentials remain the server process's; they are not part of the config.
+out. The same commands, session choices and auth record cross either transport;
+the connection world (`kmet.app.client.world`) turns the auth record into
+creation defaults (`:cwd`, explicit run overrides and `:create-opts`). The
+client sends no loaded settings: the hub derives each session's world from the
+session cwd — global settings overlaid by `<session-cwd>/.kmet/settings.edn`,
+project skills/prompts/context files from that cwd, and the session resource
+selection. The session header keeps explicit creation overrides only (not the
+derived config), so loading it re-derives the current settings. Credentials
+remain the server process's.
 
 `--session <id|path>` is resolved on the connection, `--continue` loads this
 cwd's newest stored session, and `--resume` lists the sessions; the picker's
 rename and delete actions go through the protocol. `/export` writes on the
 connection's side — the live agent supplies the system prompt and tools, and a
-relative path resolves there. `/reload` has no hub command yet; reloading a
-server's extensions, settings and resources still means restarting it. The
-same remote subset from
+relative path resolves there. `/reload` is a hub command: it reloads
+mounted extensions, `models.edn`, global resources and every live session's
+world/prompt, and re-emits `:session-start`. Composition edits (`kmet plugins`,
+patch files) remain restart-required. The same remote subset from
 [Remote clients are a subset](#remote-clients-are-a-subset) applies.
 
 ## The session commands
@@ -188,10 +190,12 @@ the resume selector (an outside path is refused, and a live or attached
 session cannot be deleted); prompts and queues are `prompt`,
 `steer`, `follow-up`, `abort`, `continue` and `send`; reads include `get-state`,
 `get-live-state`, `get-session`, `get-entries`, `get-tree`, `get-tools`,
-`get-resources` and `get-commands`, plus `read-session-header` (a stored
+`get-resources`, `get-commands` and `get-loaded-resources`, plus
+`read-session-header` (a stored
 session header under the connection's session root), `render-session-html`
 (the export HTML as string data for a client-side upload) and
-`resume-command` (the shell resume text for a client-supplied TTY state);
+`resume-command` (the shell resume text for a client-supplied TTY state)
+and `reload` (process/session reload);
 `export-session` takes `:format`
 (`:html`/`:ednl`) and `:path` and writes the file on the server; settings and
 session moves are the same commands the TUI's `kmet.ui.client` sends. The hub
@@ -210,30 +214,55 @@ use. `new-session` takes optional `:cwd` and `:create-opts`: without `:cwd` it
 starts in the connection's `:cwd` (the client folder), and `:create-opts` are
 persisted on the new session's header.
 
-## The world a connection brings
+## The world a session brings
 
-An `:auth` record may also name the session creation defaults for connections
-that do not pass their own values to `create-session`:
+The hub owns the session world. An `:auth` record brings the connection's
+working directory and explicit run overrides, never a loaded settings map:
 
 | Field | Meaning |
 |---|---|
-| `:cwd` | the directory the session's agent runs in: relative paths, the shell and the tool layer all resolve there; also the default folder for `new-session` when it names none |
-| `:config` | the client's full loaded settings, merged over the process's loaded settings |
-| `:model`, `:provider`, `:thinking`, `:models`, `:system-prompt`, `:append-system-prompt`, `:session-dir` | the per-run overrides `--model` and friends set for one run |
+| `:cwd` | the directory the session's agent runs in: relative paths, the shell and the tool layer all resolve there; also the default folder for `new-session` when it names none; also selects the session's project settings/resources |
+| `:model`, `:provider`, `:thinking`, `:models`, `:tools`, `:no-context-files`, `:system-prompt`, `:append-system-prompt`, `:session-dir` | the per-run overrides `--model` and friends set for one run |
+| `:create-opts` | explicit creation overrides (the run override keys above, an explicit `:config` override map, and hub composition `:presets`); the command's own fields win over both |
 
 ```clojure
 {:type :auth :token "…"
  :cwd "/home/me/project-a"
- :config {:shell-command-prefix "conda activate a &&"}}
+ :model "deepseek-v4-flash"}
 ```
 
-A relative `:cwd` resolves against the server's working directory. A `:cwd`
-that is not an existing directory is refused rather than turned into an agent
-whose every tool call resolves against a path nobody meant. The client's own
-`create-session` and `new-session` fields win over the auth defaults. Skills and prompt templates
-load once at server startup from the server's working directory and agent dir; a
-session's `:cwd` selects its working directory but does not load that project's
-`.kmet/skills` or `.kmet/prompts`.
+`:config` on the auth record is retired and refused by name: a client sends
+run overrides, not its loaded settings. Socket connections also cannot supply
+`:config` or `:presets` inside `:create-opts`; those client-supplied options
+are refused by policy, so hub composition owns presets and policy. A relative `:cwd` resolves against the
+server's working directory; a `:cwd` that is not an existing directory is
+refused rather than turned into an agent whose every tool call resolves against
+a path nobody meant. The client's own `create-session` and `new-session` fields
+win over the auth defaults.
+
+The hub derives each session's config from the session cwd:
+`defaults < global <agent-dir>/settings.edn < <session-cwd>/.kmet/settings.edn <
+environment`, then an explicit `:config` override map from `:create-opts` and
+the run override keys. Project paths resolve against `<session-cwd>/.kmet`.
+Skills and prompt templates resolve per session from that cwd's settings
+entries, `.kmet/skills`/`.kmet/prompts` auto dirs and packages, layered over
+the process registry's extension and programmatic registrations; project
+context files (`AGENTS.md`/`CLAUDE.md`) walk up from the session cwd plus the
+agent dir. The server loads only user-scope skills and prompts at startup, and
+project resources come from each session's world. Session creation, load and
+switches re-derive the world; the system prompt, input expansion,
+`get-commands` and `get-resources` read it. Policy presets are a hub
+composition concern (`:presets` in creation options); the hub derives no
+policy from client settings.
+
+Where settings persist: the session header stores explicit creation overrides
+(`:create-opts`) only — never the derived config, which is re-derived from the
+current settings and cwd on load or switch. Model and thinking changes are
+session log entries (`:model-change`, `:thinking-level-change`). Resource
+selection writes the hub settings files (the global agent dir and the session
+cwd's `.kmet/settings.edn`). Other live run settings (scoped models, run
+options, compaction/steering modes) live on the session's agent while it is
+live; composition edits and presets remain hub composition and restart-required.
 
 Two connections of one server can run in two worlds, and no process-wide cell
 moved to make that true. Credentials are the exception: `:auth` is the
@@ -419,13 +448,16 @@ The socket carries the protocol records, but not every local-only surface:
   hub-side extension code and unavailable to remote clients; clients render
   built-in/default renderers from the EDN session entry, tool-call/result and
   dialog shapes (`extension.md` § Renderers and custom UI data).
-- Front-end-only extension surfaces remain local: the local command catalog
-  (autocomplete/help and extension-command lookup), CLI flags, contributed
+- Front-end-only extension surfaces remain local: CLI flags, contributed
   themes/keybindings/shortcuts, renderers, and the terminal widget/dialog
-  capability map. Session-affecting extensions, commands and hooks run on the
-  hub with the session context bound.
-- `/reload` has no hub command yet; reloading a server's extensions,
-  settings and resources still means restarting it.
+  capability map. The command catalog (`get-commands`, autocomplete, `/help`)
+  and loaded context/skills/prompts (`get-loaded-resources`) come from the
+  hub session world; local registries are only a no-client fallback.
+  Session-affecting extensions, commands and hooks run on the hub with the
+  session context bound.
+- `/reload` is a hub command (extensions, `models.edn`, global resources and
+  each live session's world/prompt; `:session-start` re-emitted). Composition
+  edits (`kmet plugins`, patch files) remain restart-required.
 
 `kmet.app.client.socket/connect!` is the reference client for this subset.
 The receive side (`kmet.app.client.stream`) is shared with the in-process

@@ -206,6 +206,7 @@
    :set-entry-label {:entry-id "e1" :label "checkpoint"}
    :get-active-tools {}
    :get-commands {:frontend :interactive}
+   :get-loaded-resources {}
    :get-tools {}
    :get-resources {}
    :set-resource {:kind :tool :name "read" :scope :global :value true}
@@ -262,4 +263,5 @@
    :get-tree {}
    :read-session-header {:path "a.ednl"}
    :render-session-html {}
-   :resume-command {:tty? true}})
+   :resume-command {:tty? true}
+   :reload {}})

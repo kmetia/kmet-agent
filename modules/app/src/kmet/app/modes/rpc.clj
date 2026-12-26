@@ -51,6 +51,7 @@
             [kmet.app.session.core :as session]
             [kmet.app.skills :as skills]
             [kmet.app.session.runtime :as runtime]
+            [kmet.app.session.world :as session-world]
             [kmet.ai.models :as models]
             [kmet.app.events :as events]
             [kmet.app.front-end :as front-end]
@@ -150,16 +151,21 @@
 (defn- command-get-commands
   "The registry as a client builds a palette from it (docs/rpc.md §
    get-commands): the portable builtins and extension commands this front end
-   dispatches, then the prompt templates and skills a prompt expands."
+   dispatches, then the session world's prompt templates and skills a prompt
+   expands."
   [state _command]
-  (let [res (some-> (:handle state) runtime/resources)]
+  (let [handle (:handle state)
+        res (some-> handle runtime/resources)
+        sw (some-> handle runtime/session-world)
+        templates (if sw (session-world/prompts sw) (prompts/get-prompt-templates))
+        skill-list (if sw (session-world/skills sw) (skills/get-skills))]
     (ok :get-commands
         {:commands (vec (concat (map #(wire-command (if (:extension-handler %) :extension :builtin) %)
                                      (commands/get-commands :rpc))
                                 (map #(wire-command :prompt %)
-                                     (prompts/enabled-command-maps res))
+                                     (prompts/enabled-command-maps res templates))
                                 (map #(wire-command :skill %)
-                                     (skills/enabled-command-maps res))))})))
+                                     (skills/enabled-command-maps res skill-list))))})))
 
 (defn- command-prompt
   "Start, steer, queue, or handle a prompt (pi: prompt). A slash-command line
@@ -193,9 +199,12 @@
             running?
             ;; the answer is what the enqueue did: the flag was read a moment
             ;; ago, and a run that settled since then starts the message instead
-            (ok :prompt {:disposition (enqueue! state behavior
-                                                (packages/expand-input
-                                                 text (runtime/resources handle)))})
+            (ok :prompt
+                {:disposition
+                 (enqueue! state behavior
+                           (if-let [sw (runtime/session-world handle)]
+                             (session-world/expand-input sw text)
+                             (packages/expand-input text (runtime/resources handle))))})
 
             :else
             (let [{:keys [action]}
@@ -224,9 +233,13 @@
    command's own `:type` is the behavior it queues for."
   [state command]
   (let [type (:type command)
-        resources (some-> (:handle state) runtime/resources)
-        text (some-> (message-of command)
-                     (packages/expand-input resources))]
+        handle (:handle state)
+        resources (some-> handle runtime/resources)
+        sw (some-> handle runtime/session-world)
+        text (when-let [message (message-of command)]
+               (if sw
+                 (session-world/expand-input sw message)
+                 (packages/expand-input message resources)))]
     (cond
       (:images command)
       (failed type (str (name type) " does not support :images yet"))
@@ -405,8 +418,9 @@
              (or (not (string? cwd)) (str/blank? cwd)))
       (failed :new-session "new-session :cwd must be a non-empty string")
       (let [was-running (runtime/turn-running? handle)
-            opts (cond-> (when-let [config (runtime/config handle)]
-                           {:create-opts {:config config}})
+            create-opts (get-in (runtime/session handle) [:header :create-opts])
+            opts (cond-> (when (seq create-opts)
+                           {:create-opts create-opts})
                    cwd (assoc :cwd cwd))
             result ((:new-session! agents) handle opts)]
         (if (:cancelled result)
@@ -713,7 +727,7 @@
   "The `:mode-rpc` row's apply: create the mode's one agent, bind the front-end
    surface, stream the wire, then serve commands until stdin closes.
 
-   The process's skills and prompt templates load before the agent is created,
+   The user-scope skills and prompt templates load before the agent is created;
    so its system prompt, the prompt expansion chain and `get-commands` see them.
 
    A mode runs only when the entry point hands it somewhere to report
@@ -740,9 +754,10 @@
         (future
           (on-result
            {:exit (try
-                    ;; the process's skills and prompt templates load before the
-                    ;; agent is created and its prompt built
-                    (packages/load-resources!)
+                    ;; the user-scope skills and prompt templates load before
+                    ;; the agent is created; the session world derives its cwd's
+                    ;; project resources
+                    (packages/load-global-resources!)
                     ;; the invocation's run overrides are the agent's own
                     ;; options, exactly as in print mode: the driver resolves a
                     ;; `--model` pattern per creation and applies the rest over

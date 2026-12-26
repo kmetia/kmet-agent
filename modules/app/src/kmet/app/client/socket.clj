@@ -353,7 +353,7 @@
    optional `:session-id` and `:since` to attach after the handshake. A
    attached TUI run's deferred row carries `:invocation`; `invocation-config`
    turns it into the target and auth defaults. `:connect!` takes optional auth
-   overrides (a run's loaded config), merged over the row's auth. An attach
+   fields (explicit run overrides), merged over the row's auth. An attach
    failure closes the connection and throws."
   [config]
   (let [config (invocation-config config)

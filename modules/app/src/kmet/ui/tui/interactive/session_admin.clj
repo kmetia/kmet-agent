@@ -660,8 +660,7 @@
          {:keys [folder error]} (new-session-folder args)]
      (if error
        (report-new-session-failure! cs error)
-       (let [create-opts (or (:create-opts (:header (runtime/front-end-session engine)))
-                             (when-let [config (runtime/config engine)] {:config config}))
+       (let [create-opts (:create-opts (:header (runtime/front-end-session engine)))
              result (try
                       (runtime/new-session! engine
                                             (cond-> {:cwd folder}

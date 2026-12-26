@@ -93,13 +93,14 @@
     :model "deepseek-v4-flash"}))
 
 (def ^:private real-load-resources!
-  "The app's real resource loader, kept before `with-mode-run` stubs it out."
-  packages/load-resources!)
+  "The app's real user-scope resource loader, kept before `with-mode-run` stubs
+   it out."
+  packages/load-global-resources!)
 
 (defn load-resources!
-  "Call the app's real resource loader. Pass this as `with-mode-run`'s loader
-   (or `with-server`'s `:load-resources!`) with a scratch `resource-fixture` so
-   a mode test loads the fixture's skills and prompts."
+  "Call the app's real user-scope resource loader. Pass this as `with-mode-run`'s
+   loader (or `with-server`'s `:load-resources!`) with a scratch
+   `resource-fixture` so a mode test loads the fixture's skills and prompts."
   []
   (real-load-resources!))
 
@@ -134,6 +135,7 @@
                      cfg/patch-paths (fn [] [])
                      cfg/read-resource-settings (fn [] {:global nil :project nil})
                      packages/load-resources! (or load! (fn [] nil))
+                     packages/load-global-resources! (or load! (fn [] nil))
                      llm/send-message send-message]
          (f))))))
 

@@ -263,7 +263,7 @@
     :get-state :get-live-state :get-system-prompt
     :ui
     :get-entries :get-session :set-entry-label :get-active-tools
-    :get-commands :get-tools
+    :get-commands :get-loaded-resources :get-tools
     :get-resources :set-resource :set-active-tools :add-context-message
     :add-bash-result
     :respond :rebuild-system-prompt :import-session
@@ -276,7 +276,7 @@
     :clear-queues :queue-compaction-message :abort-compaction
     :clear-compaction-queue :set-session-name :rename-session :delete-session
     :export-session :new-session :fork
-    :clone :switch-session :branch-session :compact :get-tree :read-session-header :render-session-html :resume-command})
+    :clone :switch-session :branch-session :compact :get-tree :read-session-header :render-session-html :resume-command :reload})
 
 (def no-listener
   "The answer a transport's `:request!` gives when no attached client can

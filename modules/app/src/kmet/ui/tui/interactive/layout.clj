@@ -7,6 +7,7 @@
             [kmet.app.debug :as debug]
             [kmet.host.concurrent :as concurrent]
             [kmet.app.config :as cfg]
+            [kmet.app.invocation :as invocation]
             [kmet.app.program-resume :as program-resume]
             [kmet.tui.core :as tui]
             [kmet.tui.hikap :as hikap]
@@ -851,16 +852,16 @@
    :output-pad (cfg/get-output-pad config)))
 
 (defn create-opts
-  "The session creation options a TUI run sends through the client: the run's
-   config and — when the mode row named any — the preset names mounted under
-   the agent's child ctx. Presets stay data so the same command crosses either
-   transport; the session registry mounts them when it creates the agent. A
-   profile author's EDN may name one preset or a list; an empty list means
-   no presets."
-  [config opts]
+  "The session creation options a TUI run sends through the client: when the
+   mode row named any, the preset names mounted under the agent's child ctx.
+   Presets stay data so the same command crosses either transport; the session
+   registry mounts them when it creates the agent. A profile author's EDN may
+   name one preset or a list; an empty list means no presets. The hub derives
+   the session config from the session cwd, so the TUI sends no full config."
+  [_config opts]
   (let [p (:presets opts)
         presets (if (coll? p) (not-empty (vec p)) p)]
-    (cond-> {:config config}
+    (cond-> {}
       presets (assoc :presets presets))))
 
 (defn unwind-session!
@@ -914,16 +915,18 @@
    :tui-resources (atom nil)})
 
 (defn- connection-auth
-  "The auth record every TUI connection sends: the run's loaded config, its
-   cwd, the session creation options and the interactive marker that keeps the
-   server's idle reaper from dropping a human-attended client. The socket
-   handshake and the in-process client consume the same fields through the
-   connection world."
-  [config opts]
-  {:config config
-   :cwd (str (fs/cwd))
-   :interactive? true
-   :create-opts (dissoc (create-opts config opts) :config)})
+  "The auth record every TUI connection sends: its cwd, the run's explicit
+   overrides (--model and friends, applied to the hub-derived session world),
+   its creation options (presets) and the interactive marker that keeps the
+   server's idle reaper from dropping a human-attended client. The hub derives
+   the rest of the session world from the session cwd; no full config crosses
+   the connection. The socket handshake and the in-process client consume the
+   same fields through the connection world."
+  [_config opts]
+  (merge (select-keys opts invocation/run-override-keys)
+         {:cwd (str (fs/cwd))
+          :interactive? true
+          :create-opts (create-opts _config opts)}))
 
 (defn connect-session!
   "Open the composition's `:client` connection, register the run's session
@@ -966,10 +969,11 @@
          model (models/resolve-config-model config)
 
         ;; The client is the only access to the session: the hub owns the
-        ;; live agent and the TUI renders the records it is sent. The process's
-        ;; skills and prompt templates load once, before the prompt is built
-        ;; from them.
-         _ (packages/load-resources!)
+        ;; live agent and the TUI renders the records it is sent. The hub
+        ;; derives the session's skills, prompts and project settings from its
+        ;; cwd; the client only loads the user-scope resources its local
+        ;; extension/UI surface reads.
+         _ (packages/load-global-resources!)
          connection (connect-session! ctx config opts)
          session (:session connection)
          {:keys [engine client-conn]} connection
@@ -1087,7 +1091,8 @@
                                    :dock-stack dock-stack})]
 
     ;; Initial loaded-resources sections (rebuilt on /reload)
-     (loaded-resources/loaded-resources-set-sections! lr (resources/build-loaded-resource-sections))
+     (loaded-resources/loaded-resources-set-sections!
+      lr (resources/build-loaded-resource-sections engine))
 
     ;; Focus editor
      (tui/tui-set-focus t ed)

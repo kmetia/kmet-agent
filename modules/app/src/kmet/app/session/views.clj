@@ -12,6 +12,7 @@
             [kmet.app.session.core :as session]
             [kmet.app.session.runtime :as runtime]
             [kmet.app.session.tree :as session-tree]
+            [kmet.app.session.world :as world]
             [kmet.app.skills :as skills]
             [kmet.srce.core :as srce]))
 
@@ -41,10 +42,11 @@
 (defn- session-state
   "The config-derived state a session has before its agent is created: the
    model, provider, thinking level, scoped models and run options the session
-   would start with. A client reads the saved settings before the first
-   prompt creates the agent."
-  [create-opts]
-  (let [config (runtime/create-opts-config create-opts)
+   would start with. CONFIG, when given, is the pre-derived config for the
+   session cwd and CREATE-OPTS overrides; a client reads the saved settings
+   before the first prompt creates the agent."
+  [create-opts cwd config]
+  (let [config (or config (runtime/create-opts-config create-opts cwd))
         {:keys [provider model model-record thinking]}
         (runtime/model-selection config nil)]
     {:model model
@@ -61,32 +63,34 @@
    STATUS is the handle's run status. CREATE-OPTS supplies the config a
    session-only entry still has, from which the pre-agent state projects the
    model, thinking level and run options the session starts with."
-  [base handle attached status create-opts]
-  (let [live (live? handle)]
-    (merge base
-           {:live? (some? handle)
-            :attached attached}
-           (if live
-             {:status status
-              :model (runtime/model handle)
-              :provider (runtime/provider handle)
-              :model-record (model-view (runtime/model-record handle))
-              :thinking-level (runtime/thinking-level handle)
-              :scoped-models (runtime/scoped-models handle)
-              :config (or (runtime/config handle) (:config create-opts))
-              :cwd (or (runtime/cwd handle) (:cwd base))
-              :run-options (runtime/run-options handle)
-              :queues (runtime/queues handle)
-              :turn-running? (runtime/turn-running? handle)
-              :compacting? (runtime/compacting? handle)
-              :has-queued-messages? (runtime/has-queued-messages? handle)
-              :compaction-queued (runtime/compaction-queued handle)
-              :system-prompt (runtime/system-prompt handle)
-              :shell (runtime/shell handle)
-              :enabled-tool-names (vec (sort (or (runtime/enabled-tool-names handle) #{})))
-              :active-tools (mapv #(select-keys % [:name :description])
-                                  (runtime/active-tools handle))}
-             (session-state create-opts)))))
+  ([base handle attached status create-opts]
+   (state base handle attached status create-opts nil))
+  ([base handle attached status create-opts config]
+   (let [live (live? handle)]
+     (merge base
+            {:live? (some? handle)
+             :attached attached}
+            (if live
+              {:status status
+               :model (runtime/model handle)
+               :provider (runtime/provider handle)
+               :model-record (model-view (runtime/model-record handle))
+               :thinking-level (runtime/thinking-level handle)
+               :scoped-models (runtime/scoped-models handle)
+               :config (or (runtime/config handle) (:config create-opts))
+               :cwd (or (runtime/cwd handle) (:cwd base))
+               :run-options (runtime/run-options handle)
+               :queues (runtime/queues handle)
+               :turn-running? (runtime/turn-running? handle)
+               :compacting? (runtime/compacting? handle)
+               :has-queued-messages? (runtime/has-queued-messages? handle)
+               :compaction-queued (runtime/compaction-queued handle)
+               :system-prompt (runtime/system-prompt handle)
+               :shell (runtime/shell handle)
+               :enabled-tool-names (vec (sort (or (runtime/enabled-tool-names handle) #{})))
+               :active-tools (mapv #(select-keys % [:name :description])
+                                   (runtime/active-tools handle))}
+              (session-state create-opts (:cwd base) config))))))
 
 (defn session-view
   "SESSION as EDN for a client: its summary, header, entries after SINCE
@@ -138,15 +142,39 @@
 
 (defn commands-view
   "The commands a client can dispatch, for FRONTEND: the registry's builtins
-   and extension commands, then the enabled prompt templates and skills."
-  [handle frontend]
-  (let [res (when (live? handle) (runtime/resources handle))]
-    (vec (concat
-          (map (fn [c]
-                 (command-view (if (:extension-handler c) :extension :builtin) c))
-               (commands/get-commands frontend))
-          (map #(command-view :prompt %) (prompts/enabled-command-maps res))
-          (map #(command-view :skill %) (skills/enabled-command-maps res))))))
+   and extension commands, then the session world's enabled prompt templates
+   and skills. PWORLD is the session world for an idle session whose handle has
+   no live agent yet; nil falls back to the live handle's world or the global
+   registries."
+  ([handle frontend] (commands-view handle frontend nil))
+  ([handle frontend pworld]
+   (let [sw (or pworld
+                (when (live? handle) (runtime/session-world handle)))
+         res (or (when sw (:resources sw))
+                 (when (live? handle) (runtime/resources handle)))
+         templates (if sw (world/prompts sw) (prompts/get-prompt-templates))
+         skill-list (if sw (world/skills sw) (skills/get-skills))]
+     (vec (concat
+           (map (fn [c]
+                  (command-view (if (:extension-handler c) :extension :builtin) c))
+                (commands/get-commands frontend))
+           (map #(command-view :prompt %)
+                (prompts/enabled-command-maps res templates))
+           (map #(command-view :skill %)
+                (skills/enabled-command-maps res skill-list)))))))
+
+(defn loaded-resources-view
+  "The loaded-resources panel data for a session: context file paths and the
+   session world's skill and prompt template entries. PWORLD is the world for
+   an idle session whose handle has no live agent yet."
+  [handle pworld]
+  (let [sw (or (when (live? handle) (runtime/session-world handle))
+               pworld)
+        skills (if sw (world/skills sw) (skills/get-skills))
+        templates (if sw (world/prompts sw) (prompts/get-prompt-templates))]
+    {:context-files (vec (keep :path (:context-files sw)))
+     :skills (mapv #(select-keys % [:name :file-path :location]) skills)
+     :prompts (mapv #(select-keys % [:name :file-path :location]) templates)}))
 
 (defn tools-view
   "The live tool table as plain metadata, marking the active and enabled
@@ -177,24 +205,25 @@
 (defn resources-view
   "The available resource rows plus the stored-but-unavailable rows for both
    scopes. Rows are the `kmet.app.resources` maps (plain data); eval verbs are
-   read from the live sandbox when the composition mounted one."
-  [handle]
-  (if-not (live? handle)
-    {:available [] :unavailable {:global [] :project []}}
-    (if-let [res (runtime/resources handle)]
-      (let [verbs (or (verb-entries handle) [])
-            available (vec (concat
-                            (mapcat #((:catalog res) %) [:tool :skill :prompt])
-                            (resources/external-catalog :verb verbs)))
-            unavailable (into {}
-                              (for [scope [:global :project]]
-                                [scope (vec (concat
-                                             (mapcat #((:unavailable res) % scope)
-                                                     [:tool :skill :prompt])
-                                             (resources/external-unavailable
-                                              :verb scope (mapv :name verbs))))]))]
-        {:available available :unavailable unavailable})
-      {:available [] :unavailable {:global [] :project []}})))
+   read from the live sandbox when the composition mounted one. PWORLD is the
+   session world for an idle session whose handle has no live agent yet."
+  ([handle] (resources-view handle nil))
+  ([handle pworld]
+   (if-let [res (or (when (live? handle) (runtime/resources handle))
+                    (:resources pworld))]
+     (let [verbs (or (when (live? handle) (verb-entries handle)) [])
+           available (vec (concat
+                           (mapcat #((:catalog res) %) [:tool :skill :prompt])
+                           (resources/external-catalog :verb verbs)))
+           unavailable (into {}
+                             (for [scope [:global :project]]
+                               [scope (vec (concat
+                                            (mapcat #((:unavailable res) % scope)
+                                                    [:tool :skill :prompt])
+                                            (resources/external-unavailable
+                                             :verb scope (mapv :name verbs))))]))]
+       {:available available :unavailable unavailable})
+     {:available [] :unavailable {:global [] :project []}})))
 
 (defn tree-view
   "The session's branch tree (empty when the session has no entries)."

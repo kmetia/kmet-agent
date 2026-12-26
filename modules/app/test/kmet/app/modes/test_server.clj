@@ -456,11 +456,11 @@
         (is (= "t" (:token @seen)))
         (is (= "m" (get-in @seen [:auth :model])))
         (is (string? (get-in @seen [:auth :cwd])))
-        ((:connect! service) {:config {:model "client-model"
-                                       :ui {:theme :dark}}})
-        (is (= {:model "client-model" :ui {:theme :dark}}
-               (get-in @seen [:auth :config]))
-            "connect-time auth carries the run's full loaded config")))))
+        ((:connect! service) {:model "client-model" :thinking :high})
+        (is (= "client-model" (get-in @seen [:auth :model]))
+            "connect-time auth carries explicit run overrides, not a full config")
+        (is (nil? (get-in @seen [:auth :config]))
+            "the client sends no full loaded config")))))
 
 (deftest a-remote-front-end-opens-and-reattaches-a-session
   ;; The attached TUI startup path: a connection creates the session, then a
@@ -694,7 +694,7 @@
 
 (deftest server-mode-is-inert-under-a-diagnostic-mount
   (let [loaded (atom false)]
-    (with-redefs [packages/load-resources! (fn [] (reset! loaded true))]
+    (with-redefs [packages/load-global-resources! (fn [] (reset! loaded true))]
       (let [{:keys [code out]} (support/run-main-isolated ["--profile" "server" "--dump-state"])]
         (is (= 0 code))
         (is (some #(and (str/includes? % ":mode-server") (str/includes? % ":active"))
@@ -1006,7 +1006,7 @@
               dir-b (world "b")
               a (socket-client/connect! {:port (:port server) :token (:token server)
                                          :auth {:cwd dir-a
-                                                :config {:model "claude-haiku-5-5"}}})
+                                                :create-opts {:thinking :high}}})
               b (socket-client/connect! {:port (:port server) :token (:token server)
                                          :auth {:cwd dir-b}})]
           (try
@@ -1022,7 +1022,10 @@
                  30000))
             (let [a-state ((:send! a) {:type :get-state :id "a1"})
                   b-state ((:send! b) {:type :get-state :id "b1"})]
-              (is (= "claude-haiku-5-5" (get-in a-state [:data :model])))
+              (is (= :high (get-in a-state [:data :thinking-level]))
+                  "the connection's run override applies to its session")
+              (is (= :off (get-in b-state [:data :thinking-level])))
+              (is (= "deepseek-v4-flash" (get-in a-state [:data :model])))
               (is (= "deepseek-v4-flash" (get-in b-state [:data :model])))
               (is (= dir-a (get-in a-state [:data :cwd]))
                   "the connection's :cwd placed its session")
@@ -1032,27 +1035,127 @@
               ((:close! a))
               ((:close! b)))))))))
 
-(deftest a-connection-config-is-persisted-whole
-  ;; The TUI sends its full loaded config, not a remote-only subset; the
-  ;; server stamps it into the session header as creation options.
+(deftest a-session-world-is-hub-derived-and-not-stored
+  ;; The hub derives a session's config from its cwd settings; the session
+  ;; header keeps explicit creation overrides only, never a full derived config.
   (let [dir (fs/absolutize "target/test-server-worlds/config")]
     (fs/create-dirs dir)
     (with-server
       (fn [server]
-        (let [config {:model "client-model"
-                      :ui {:theme :dark :output-pad 2}
-                      :tools {:exposure :deferred}}
-              c (socket-client/connect!
+        (let [c (socket-client/connect!
                  {:port (:port server) :token (:token server)
-                  :auth {:cwd (str dir) :config config}})]
+                  :auth {:cwd (str dir)}})]
           (try
             (let [created ((:send! c) {:type :create-session
                                        :dir (str (support/sessions-dir))})
-                  stored (get-in ((:send! c) {:type :get-session :id "whole"})
-                                 [:data :header :create-opts :config])]
+                  header (get-in ((:send! c) {:type :get-session :id "whole"})
+                                 [:data :header])
+                  state (get-in ((:send! c) {:type :get-state :id "state"})
+                                [:data])]
               (is (true? (:success created)))
-              (is (= config (select-keys stored (keys config)))
-                  "the session header keeps the client's full loaded config"))
+              (is (nil? (get-in header [:create-opts :config]))
+                  "the derived config is not stamped into the header")
+              (is (= :opencode-go (:provider state)))
+              (is (= "deepseek-v4-flash" (:model state))
+                  "the hub settings supply the session world")
+              (is (= (str dir) (:cwd state))))
+            (let [created ((:send! c) {:type :create-session :id "ov"
+                                       :dir (str (support/sessions-dir))
+                                       :create-opts {:thinking :high}})
+                  header (get-in ((:send! c) {:type :get-session :id "ov-h"})
+                                 [:data :header])]
+              (is (true? (:success created)))
+              (is (= {:thinking :high} (get-in header [:create-opts]))
+                  "explicit creation overrides persist on the header"))
+            (finally ((:close! c)))))
+        (is (thrown-with-msg?
+             clojure.lang.ExceptionInfo #"config is retired"
+             (socket-client/connect!
+              {:port (:port server) :token (:token server)
+               :auth {:cwd (str dir) :config {:model "client-model"}}}))
+            "a connection's full loaded config is refused by name")))))
+
+(deftest a-session-world-follows-its-cwd-project-resources
+  ;; The hub derives project skills/prompts from the session cwd: a session
+  ;; created for a project sees that project's resources before any agent
+  ;; exists, and another cwd sees its own world.
+  (let [root (test-tmp/temp-dir! "server-world-")
+        project-a (str (fs/path root "a"))
+        project-b (str (fs/path root "b"))]
+    (fs/create-dirs (fs/path project-a ".kmet" "prompts"))
+    (fs/create-dirs (fs/path project-a ".kmet" "skills" "proj-skill"))
+    (fs/create-dirs project-b)
+    (spit (str (fs/path project-a ".kmet" "prompts" "proj-prompt.md"))
+          "Project prompt $1.\n")
+    (spit (str (fs/path project-a ".kmet" "skills" "proj-skill" "SKILL.md"))
+          "---\nname: proj-skill\ndescription: A project skill.\n---\nProject body.\n")
+    (with-server
+      (fn [server]
+        (let [connect! (fn [cwd]
+                         (socket-client/connect!
+                          {:port (:port server) :token (:token server)
+                           :auth {:cwd cwd}}))
+              a (connect! project-a)
+              b (connect! project-b)]
+          (try
+            ((:send! a) {:type :create-session :dir (str (support/sessions-dir))})
+            ((:send! b) {:type :create-session :dir (str (support/sessions-dir))})
+            (let [a-rows (get-in ((:send! a) {:type :get-commands :id "ca"})
+                                 [:data :commands])
+                  b-rows (get-in ((:send! b) {:type :get-commands :id "cb"})
+                                 [:data :commands])
+                  a-res (get-in ((:send! a) {:type :get-resources :id "ra"})
+                                [:data :available])
+                  a-loaded (get-in ((:send! a) {:type :get-loaded-resources :id "la"})
+                                   [:data])
+                  reloaded ((:send! a) {:type :reload :id "reload-a"})]
+              (is (some #(and (= "proj-prompt" (:name %))
+                              (= :prompt (:source %)))
+                        a-rows)
+                  "the session cwd's prompt template is in the command catalog")
+              (is (some #(and (= "skill:proj-skill" (:name %))
+                              (= :skill (:source %)))
+                        a-rows)
+                  "the session cwd's skill is in the command catalog")
+              (is (not-any? #(and (= "proj-prompt" (:name %))
+                                  (= :prompt (:source %)))
+                            b-rows)
+                  "another session's cwd does not see this project's prompt")
+              (is (some #(and (= :skill (:type %))
+                              (= "proj-skill" (:name %)))
+                        a-res)
+                  "the resources catalog lists the project skill")
+              (is (some #(= "proj-prompt" (:name %)) (:prompts a-loaded)))
+              (is (some #(= "proj-skill" (:name %)) (:skills a-loaded)))
+              (is (true? (:success reloaded)))
+              (is (map? (get-in reloaded [:data :config]))
+                  "the hub reload command answers the refreshed session config"))
+            (finally
+              ((:close! a))
+              ((:close! b)))))))))
+
+(deftest client-supplied-config-and-presets-are-refused
+  ;; The hub owns policy/config: a socket connection can send run overrides
+  ;; (--model etc.) but not a config override map or preset names.
+  (let [dir (test-tmp/temp-dir! "server-trust-")]
+    (with-server
+      (fn [server]
+        (doseq [opts [{:config {:theme :dark}} {:presets [:bundle/gated]}]]
+          (is (thrown-with-msg?
+               clojure.lang.ExceptionInfo #"cannot supply :config or :presets"
+               (socket-client/connect!
+                {:port (:port server) :token (:token server)
+                 :auth {:cwd dir :create-opts opts}}))))
+        (let [c (socket-client/connect!
+                 {:port (:port server) :token (:token server)
+                  :auth {:cwd dir}})]
+          (try
+            (doseq [opts [{:config {:theme :dark}} {:presets [:bundle/gated]}]]
+              (let [response ((:send! c) {:type :create-session
+                                          :dir (str (support/sessions-dir))
+                                          :create-opts opts})]
+                (is (false? (:success response)))
+                (is (str/includes? (:error response) "cannot supply :config or :presets"))))
             (finally ((:close! c)))))))))
 
 (deftest a-remote-resume-selector-edits-the-server-log
@@ -1651,6 +1754,7 @@
                     (call :get-system-prompt {})
                     (call :get-active-tools {})
                     (call :get-commands {:frontend :interactive})
+                    (call :get-loaded-resources {})
                     (call :get-tools {})
                     (call :get-resources {})
                     (call :get-session {:since 0})
@@ -1751,6 +1855,7 @@
                       (call :fork {:entry-id imported-entry})
                       (call :clone {})
                       (call :branch-session {:target-leaf nil}))
+                    (call :reload {})
                     (call :detach {})
                     (is (= protocol/client-commands (set (keys @sent)))
                         (str "every client command was exercised; missing: "

@@ -214,7 +214,7 @@ file) and it applies on the next start.
 | `/share` | Share the session as a secret GitHub gist |
 | `/copy` | Copy the last agent message to the clipboard |
 | `/compact [instructions]` | Manually compact the session context |
-| `/reload` | Reload settings, keybindings, extensions, skills, prompts, themes, context files and the builtin loop stages |
+| `/reload` | Reload the hub's settings/resources, extensions, `models.edn`, session world and loop stages, plus local keybindings/themes; composition edits remain restart-required |
 | `/theme <name>` | Switch color theme |
 
 `/skill:<name>` loads a skill on demand; any other `/command args` expands a
@@ -229,13 +229,12 @@ uses its sessions dir (pi: `createRuntime`'s cwd). `/new` itself starts in the
 client folder — the directory kmet was launched in — unless its optional folder
 argument names another directory (resolved against the client folder); a
 resumed session's project is not inherited. A recorded directory that no longer
-exists keeps the current one. The other project's *configuration* is not part
-of that move: `.kmet/settings.edn`, project context files (AGENTS.md/CLAUDE.md),
-project-scoped extensions/skills/prompts/themes and project packages stay with
-the directory kmet was launched in — a switch imports the session's transcript
-(and its working directory), never the other project's configuration.
-`/reload` refreshes that launch-directory setup; it does not adopt the
-active session's project.
+exists keeps the current one. The session's project world follows its working directory: hub-derived
+`.kmet/settings.edn`, project context files (AGENTS.md/CLAUDE.md), and
+project-scoped skills/prompts from that cwd apply to the active session; `/new
+<folder>` derives the world for the new folder. `/reload` asks the hub to reload
+process settings/resources/extensions/models and re-derive the session world
+(composition edits still need a restart).
 
 ### Keyboard shortcuts
 

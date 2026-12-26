@@ -20,30 +20,114 @@
    [kmet.app.debug :as debug]
    [kmet.app.events :as events]
    [kmet.app.extensions.core :as extensions]
+   [kmet.app.extensions.rows :as extension-rows]
+   [kmet.app.invocation :as invocation]
    [kmet.app.libs.path :as path]
    [kmet.app.loop :as agent]
+   [kmet.app.packages :as packages]
    [kmet.app.loop.state :as loop-state]
    [kmet.app.session.compaction :as manual]
    [kmet.app.session.core :as session]
    [kmet.app.session.runtime :as runtime]
+   [kmet.app.session.world :as world]
+   [kmet.app.prompts :as prompts]
    [kmet.app.skills :as skills]
-   [kmet.host.concurrent :as concurrent]))
+   [kmet.app.tools.shell :as shell]
+   [kmet.ai.models :as models]
+   [kmet.host.concurrent :as concurrent]
+   [kmet.srce.core :as srce]))
+
+(defn- install-prompt!
+  "Rebuild AG's system prompt from OPTS, install both, and return the prompt."
+  [ag opts]
+  (let [prompt (apply (or (:system-prompt-fn ag) skills/build-system-prompt)
+                      (mapcat identity opts))]
+    (reset! (:system-prompt-opts ag) opts)
+    (reset! (:system ag) prompt)
+    prompt))
 
 (defn- refresh-prompt-cwd!
-  "Point the system prompt's <cwd> section at CWD (the
-   session's runtime cwd). Project context files are NOT re-read: everything
-   project-scoped — settings.edn, context files, project extensions/skills/
-   prompts/themes/packages — stays with the launch directory, whatever
-   session is imported; only the transcript (and the working directory its
-   tools run in) crosses the switch."
+  "Point the system prompt's <cwd> section at CWD (the session's runtime cwd)
+   for a bare/test engine without a session world."
   [engine cwd]
-  (let [ag (runtime/agent-state engine)
-        opts (assoc @(:system-prompt-opts ag)
-                    :cwd cwd
-                    :resources (runtime/resources engine))]
-    (reset! (:system-prompt-opts ag) opts)
-    (reset! (:system ag) (apply (or (:system-prompt-fn ag) skills/build-system-prompt)
-                                (mapcat identity opts)))))
+  (let [ag (runtime/agent-state engine)]
+    (install-prompt! ag (assoc @(:system-prompt-opts ag)
+                               :cwd cwd
+                               :resources (runtime/resources engine)))))
+
+(defn- derive-session-world
+  "Derive the session world for CWD from the agent's ctx registry handles."
+  [engine cwd config]
+  (world/derive-for-ctx (runtime/agent-ctx engine) cwd
+                        {:no-context-files? (:no-context-files config)}))
+
+(defn refresh-session-world!
+  "Re-derive ENGINE's config and resource world from SESS's cwd and recorded
+   creation overrides: update the engine config, shell value, session world
+   and system prompt options (custom/append prompt, cwd, project context files
+   and enabled skills), then rebuild the prompt. Does nothing for a bare test
+   engine without a session world. Returns nil."
+  [engine sess]
+  (when (:session-world engine)
+    (let [cwd (or (session/session-cwd sess)
+                  (runtime/cwd engine)
+                  (str (fs/cwd)))
+          create-opts (merge (or (:create-opts (:header sess)) {})
+                             (:run-overrides engine))
+          base (world/config-for cwd create-opts)
+          overrides (try (invocation/resolve-create-opts create-opts {:warn? false})
+                         (catch Throwable _ create-opts))
+          config (cfg/apply-cli-overrides base overrides)
+          sw (derive-session-world engine cwd config)
+          ag (runtime/agent-state engine)]
+      (when (:config engine)
+        (reset! (:config engine) config))
+      (reset! (:session-world engine) sw)
+      (when-let [ctx (runtime/agent-ctx engine)]
+        (when-let [shell-service (srce/get ctx :shell)]
+          (when (instance? clojure.lang.IAtom shell-service)
+            (reset! shell-service (shell/value config)))))
+      (when ag
+        (let [resources (:resources sw)
+              enabled (when (:tools? sw)
+                        (fn [] ((:enabled-names resources) :tool)))]
+          (swap! (:agent-state engine) assoc :enabled-tool-names enabled)
+          (let [ag (runtime/agent-state engine)]
+            (reset! (:cfg ag)
+                    (runtime/config-run-options config (runtime/model-record engine)))
+            (loop-state/set-scoped-models! ag (runtime/config-scoped-models config))
+            (install-prompt! ag (assoc @(:system-prompt-opts ag)
+                                       :cwd cwd
+                                       :custom-prompt (cfg/get-custom-prompt config)
+                                       :append-prompt (cfg/get-append-system-prompt config)
+                                       :context-files (when-not (:no-context-files config)
+                                                        (:context-files sw))
+                                       :skills (world/enabled-skills sw)
+                                       :tools (loop-state/active-tools ag))))))
+      nil)))
+
+(defn reload-process!
+  "Reload hub process state: mounted extension rows, models.edn, user-scope
+   skills/prompt templates and extension resources. Returns the reload summary
+   map (extensions results and models.edn diagnostics)."
+  []
+  (let [ext-results (extension-rows/reload-all!)
+        _ (models/load-models-config! (cfg/get-agent-dir))
+        _ (skills/clear-skills!)
+        _ (prompts/clear-prompt-templates!)
+        _ (packages/load-global-resources!)]
+    {:extensions ext-results
+     :model-config-error (models/get-model-config-error)
+     :model-config-warnings (models/get-model-config-warnings)}))
+
+(defn reload-session!
+  "Reload process state and re-derive ENGINE's session world and prompt."
+  [engine]
+  (let [result (reload-process!)]
+    (when engine
+      (refresh-session-world! engine (runtime/session engine))
+      (runtime/refresh-loop-stages! engine))
+    (assoc result :config (some-> engine runtime/config))))
 
 (defn apply-session-cwd!
   "Point the runtime at SESS's working directory (pi: createRuntime's cwd +
@@ -61,7 +145,8 @@
     (cond
       same? current
       sess-cwd (do (reset! (:cwd engine) sess-cwd)
-                   (refresh-prompt-cwd! engine sess-cwd)
+                   (when-not (:session-world engine)
+                     (refresh-prompt-cwd! engine sess-cwd))
                    sess-cwd)
       :else current)))
 
@@ -142,6 +227,7 @@
        (loop-state/set-active-tools! new-ag nil false)
        (loop-state/apply-session-settings! new-ag))
      (apply-session-cwd! engine sess)
+     (refresh-session-world! engine sess)
      (notify-session-change! sess)
      sess)))
 
@@ -350,23 +436,28 @@
 
 (defn rebuild-system-prompt!
   "Rebuild the live system prompt from EDN build options and install it with
-   those options. The resources service and the active Tool records stay on
-   the engine: a front end sends only the values it owns (the custom and
-   append prompts, the runtime cwd and the launch project's context files), so
+   those options. The session world's context files and enabled skills stay on
+   the hub (the client cannot read them), while a front end sends the values it
+   owns (the custom and append prompts, the runtime cwd, prompt guidelines);
    the options map is safe to carry over the client."
   [engine {:keys [custom-prompt append-prompt cwd context-files prompt-guidelines]}]
   (let [ag (runtime/agent-state engine)
-        opts {:custom-prompt custom-prompt
-              :append-prompt append-prompt
-              :cwd (or cwd (runtime/cwd engine) (str (fs/cwd)))
-              :context-files context-files
-              :prompt-guidelines prompt-guidelines
-              :resources (runtime/resources engine)
-              :tools (runtime/active-tools engine)}
-        prompt (apply (or (:system-prompt-fn ag) skills/build-system-prompt)
-                      (mapcat identity opts))]
-    (runtime/set-system-prompt! engine prompt opts)
-    prompt))
+        cwd (or cwd (runtime/cwd engine) (str (fs/cwd)))
+        config (or (runtime/config engine) {})
+        sw (if (:session-world engine)
+             (let [fresh (derive-session-world engine cwd config)]
+               (reset! (:session-world engine) fresh)
+               fresh)
+             (runtime/session-world engine))
+        opts (cond-> {:custom-prompt custom-prompt
+                      :append-prompt append-prompt
+                      :cwd cwd
+                      :context-files (if sw (:context-files sw) context-files)
+                      :prompt-guidelines prompt-guidelines
+                      :resources (runtime/resources engine)
+                      :tools (runtime/active-tools engine)}
+               sw (assoc :skills (world/enabled-skills sw)))]
+    (install-prompt! ag opts)))
 
 (defn import!
   "Copy PATH into the active session's directory and resume it (pi:
@@ -458,10 +549,12 @@
              sessions-dir (cfg/get-session-dir (runtime/config engine))
              fork (if (:parent-id entry)
                     (session/fork-session sess (:parent-id entry))
-                    (session/create-session (runtime/ensure-cwd-session-dir
-                                             sessions-dir cwd)
-                                            {:parent-session (:file sess)
-                                             :cwd cwd}))]
+                    (session/create-session
+                     (runtime/ensure-cwd-session-dir sessions-dir cwd)
+                     (cond-> {:parent-session (:file sess)
+                              :cwd cwd}
+                       (get-in sess [:header :create-opts])
+                       (assoc :create-opts (get-in sess [:header :create-opts])))))]
          (if (nil? fork)
            {:error :fork-failed}
            (do

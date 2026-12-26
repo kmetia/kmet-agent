@@ -224,6 +224,8 @@
   [config]
   (boolean (get-in config [:images :block-images])))
 
+(declare project-cwd)
+
 (defn load-config
   "Load and merge configuration from user and project directories.
    Path values are resolved per scope before merging (global paths relative
@@ -237,17 +239,29 @@
    `read-resource-settings` hands `kmet.app.resources` both raw scope maps.
    The retired :default-tools and :enabled-tools keys do not reach the merged
    map either; the runtime reads the resources selection.
+   :cwd pins the project scope directory (default: the bound *project-cwd*, else
+   the process cwd). :project-settings? (default true) includes the project
+   settings file; a hub base config passes false for the user scope only.
+   :side-effects? (default true) loads auth and applies the http transport; a
+   per-session config read passes false so it only reads settings and never
+   mutates the process.
    Returns merged map."
-  [& {:keys [no-env? no-settings? agent-dir]}]
+  [& {:keys [no-env? no-settings? agent-dir cwd project-settings? side-effects?]
+      :or {project-settings? true
+           side-effects? true}}]
   (let [agent-dir (or agent-dir (get-agent-dir))
-        user-config (when-not no-settings? (load-edn-file (str (fs/path agent-dir "settings.edn"))))
-        project-config (when-not no-settings? (load-edn-file ".kmet/settings.edn"))
-        _ (auth/load-auth! agent-dir)
+        project-root (or cwd (project-cwd))
+        user-config (when-not no-settings?
+                      (load-edn-file (str (fs/path agent-dir "settings.edn"))))
+        project-config (when (and project-settings? (not no-settings?))
+                         (load-edn-file (str (fs/path project-root ".kmet" "settings.edn"))))
+        _ (when side-effects? (auth/load-auth! agent-dir))
         _ (warn-retired-dir-keys! user-config project-config)
         _ (warn-bad-resource-settings! "global" user-config)
         _ (warn-bad-resource-settings! "project" project-config)
         global-dir agent-dir
-        project-dir (str (fs/absolutize ".kmet"))
+        project-dir (when project-settings?
+                      (str (fs/absolutize (fs/path project-root ".kmet"))))
         ;; Only KMET_PROVIDER may override the settings provider; the
         ;; presence of an opencode-go credential must not silently select
         ;; that provider over an explicit settings.edn :provider.
@@ -277,7 +291,8 @@
     (when (and (debug/enabled?) (not (config-schema/validate-config? with-env)))
       (binding [*out* *err*]
         (println "Warning: Wrong-shape config" (pr-str (config-schema/explain-config with-env)))))
-    (http/set-transport! (get-http-transport with-env))
+    (when side-effects?
+      (http/set-transport! (get-http-transport with-env)))
     with-env))
 
 ;; ─── Config accessors ──────────────────────────────────────────────────────
@@ -382,18 +397,29 @@
   ([] (global-settings-path nil))
   ([agent-dir] (str (fs/path (or agent-dir (get-agent-dir)) "settings.edn"))))
 
+(def ^:dynamic *project-cwd*
+  "The working directory whose `.kmet` is the project settings scope. nil uses
+   the process cwd; the hub binds it per session so project settings, resources
+   and context files come from that session's cwd."
+  nil)
+
+(defn project-cwd
+  "The project working directory: the bound *project-cwd* or the process cwd."
+  []
+  (or *project-cwd* (fs/cwd)))
+
 (defn project-settings-path
   "Path of the project settings file (.kmet/settings.edn, resolved against
-   the current working directory)."
+   the project cwd)."
   []
-  (str (fs/path (fs/cwd) ".kmet" "settings.edn")))
+  (str (fs/path (project-cwd) ".kmet" "settings.edn")))
 
 (defn project-dir
-  "The project settings directory (.kmet, resolved against the current
-   working directory) — the base dir project-scoped package paths and
-   resource entries resolve against (pi: join(cwd, CONFIG_DIR_NAME))."
+  "The project settings directory (.kmet, resolved against the project cwd) —
+   the base dir project-scoped package paths and resource entries resolve
+   against (pi: join(cwd, CONFIG_DIR_NAME))."
   []
-  (str (fs/path (fs/cwd) ".kmet")))
+  (str (fs/path (project-cwd) ".kmet")))
 
 ;; ─── Composition layers ────────────────────────────────────────────────
 
@@ -908,7 +934,7 @@
   ([resource-type] (auto-resource-dirs resource-type nil))
   ([resource-type agent-dir]
    (let [roots [(str (fs/path (or agent-dir (get-agent-dir)) (name resource-type)))
-                (str (fs/path (fs/cwd) ".kmet" (name resource-type)))]]
+                (str (fs/path (project-cwd) ".kmet" (name resource-type)))]]
      (filterv fs/directory? roots))))
 
 ;; ─── Initialization ─────────────────────────────────────────────────────────

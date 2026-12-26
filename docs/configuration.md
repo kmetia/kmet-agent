@@ -210,8 +210,10 @@ over the effective global selection:
   last entry wins.
 - A plain name in a project list is invalid: the whole list for that type is
   ignored with one warning, and the project inherits global.
-- Project scope is the `.kmet/settings.edn` of the directory kmet started in;
-  a resumed session's recorded cwd does not move it.
+- Project scope is the `.kmet/settings.edn` of the session's cwd: the launch
+  directory for a fresh session, or a resumed/imported session's recorded cwd
+  (and a `/new <folder>` target). The hub derives each session's settings and
+  resources from that cwd.
 
 Merge order, per type:
 

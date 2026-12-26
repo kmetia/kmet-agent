@@ -13,6 +13,7 @@
             [clojure.test :refer [deftest is]]
             [kmet.app.extensions.core :as extensions]
             [kmet.app.packages :as packages]
+            [kmet.app.session.world :as session-world]
             [kmet.ai.models :as models]
             [kmet.app.test-support :as support :refer [answering
                                                        with-mode-run
@@ -45,7 +46,7 @@
   ;; dump proves the row composes without printing anything or blocking. It
   ;; must not load the process's resources either.
   (let [loaded (atom false)]
-    (with-redefs [packages/load-resources! (fn [] (reset! loaded true))]
+    (with-redefs [packages/load-global-resources! (fn [] (reset! loaded true))]
       (let [{:keys [code out]} (support/run-main-isolated ["--profile" "print" "--dump-state"])]
         (is (= 0 code))
         (is (some #(and (str/includes? % ":mode-print") (str/includes? % ":active"))
@@ -121,8 +122,8 @@
 (deftest the-invocations-text-is-expanded-before-the-agent-sees-it
   ;; the invocation surface's gate: `/skill:` and prompt templates are the front end's
   ;; chain, not the model's prompt. The expansion itself is
-  ;; `packages/expand-input`'s (tested where it lives); this pins that the mode
-  ;; calls it, on the invocation's text, before sending.
+  ;; `kmet.app.session.world/expand-input`'s (tested where it lives); this pins
+  ;; that the mode calls it, on the invocation's text, before sending.
   (let [request (atom nil)
         seen (atom nil)]
     (with-mode-run
@@ -133,8 +134,8 @@
           (when-let [f (:on-done opts)] (f :stop))
           :done))
       (fn []
-        (with-redefs [packages/expand-input
-                      (fn [text _resources] (reset! seen text) "expanded text")]
+        (with-redefs [session-world/expand-input
+                      (fn [_world text] (reset! seen text) "expanded text")]
           (let [{:keys [code err]} (support/run-main ["-p" "hello"])]
             (is (= 0 code) err)
             (is (= "hello" @seen) "the mode expands the invocation's text")

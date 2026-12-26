@@ -2,13 +2,13 @@
   "Guard: a front end names the process's resource policy where it wires the
    run, and the TUI reads a handle rather than the engine constructor.
 
-   The mode fronts load the process's skills and prompt templates before
-   creating their agent or server, the TUI layout loads them before it creates
-   its agent, and the driver names the expansion chain the engine applies. The
-   process owns where its packages and skill commands come from, so a front end
-   that drops one stops loading skills or expanding skill commands without
-   failing anything. This holds the wiring the way `kmet.test-seam-requires`
-   holds the edges: statically, per call site.
+   The mode fronts and the TUI layout load the user-scope skills and prompt
+   templates before creating their agent or server; each session's hub-derived
+   world adds its cwd's project resources, and the driver names the expansion
+   chain the engine applies. The user scope owns where its packages and skill
+   commands come from, so a front end that drops one stops loading skills or
+   expanding skill commands without failing anything. This holds the wiring the
+   way `kmet.test-seam-requires` holds the edges: statically, per call site.
 
    The handle front ends are what a front end is since landing 8: the layout
    loads the process's resources before it creates its agent and names that
@@ -24,15 +24,15 @@
             [kmet.tasks.source-reader :as sr]))
 
 (def ^:private front-end-resource-policy
-  "Where each front end names its half of the process resource policy: the
-   TUI layout and every headless mode load the process's resources before
+  "Where each front end names its half of the user-scope resource policy: the
+   TUI layout and every headless mode load the user-scope resources before
    creating their agent or server, and the handle factory names the expansion
-   chain the engine applies."
-  {"modules/app/src/kmet/ui/tui/interactive/layout.clj" 'packages/load-resources!
+   chain the engine applies (the session world derives cwd project resources)."
+  {"modules/app/src/kmet/ui/tui/interactive/layout.clj" 'packages/load-global-resources!
    "modules/app/src/kmet/app/loop/driver.clj" 'packages/expand-input
-   "modules/app/src/kmet/app/modes/print.clj" 'packages/load-resources!
-   "modules/app/src/kmet/app/modes/rpc.clj" 'packages/load-resources!
-   "modules/app/src/kmet/app/modes/server.clj" 'packages/load-resources!})
+   "modules/app/src/kmet/app/modes/print.clj" 'packages/load-global-resources!
+   "modules/app/src/kmet/app/modes/rpc.clj" 'packages/load-global-resources!
+   "modules/app/src/kmet/app/modes/server.clj" 'packages/load-global-resources!})
 
 (defn- ns-requires
   "The namespaces PATH's ns form requires."

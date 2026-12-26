@@ -22,14 +22,10 @@
             [kmet.ui.client :as runtime]
             [kmet.app.commands :as commands]
             [kmet.app.commands.builtins :as runtime-commands]
-            [kmet.app.extensions.rows :as extension-rows]
             [kmet.app.keybindings :as app-kb]
             [kmet.app.libs.path :as path]
             [kmet.app.packages :as packages]
-            [kmet.app.prompts :as prompts]
             [kmet.app.root :as root]
-            [kmet.app.skills :as skills]
-            [kmet.app.tools.shell :as shell]
             [kmet.ui.tui.theme-controller :as theme-ctrl]
             [kmet.ui.tui.chat-history :as chat-history]
             [kmet.ui.tui.config-selector :as config-selector]
@@ -47,7 +43,6 @@
             [kmet.ui.tui.thinking-selector :as thinking-selector]
             [kmet.ui.tui.tools-selector :as tools-selector]
             [kmet.tui.clipboard :as clipboard]
-            [kmet.app.project-context :as context]
             [kmet.host.process :as process]
             [kmet.tui.terminal-escape :as lib-term]
             [kmet.ui.tui.interactive.auth :as auth]
@@ -116,9 +111,12 @@
                 (str/join ", " (map name levels)) ".")))))))
 
 (defn- help-text
-  "Help message derived from the live command registry for this front end."
-  []
-  (let [cmd-lines
+  "Help message derived from the hub session's command catalog, falling back
+   to the local registry when no hub catalog is available."
+  [engine]
+  (let [catalog (or (when engine (runtime/commands engine :interactive))
+                    (commands/get-commands :interactive))
+        cmd-lines
         (mapv (fn [c]
                 (let [name (:name c)
                       hint (:argument-hint c)
@@ -127,7 +125,7 @@
                   (str "  " usage
                        (apply str (repeat (max 1 (- 32 (count usage))) " "))
                        desc)))
-              (commands/get-commands :interactive))]
+              catalog)]
     (str "Available commands:\n"
          (clojure.string/join "\n" cmd-lines)
          "\n\nShortcuts:\n"
@@ -349,7 +347,8 @@
      :description "Show available commands and shortcuts"
      :handler (fn [cs _]
                 (chat-history/chat-history-add-message! (:chat-history cs)
-                                                        {:role :assistant :content (help-text)}))})
+                                                        {:role :assistant
+                                                         :content (help-text (:engine cs))}))})
    (register-builtin-command!
     {:name "hotkeys"
      :description "Show all keyboard shortcuts"
@@ -611,127 +610,76 @@
      :handler (fn [cs _] (auth/handle-logout-command! cs))})))
 
 (defn handle-reload
-  "Reload settings, extensions, skills, prompts, themes and context files,
-   re-seat the builtin loop stages, and rebuild the system prompt (pi:
-   interactive-mode handleReloadCommand → session.reload →
-   _rebuildSystemPrompt). Refuses while the agent is running (pi warns to wait
-   for the current response)."
+  "Reload the hub's settings, extensions, resources and models.edn through the
+   protocol reload command, refresh this session's world/prompt, and re-apply
+   the front end's local keybindings, themes and display settings (pi:
+   interactive-mode handleReloadCommand). Refuses while the agent is running."
   [cs _]
-  (let [{:keys [chat-history]} cs]
+  (let [{:keys [chat-history]} cs
+        engine (:engine cs)]
     (if (state/turn-running? cs)
-      (chat-history/chat-history-add-message! chat-history
-                                              {:role :info :label "Reload"
-                                               :content "Wait for the current response to finish before reloading."})
+      (chat-history/chat-history-add-message!
+       chat-history
+       {:role :info :label "Reload"
+        :content "Wait for the current response to finish before reloading."})
       (try
-        ;; pi: settingsManager.reload() + theme re-registration
-        (let [config (cfg/init!)
-              ;; a reloaded loop stage reaches the next attempt by re-seating
-              ;; the app node's stages
-              _ (runtime/refresh-loop-stages! (:engine cs))
-              ;; the shell settings are mounted, so a reloaded setting reaches
-              ;; the next run only if the mounted value is re-seated
-              _ (shell/refresh! (runtime/agent-ctx (:engine cs))
-                                (runtime/config (:engine cs)))
-              ;; pi: keybindings.reload() — re-read keybindings.edn
-              _ (app-kb/reload-agent-keybindings!)
-        ;; pi: session.reload → emitSessionShutdownEvent(reason reload)
-        ;; BEFORE the runner is torn down, so extensions can persist
-        ;; state; then extension shutdown/start
-              _ (runtime/session-shutdown! (:engine cs) {:reason :reload})
-              ;; extensions are plugin rows: reload the ones the composition
-              ;; mounted in place (the world no longer loads any from settings)
-              ext-results (extension-rows/reload-all!)
-              _ (th/load-theme-paths! (packages/resolve-theme-paths))
-              ;; pi: model-runtime.refresh — recompose providers from models.edn
-              _ (models/load-models-config! (cfg/get-agent-dir))
-              ;; pi: resourceLoader.reload (skills, prompts)
-              _ (skills/clear-skills!)
-              _ (prompts/clear-prompt-templates!)
-              _ (packages/load-resources!)
-              _ (runtime/reset-resources! (:engine cs))
-              ;; pi: _rebuildSystemPrompt with new sources — the prompt is
-              ;; built over the CURRENTLY active tool set (pi:
-              ;; getActiveToolNames), so a pre-reload set-active-tools
-              ;; restriction survives the reload. The engine adds the
-              ;; resources service and the active tool records to these EDN
-              ;; options, so a remote client can ask for the same rebuild.
-              system-prompt-opts {:custom-prompt (cfg/get-custom-prompt config)
-                                  :append-prompt (cfg/get-append-system-prompt config)
-                                  ;; the cwd line follows the runtime cwd (a session
-                                  ;; from another project may be active); context
-                                  ;; files and everything else project-scoped stay
-                                  ;; with the launch dir
-                                  :cwd (state/runtime-cwd cs)
-                                  :context-files (context/load-project-context-files
-                                                  (cfg/get-agent-dir) (str (fs/cwd)))}]
-          ;; the runtime reads the config for session dirs and new sessions
-          (runtime/set-config! (:engine cs) config)
+        (let [result (runtime/reload! engine)
+              config (or (:config result) (runtime/config engine))
+              ext-results (:extensions result)]
+          ;; front-end-local resources: keybindings and theme store
+          (app-kb/reload-agent-keybindings!)
+          (th/load-theme-paths! (packages/resolve-theme-paths))
           (theme-ctrl/set-config! (:theme-controller cs) config)
-;; pi: restoreChatBeforeSessionStart — re-apply the thinking display
-          ;; mode and the tool display mode from settings to existing chat
-          ;; messages
-          (chat-history/chat-history-set-thinking-mode! chat-history
-                                                        (cfg/get-thinking-mode config))
-          ;; the header and loaded resources follow the same mode as the chat
-          ;; (the ctrl+o handler and the extension setter both keep them in
-          ;; sync; reload must not leave them on a stale expansion)
+          (chat-history/chat-history-set-thinking-mode!
+           chat-history (cfg/get-thinking-mode config))
           (let [mode (cfg/get-tool-display-mode config)]
             (chat-history/chat-history-set-tool-display-mode! chat-history mode)
             (when-let [hdr (:header-comp cs)]
               (expandable-text/expandable-text-set-expanded! hdr (= :expanded mode)))
             (when-let [lr (:loaded-resources-comp cs)]
               (loaded-resources/loaded-resources-set-expanded! lr (= :expanded mode))))
-          (runtime/rebuild-system-prompt! (:engine cs) system-prompt-opts)
-          (loaded-resources/loaded-resources-set-sections!
-           (:loaded-resources-comp cs) (resources/build-loaded-resource-sections))
-          ;; pi: settingsManager.reload() — re-seed the live image settings
-          ;; (/settings persists to settings.edn, whose merged value can also
-          ;; change externally between reloads) and re-apply the provider
-          ;; image-blocking knob to the running agent
+          (when (:loaded-resources-comp cs)
+            (loaded-resources/loaded-resources-set-sections!
+             (:loaded-resources-comp cs)
+             (resources/build-loaded-resource-sections engine)))
           (reset! subs/image-settings-atom
                   {:show-images (cfg/get-show-images config)
                    :image-width-cells (cfg/get-image-width-cells config)})
-          (runtime/set-block-images! (:engine cs) (cfg/get-block-images config))
-          ;; pi: settingsManager.reload() — re-apply the clear-on-shrink knob
-          ;; (the /settings row writes both the flag and the runtime)
+          (runtime/set-block-images! engine (cfg/get-block-images config))
           (when (:tui cs)
             (tui/tui-set-clear-on-shrink! (:tui cs) (cfg/get-clear-on-shrink config)))
           (state/update-footer! cs)
-          ;; pi: reload re-emits session_start so extensions re-register UI.
-          ;; Runs on a future — handlers may block on dialog promises, which
-          ;; must never happen on the input thread.
-          (future
-            (try (runtime/session-start! (:engine cs) {:reason :reload})
-                 (catch Exception e (debug/log "session-start: " e))))
-          (chat-history/chat-history-add-message! chat-history
-                                                  {:role :info :label "Reload"
-                                                   :content (str "Reloaded keybindings, extensions, skills, prompts, themes, context files, and models.edn."
-                                                                 (when-let [err (models/get-model-config-error)]
-                                                                   (str " [models.edn: " err "]"))
-                                                                 (when-let [warnings (seq (models/get-model-config-warnings))]
-                                                                   (str " [models.edn warnings: "
-                                                                        (str/join "; " warnings) "]"))
-                                                                 (when-let [failures (seq (filter :error ext-results))]
-                                                                   (str "\n\nFailed to load extension"
-                                                                        (when (< 1 (count failures)) "s")
-                                                                        ":\n"
-                                                                        (str/join "\n"
-                                                                                  (map (fn [{:keys [extension path error]}]
-                                                                                         (str "- " (or extension path) ": " error))
-                                                                                       failures))))
-                                                                 (when-let [skipped (seq (filter :skipped ext-results))]
-                                                                   (str "\n\nSkipped extension"
-                                                                        (when (< 1 (count skipped)) "s")
-                                                                        " (declared loaders this host does not offer):\n"
-                                                                        (str/join "\n"
-                                                                                  (map (fn [{:keys [extension declared-loaders available-loaders]}]
-                                                                                         (str "- " extension " supports " (pr-str declared-loaders)
-                                                                                              ", " (pr-str available-loaders) " available"))
-                                                                                       skipped)))))}))
+          (chat-history/chat-history-add-message!
+           chat-history
+           {:role :info :label "Reload"
+            :content (str "Reloaded keybindings, extensions, skills, prompts, themes, context files, and models.edn."
+                          (when-let [err (:model-config-error result)]
+                            (str " [models.edn: " err "]"))
+                          (when-let [warnings (seq (:model-config-warnings result))]
+                            (str " [models.edn warnings: "
+                                 (str/join "; " warnings) "]"))
+                          (when-let [failures (seq (filter :error ext-results))]
+                            (str "\n\nFailed to load extension"
+                                 (when (< 1 (count failures)) "s")
+                                 ":\n"
+                                 (str/join "\n"
+                                           (map (fn [{:keys [extension path error]}]
+                                                  (str "- " (or extension path) ": " error))
+                                                failures))))
+                          (when-let [skipped (seq (filter :skipped ext-results))]
+                            (str "\n\nSkipped extension"
+                                 (when (< 1 (count skipped)) "s")
+                                 " (declared loaders this host does not offer):\n"
+                                 (str/join "\n"
+                                           (map (fn [{:keys [extension declared-loaders available-loaders]}]
+                                                  (str "- " extension " supports " (pr-str declared-loaders)
+                                                       ", " (pr-str available-loaders) " available"))
+                                                skipped)))))}))
         (catch Exception e
           (debug/log "reload failed: " e)
-          (chat-history/chat-history-add-message! chat-history
-                                                  {:role :info :label "Reload"
-                                                   :content (str "Reload failed: "
-                                                                 (or (ex-message e)
-                                                                     (.getName (class e))))}))))))
+          (chat-history/chat-history-add-message!
+           chat-history
+           {:role :info :label "Reload"
+            :content (str "Reload failed: "
+                          (or (ex-message e)
+                              (.getName (class e))))}))))))

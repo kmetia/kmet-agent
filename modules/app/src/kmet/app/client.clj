@@ -499,6 +499,14 @@
                                             {:commands ((:commands registry)
                                                         id (:frontend command))})))))
    :get-tools (query client :get-tools (fn [id] ((:tools registry) id)))
+   :get-loaded-resources (query client :get-loaded-resources
+                                (fn [id] ((:loaded-resources registry) id)))
+   :reload (fn [command]
+             (on-session client command
+                         (fn [id]
+                           (respond! client command
+                                     (protocol/success
+                                      :reload ((:reload! registry) id))))))
    :get-resources (query client :get-resources
                          (fn [id] ((:resources registry) id)))
    :add-context-message (setting-handler client :add-context-message! :message)
@@ -695,6 +703,12 @@
   (let [command (world/apply-world (:world @client) command)]
     (try
       (let [projected (protocol/project-command command)]
+        (when (and (not (:trusted? (:world @client)))
+                   (seq (select-keys (:create-opts projected) [:config :presets])))
+          (throw (ex-info "this connection cannot supply :config or :presets creation options"
+                          {:type :kmet.app/forbidden-create-option
+                           :create-opts (select-keys (:create-opts projected)
+                                                     [:config :presets])})))
         (if-let [handler (get handlers (:type projected))]
           (handler projected)
           (fail! client projected
@@ -712,6 +726,9 @@
         handlers (command-handlers client registry)]
     (concurrent/spawn (fn [] (stream/listen! client)))
     {:id (:id @client)
+     :set-world! (fn [world]
+                   (swap! client assoc :world world)
+                   nil)
      :protocol-version protocol/protocol-version
      :capabilities protocol/protocol-capabilities
      :send! (fn [command] (send! client handlers command))
@@ -771,8 +788,8 @@
                     {:type :kmet.app/incomplete-service :missing :sessionRegistry})))
   {:remote? false
    :connect! (fn
-               ([] (client registry nil))
-               ([auth] (client registry (world/auth-world {} auth))))})
+               ([] (client registry {:trusted? true}))
+               ([auth] (client registry (world/auth-world {:trusted? true} auth))))})
 
 (defn- serve
   "The `:client` row: the in-process transport over the session registry."

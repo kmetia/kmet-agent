@@ -31,6 +31,7 @@
    [kmet.app.model-resolver :as resolver]
    [kmet.app.session.core :as session]
    [kmet.app.session.export :as session-export]
+   [kmet.app.session.world :as world]
    [kmet.ai.models :as models]
    [kmet.srce.core :as srce]))
 
@@ -64,11 +65,18 @@
   [engine]
   (some-> (agent-ctx engine) (srce/get :shell) deref))
 
-(defn resources
-  "The `:resources` service value on the engine's ctx, or nil when the
-   composition did not mount the row."
+(defn session-world
+  "The hub-derived session world (skills, prompts, context files and resource
+   selection) for ENGINE, or nil for a bare test engine without one."
   [engine]
-  (some-> (agent-ctx engine) (srce/get :resources)))
+  (some-> (:session-world engine) deref))
+
+(defn resources
+  "The session world's `:resources` service value for ENGINE, falling back to
+   the ctx's process `:resources` row when the engine has no world."
+  [engine]
+  (or (some-> (session-world engine) :resources)
+      (some-> (agent-ctx engine) (srce/get :resources))))
 
 (defn projections
   "The `:projections` service value on the engine's ctx, or nil when the
@@ -333,16 +341,20 @@
   @(:provider (agent-state engine)))
 
 (defn create-opts-config
-  "The config a session created from CREATE-OPTS starts from: its :config with
-   the create options' run overrides applied (including a :model pattern, as
-   the driver resolves it before building the agent state)."
-  [create-opts]
-  (let [create-opts (invocation/resolve-create-opts create-opts {:warn? false})
-        config (:config create-opts)
-        overrides (select-keys create-opts invocation/run-override-keys)]
-    (if (seq overrides)
-      (cfg/apply-cli-overrides config overrides)
-      config)))
+  "The config a session created from CREATE-OPTS starts from: the hub-derived
+   config for CWD (or the explicit `:config` override map when CWD is nil),
+   with the create options' run overrides applied (including a :model pattern,
+   as the driver resolves it before building the agent state)."
+  ([create-opts] (create-opts-config create-opts nil))
+  ([create-opts cwd]
+   (let [create-opts (invocation/resolve-create-opts create-opts {:warn? false})
+         config (if cwd
+                  (world/config-for cwd create-opts)
+                  (:config create-opts))
+         overrides (select-keys create-opts invocation/run-override-keys)]
+     (if (seq overrides)
+       (cfg/apply-cli-overrides config overrides)
+       config))))
 
 (defn model-selection
   "The provider, model id, catalog Model record and clamped thinking level
@@ -550,7 +562,16 @@
   (when-let [agent (agent-state engine)]
     (cond
       (some #{:tool} kinds) (loop-state/set-active-tools! agent nil)
-      (some #{:skill} kinds) (loop-state/refresh-system-prompt! agent)))
+      (some #{:skill} kinds)
+      (do
+        (when-let [w (session-world engine)]
+          (let [opts @(:system-prompt-opts agent)]
+            (reset! (:system-prompt-opts agent)
+                    (assoc opts
+                           :skills (world/enabled-skills w)
+                           :context-files (when-not (:no-context-files (config engine))
+                                            (:context-files w))))))
+        (loop-state/refresh-system-prompt! agent))))
   (when (some #{:verb} kinds)
     (when-let [eval-service (some-> (agent-ctx engine) (srce/get :eval))]
       ((:refresh-verbs! eval-service))))

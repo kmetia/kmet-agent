@@ -215,6 +215,24 @@
            (map str)
            vec))))
 
+(defn read-prompt-template-files
+  "Parse explicit .md template file paths into template maps, without
+   registering them. Prints load failures as warnings on stderr (pi: prompt
+   resource diagnostics) and returns the templates in path order."
+  [file-paths]
+  (let [templates (volatile! [])
+        warnings (volatile! [])]
+    (doseq [f file-paths]
+      (when (str/ends-with? (fs/file-name (str f)) ".md")
+        (let [result (load-template-from-file (str f))]
+          (when-let [t (:template result)]
+            (vswap! templates conj t))
+          (vswap! warnings into (:diagnostics result)))))
+    (doseq [{:keys [message path]} @warnings]
+      (binding [*out* *err*]
+        (println (str "Warning: prompt template at " path ": " message))))
+    @templates))
+
 (defn load-prompt-template-files!
   "Load prompt templates from explicit .md file paths (the package-resource
    unit, pi: package prompts load) under OWNER (the app's registry by
@@ -224,23 +242,12 @@
    returns the loaded templates."
   ([file-paths] (load-prompt-template-files! file-paths prompts-owner))
   ([file-paths owner]
-   (let [loaded (volatile! [])
-         warnings (volatile! [])]
-     (doseq [f file-paths]
-       (when (str/ends-with? (fs/file-name (str f)) ".md")
-         (let [result (load-template-from-file (str f))]
-           (when-let [t (:template result)]
-             (vswap! loaded conj t))
-           (vswap! warnings into (:diagnostics result)))))
-     (doseq [{:keys [message path]} @warnings]
-       (binding [*out* *err*]
-         (println (str "Warning: prompt template at " path ": " message))))
-     (let [ts @loaded
-           owner (or owner prompts-owner)]
-       (doseq [t ts]
-         (registry/register! (registry/current)
-                             :kmet/prompt (:name t) t owner))
-       ts))))
+   (let [ts (read-prompt-template-files file-paths)
+         owner (or owner prompts-owner)]
+     (doseq [t ts]
+       (registry/register! (registry/current)
+                           :kmet/prompt (:name t) t owner))
+     ts)))
 
 (defn load-prompt-templates-from-dir
   "Load .md prompt templates from a directory (non-recursive, pi:
@@ -293,7 +300,11 @@
 
 (defn enabled-command-maps
   "The templates the `:resources` selection enables, in slash-command shape. A
-   nil RESOURCES (the composition mounted no row) keeps every template."
-  [resources]
-  (as-command-maps
-   (app-resources/enabled resources :prompt (get-prompt-templates))))
+   nil RESOURCES (the composition mounted no row) keeps every template.
+   TEMPLATE-LIST when given is the session world's list; nil reads the process
+   registry."
+  ([resources] (enabled-command-maps resources nil))
+  ([resources template-list]
+   (as-command-maps
+    (app-resources/enabled resources :prompt
+                           (or template-list (get-prompt-templates))))))
