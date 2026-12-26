@@ -199,7 +199,11 @@ owns session lifecycle events as operations — `session-start` (which also runs
 resource discovery), `session-shutdown`, `session-before-tree` and `user-bash` —
 so extension handlers run with that session's context even before its agent
 exists; the old raw `emit-event`/`emit-session-start` commands are retired.
-`list-sessions` takes a `:dir`; `create-session` takes `:dir`, `:cwd` and
+`list-sessions` takes a `:dir` (the session root) and optional `:cwd`
+(scope the listing to that project's cwd-encoded and legacy directories); a
+listing whose wire projection would exceed `max-record-bytes` drops each
+session's
+`:all-messages-text`. `create-session` takes `:dir`, `:cwd` and
 `:create-opts`. `:dir` is the session root: the created file lives in its
 cwd-encoded subdirectory for `:cwd`, the same layout the engine and resume hint
 use. `new-session` takes optional `:cwd` and `:create-opts`: without `:cwd` it

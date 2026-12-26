@@ -289,6 +289,38 @@
                                      client (apply (get (:registry @client) op)
                                                    id args)))})))))
 
+(defn- scoped-sessions
+  "The registry's sessions for COMMAND's :dir, scoped to the project's
+   cwd-encoded and legacy directories when :cwd is present."
+  [registry {:keys [dir cwd]}]
+  (if cwd
+    (->> (distinct [(session/session-dir-for-cwd dir cwd)
+                    (session/legacy-session-dir-for-cwd dir cwd)])
+         (mapcat #((:list registry) %))
+         distinct
+         (sort-by #(long (or (:modified %) 0)) >)
+         vec)
+    ((:list registry) dir)))
+
+(defn- list-sessions-response
+  "The `:list-sessions` success response: the scoped registry sessions,
+   dropping transcript text (:all-messages-text) when the full correlated
+   response would exceed the protocol record bound so a large history still
+   lists."
+  [client registry command]
+  (let [sessions (scoped-sessions registry command)
+        response (protocol/success :list-sessions {:sessions sessions})
+        record (-> response
+                   (protocol/with-session
+                     (or (:session command) (:session @client)))
+                   (protocol/correlated (:id command)))
+        transcript-chars (reduce + 0 (map #(count (:all-messages-text %)) sessions))]
+    (if (or (>= transcript-chars protocol/max-record-bytes)
+            (nil? (protocol/wire-record record)))
+      (protocol/success :list-sessions
+                        {:sessions (mapv #(dissoc % :all-messages-text) sessions)})
+      response)))
+
 (defn- command-handlers
   "The client's command table: one small handler per `kmet.app.protocol/client-commands`
    type. The table is built per connection because every handler answers this
@@ -297,8 +329,7 @@
   {:list-sessions
    (fn [command]
      (respond! client command
-               (protocol/success :list-sessions
-                                 {:sessions ((:list registry) (:dir command))})))
+               (list-sessions-response client registry command)))
 
    :create-session
    (fn [command]

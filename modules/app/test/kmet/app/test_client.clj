@@ -34,6 +34,7 @@
         last-resolve (atom nil)
         last-request (atom nil)
         last-new-session (atom nil)
+        last-list (atom nil)
         emit! (fn [session record]
                 (doseq [[_ subscriber] (get @subscribers session)]
                   ((:send! subscriber) record)))]
@@ -47,6 +48,7 @@
      :last-create last-create
      :last-resolve last-resolve
      :last-new-session last-new-session
+     :last-list last-list
      :attach! (fn [id subscriber {:keys [since]}]
                 (when-not (get @sessions id)
                   (throw (ex-info "unknown session" {:session id})))
@@ -79,7 +81,9 @@
                       :live? false :status :idle :attached 1
                       :model "m1" :thinking-level :off})
      :entries (fn [_id] [])
-     :list (fn [_dir] (mapv #(select-keys % [:id :file :cwd]) (vals @sessions)))
+     :list (fn [dir]
+             (reset! last-list dir)
+             (mapv #(select-keys % [:id :file :cwd]) (vals @sessions)))
      :load! (fn [path & [_opts]]
               (let [id (str "load-" path)
                     session (fake-session id path "/tmp/loaded")]
@@ -250,6 +254,42 @@
     (is (= :get-state (:command ((:send! c) {:type :get-state :id "g1"}))))
     (is (= :list-sessions
            (:command ((:send! c) {:type :list-sessions :id "l1" :dir "d"}))))))
+
+(deftest test-list-sessions-scopes-by-cwd-and-bounds-transcripts
+  (let [registry (fake-registry)
+        c ((:connect! (client/service registry)))]
+    ((:send! c) {:type :list-sessions :id "l1" :dir "/sessions" :cwd "/p/one"})
+    (is (= (str (fs/path "/sessions" (session/encode-cwd "/p/one")))
+           @(:last-list registry))
+        "a :cwd scopes the listing to its cwd-encoded directory"))
+  (with-redefs [protocol/max-record-bytes 200]
+    (let [sessions [{:id "s1" :path "/s/a.ednl" :cwd "/p"
+                     :all-messages-text (apply str (repeat 1000 "x"))}]
+          registry (assoc (fake-registry)
+                          :list (fn [_] sessions))
+          c ((:connect! (client/service registry)))
+          response ((:send! c) {:type :list-sessions :id "l2" :dir "/s"})]
+      (is (true? (:success response)))
+      (is (= [{:id "s1" :path "/s/a.ednl" :cwd "/p"}]
+             (get-in response [:data :sessions]))
+          "a listing over the record bound drops transcript text instead of failing"))))
+
+(deftest test-list-sessions-includes-the-legacy-cwd-directory
+  (let [calls (atom [])
+        cwd "/p/foo-bar"
+        registry (assoc (fake-registry)
+                        :list (fn [dir]
+                                (swap! calls conj dir)
+                                [{:id "s" :path (str dir "/s.ednl")
+                                  :cwd cwd :modified 1}]))
+        c ((:connect! (client/service registry)))
+        response ((:send! c) {:type :list-sessions :id "l3" :dir "/sessions"
+                              :cwd cwd})]
+    (is (= #{(session/session-dir-for-cwd "/sessions" cwd)
+             (session/legacy-session-dir-for-cwd "/sessions" cwd)}
+           (set @calls)))
+    (is (= 2 (count (get-in response [:data :sessions])))
+        "both the cwd-encoded and legacy directories are listed")))
 
 (deftest test-the-client-carries-settings-resources-and-tree
   (let [registry (fake-registry)

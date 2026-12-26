@@ -862,18 +862,12 @@
   nil)
 
 (defn- newest-cwd-session
-  "The connection's newest stored session in this cwd, or nil."
+  "The connection's newest stored session in this cwd, or nil when none exists
+   or the listing fails."
   [conn]
-  (let [response ((:send! conn) {:type :list-sessions})
-        cwd (str (fs/cwd))
-        canonical (try (str (fs/canonicalize cwd))
-                       (catch Throwable _ cwd))
-        current? (fn [info]
-                   (let [c (:cwd info)]
-                     (or (= cwd c) (= canonical c))))]
-    (some->> (get-in response [:data :sessions])
-             (filter current?)
-             first :path)))
+  (try
+    (some-> (runtime/list-sessions conn (str (fs/cwd))) first :path)
+    (catch Exception _ nil)))
 
 (defn- session-command
   "The command that registers the run's session through the connection: resolve

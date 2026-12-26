@@ -306,6 +306,10 @@
         "the current scope filters the server's list by cwd")
     (is (= ["/s/a.ednl" "/s/b.ednl"]
            (mapv :path ((:all loaders) nil nil))))
+    (is (= [{:type :list-sessions :cwd "/p/one"}
+            {:type :list-sessions}]
+           (take 2 @calls))
+        "the current scope sends its cwd; the all scope lists the session root")
     (is (= "renamed" ((:rename loaders) "/s/a.ednl" "renamed")))
     (is (true? (:dirty? @(:tui-session engine)))
         "a rename invalidates the cached session view")

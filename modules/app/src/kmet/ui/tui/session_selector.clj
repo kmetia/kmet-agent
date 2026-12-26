@@ -93,10 +93,12 @@
 ;; ─── Search (pi: session-selector-search.ts) ───────────────────────────────
 
 (defn- search-text
-  "pi: getSessionSearchText — id, name, all message text, and cwd are
-   searchable."
+  "pi: getSessionSearchText — id, name, message text, and cwd are
+   searchable. A bounded wire listing omits :all-messages-text; the first
+   message is still searchable in that case."
   [info]
-  (str (:id info) " " (or (:name info) "") " " (or (:all-messages-text info) "")
+  (str (:id info) " " (or (:name info) "")
+       " " (or (:all-messages-text info) (:first-message info) "")
        " " (or (:cwd info) "")))
 
 (defn- parse-search-query

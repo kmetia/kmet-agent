@@ -460,6 +460,8 @@
         (layout/connect-session! ctx config {:continue true})
         (t/is (= [:list-sessions :load-session :get-session]
                  (mapv :type @commands)))
+        (t/is (= (str (fs/cwd)) (:cwd (first @commands)))
+              "the listing is scoped to this cwd")
         (t/is (= "/s/new.ednl" (:path (second @commands)))
               "the newest session for this cwd is loaded")))))
 

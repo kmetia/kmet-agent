@@ -747,38 +747,39 @@
   (:value (command-data! engine {:type :resume-command
                                  :tty? (boolean tty?)})))
 
+(defn list-sessions
+  "The attached client's stored sessions, newest first. When CWD is given the
+   server scopes the listing to its cwd-encoded and legacy directories and the
+   recorded cwds are matched canonically here."
+  [conn cwd]
+  (let [command (cond-> {:type :list-sessions}
+                  cwd (assoc :cwd cwd))
+        sessions (or (:sessions (response-data! conn command)) [])]
+    (if cwd
+      (let [canonical (try (str (fs/canonicalize cwd))
+                           (catch Throwable _ cwd))
+            current? (fn [info]
+                       (let [c (:cwd info)]
+                         (or (= cwd c) (= canonical c))))]
+        (filterv current? sessions))
+      sessions)))
+
 (defn session-loaders
   "The resume selector's loaders over the attached client, or nil without a
-   connection. CWD is the project the current scope lists; the session info
-   carries its recorded cwd. The map also carries the rename and delete
-   operations so the selector edits the session log through the client."
+   connection. CWD is the project the current scope lists. The map also
+   carries the rename and delete operations so the selector edits the session
+   log through the client."
   [engine cwd]
-  (when (client-conn engine)
-    (let [conn (client-conn engine)
-          list! (fn []
-                  (let [response ((:send! conn) {:type :list-sessions})]
-                    (if (:success response)
-                      (get-in response [:data :sessions] [])
-                      [])))
-          canonical (try (str (fs/canonicalize cwd))
-                         (catch Throwable _ cwd))
-          current? (fn [info]
-                     (let [c (:cwd info)]
-                       (or (= cwd c) (= canonical c))))
-          send! (fn [command]
-                  (let [response ((:send! conn) command)]
-                    (if (:success response)
-                      (:data response)
-                      (command-failure response))))]
-      {:current (fn [_ _] (filterv current? (list!)))
-       :all (fn [_ _] (list!))
-       :rename (fn [path name]
-                 (let [value (:value (send! {:type :rename-session
-                                             :path path :name name}))]
-                   (invalidate-session! engine)
-                   value))
-       :delete (fn [path]
-                 (send! {:type :delete-session :path path}))})))
+  (when-let [conn (client-conn engine)]
+    {:current (fn [_ _] (list-sessions conn cwd))
+     :all (fn [_ _] (list-sessions conn nil))
+     :rename (fn [path name]
+               (let [data (response-data! conn {:type :rename-session
+                                                :path path :name name})]
+                 (invalidate-session! engine)
+                 (:value data)))
+     :delete (fn [path]
+               (response-data! conn {:type :delete-session :path path}))}))
 
 (defn subscribe! [conn id listener]
   (if (:replay-on-subscribe? conn)
