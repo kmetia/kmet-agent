@@ -305,7 +305,7 @@ The **session-keyed runtime** (`:sessionRegistry`) lets a session own its live a
 
 Each session's world is hub-derived (`kmet.app.session.world`): config from defaults < global settings < the session cwd's `.kmet/settings.edn`, project skills/prompt templates/context files and resource selection from that cwd, layered over the process's extension and programmatic registrations. The connection brings `:cwd`, explicit run overrides and `:create-opts`, not a loaded config (`:auth :config` is refused). Agents keep the world on the handle (`:session-world`), `switch-session!` re-derives it, and the system prompt, input expansion, `get-commands` and `get-resources` read it; the server loads only user-scope resources at startup. The header persists explicit creation overrides only; model/thinking changes are session entries and hub settings own reusable settings/resources.
 
-The hub owns the protocol trust boundary (`kmet.app.client.world`): an untrusted socket connection can send run overrides and a cwd under the hub's `:allowed-roots` (default home, process cwd and the session root), but cannot send `:config`, `:presets` or `:session-dir`, cannot replace hub-owned keys through `set-config`, and every session-file command stays under the hub session root (load/switch/resolve paths and base dirs, list dir, import source, export target, session-admin base dir, and create/new cwd). The unix socket is chmod'd owner-only. Ask-all is a hub/session policy too: `:permissions {:policy :ask-all}` in settings mounts the policy on each agent's child ctx when no composition row or preset provides one. `/reload` is a hub command that re-derives every session's world/prompt, publishes `:session-start :reload` to attached clients, and reports `:restart-required true` with the pending rows when a removed provider leaves a dependent `:pending`; composition edits remain restart-required.
+The hub owns the protocol trust boundary (`kmet.app.client.world`): an untrusted socket connection can send run overrides and a cwd under the hub's `:allowed-roots` (default home, process cwd and the session root), but cannot send `:config`, `:presets` or `:session-dir`, cannot replace hub-owned keys through `set-config`, and every session-file command stays under the hub session root (load/switch/resolve paths and base dirs, list dir, session-admin base dir, and create/new cwd), while `fork-from` sources, plan/import sources and export targets stay under the allowed roots; folder completion (`folder-completions`) only reads directories under the allowed roots. A relative folder command resolves against the connection cwd on the hub, and `list-sessions` filters a `:cwd` scope canonically there. The unix socket is chmod'd owner-only. Ask-all is a hub/session policy too: `:permissions {:policy :ask-all}` in settings mounts the policy on each agent's child ctx when no composition row or preset provides one. `/reload` is a hub command that re-derives every session's world/prompt, publishes `:session-start :reload` to attached clients, and reports `:restart-required true` with the pending rows when a removed provider leaves a dependent `:pending`; composition edits remain restart-required.
 
 The TUI's client carries the session-state projection (`get-state`) and
 settings commands; `kmet.ui.client` is protocol-only and keeps no local-engine
@@ -320,12 +320,17 @@ and portable builtins), keeping front-end-only view commands local; `/help`
 and autocomplete merge the hub `get-commands` catalog with the local view
 commands, with local builtins as the explicit fallback, and `/units` runs on
 the hub's process root. Session creation, resolution, moves, imports,
-exports, prompt rebuilds, and live reads/mutations are protocol commands
-whether the transport is in-process or a socket; the two transports share the
-connection-world defaults (`kmet.app.client.world`) and the receive-side
-contract (records, listeners, replay-on-subscribe, reset gaps), so session
-creation and auth options take the same flow and either transport sits behind
-`:client`. The connection carries `:cwd` and explicit run overrides, never a
+exports, prompt rebuilds, session-file preflights (`read-session-header`
+with its `:missing-cwd` answer, `plan-session-import`, `fork-from`, folder
+completions), and live reads/mutations are protocol commands whether the
+transport is in-process or a socket; the session view carries the hub's
+`:persisted?` flag, the resume selector scopes `list-sessions` on the hub and
+does not create a local session directory for an attached client, and
+transcript/tree/exports read protocol entries rather than local files. The
+two transports share the connection-world defaults (`kmet.app.client.world`)
+and the receive-side contract (records, listeners, replay-on-subscribe, reset
+gaps), so session creation and auth options take the same flow and either
+transport sits behind `:client`. The connection carries `:cwd` and explicit run overrides, never a
 loaded config; the hub derives each session's config and resources from the
 session cwd (`kmet.app.session.world`). Every command payload is projected to EDN (`kmet.app.protocol`)
 before dispatch and `:ui-request` records are projected before they enter a

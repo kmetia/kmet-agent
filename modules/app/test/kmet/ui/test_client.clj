@@ -296,7 +296,10 @@
                        (swap! calls conj command)
                        (case (:type command)
                          :list-sessions {:success true
-                                         :data {:sessions sessions}}
+                                         :data {:sessions
+                                                (if-let [cwd (:cwd command)]
+                                                  (filterv #(= cwd (:cwd %)) sessions)
+                                                  sessions)}}
                          :rename-session {:success true
                                           :data {:value "renamed"}}
                          :delete-session {:success true
@@ -307,7 +310,7 @@
         loaders (ui-client/session-loaders engine "/p/one")]
     (is (= ["/s/a.ednl"]
            (mapv :path ((:current loaders) nil nil)))
-        "the current scope filters the server's list by cwd")
+        "the current scope returns the hub's cwd-filtered listing")
     (is (= ["/s/a.ednl" "/s/b.ednl"]
            (mapv :path ((:all loaders) nil nil))))
     (is (= [{:type :list-sessions :cwd "/p/one"}
@@ -322,6 +325,43 @@
     (is (= [{:type :rename-session :path "/s/a.ednl" :name "renamed"}
             {:type :delete-session :path "/s/a.ednl"}]
            (take-last 2 @calls)))))
+
+(deftest test-remote-path-preflights-are-protocol-commands
+  (let [commands (atom [])
+        conn {:send! (fn [command]
+                       (swap! commands conj command)
+                       (case (:type command)
+                         :read-session-header
+                         {:success true
+                          :data {:header {:type :session :cwd "/gone"}
+                                 :missing-cwd "/gone"}}
+                         :plan-session-import
+                         {:success true
+                          :data {:plan {:source "/s/a.ednl"
+                                        :path "/s/b.ednl"
+                                        :missing-cwd "/gone"}}}
+                         :fork-from
+                         {:success true
+                          :data {:value {:session {:id "forked"}}}}
+                         :folder-completions
+                         {:success true :data {:items [{:value "alpha/"
+                                                        :label "alpha/"}]}}
+                         {:success true :data {:value {}}}))}
+        engine {:tui-client conn
+                :tui-state (atom nil)
+                :tui-session (atom nil)
+                :session-move (atom nil)}]
+    (is (= "/gone" (ui-client/missing-session-cwd engine "/s/a.ednl")))
+    (is (= {:source "/s/a.ednl" :path "/s/b.ednl"
+            :missing-cwd "/gone"}
+           (ui-client/plan-session-import engine "/s/a.ednl")))
+    (is (= {:session {:id "forked"}}
+           (ui-client/fork-from! engine "/s/a.ednl")))
+    (is (= [{:value "alpha/" :label "alpha/"}]
+           (ui-client/folder-completions engine "al")))
+    (is (= #{:read-session-header :plan-session-import :fork-from
+             :folder-completions}
+           (set (map :type @commands))))))
 
 (deftest test-remote-session-loaders-return-empty-on-list-failure
   (let [conn {:remote? true

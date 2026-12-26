@@ -96,6 +96,27 @@
                    (str (fs/path base expanded)))))]
     (str (fs/normalize (fs/absolutize path)))))
 
+(defn- folder-completion-parts
+  "Parse a folder argument PREFIX into its quoted flag, typed directory prefix
+   and remaining directory-name prefix."
+  [prefix]
+  (let [prefix (or prefix "")
+        quoted? (str/starts-with? prefix "\"")
+        raw (if quoted? (subs prefix 1) prefix)
+        raw (if (fs/windows?) (str/replace raw "\\" "/") raw)
+        raw (if (= raw "~") "~/" raw)
+        slash (str/last-index-of raw "/")
+        dir-part (if slash (subs raw 0 (inc slash)) "")
+        name-prefix (if slash (subs raw (inc slash)) raw)]
+    {:quoted? quoted?
+     :dir-part dir-part
+     :name-prefix name-prefix}))
+
+(defn folder-completion-dir
+  "The directory a folder argument PREFIX searches, resolved against BASE."
+  [base prefix]
+  (resolve-folder base (:dir-part (folder-completion-parts prefix))))
+
 (defn folder-completions
   "Autocomplete items for a folder argument typed as PREFIX, resolving
    relative paths against BASE. Lists only directories, with a trailing / on
@@ -103,16 +124,8 @@
    prefix, and a value containing whitespace is quoted. Returns nil when no
    directory matches."
   [base prefix]
-  (let [base (str base)
-        prefix (or prefix "")
-        quoted? (str/starts-with? prefix "\"")
-        raw (if quoted? (subs prefix 1) prefix)
-        raw (if (fs/windows?) (str/replace raw "\\" "/") raw)
-        raw (if (= raw "~") "~/" raw)
-        slash (str/last-index-of raw "/")
-        dir-part (if slash (subs raw 0 (inc slash)) "")
-        name-prefix (if slash (subs raw (inc slash)) raw)
-        search-dir (resolve-folder base dir-part)
+  (let [{:keys [quoted? dir-part name-prefix]} (folder-completion-parts prefix)
+        search-dir (resolve-folder (str base) dir-part)
         entries (try (fs/list-dir search-dir)
                      (catch Exception _ nil))
         lower-prefix (str/lower-case name-prefix)

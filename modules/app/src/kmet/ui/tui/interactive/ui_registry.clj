@@ -43,14 +43,30 @@
 ;; call the kmet.app.extensions.core ui-* fns, which dispatch through it. All
 ;; closures capture the layout pieces they mutate.
 
+(defn- hub-folder-completions
+  "Give the path-taking `/new` builtin's argument completions the hub's folder
+   listing when a client is attached; the local completion is the no-client
+   fallback."
+  [engine cmd]
+  (if (and (= "new" (:name cmd))
+           (:get-argument-completions cmd))
+    (assoc cmd :get-argument-completions
+           (fn [prefix]
+             (if-some [items (runtime/folder-completions engine prefix)]
+               items
+               ((:get-argument-completions cmd) prefix))))
+    cmd))
+
 (defn autocomplete-commands
   "The input-completion commands from the TUI command catalog: the hub
    session's builtins/extension commands and session-world prompts and skills,
    merged with the local front-end view commands and local fallback. Read per
    call, so a `/settings` toggle or `/config` write is picked up on the next
-   autocomplete open."
+   autocomplete open. The path-taking commands complete folders on the hub
+   when a client is attached."
   [engine]
-  (let [catalog (builtins/command-catalog engine)]
+  (let [catalog (mapv #(hub-folder-completions engine %)
+                      (builtins/command-catalog engine))]
     (if (cfg/get-enable-skill-commands (runtime/config engine))
       catalog
       (vec (remove #(= :skill (:source %)) catalog)))))

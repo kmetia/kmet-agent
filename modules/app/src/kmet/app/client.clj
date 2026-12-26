@@ -28,6 +28,7 @@
             [kmet.app.protocol :as protocol]
             [kmet.host.concurrent :as concurrent]
             [kmet.app.session.core :as session]
+            [kmet.app.session.listing :as listing]
             [kmet.app.session.resume :as session-resume]
             [kmet.app.session.runtime :as runtime]
             [kmet.app.session.submission :as submission]
@@ -357,17 +358,35 @@
                                      client (apply (get (:registry @client) op)
                                                    id args)))})))))
 
+(defn- cwd-key
+  "PATH canonicalized on the hub for cwd identity comparisons, or its
+   absolutized spelling when it cannot be resolved."
+  [path]
+  (when (some? path)
+    (let [p (str (fs/absolutize (fs/expand-home (str path))))]
+      (try (str (fs/canonicalize p))
+           (catch Throwable _ p)))))
+
 (defn- scoped-sessions
   "The registry's sessions for COMMAND's :dir, scoped to the project's
-   cwd-encoded and legacy directories when :cwd is present."
+   cwd-encoded and legacy directories and filtered to the recorded cwd when
+   :cwd is present. The cwd comparison runs on the hub's filesystem; the
+   client sends the cwd and trusts the answer."
   [registry {:keys [dir cwd]}]
   (if cwd
-    (->> (distinct [(session/session-dir-for-cwd dir cwd)
-                    (session/legacy-session-dir-for-cwd dir cwd)])
-         (mapcat #((:list registry) %))
-         distinct
-         (sort-by #(long (or (:modified %) 0)) >)
-         vec)
+    (let [wanted (cwd-key cwd)
+          same-cwd? (fn [info]
+                      (let [c (:cwd info)]
+                        (and (some? c)
+                             (or (= cwd c)
+                                 (= wanted (cwd-key c))))))]
+      (->> (distinct [(session/session-dir-for-cwd dir cwd)
+                      (session/legacy-session-dir-for-cwd dir cwd)])
+           (mapcat #((:list registry) %))
+           distinct
+           (filter same-cwd?)
+           (sort-by #(long (or (:modified %) 0)) >)
+           vec))
     ((:list registry) dir)))
 
 (defn- list-sessions-response
@@ -417,6 +436,25 @@
                 {:value ((get registry op) id
                                            (select-keys command event-keys))})))))
 
+(defn- check-stored-cwd!
+  "Refuse a stored session's existing recorded cwd outside the connection's
+   allowed roots before a move applies it (untrusted connections only)."
+  [world path]
+  (when (and (map? world)
+             (not (:trusted? world))
+             (:dir world)
+             (string? path))
+    (when-let [header (listing/read-session-header path)]
+      (world/check-session-cwd! world (get-in header [:cwd]))))
+  nil)
+
+(defn- move-stored!
+  "Move the attached session through stored PATH, refusing a recorded cwd
+   outside the connection's allowed roots first."
+  [client command op]
+  (check-stored-cwd! (:world @client) (:path command))
+  (move! client command op [(:path command)]))
+
 (defn- command-handlers
   "The client's command table: one small handler per `kmet.app.protocol/client-commands`
    type. The table is built per connection because every handler answers this
@@ -463,10 +501,12 @@
    :attach
    (fn [command]
      (if-let [id (:session command)]
-       (respond! client command
-                 (protocol/success :attach
-                                   (session-summary
-                                    (attach-client! client id (:since command)))))
+       (do
+         (world/check-session! (:world @client) ((:session registry) id))
+         (respond! client command
+                   (protocol/success :attach
+                                     (session-summary
+                                      (attach-client! client id (:since command))))))
        (fail! client command "attach requires :session")))
 
    :detach (fn [command] (detach! client command))
@@ -722,11 +762,29 @@
                                       (assoc :create-opts (:create-opts command)))]
                            (when (seq opts) [opts]))))
    :import-session (fn [command]
-                     (move! client command :import-session! [(:path command)]))
+                     (move-stored! client command :import-session!))
    :fork (fn [command] (move! client command :fork! [(:entry-id command)]))
+   :fork-from (fn [command] (move! client command :fork-from! [(:path command)]))
+   :plan-session-import
+   (fn [command]
+     (on-session client command
+                 (fn [id]
+                   (let [plan ((:plan-session-import registry) id (:path command))]
+                     (check-stored-cwd! (:world @client) (:source plan))
+                     (respond! client command
+                               (protocol/success
+                                :plan-session-import
+                                {:plan plan}))))))
+   :folder-completions
+   (fn [command]
+     (respond! client command
+               (protocol/success
+                :folder-completions
+                {:items (world/folder-completions (:world @client)
+                                                  (:prefix command))})))
    :clone (fn [command] (move! client command :clone! []))
    :switch-session (fn [command]
-                     (move! client command :resume-session! [(:path command)]))
+                     (move-stored! client command :resume-session!))
    :branch-session
    (fn [command]
      (on-session client command
@@ -746,10 +804,12 @@
                          {:keep-user-turns (:keep-user-turns command)}]))
    :read-session-header
    (fn [command]
-     (respond! client command
-               (protocol/success :read-session-header
-                                 {:header ((:read-session-header registry)
-                                           (:path command) (:base-dir command))})))
+     (let [header ((:read-session-header registry)
+                   (:path command) (:base-dir command))]
+       (respond! client command
+                 (protocol/success :read-session-header
+                                   {:header header
+                                    :missing-cwd (views/missing-cwd header)}))))
    :render-session-html
    (fn [command]
      (on-session client command

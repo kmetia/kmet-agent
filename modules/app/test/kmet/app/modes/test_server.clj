@@ -1223,6 +1223,15 @@
                        ["import-session"
                         {:type :import-session :path remote-outside}
                         "allowed roots"]
+                       ["plan-session-import"
+                        {:type :plan-session-import :path remote-outside}
+                        "allowed roots"]
+                       ["fork-from"
+                        {:type :fork-from :path remote-outside}
+                        "allowed roots"]
+                       ["folder-completions"
+                        {:type :folder-completions :prefix "/"}
+                        "allowed roots"]
                        ["export-session"
                         {:type :export-session :format :html
                          :path "/nonexistent-outside-kmet/out.html"}
@@ -1362,6 +1371,60 @@
             (finally
               ((:close! c))
               (fs/delete-if-exists path))))))))
+
+(deftest a-remote-session-path-preflight-runs-on-the-hub
+  (let [project (test-tmp/temp-dir! "server-path-project-")
+        gone (str (fs/path project "gone-project"))
+        alpha (str (fs/create-dirs (fs/path project "alpha")))]
+    (try
+      (with-server
+        (fn [server]
+          (let [c (socket-client/connect!
+                   {:port (:port server) :token (:token server)
+                    :auth {:cwd project}})]
+            (try
+              (let [dir (str (support/sessions-dir))
+                    created ((:send! c) {:type :create-session :id "c1"
+                                         :dir dir :cwd project})
+                    stored (session/create-session
+                            (str (fs/path dir "stored")) {:cwd gone})
+                    _ (session/append-entry stored
+                                            {:role :assistant :content "gone"})
+                    stored-path (:file stored)
+                    header ((:send! c) {:type :read-session-header :id "h1"
+                                        :path stored-path :base-dir dir})
+                    completions ((:send! c) {:type :folder-completions :id "fc"
+                                             :prefix "al"})
+                    plan ((:send! c) {:type :plan-session-import :id "p1"
+                                      :path stored-path})
+                    forked ((:send! c) {:type :fork-from :id "f1"
+                                        :path stored-path})
+                    live-response ((:send! c) {:type :get-session :id "g1"})
+                    live (get-in live-response [:data :session])
+                    live-header (get-in live-response [:data :header])
+                    moved ((:send! c) {:type :new-session :id "n1" :cwd "alpha"})]
+                (is (true? (:success created)))
+                (is (true? (:success header)))
+                (is (= gone (get-in header [:data :missing-cwd]))
+                    "missing-cwd is checked on the hub")
+                (is (= [{:value "alpha/" :label "alpha/"}]
+                       (get-in completions [:data :items]))
+                    "folder completions list hub directories")
+                (is (true? (:success plan)))
+                (is (= stored-path (get-in plan [:data :plan :source])))
+                (is (= gone (get-in plan [:data :plan :missing-cwd]))
+                    "the import plan carries the hub's missing-cwd answer")
+                (is (true? (:success forked)))
+                (is (not= (:id stored) (:id live)) "fork creates and switches to a new session")
+                (is (fs/exists? stored-path) "the original stays on disk")
+                (is (= project (:cwd live-header))
+                    "the fork records the hub's current runtime cwd")
+                (is (true? (:success moved)))
+                (is (= (str (fs/canonicalize alpha))
+                       (str (fs/canonicalize (get-in moved [:data :value :session :cwd]))))
+                    "a relative /new folder resolves against the connection cwd on the hub"))
+              (finally ((:close! c)))))))
+      (finally (fs/delete-tree project)))))
 
 (deftest reload-reloads-settings-and-refreshes-attached-clients
   ;; /reload is a hub command: it re-derives every session's world from the
@@ -2199,6 +2262,8 @@
                     (call :get-resources {})
                     (call :get-session {:since 0})
                     (call :get-tree {})
+                    (call :folder-completions {:prefix ""})
+                    (call :plan-session-import {:path source-path})
                     (call :render-session-html {})
                     (call :resume-command {:tty? true})
                     (call :set-entry-label {:entry-id entry-id :label "cp"})
@@ -2308,7 +2373,8 @@
                           imported-entry (or (:id (first imported-entries)) "missing")]
                       (call :fork {:entry-id imported-entry})
                       (call :clone {})
-                      (call :branch-session {:target-leaf nil}))
+                      (call :branch-session {:target-leaf nil})
+                      (call :fork-from {:path source-path}))
                     (call :reload {})
                     (call :detach {})
                     (is (= protocol/client-commands (set (keys @sent)))

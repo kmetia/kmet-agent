@@ -221,7 +221,10 @@
                            :append-prompt "cite"
                            :prompt-guidelines ["g"]
                            :context-files [{:path "AGENTS.md" :content "rules"}]}
+   :plan-session-import {:path "/tmp/other.ednl"}
    :import-session {:path "/tmp/other.ednl"}
+   :fork-from {:path "/tmp/sessions/a.ednl"}
+   :folder-completions {:prefix "proj"}
    :set-model {:provider :test :model-id "m1"}
    :switch-model {:provider :test :model-id "m2" :thinking-level :high}
    :cycle-model {:direction 1}

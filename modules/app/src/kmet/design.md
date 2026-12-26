@@ -50,7 +50,13 @@ recomposition (open below).
   run overrides and a cwd under `:allowed-roots` (default home, process cwd
   and the session root), never `:config`, `:presets`, `:session-dir` or
   hub-owned `set-config` keys; session-file commands stay under the session
-  root, and a unix socket is owner-only. Ask-all is a hub/session setting
+  root, and a unix socket is owner-only. Session-file/path preflights run on
+  the hub too: `read-session-header` reports `:missing-cwd`,
+  `plan-session-import` returns the hub's plan and missing-cwd answer,
+  `fork-from` copies and switches on the hub, `folder-completions` walks only
+  allowed roots, `list-sessions` filters its `:cwd` scope canonically there,
+  and the session view carries `:persisted?`; a client opens no local session
+  file or session directory for an attached session. Ask-all is a hub/session setting
   (`:permissions {:policy :ask-all}`) provisioned per agent, not a profile;
   `:bundle/gated` remains the reusable composition bundle.
 - **A reload reports a removed provider; it never waits.** `/reload` reloads

@@ -148,6 +148,17 @@
                                               :path project-file}))))
       (is (= :kmet.app/outside-allowed-roots
              (type-of #(world/apply-world world {:type :import-session :path outside-file}))))
+      (is (= (str (fs/canonicalize project-file))
+             (:path (world/apply-world world {:type :plan-session-import
+                                              :path project-file}))))
+      (is (= :kmet.app/outside-allowed-roots
+             (type-of #(world/apply-world world {:type :plan-session-import
+                                                 :path outside-file}))))
+      (is (= (str (fs/canonicalize project-file))
+             (:path (world/apply-world world {:type :fork-from :path project-file}))))
+      (is (= :kmet.app/outside-allowed-roots
+             (type-of #(world/apply-world world {:type :fork-from
+                                                 :path outside-file}))))
       (let [target (str (fs/path project "out.html"))]
         (is (= (str (fs/canonicalize project) "/out.html")
                (:path (world/apply-world world {:type :export-session
@@ -184,11 +195,35 @@
                                   {:session-dir "/tmp/x"}))
           "a trusted connection is not refused by the set-config policy"))))
 
+(deftest folder-completions-stay-under-the-allowed-roots
+  (let [{:keys [root project outside world]} (setup)
+        _ (fs/create-dirs (fs/path project "alpha"))
+        _ (fs/create-dirs (fs/path outside "beta"))]
+    (is (= [{:value "alpha/" :label "alpha/"}]
+           (world/folder-completions world "al")))
+    (is (= :kmet.app/outside-allowed-roots
+           (type-of #(world/folder-completions world (str outside "/")))))
+    (testing "a relative new-session folder resolves against the connection cwd"
+      (let [resolved (world/apply-world world {:type :new-session :cwd "alpha"})]
+        (is (= (str (fs/canonicalize (fs/path project "alpha")))
+               (str (fs/canonicalize (:cwd resolved)))))
+        (is (= root (:dir (world/apply-world world {:type :create-session}))))))))
+
 (deftest a-resolved-session-file-must-stay-under-the-root
-  (let [{:keys [root outside world]} (setup)
+  (let [{:keys [root project outside world]} (setup)
         outside-file (str (fs/path outside "x.ednl"))
-        _ (spit outside-file "{}")]
+        _ (spit outside-file "{}")
+        inside-file (str (fs/path root "inside.ednl"))]
     (is (= :kmet.app/outside-session-root
            (type-of #(world/check-session! world {:file outside-file}))))
     (is (= :kmet.app/outside-session-root
-           (type-of #(world/check-session! world {:file (str (fs/path root ".." "x.ednl"))}))))))
+           (type-of #(world/check-session! world {:file (str (fs/path root ".." "x.ednl"))}))))
+    (is (= :kmet.app/outside-allowed-roots
+           (type-of #(world/check-session!
+                      world {:file inside-file :header {:cwd outside}}))))
+    (is (some? (world/check-session!
+                world {:file inside-file :header {:cwd project}}))
+        "a recorded cwd under the allowed roots passes")
+    (is (some? (world/check-session!
+                world {:file inside-file :header {:cwd (str (fs/path project "gone"))}}))
+        "a missing recorded cwd passes (Continue/Fork owns that prompt)")))

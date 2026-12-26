@@ -16,8 +16,7 @@
    The require guard (`kmet.ui.test-client-guard`) holds the explicit
    shared/client-local allowlist and fails when a TUI namespace adds a direct
    server-runtime require or an unlisted engine namespace again."
-  (:require [babashka.fs :as fs]
-            [kmet.ai.models :as models]
+  (:require [kmet.ai.models :as models]
             [kmet.app.debug :as debug]
             [kmet.app.model-resolver :as resolver]
             [kmet.app.protocol :as protocol]))
@@ -467,11 +466,14 @@
 (declare client-session)
 
 (defn- view->record
-  "Build the session map the TUI reads from a `get-session` response's data."
+  "Build the session map the TUI reads from a `get-session` response's data.
+   `:cwd` is the hub's resolved working directory (nil when the recorded one
+   is gone); `:persisted?` is the hub's file-existence answer."
   [{:keys [session header entries leaf-id]}]
   {:id (:id session)
    :file (:file session)
    :cwd (:cwd session)
+   :persisted? (:persisted? session)
    :header header
    :entries (atom (vec entries))
    :leaf-id (atom leaf-id)
@@ -493,7 +495,9 @@
           (let [record (if same?
                          (do (swap! (:entries old) into entries)
                              (reset! (:leaf-id old) leaf-id)
-                             (assoc old :header header :file (:file session)))
+                             (assoc old :header header :file (:file session)
+                                    :cwd (:cwd session)
+                                    :persisted? (:persisted? session)))
                          (view->record {:session session :header header
                                         :entries entries :leaf-id leaf-id}))]
             (when-let [cache (:tui-session engine)]
@@ -589,6 +593,20 @@
    the TUI keeps the confirmation and the local replay."
   [engine path]
   (move-command! engine {:type :import-session :path path}))
+
+(defn plan-session-import
+  "The hub's import plan for PATH: `:source`, `:path`, `:already-stored?` and
+   `:missing-cwd` (the recorded cwd when it no longer exists on the hub). A
+   refused path throws the hub's reason."
+  [engine path]
+  (:plan (command-data! engine {:type :plan-session-import :path path})))
+
+(defn fork-from!
+  "Copy the stored session at PATH into the runtime cwd as a new session on
+   the hub and follow the fork; `{:cancelled true}` when an extension vetoed
+   the switch."
+  [engine path]
+  (move-command! engine {:type :fork-from :path path}))
 
 (defn branch-session!
   "Branch the live session to OPTS' leaf and follow the branch."
@@ -783,11 +801,34 @@
   [engine]
   (:html (command-data! engine {:type :render-session-html})))
 
+(defn read-session-header-info
+  "The stored session header and hub-side missing-cwd answer for PATH, or nil
+   when there is no such session or it cannot be read."
+  [engine path]
+  (client-data engine {:type :read-session-header :path path}))
+
 (defn read-session-header
   "The header of the stored session at PATH on the connection's side, or nil
    when there is no such session or it cannot be read."
   [engine path]
-  (:header (client-data engine {:type :read-session-header :path path})))
+  (:header (read-session-header-info engine path)))
+
+(defn missing-session-cwd
+  "The recorded cwd of the session at PATH when it no longer exists on the
+   hub, else nil; a path the hub refuses reads as no opinion."
+  [engine path]
+  (:missing-cwd (read-session-header-info engine path)))
+
+(defn folder-completions
+  "Directory argument completions for PREFIX from the hub's filesystem, or nil
+   when no client is attached."
+  [engine prefix]
+  (when-let [conn (client-conn engine)]
+    (try
+      (vec (or (:items (response-data! conn {:type :folder-completions
+                                             :prefix prefix}))
+               []))
+      (catch Throwable _ []))))
 
 (defn resume-command
   "The shell text that resumes the attached session when TTY? is true; nil
@@ -798,24 +839,16 @@
 
 (defn list-sessions
   "The attached client's stored sessions, newest first, or an empty list when
-   the listing fails. When CWD is given the server scopes the listing to its
-   cwd-encoded and legacy directories and the recorded cwds are matched
-   canonically here."
+   the listing fails. When CWD is given the hub scopes the listing to its
+   cwd-encoded and legacy directories and filters the recorded cwds
+   canonically on its own filesystem."
   [conn cwd]
   (let [command (cond-> {:type :list-sessions}
                   cwd (assoc :cwd cwd))
-        response ((:send! conn) command)
-        sessions (if (:success response)
-                   (or (get-in response [:data :sessions]) [])
-                   [])]
-    (if cwd
-      (let [canonical (try (str (fs/canonicalize cwd))
-                           (catch Throwable _ cwd))
-            current? (fn [info]
-                       (let [c (:cwd info)]
-                         (or (= cwd c) (= canonical c))))]
-        (filterv current? sessions))
-      sessions)))
+        response ((:send! conn) command)]
+    (if (:success response)
+      (or (get-in response [:data :sessions]) [])
+      [])))
 
 (defn session-loaders
   "The resume selector's loaders over the attached client, or nil without a

@@ -588,6 +588,7 @@
                         :switch-session! lifecycle/switch-session!
                         :import-session! lifecycle/import!
                         :fork! lifecycle/fork!
+                        :fork-from! lifecycle/fork-from!
                         :branch-session! lifecycle/branch-session!
                         :clone! lifecycle/clone!
                         :set-session-name! runtime/set-session-name!

@@ -105,7 +105,7 @@
    session of the agent it was called with, and none installs it into the
    process's extension slot."
   [:new-session! :resume-session! :switch-session! :import-session!
-   :fork! :branch-session! :clone!
+   :fork! :fork-from! :branch-session! :clone!
    :set-session-name! :export-html!])
 
 (def run-ops

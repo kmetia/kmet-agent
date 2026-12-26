@@ -577,6 +577,32 @@
              (switch-session! engine fork {:apply-settings? false})
              {:session fork :entry entry})))))))
 
+(defn fork-from!
+  "Copy the stored session at SOURCE-PATH into the current runtime cwd as a
+   new session and switch to it (pi: switchToForkedSession). The switch emits
+   the usual resume lifecycle (`:session-before-switch`, which extensions may
+   cancel, then `:session-start`); a cancelled or failed switch removes the
+   fresh copy and leaves the current session live. Returns {:session fork} |
+   {:cancelled true}."
+  [engine source-path]
+  (let [sess (runtime/session engine)
+        cwd (or (session/session-cwd sess)
+                (runtime/cwd engine)
+                (str (fs/cwd)))
+        sessions-dir (cfg/get-session-dir (runtime/config engine))
+        fork (session/fork-from source-path cwd sessions-dir)
+        fork-file (:file fork)]
+    (try
+      (let [result (resume! engine fork-file)]
+        (if (:cancelled result)
+          (do (fs/delete-if-exists fork-file)
+              {:cancelled true})
+          result))
+      (catch Throwable t
+        (when (not= fork-file (:file (runtime/session engine)))
+          (fs/delete-if-exists fork-file))
+        (throw t)))))
+
 (defn clone!
   "Duplicate the live session at its current position (pi: /clone → fork at
    the current leaf) and switch to the clone: emit :session-before-fork

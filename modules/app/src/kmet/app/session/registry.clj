@@ -29,6 +29,7 @@
             [clojure.string :as str]
             [kmet.app.agents :as agent-registry]
             [kmet.app.commands :as commands]
+            [kmet.app.config :as cfg]
             [kmet.app.debug :as debug]
             [kmet.app.events :as events]
             [kmet.app.extensions.core :as extensions]
@@ -561,7 +562,7 @@
          lock-free-ops #{:cancel! :abort-compaction! :clear-compaction-queue!
                          :clear-queues! :branch-summary! :when-idle}
          move-ops #{:new-session! :resume-session! :switch-session!
-                    :import-session! :fork! :branch-session! :clone!}
+                    :import-session! :fork! :fork-from! :branch-session! :clone!}
          state-change-fields
          {:set-config! :config
           :set-scoped-models! :scoped-models
@@ -867,6 +868,21 @@
                               (when (and path (fs/regular-file? path))
                                 (session-path! path base-dir)
                                 (listing/read-session-header path)))
+       :plan-session-import (fn [id path]
+                              (let [entry (find-entry entries id)
+                                    sess (session-of! entries sessions entry)
+                                    dest-dir (or (some-> (:file sess) fs/parent str)
+                                                 (let [config (or (some-> @(:handle entry)
+                                                                          runtime/config)
+                                                                  (entry-config entry))]
+                                                   (runtime/ensure-cwd-session-dir
+                                                    (cfg/get-session-dir config)
+                                                    (entry-cwd entry))))
+                                    plan (session/plan-session-import path dest-dir)]
+                                (-> plan
+                                    (dissoc :header)
+                                    (assoc :missing-cwd
+                                           (views/missing-cwd (:header plan))))))
        :render-html! (fn [id]
                        (let [entry (find-entry entries id)
                              sess (session-of! entries sessions entry)

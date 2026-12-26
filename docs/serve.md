@@ -265,12 +265,22 @@ run overrides, not its loaded settings. A socket connection also cannot supply
 `:session-dir`, `:permissions` or `:allowed-roots` through `set-config`; those
 client-supplied options are refused by policy, so the hub owns composition,
 policy and the session root. A relative `:cwd` resolves against the server's
-working directory; a `:cwd` that is not an existing directory or lies outside
-the hub's `:allowed-roots` (default: the home directory, the process cwd and
-the session root) is refused rather than turned into an agent whose every tool
-call resolves against a path nobody meant. The client's own `create-session`
-and `new-session` `:cwd` wins over the auth default only when it too is under
-the allowed roots.
+working directory; a relative `create-session`/`new-session` folder resolves
+against the connection's `:cwd` on the hub, and a `:cwd` that is not an
+existing directory or lies outside the hub's `:allowed-roots` (default: the
+home directory, the process cwd and the session root) is refused rather than
+turned into an agent whose every tool call resolves against a path nobody
+meant. The client's own `create-session` and `new-session` `:cwd` wins over
+the auth default only when it too is under the allowed roots. Session-file
+commands (`load-session`, `switch-session`, `resolve-session`) stay under
+the hub session root; `fork-from` sources, `plan-session-import`/
+`import-session` sources and `export-session` targets stay under its allowed
+roots. All of those paths resolve relative to the hub, as does a loaded or
+switched session's existing recorded cwd (which must also be under the
+allowed roots); `--continue`'s `list-sessions` `:cwd` scope is filtered
+canonically on the hub. Folder
+argument completion asks the hub (`folder-completions`) and only walks its
+allowed roots.
 
 The hub derives each session's config from the session cwd:
 `defaults < global <agent-dir>/settings.edn < <session-cwd>/.kmet/settings.edn <
@@ -504,6 +514,27 @@ The socket carries the protocol records, but not every local-only surface:
   world too; local registries are only a no-client fallback. Session-affecting
   extensions, commands and hooks run on the hub with the session context
   bound.
+- Session-file and path preflights run on the hub. `read-session-header`
+  returns the stored header plus the hub's `:missing-cwd` answer (a recorded
+  cwd the hub no longer has); `plan-session-import` resolves and validates the
+  source and destination on the hub and returns the plan with `:missing-cwd`;
+  `fork-from` copies a stored session into the current runtime cwd and
+  switches on the hub (a `:session-before-switch` veto removes the copy);
+  `/new <folder>` resolves a relative folder against the connection's cwd and
+  is validated on the hub; `folder-completions` lists hub directories under
+  the allowed roots. `list-sessions` scopes and canonically filters `:cwd` on
+  the hub; the resume selector sends its scope and does not create a local
+  session directory for an attached client. A session view carries the hub's
+  `:persisted?` flag for the fork/selector checks, and missing-cwd prompts
+  read the hub's answer instead of probing the client filesystem.
+- Exports and session reads cross the protocol: `/export`/`export-session`
+  writes on the hub; `render-session-html` returns the HTML string for a
+  client-side upload; transcript and session-tree reads use `get-session`
+  entries (and `get-tree` for a summary tree); `resume-command` formats the
+  hub's resume hint for a client-supplied TTY state. The program-resume
+  reporter (OSC 7577) still reads the client's local session file for its
+  argv/cwd and is unavailable to an attached client; the exit hint uses the
+  protocol `resume-command`.
 - `/reload` is a hub command (settings, extensions, `models.edn`/provider
   catalogs, global resources and each session's world/prompt;
   `:session-start :reload` published to every attached client). Composition

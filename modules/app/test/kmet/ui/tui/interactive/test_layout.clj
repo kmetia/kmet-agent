@@ -445,9 +445,13 @@
           conn (protocol-conn commands (atom 0)
                               (fn [command]
                                 (case (:type command)
-                                  :list-sessions {:success true :data {:sessions
-                                                                       [{:path "/s/other.ednl" :cwd "/elsewhere"}
-                                                                        {:path "/s/new.ednl" :cwd (str (fs/cwd))}]}}
+                                  :list-sessions {:success true
+                                                  :data {:sessions
+                                                         (filterv
+                                                          #(or (nil? (:cwd command))
+                                                               (= (:cwd command) (:cwd %)))
+                                                          [{:path "/s/other.ednl" :cwd "/elsewhere"}
+                                                           {:path "/s/new.ednl" :cwd (str (fs/cwd))}])}}
                                   :get-session {:success true :data (session-view-data "s2")}
                                   {:success true :data {:value {}}})))
           ctx {:client {:connect! (fn [_] conn)}}

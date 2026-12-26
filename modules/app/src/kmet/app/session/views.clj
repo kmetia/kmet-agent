@@ -6,7 +6,8 @@
    backend object: a snapshot is what the wire carries, and a fake handle (no
    `:agent-state`) yields the session-only subset rather than an error."
 
-  (:require [kmet.app.commands :as commands]
+  (:require [babashka.fs :as fs]
+            [kmet.app.commands :as commands]
             [kmet.app.prompts :as prompts]
             [kmet.app.resources :as resources]
             [kmet.app.session.core :as session]
@@ -17,16 +18,29 @@
             [kmet.srce.core :as srce]))
 
 (defn session-info
-  "The EDN summary of SESSION: identity, file, cwd, leaf and message count,
-   plus the display name when it has one. No atoms or backend objects."
+  "The EDN summary of SESSION: identity, file, cwd, leaf, message count and
+   whether the session file is persisted, plus the display name when it has
+   one. No atoms or backend objects."
   [sess]
   (let [name (session/get-session-name sess)]
     (cond-> {:id (:id sess)
              :file (:file sess)
              :cwd (session/session-cwd sess)
+             :persisted? (boolean (and (:file sess)
+                                       (fs/exists? (:file sess))))
              :leaf-id @(:leaf-id sess)
              :message-count (session/get-message-count sess)}
       name (assoc :name name))))
+
+(defn missing-cwd
+  "The recorded cwd in HEADER when it no longer exists on the hub, else nil.
+   The check runs on the session's own filesystem, so a client reads the
+   answer rather than probing its local paths."
+  [header]
+  (when-let [cwd (get-in header [:cwd])]
+    (when (and (seq (str cwd))
+               (nil? (session/session-cwd {:header header})))
+      (str cwd))))
 
 (defn- live?
   "True when HANDLE has the live agent state the runtime accessors read."

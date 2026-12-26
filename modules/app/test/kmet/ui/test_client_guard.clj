@@ -52,7 +52,7 @@
 (def ^:private client-allowed-requires
   "Shared, protocol-only namespaces the client seam may require. A new require
    here is a deliberate change to the seam, not an engine shortcut."
-  '#{babashka.fs kmet.ai.models kmet.app.debug kmet.app.model-resolver
+  '#{kmet.ai.models kmet.app.debug kmet.app.model-resolver
      kmet.app.protocol})
 
 (def ^:private allowed-require-prefixes
@@ -116,7 +116,7 @@
     kmet.app.root
     "local process root for /units: Phase 2 audit"
     kmet.app.session.core
-    "local session storage facade for path preflight/import/fork: Phase 2 audit"
+    "pure session projections plus the local resume-selector fallback scan; attached clients use protocol listings/headers/plans/fork-from"
     kmet.app.skills
     "local skill registry: Phase 2 resource discovery"
     kmet.app.tools.bash-executor

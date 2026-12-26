@@ -76,12 +76,13 @@ A socket server connection (`--profile server`, or a TUI attaching with
 one principal. The hub owns what a connection cannot set:
 
 - **Session root.** `:session-dir` (from the hub's settings/launch flags) is
-  the only root session files are loaded from, listed under, imported into or
-  exported from. A connection cannot send `:session-dir` in its auth record or
-  creation options, cannot redirect `:dir`/`:base-dir`, and every
-  session-file command (`load-session`, `resolve-session`, `list-sessions`,
-  `import-session`, `export-session`, the session-admin commands and
-  `switch-session`) is refused when it names a path outside it.
+  the root session files are loaded from, listed under and stored in. A
+  connection cannot send `:session-dir` in its auth record or creation
+  options, cannot redirect `:dir`/`:base-dir`, and `load-session`,
+  `switch-session`, `resolve-session`, `list-sessions` and the session-admin
+  commands are refused when they name a path outside it; `fork-from` sources,
+  `plan-session-import`/`import-session` sources, `export-session` targets and
+  `folder-completions` are bounded by the allowed roots below.
 - **Allowed roots.** `:allowed-roots ["/srv/projects" "~/work"]` is the
   hub-owned allowlist for a session cwd and for `import-session`/
   `export-session` paths. When the key is absent or empty the defaults are

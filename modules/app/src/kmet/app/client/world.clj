@@ -17,6 +17,7 @@
             [clojure.string :as str]
             [kmet.app.config :as cfg]
             [kmet.app.invocation :as invocation]
+            [kmet.app.libs.path :as path]
             [kmet.app.protocol :as protocol]))
 
 ;; ── the trust boundary ───────────────────────────────────────────────────
@@ -198,6 +199,19 @@
                                           "export-session :path" false)
     :else path))
 
+(defn folder-completions
+  "Directory argument completions for PREFIX on the hub, resolved against the
+   connection's cwd. An untrusted connection may only complete directories
+   under its allowed roots; a read outside them is refused. Returns nil when
+   no directory matches."
+  [world prefix]
+  (let [base (or (when (map? world) (:cwd world)) (str (fs/cwd)))]
+    (when (and (map? world) (policy-active? world))
+      (let [dir (canonical-target (path/folder-completion-dir base prefix))]
+        (when-not (under-any-root? dir (:allowed-roots world))
+          (outside-allowed! "folder-completions :prefix" prefix world))))
+    (path/folder-completions base prefix)))
+
 (defn- check-cwd-in!
   "CWD validated as an existing directory under ALLOWED-ROOTS; returns the
    absolutized string."
@@ -212,7 +226,7 @@
              (str "a session cwd is outside the hub's allowed roots: "
                   (pr-str cwd))
              {:path cwd :allowed-roots (vec allowed-roots)})))
-  (str (fs/absolutize (fs/expand-home (str cwd)))))
+  (absolute cwd))
 
 (defn check-cwd!
   "Validate CWD for an untrusted connection against the world's allowed roots;
@@ -222,15 +236,30 @@
     (check-cwd-in! cwd (:allowed-roots world))
     cwd))
 
+(defn check-session-cwd!
+  "Refuse an existing recorded session cwd outside WORLD's allowed roots on an
+   untrusted connection; a missing cwd (Continue/Fork owns that prompt) or a
+   trusted/policy-less world passes. Returns CWD."
+  [world cwd]
+  (when (and (policy-active? world) (some? cwd))
+    (let [abs (absolute cwd)]
+      (when (and (fs/directory? abs)
+                 (not (under-any-root? (canonical-target abs)
+                                       (:allowed-roots world))))
+        (outside-allowed! "session cwd" abs world))))
+  cwd)
+
 (defn check-session!
   "Validate a session resolved by a command: its file must stay under the hub
-   session root on an untrusted connection. Returns SESSION."
+   session root and an existing recorded cwd under the allowed roots on an
+   untrusted connection. Returns SESSION."
   [world session]
   (when (and (policy-active? world) session)
     (when-let [file (:file session)]
       (when-not (path-under? (canonical-target file)
                              (canonical-target (:dir world)))
-        (outside-root! "session file" file (:dir world)))))
+        (outside-root! "session file" file (:dir world))))
+    (check-session-cwd! world (get-in session [:header :cwd])))
   session)
 
 (defn- path-like? [arg]
@@ -281,9 +310,10 @@
       (assoc command :path
              (session-file! world (:path command) (str (name type) " :path")))
 
-      :import-session
+      (:import-session :plan-session-import :fork-from)
       (assoc command :path
-             (allowed-file! world (:path command) "import-session :path" true))
+             (allowed-file! world (:path command)
+                            (str (name type) " :path") true))
 
       :export-session
       (cond-> command
@@ -369,10 +399,35 @@
      :create-opts create-opts
      :trusted? trusted?}))
 
+(defn- resolve-command-cwd
+  "CWD resolved against BASE when it is relative, or absolutized when it is
+   absolute. The hub resolves command cwds on its own filesystem; the
+   connection's cwd is the base for a relative client-supplied folder."
+  [base cwd]
+  (let [expanded (fs/expand-home (str cwd))]
+    (if (fs/absolute? expanded)
+      (str (fs/absolutize expanded))
+      (str (fs/absolutize (fs/path (str base) expanded))))))
+
+(defn- with-folder-cwd
+  "COMMAND with a folder command's :cwd resolved against the connection cwd,
+   or defaulted to it when absent. Non-folder commands pass through."
+  [base-cwd command]
+  (if-not (#{:create-session :new-session} (:type command))
+    command
+    (cond
+      (some? (:cwd command))
+      (update command :cwd #(resolve-command-cwd
+                             (or base-cwd (str (fs/cwd))) %))
+
+      (some? base-cwd) (assoc command :cwd base-cwd)
+      :else command)))
+
 (defn- with-defaults
   "COMMAND with WORLD's connection defaults filled in where it names none."
   [{:keys [cwd dir create-opts]} command]
-  (let [type (:type command)]
+  (let [type (:type command)
+        command (with-folder-cwd cwd command)]
     (cond-> command
       (and (= :resolve-session type)
            (nil? (:base-dir command))
@@ -384,8 +439,6 @@
       (and (= :list-sessions type)
            (nil? (:dir command))
            (some? dir)) (assoc :dir dir)
-      (and (#{:create-session :new-session} type)
-           (nil? (:cwd command)) (some? cwd)) (assoc :cwd cwd)
       (and (= :create-session type)
            (nil? (:dir command)) (some? dir)) (assoc :dir dir)
       (and (#{:create-session :new-session :load-session :resolve-session}

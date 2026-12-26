@@ -12,7 +12,9 @@
    *after* the boot; a registration made before it lands in the handle the boot
    replaces and `find-command` will not see it."
   (:require [babashka.fs :as fs]
+            [kmet.app.config :as cfg]
             [kmet.app.events :as events]
+            [kmet.app.libs.path :as path]
             [kmet.app.protocol :as protocol]
             [kmet.app.session.core :as session]
             [kmet.app.session.export :as session-export]
@@ -229,7 +231,8 @@
               (submission/hub-command? (:message command)
                                        (:frontend command))})
     :read-session-header
-    (ok type {:header (listing/read-session-header (:path command))})
+    (let [header (listing/read-session-header (:path command))]
+      (ok type {:header header :missing-cwd (views/missing-cwd header)}))
     :resume-command
     (value type (session-resume/format-resume-command
                  (runtime/session handle) (runtime/config handle)
@@ -240,8 +243,27 @@
                   (runtime/session handle) (:path command))
                  ((:export-html! handle) (select-keys command [:path])))]
       (ok type {:path path}))
-    :new-session (value type ((:new-session! handle)
-                              (not-empty (select-keys command [:create-opts :cwd]))))
+    :new-session
+    (let [base (str (fs/cwd))
+          cwd (if (some? (:cwd command))
+                (path/resolve-folder base (:cwd command))
+                base)
+          opts (assoc (select-keys command [:create-opts]) :cwd cwd)]
+      (value type ((:new-session! handle) opts)))
+    :plan-session-import
+    (let [sess (runtime/session handle)
+          dest-dir (or (some-> (:file sess) fs/parent str)
+                       (runtime/ensure-cwd-session-dir
+                        (cfg/get-session-dir (runtime/config handle))
+                        (str (fs/cwd))))
+          plan (session/plan-session-import (:path command) dest-dir)
+          header (:header plan)]
+      (ok type {:plan (assoc (dissoc plan :header)
+                             :missing-cwd (views/missing-cwd header))}))
+    :folder-completions
+    (ok type {:items (path/folder-completions (str (fs/cwd))
+                                              (:prefix command))})
+    :fork-from (value type ((:fork-from! handle) (:path command)))
     :fork (value type ((:fork! handle) (:entry-id command)))
     :clone (value type ((:clone! handle)))
     :switch-session (value type ((:resume-session! handle) (:path command)))

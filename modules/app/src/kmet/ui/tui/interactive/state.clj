@@ -28,14 +28,6 @@
     (fs/create-dirs d)
     d))
 
-(defn ensure-cwd-session-dir
-  "The sessions dir for a cwd — where new sessions are placed:
-   BASE/<encode-cwd CWD>/ (pi: getDefaultSessionDir — per-project isolation, G2).
-   CONFIG is the loaded or runtime config map and CWD is the directory the
-   session belongs to."
-  [config cwd]
-  (session/ensure-cwd-session-dir (cfg/get-session-dir config) cwd))
-
 (defn runtime-cwd
   "The working directory of CS's runtime (pi: AgentSession._cwd, seeded from
    the active session's recorded cwd): the live value the footer pwd, the

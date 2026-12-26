@@ -100,6 +100,14 @@
 
         :else nil))))
 
+(defn- session-persisted?
+  "Whether SESS has a session file on disk: the hub's `:persisted?` answer
+   when the session view carries one, else a local record's file check."
+  [sess]
+  (if (some? (:persisted? sess))
+    (boolean (:persisted? sess))
+    (boolean (and (:file sess) (fs/exists? (:file sess))))))
+
 (defn show-fork-selector
   "Select a user message to fork from (pi: UserMessageSelectorComponent).
    ON-SELECT receives the chosen entry id; the caller performs the fork."
@@ -110,7 +118,7 @@
       (chat-history/chat-history-add-message! (:chat-history cs)
                                               {:role :assistant :content "No active session."})
 
-      (not (fs/exists? (:file sess)))
+      (not (session-persisted? sess))
       (chat-history/chat-history-add-message! (:chat-history cs)
                                               {:role :assistant
                                                :content "Wait for the first assistant response before forking."})

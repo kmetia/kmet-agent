@@ -78,12 +78,12 @@
       str/trim))
 
 (defn- canon-path
-  "Canonicalize PATH for identity comparisons (pi: canonicalizePath);
-   unresolvable paths pass through unchanged."
+  "Normalize PATH for identity comparisons without touching the local
+   filesystem: hub-provided session paths are already canonical there, and a
+   client only needs the separator spelling normalized."
   [path]
   (when path
-    (try (str (fs/canonicalize path))
-         (catch Exception _ path))))
+    (str (fs/normalize (str path)))))
 
 (defn- has-session-name?
   "pi: hasSessionName — a non-blank display name is set."
@@ -985,40 +985,44 @@
 (defn show-session-selector
   "Open the session resume selector in place of the editor (pi:
    showSelector — the component replaces editorContainer's content and
-   done() restores the editor + focus). SESSION-DIR-FN returns the base
-   sessions dir — the current-folder scope lists its cwd-encoded
-   subdirectory, the all scope walks the base dir. OPTS may supply
-   `:current-session-file`, `:loaders` (the remote client's session-list
-   pair), and `:rename-session`/`:delete-session` (the remote server's
-   operations; absent for a local scan). ON-SELECT receives the chosen
-   session path after the selector closes; the caller performs the restore."
+   done() restores the editor + focus). SESSION-DIR-FN supplies the local
+   base sessions dir for the local scan — the current-folder scope lists its
+   cwd-encoded subdirectory, the all scope walks the base dir; it is read
+   only when OPTS carries no `:loaders`, so an attached client's protocol
+   listing touches no local session directory. OPTS may supply
+   `:current-session-file`, `:loaders` (the attached client's session-list
+   pair), and `:rename-session`/`:delete-session` (the hub's operations;
+   absent for a local scan). ON-SELECT receives the chosen session path
+   after the selector closes; the caller performs the restore."
   ([cs session-dir-fn on-select]
    (show-session-selector cs session-dir-fn on-select {}))
   ([cs session-dir-fn on-select & [{:keys [current-session-file loaders
                                            rename-session delete-session]}]]
-   (let [base-dir (session-dir-fn)
-         ;; the current-folder scope is the session's project (pi: the
-         ;; runtime cwd), so a session resumed from elsewhere browses that
-         ;; project's sessions
-         cwd-dir (session/session-dir-for-cwd
-                  base-dir
-                  (or (some-> (:footer-provider cs) fdp/fdp-get-cwd)
-                      (str (fs/cwd))))
-         tui* (:tui cs)
+   (let [tui* (:tui cs)
+         local-loaders
+         (delay
+           (let [base-dir (session-dir-fn)
+                 ;; the current-folder scope is the session's project (pi: the
+                 ;; runtime cwd), so a session resumed from elsewhere browses
+                 ;; that project's sessions
+                 cwd-dir (session/session-dir-for-cwd
+                          base-dir
+                          (or (some-> (:footer-provider cs) fdp/fdp-get-cwd)
+                              (str (fs/cwd))))]
+             {:current (fn [on-progress stop?]
+                         (session/list-sessions-info
+                          cwd-dir {:on-progress on-progress
+                                   :stop? stop?}))
+              :all (fn [on-progress stop?]
+                     (session/list-sessions-info
+                      base-dir {:on-progress on-progress
+                                :stop? stop?
+                                :publish-every 100}))}))
          ;; late binding: the hide/select/cancel closures resolve the
          ;; selector through this atom once it exists
          sel-atom (atom nil)
          sel (make-session-selector
-              :loaders (or loaders
-                           {:current (fn [on-progress stop?]
-                                       (session/list-sessions-info
-                                        cwd-dir {:on-progress on-progress
-                                                 :stop? stop?}))
-                            :all (fn [on-progress stop?]
-                                   (session/list-sessions-info
-                                    base-dir {:on-progress on-progress
-                                              :stop? stop?
-                                              :publish-every 100}))})
+              :loaders (or loaders @local-loaders)
               :current-session-file (or current-session-file
                                         (some-> cs :session-atom deref :file))
               :rename-session rename-session

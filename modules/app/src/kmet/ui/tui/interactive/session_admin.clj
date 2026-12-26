@@ -2,7 +2,6 @@
   "Session administration for the interactive mode: the message/entry
    renderers, resume + import, the session tree, and fork/clone."
   (:require [clojure.string :as str]
-            [babashka.fs :as fs]
             [kmet.app.debug :as debug]
             [kmet.app.config :as cfg]
             [kmet.tui.core :as tui]
@@ -307,6 +306,15 @@
                                     :turn-start :tool-change} (:role e)))]
       (replay-entry! cs e tool-call-ids tool-results-by-id))))
 
+(defn- view-session-cwd
+  "The session's working directory as the hub reported it (`:cwd` on a client
+   view, nil when the recorded cwd is gone), or the local record's resolved
+   cwd for a pure in-process handle."
+  [sess]
+  (if (and (map? sess) (contains? sess :cwd))
+    (:cwd sess)
+    (session/session-cwd sess)))
+
 (defn replay-session!
   "Replay a session the runtime has already switched to into the UI: the
    branch into the chat history (session_info entries are metadata — never
@@ -328,7 +336,7 @@
        (:chat-history cs)
        (str "Session compacted " n (if (= n 1) " time" " times")))))
   (when-let [recorded (get-in sess [:header :cwd])]
-    (when (nil? (session/session-cwd sess))
+    (when (nil? (view-session-cwd sess))
       (chat-history/chat-history-show-status!
        (:chat-history cs)
        (str "Session cwd " recorded
@@ -357,7 +365,7 @@
         sess (runtime/front-end-session engine)]
     (when (and sess (instance? clojure.lang.IAtom (:session engine)))
       (reset! (:session engine) sess))
-    (when-let [cwd (session/session-cwd sess)]
+    (when-let [cwd (view-session-cwd sess)]
       (state/sync-runtime-cwd! cs cwd)))
   nil)
 
@@ -424,27 +432,25 @@
     (install-live-session! cs))
   nil)
 
-(defn- missing-cwd-in-header
-  "The recorded cwd in HEADER when the directory no longer exists, else nil
-   (pi: getMissingSessionCwdIssue)."
-  [header]
-  (let [recorded (:cwd header)]
-    (when (and (seq (str recorded))
-               (nil? (session/session-cwd {:header header})))
-      (str recorded))))
+(defn- failure-message
+  "The user-facing message for a failed client/engine command: the hub's
+   remembered error first, else the exception message."
+  [e]
+  (or (:error (ex-data e))
+      (ex-message e)
+      (str e)))
 
 (defn- missing-session-cwd
   "The recorded cwd of the session file at SESSION-PATH when the directory no
-   longer exists, else nil (pi: getMissingSessionCwdIssue). The header is read
-   on the connection's side under its session root; an unreadable or refused
-   path has no opinion."
+   longer exists on the hub, else nil (pi: getMissingSessionCwdIssue). The
+   hub reads the header and checks the path under its session root; an
+   unreadable or refused path has no opinion."
   [cs session-path]
-  (when-let [header (and session-path
-                         (try (runtime/read-session-header (:engine cs) session-path)
-                              (catch Exception e
-                                (debug/log "session header read failed: " e)
-                                nil)))]
-    (missing-cwd-in-header header)))
+  (when session-path
+    (try (runtime/missing-session-cwd (:engine cs) session-path)
+         (catch Exception e
+           (debug/log "session header read failed: " e)
+           nil))))
 
 (defn- show-missing-cwd-dialog!
   "Ask how to open a session whose recorded cwd is gone (pi:
@@ -494,34 +500,25 @@
 
 (defn- fork-missing-cwd!
   "Fork PATH into the runtime cwd and switch to the copy (pi:
-   switchToForkedSession): the original stays untouched; a vetoed or failed
-   switch removes the copy unless the live session already moved to it."
+   switchToForkedSession) through the hub's `:fork-from` command: the original
+   stays untouched; the hub removes a vetoed copy."
   [cs path verb]
-  (let [fork-file (volatile! nil)]
-    (try
-      (let [engine (:engine cs)
-            fork (session/fork-from path
-                                    (state/runtime-cwd cs)
-                                    (cfg/get-session-dir (runtime/config engine)))
-            _ (vreset! fork-file (:file fork))
-            result (runtime/switch-session! engine (:file fork))]
-        (if (:cancelled result)
-          (do
-            (fs/delete-if-exists (:file fork))
-            (chat-history/chat-history-show-status! (:chat-history cs)
-                                                    (str verb " cancelled"))
-            (tui/tui-request-render (:tui cs))
-            nil)
-          (finish-switch! cs result "Forked into new session")))
-      (catch Exception e
-        (debug/log "fork of missing-cwd session failed: " e)
-        (when-let [f @fork-file]
-          (when (not= f (:file (runtime/session (:engine cs))))
-            (fs/delete-if-exists f)))
-        (chat-history/chat-history-show-status! (:chat-history cs)
-                                                (str verb " failed: " (ex-message e)))
-        (tui/tui-request-render (:tui cs))
-        nil))))
+  (try
+    (let [result (runtime/fork-from! (:engine cs) path)]
+      (if (:cancelled result)
+        (do
+          (chat-history/chat-history-show-status! (:chat-history cs)
+                                                  (str verb " cancelled"))
+          (tui/tui-request-render (:tui cs))
+          nil)
+        (finish-switch! cs result "Forked into new session")))
+    (catch Exception e
+      (debug/log "fork of missing-cwd session failed: " e)
+      (chat-history/chat-history-show-status!
+       (:chat-history cs)
+       (str verb " failed: " (failure-message e)))
+      (tui/tui-request-render (:tui cs))
+      nil)))
 
 (defn- choose-missing-cwd!
   "Show the Continue/Fork/Cancel prompt for MISSING and run CONTINUE! or
@@ -594,23 +591,6 @@
   (install-live-session! cs)
   (replay-session! cs sess apply-settings?))
 
-(defn- new-session-folder
-  "The folder a /new invocation starts in: ARGS' parsed folder argument
-   resolved against the client's folder, or the client folder itself when
-   absent. Returns {:folder path} or {:error message}."
-  [args]
-  (let [client-folder (str (fs/cwd))
-        arg (path/parse-path-argument (or args ""))
-        folder (path/resolve-folder client-folder arg)]
-    (cond
-      (not (fs/exists? folder))
-      {:error (str "Folder does not exist: " folder)}
-
-      (not (fs/directory? folder))
-      {:error (str "Not a directory: " folder)}
-
-      :else {:folder folder})))
-
 (defn- report-new-session-failure!
   "Show MESSAGE for a failed /new and request a render."
   [cs message]
@@ -646,33 +626,32 @@
 
 (defn handle-new-session
   "Pi: handleClearCommand → runtimeHost.newSession. The optional folder
-   argument places the new session there (resolved against the client's
-   folder); without one it starts in the client folder. The runtime owns the
-   switch (the before/shutdown/start events, settling the in-flight turn
-   and compaction, and creating the fresh session in that folder); the
-   mode lets a running bash command bind its result to the OUTGOING
-   session instead of waiting for it, then clears the chat,
-   pending container, bash widgets, compaction queue, and editor (pi:
+   argument places the new session there; the hub resolves and validates the
+   folder on its own filesystem (a relative folder resolves against the
+   connection's launch folder), and without one the new session starts in the
+   connection folder. The runtime owns the switch (the before/shutdown/start
+   events, settling the in-flight turn and compaction, and creating the fresh
+   session in that folder); the mode lets a running bash command bind its
+   result to the OUTGOING session instead of waiting for it, then clears the
+   chat, pending container, bash widgets, compaction queue, and editor (pi:
    editor.setText(\"\"))."
   ([cs] (handle-new-session cs ""))
   ([cs args]
    (let [engine (:engine cs)
-         {:keys [folder error]} (new-session-folder args)]
-     (if error
-       (report-new-session-failure! cs error)
-       (let [create-opts (:create-opts (:header (runtime/front-end-session engine)))
-             result (try
-                      (runtime/new-session! engine
-                                            (cond-> {:cwd folder}
-                                              create-opts (assoc :create-opts create-opts)))
-                      (catch Exception e
-                        (debug/log "/new failed: " e)
-                        (report-new-session-failure!
-                         cs (str "Failed to start a new session: "
-                                 (or (ex-message e) (str e))))
-                        nil))]
-         (when (and result (not (:cancelled result)))
-           (finish-new-session! cs result)))))))
+         folder (path/parse-path-argument args)
+         create-opts (:create-opts (:header (runtime/front-end-session engine)))
+         result (try
+                  (runtime/new-session! engine
+                                        (cond-> {}
+                                          folder (assoc :cwd folder)
+                                          create-opts (assoc :create-opts create-opts)))
+                  (catch Exception e
+                    (debug/log "/new failed: " e)
+                    (report-new-session-failure!
+                     cs (str "Failed to start a new session: " (failure-message e)))
+                    nil))]
+     (when (and result (not (:cancelled result)))
+       (finish-new-session! cs result)))))
 
 ;; ─── Import (/import — pi: handleImportCommand) ───────────────────────────
 
@@ -684,8 +663,7 @@
 (defn- import-failed!
   "pi: the catch in handleImportCommand — showError with pi's prefix."
   [chat e]
-  (import-error! chat (str "Failed to import session: "
-                           (or (ex-message e) (str e)))))
+  (import-error! chat (str "Failed to import session: " (failure-message e))))
 
 (defn- show-import-confirm!
   "pi: showExtensionConfirm — ask through a dock-mounted Yes/No selector
@@ -719,14 +697,15 @@
    directory and resume it. The path may be quoted, trailing arguments are
    ignored (pi: getPathCommandArgument, shared with /export). kmet sessions
    are EDN and pi imports its JSONL, so the file must open with a :session
-   header. Written against kmet's session-switch path rather than pi's
+   header. The hub resolves and validates the path, builds the import plan
+   (including the missing-cwd answer) and performs the copy and switch on
+   its own filesystem; the front end keeps the confirmation and replay.
+   Written against kmet's session-switch path rather than pi's
    teardownCurrent: an in-flight turn refuses the import (like /fork and
    /clone — the switch path does not abort) and the switch emits
    :session-before-switch, exactly as /resume does. The session's recorded
-   cwd becomes the runtime cwd (the handle's :switch-session! →
-   apply-session-cwd!), so
-   the tools, the prompt's cwd line and the footer follow it, as in pi's
-   createRuntime."
+   cwd becomes the runtime cwd (the hub's switch applies it), so the tools,
+   the prompt's cwd line and the footer follow it, as in pi's createRuntime."
   [cs args]
   (let [chat (:chat-history cs)
         path-arg (path/parse-path-argument args)]
@@ -740,51 +719,46 @@
                                                :content "Wait for the current response to finish before importing."})
 
       :else
-      (let [sess (runtime/session (:engine cs))
-            ;; pi: this.session.sessionManager.getSessionDir() — the active
-            ;; session's directory; a not-yet-persisted session still carries
-            ;; its computed :file (lazy creation)
-            dest-dir (or (some-> (:file sess) fs/parent str)
-                         (state/ensure-cwd-session-dir (runtime/config (:engine cs)) (str (fs/cwd))))]
-        (try
-          (let [plan (session/plan-session-import path-arg dest-dir)]
-            (show-import-confirm!
-             cs "Import session"
-             (str "Replace current session with " (:source plan) "?")
-             (fn []
-               (let [run-import!
-                     (fn []
-                       (try
-                         ;; pi: emitBeforeSwitch + copy + switch live in the
-                         ;; engine's import; the front end keeps the
-                         ;; confirmation and the replay. The command follows
-                         ;; the move when a client is attached, so the
-                         ;; caches/attachment are already refreshed.
-                         (let [result (runtime/import-session! (:engine cs) (:source plan))]
-                           (if (:cancelled result)
-                             (chat-history/chat-history-show-status! chat "Import cancelled")
-                             (do
-                               (after-session-move! cs result)
-                               (sync-footer-model! cs)
-                               (replay-session! cs (runtime/session (:engine cs)) true)
-                               (chat-history/chat-history-show-status!
-                                chat (str "Session imported from: " (:source result)))
-                               (tui/tui-request-render (:tui cs)))))
-                         (catch Exception e
-                           (import-failed! chat e))))]
-                 (if-let [missing (missing-cwd-in-header (:header plan))]
-                   (show-missing-cwd-dialog!
-                    cs missing
-                    (fn [choice]
-                      (case choice
-                        :fork (fork-missing-cwd! cs (:source plan) "Import")
-                        :continue (run-import!)
-                        (do
-                          (chat-history/chat-history-show-status! chat "Import cancelled")
-                          (tui/tui-request-render (:tui cs))))))
-                   (run-import!))))))
-          (catch Exception e
-            (import-failed! chat e)))))))
+      (try
+        (let [plan (runtime/plan-session-import (:engine cs) path-arg)
+              source (:source plan)]
+          (show-import-confirm!
+           cs "Import session"
+           (str "Replace current session with " source "?")
+           (fn []
+             (let [run-import!
+                   (fn []
+                     (try
+                       ;; pi: emitBeforeSwitch + copy + switch live in the
+                       ;; engine's import; the front end keeps the
+                       ;; confirmation and the replay. The command follows
+                       ;; the move when a client is attached, so the
+                       ;; caches/attachment are already refreshed.
+                       (let [result (runtime/import-session! (:engine cs) source)]
+                         (if (:cancelled result)
+                           (chat-history/chat-history-show-status! chat "Import cancelled")
+                           (do
+                             (after-session-move! cs result)
+                             (sync-footer-model! cs)
+                             (replay-session! cs (runtime/session (:engine cs)) true)
+                             (chat-history/chat-history-show-status!
+                              chat (str "Session imported from: " (:source result)))
+                             (tui/tui-request-render (:tui cs)))))
+                       (catch Exception e
+                         (import-failed! chat e))))]
+               (if-let [missing (:missing-cwd plan)]
+                 (show-missing-cwd-dialog!
+                  cs missing
+                  (fn [choice]
+                    (case choice
+                      :fork (fork-missing-cwd! cs source "Import")
+                      :continue (run-import!)
+                      (do
+                        (chat-history/chat-history-show-status! chat "Import cancelled")
+                        (tui/tui-request-render (:tui cs))))))
+                 (run-import!))))))
+        (catch Exception e
+          (import-failed! chat e))))))
 
 ;; ─── Session tree navigation (pi: TreeSelectorComponent) ──────────────────
 
