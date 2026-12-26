@@ -904,6 +904,24 @@
             (is (= (:id a) @x)
                 "an extension command's with-context binding reads its session")))))))
 
+(deftest test-local-ui-capabilities-join-the-session-front-end
+  (with-registry
+    (fn [{:keys [registry]}]
+      (let [s ((:create! registry) {:dir "dir" :cwd "/tmp/project"})
+            id (:id s)
+            custom (fn [_factory _opts] :local-panel)]
+        (is (false? ((:with-context registry) id
+                                              #(extensions/extension-has-ui?))))
+        ((:set-local-ui! registry) {:custom custom})
+        ((:with-context registry) id
+                                  (fn []
+                                    (is (true? (extensions/extension-has-ui?)))
+                                    (is (identical? custom (extensions/ui-capability :custom)))
+                                    (is (= :local-panel (extensions/ui-custom custom {})))))
+        ((:set-local-ui! registry) nil)
+        (is (false? ((:with-context registry) id
+                                              #(extensions/extension-has-ui?))))))))
+
 (deftest test-pending-requests-are-bounded
   (with-registry
     {:max-pending 1}

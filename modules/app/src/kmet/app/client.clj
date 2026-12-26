@@ -738,6 +738,8 @@
                      protocol/no-listener)))
      :records (fn [] (:records @client))
      :session (fn [] (:session @client))
+     :set-local-ui! (fn [ui]
+                      ((:set-local-ui! (:registry @client)) ui))
      :subscribe! (fn
                    ([id listener] (stream/subscribe! client id listener false))
                    ([id listener {:keys [replay?]}]

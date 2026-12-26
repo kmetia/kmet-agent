@@ -1356,6 +1356,7 @@
          ;; Expose the fully-built CoreState to the agent on-event handler (for
          ;; :status events) — after the layout assocs so the status
          ;; indicator/container and theme controller are present
+         (runtime/set-local-ui! engine extension-ui)
          (reset! cs-ref (assoc cs :extension-ui extension-ui)))
 
       ;; The loop's events on this agent's ctx are the front end's stream

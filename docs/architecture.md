@@ -809,7 +809,12 @@ the server profile), which turns a run's dialog and extension output into
 `:hub-ui` supplies the port on every hub session's front-end surface
 (`kmet.app.front-end/surface`, published on the session handle); there is no
 process-wide install, so two sessions in one process keep their own mode, port
-and sinks. A `ui-tk` provider and a web provider are separate development.
+and sinks. An in-process TUI registers its local terminal capability map with
+the session hub (`:set-local-ui!`), so front-end-only extension capabilities
+(`ui-custom`, local widgets/editor hooks) stay available locally while the
+hub provider's wire output and dialog path stay authoritative; remote clients
+carry no local UI capabilities and keep the headless defaults. A `ui-tk`
+provider and a web provider are separate development.
 
 A consumer declares `{:ui :optional}` so an absent provider does not hold its
 fiber pending, and upgrades itself when a richer UI attaches. The upgrade is a

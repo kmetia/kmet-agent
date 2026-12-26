@@ -247,9 +247,10 @@
 (defn build-extension-ui-registry
   "Create the local ExtensionUIContext implementation for the live layout
    (pi: createExtensionUIContext). Returns the capability map; nothing is
-   installed process-wide — a hub session's front-end surface is published on
-   its handle, and this local surface remains for front-end-only features
-   (widgets, shortcuts, local components) and tests."
+   installed process-wide — the layout registers it with the in-process
+   client (`runtime/set-local-ui!`), while a remote client has no local
+   extension surface and this map stays for local terminal features (widgets,
+   shortcuts, custom components)."
   [{:keys [tui cs]}
    {:keys [ed ftr hdr ch sp1 fdp header-container
            widgets-above-atom widgets-below-atom]}

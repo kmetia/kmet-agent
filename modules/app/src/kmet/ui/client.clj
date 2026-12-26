@@ -637,6 +637,16 @@
     (invalidate-session! engine)
     value))
 
+(defn set-local-ui!
+  "Install ENGINE's in-process terminal UI capability map on its attached
+   connection. Remote transports carry no local UI capabilities, so this is a
+   no-op there."
+  [engine ui]
+  (when-let [conn (client-conn engine)]
+    (when-let [set-ui! (:set-local-ui! conn)]
+      (set-ui! ui)))
+  nil)
+
 (defn extension-command? [engine text]
   (boolean (get-in (command-data! engine {:type :extension-command?
                                           :message text})

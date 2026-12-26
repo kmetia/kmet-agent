@@ -41,6 +41,7 @@
             [kmet.app.session.resume :as session-resume]
             [kmet.app.session.runtime :as runtime]
             [kmet.app.session.views :as views]
+            [kmet.app.ui-port :as ui-port]
             [kmet.app.wire :as wire]
             [kmet.host.concurrent :as concurrent]
             [kmet.srce.core :as srce])
@@ -111,17 +112,31 @@
       (assoc output :type :ui-state)
       session-id)))
 
+(def ^:private wire-ui-capabilities
+  "Extension UI capabilities whose hub provider implementation stays authoritative
+   over an in-process terminal's local map: output records cross the session
+   stream, and dialogs use the hub's request/respond path."
+  (conj ui-port/output-capabilities :request))
+
 (defn- session-front-end
   "The front-end surface a hub session's extension calls read: the composition's
    :ui provider port (the hub provider routes records to the session's stream),
-   its extension mode and whether a UI port exists. Built per call so a
-   composition with no UI provider still answers the headless defaults."
-  [scope]
+   its extension mode and whether a UI port exists. LOCAL-UI, an in-process
+   terminal's local capability map, adds front-end-only capabilities (custom
+   components, editor access, shortcuts) while the provider's wire output and
+   dialog request path stay authoritative. Built per call so a composition
+   with no UI provider still answers the headless defaults."
+  [scope local-ui]
   (let [provider (when (srce/ctx? scope) (srce/get scope :ui))
-        port (or (:port provider) {})]
-    (front-end/surface {:mode (or (:extension-mode provider) :rpc)
-                        :has-ui (some? (:port provider))
-                        :ui port})))
+        port (or (:port provider) {})
+        ui (if local-ui
+             (merge port local-ui (select-keys port wire-ui-capabilities))
+             port)]
+    (front-end/surface
+     (cond-> {:mode (or (:extension-mode provider) :rpc)
+              :has-ui (boolean (or (:port provider) local-ui))
+              :ui ui}
+       local-ui (merge (select-keys local-ui [:context-sink :entry-sink]))))))
 
 (defn- entry-for
   "A fresh session entry. `:seqs` feeds `protocol/stamp`; `:pending` holds
@@ -405,7 +420,8 @@
                                 (try (forget session)
                                      (catch Throwable t
                                        (debug/log "session registry: projection forget failed: " t)))))
-         front-end-for (fn [] (session-front-end scope))
+         local-ui (atom nil)
+         front-end-for (fn [] (session-front-end scope @local-ui))
          entry-context (fn [entry]
                          (let [handle @(:handle entry)
                                sess (fn [] (session-of! entries sessions entry))]
@@ -863,6 +879,12 @@
                     (ensure-agent! entry)))
        :with-context (fn [id f]
                        (with-context (find-entry entries id) f))
+       :set-local-ui! (fn [ui]
+                        (reset! local-ui ui)
+                        (doseq [[_ entry] @entries]
+                          (when-let [handle @(:handle entry)]
+                            (front-end/publish! handle (front-end-for))))
+                        nil)
        :session-start! (fn [id event]
                          (session-event!
                           (find-entry entries id) :session-start event

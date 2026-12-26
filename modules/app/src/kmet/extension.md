@@ -1366,8 +1366,13 @@ client listener the attached client's terminal provider mounts the dialog
 directly. The extension context/runtime functions themselves are the
 in-process host — they carry services and callables, not EDN — so a remote
 client never receives them; its extension commands run in the engine with the
-session context bound, and their output is the data records above. An attached
-client's composition mounts no `:extensions` row and no `:ext/…` rows:
+session context bound, and their output is the data records above. An
+in-process TUI registers its local terminal capability map with the session
+hub, so front-end-only extension behavior (`ui-custom` components, local
+widgets/editor hooks) still runs locally alongside the hub's wire output and
+dialog path; a remote client's composition carries no such map and those
+capabilities degrade to the headless defaults. An attached client's
+composition mounts no `:extensions` row and no `:ext/…` rows:
 session-affecting extensions live on the hub, and front-end extension hooks
 and renderers degrade to the empty defaults.
 
