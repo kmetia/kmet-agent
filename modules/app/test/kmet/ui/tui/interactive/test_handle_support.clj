@@ -12,8 +12,12 @@
    *after* the boot; a registration made before it lands in the handle the boot
    replaces and `find-command` will not see it."
   (:require [babashka.fs :as fs]
+            [clojure.string :as str]
+            [kmet.ai.models :as models]
             [kmet.app.config :as cfg]
+            [kmet.app.libs.edit-diff :as edit-diff]
             [kmet.app.events :as events]
+            [kmet.net.http :as http]
             [kmet.app.libs.path :as path]
             [kmet.app.protocol :as protocol]
             [kmet.app.session.core :as session]
@@ -166,6 +170,29 @@
     :get-active-tools (ok type (views/active-tools-view handle))
     :get-tools (ok type (views/tools-view handle))
     :get-resources (ok type (views/resources-view handle))
+    :get-models (let [resolved (keep (fn [id]
+                                       (when (string? id)
+                                         (when-let [slash (str/index-of id "/")]
+                                           (some-> (models/get-model
+                                                    (keyword (subs id 0 slash))
+                                                    (subs id (inc slash)))
+                                                   (into {})))))
+                                     (:ids command))]
+                  (ok type {:available (mapv #(into {} %) (models/get-available))
+                            :resolved (vec resolved)}))
+    :save-setting (do (cfg/save-setting! (:path command) (:value command))
+                      (when (= [:http-transport] (:path command))
+                        (http/set-transport!
+                         (cfg/get-http-transport {:http-transport (:value command)})))
+                      (ok type {:path (:path command) :value true}))
+    :edit-preview (let [raw (:path command)
+                        cwd (or (:cwd command) (str (fs/cwd)))
+                        resolved (if (fs/absolute? raw)
+                                   (str (fs/absolutize raw))
+                                   (str (fs/normalize (fs/path cwd raw))))]
+                    (ok type (edit-diff/preview-edit raw resolved (:edits command))))
+    :share-session (ok type {:status :not-installed})
+    :get-ui-state (ok type {:snapshot nil})
     :get-system-prompt (ok type {:system-prompt (runtime/system-prompt handle)})
     :set-entry-label (value type (session-tree/set-label!
                                   (runtime/session handle)

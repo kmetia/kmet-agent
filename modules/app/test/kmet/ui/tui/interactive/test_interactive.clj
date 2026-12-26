@@ -10,6 +10,7 @@
    and the UI stayed on \"Working\" forever while print mode kept working."
   (:require [clojure.test :as t :refer [deftest is testing]]
             [kmet.ui.tui.interactive :as inter]
+            [kmet.ui.tui.interactive.auth :as auth]
             [kmet.ui.tui.interactive.builtins :as builtins]
             [kmet.ui.tui.interactive.dialogs :as interactive-dialogs]
             [kmet.ui.tui.interactive.layout :as layout]
@@ -54,10 +55,10 @@
             [kmet.tui.keybindings :as tui-kb]
             [kmet.tui.timers :as timers]
             [babashka.fs :as fs]
-            [babashka.process :as proc]
             [clojure.string :as str]
             [kmet.app.session.runtime :as runtime]
             [kmet.ui.tui.interactive.test-handle-support :as hs]
+            [kmet.app.test-support :as support]
             [kmet.test-utils :as tu]
             [kmet.test-tmp :as test-tmp]))
 
@@ -434,33 +435,29 @@
   {:id "session" :file nil :header {}
    :entries (atom []) :leaf-id (atom nil) :lock (Object.)})
 
-(deftest share-command-dispatches-auth-status
+(deftest share-command-requires-an-active-session
   (let [registered (atom {})]
     (with-redefs [commands/find-command (constantly nil)
                   commands/register-command! (fn [cmd & _]
                                                (swap! registered assoc (:name cmd) cmd))]
       (builtins/register-builtin-commands! {}))
-    (doseq [[auth-status sess expected-content expected-shares]
-            [[:ok (bare-session) nil 1]
-             [:ok nil "No active session." 0]
-             [:not-installed (bare-session)
-              "GitHub CLI (gh) is not installed. Install it from https://cli.github.com/" 0]
-             [:not-logged-in (bare-session)
-              "GitHub CLI is not logged in. Run 'gh auth login' first." 0]
-             [:timed-out (bare-session)
-              "GitHub CLI did not respond (timed out)." 0]]]
-      (testing (str "auth status " auth-status ", session " (some? sess))
-        (let [shared (atom [])
-              chat (chat-history/make-chat-history :tool-fn (tu/tool-fn))
-              cs (hs/core-state (hs/new-handle)
-                                {:session sess
-                                 :chat-history chat})]
-          (with-redefs [builtins/gh-auth-status (constantly auth-status)
-                        builtins/share-session! (fn [cs] (swap! shared conj cs))]
-            ((:handler (get @registered "share")) cs ""))
-          (is (= (vec (repeat expected-shares cs)) @shared))
-          (is (= (if expected-content [expected-content] [])
-                 (mapv :content @(:messages-atom chat)))))))))
+    (let [shared (atom [])
+          chat (chat-history/make-chat-history :tool-fn (tu/tool-fn))
+          cs (hs/core-state (hs/new-handle)
+                            {:session nil
+                             :chat-history chat})]
+      (with-redefs [builtins/share-session! (fn [cs] (swap! shared conj cs))]
+        ((:handler (get @registered "share")) cs ""))
+      (is (empty? @shared) "no active session starts no share")
+      (is (= ["No active session."] (mapv :content @(:messages-atom chat)))))
+    (let [shared (atom [])
+          chat (chat-history/make-chat-history :tool-fn (tu/tool-fn))
+          cs (hs/core-state (hs/new-handle)
+                            {:session (bare-session)
+                             :chat-history chat})]
+      (with-redefs [builtins/share-session! (fn [cs] (swap! shared conj cs))]
+        ((:handler (get @registered "share")) cs ""))
+      (is (= [cs] @shared) "an active session starts the hub share"))))
 
 (deftest share-command-refuses-a-second-share
   (let [registered (atom {})]
@@ -477,8 +474,7 @@
                               {:session (bare-session)
                                :chat-history chat
                                :status-current (atom {:kind :share})})]
-        (with-redefs [builtins/gh-auth-status (constantly :ok)
-                      builtins/share-session! (fn [cs] (swap! shared conj cs))]
+        (with-redefs [builtins/share-session! (fn [cs] (swap! shared conj cs))]
           ((:handler (get @registered "share")) cs ""))
         (is (empty? @shared) "no second upload starts")
         (is (= ["A share is already in progress."]
@@ -499,10 +495,8 @@
                              :status-indicator (status-indicator/make-status-indicator)
                              :turn-running? false})]
       (try
-        (with-redefs [proc/process
-                      (fn [& _]
-                        (future {:exit 0 :out "https://gist.example\n" :err ""}))
-                      ui-client/render-session-html (fn [& _] "<!DOCTYPE html>")
+        (with-redefs [ui-client/share-session!
+                      (fn [_] {:url "https://gist.example"})
                       tui/tui-request-render
                       (fn [_]
                         (reset! render-requested? true)
@@ -519,6 +513,58 @@
               "the share request was made after the reply was appended"))
         (finally
           (fs/delete-tree dir))))))
+
+(deftest remote-login-logout-and-interactive-bash-are-refused
+  (testing "/login warns when attached over a socket"
+    (let [base (hs/core-state (hs/new-handle))
+          cs (assoc base :engine
+                    (update (:engine base) :tui-client assoc :remote? true))]
+      (auth/handle-login-command! cs "anthropic")
+      (is (some #(str/includes? (str (:content %))
+                                "unavailable to an attached client")
+                @(:messages-atom (:chat-history cs))))))
+  (testing "/logout warns when attached over a socket"
+    (let [base (hs/core-state (hs/new-handle))
+          cs (assoc base :engine
+                    (update (:engine base) :tui-client assoc :remote? true))]
+      (auth/handle-logout-command! cs)
+      (is (some #(str/includes? (str (:content %))
+                                "unavailable to an attached client")
+                @(:messages-atom (:chat-history cs))))))
+  (testing "interactive ! bash never runs on a socket-attached client"
+    (let [base (hs/core-state (hs/new-handle))
+          cs (assoc base :engine
+                    (update (:engine base) :tui-client assoc :remote? true))]
+      (turn/handle-submit cs "! echo hi")
+      (is (false? @(:bash-running? cs)))
+      (is (some #(str/includes? (str (:content %))
+                                "unavailable to an attached client")
+                @(:messages-atom (:chat-history cs))))
+      (is (not-any? #(= :bash (:role %)) @(:messages-atom (:chat-history cs)))))))
+
+(deftest share-session-maps-hub-results-to-chat-messages
+  (doseq [[result expected]
+          [[{:status :not-installed}
+            "GitHub CLI (gh) is not installed. Install it from https://cli.github.com/"]
+           [{:status :not-logged-in}
+            "GitHub CLI is not logged in. Run 'gh auth login' first."]
+           [{:status :timed-out}
+            "GitHub CLI did not respond (timed out)."]
+           [{:error "boom"} "Failed to create gist: boom"]
+           [{:url "https://gist.example"} "Share URL: https://gist.example"]]]
+    (let [chat (chat-history/make-chat-history :tool-fn (tu/tool-fn))
+          cs {:chat-history chat
+              :tui {:render-requested? (atom false)}}]
+      (with-redefs [ui-client/share-session! (fn [_] result)
+                    status/show-status-indicator! (fn [_ _ _] nil)
+                    status/release-background-status! (fn [_ _] nil)
+                    tui/tui-request-render (fn [_] nil)]
+        ((var builtins/share-session!) cs)
+        (is (support/wait-until
+             #(some (fn [m] (str/includes? (str (:content m)) expected))
+                    @(:messages-atom chat))
+             2000)
+            (str "result " result))))))
 
 (deftest live-posts-stay-above-the-streaming-response
   (testing "a rendered custom entry or chat-info posted while a response
@@ -944,7 +990,7 @@
 
 (deftest compaction-cost-notice-follows-usage-and-setting
   (let [notice #'session-admin/compaction-cost-notice]
-    (with-redefs [cfg/get-show-cache-miss-notices (constantly true)]
+    (with-redefs [cfg/get-show-cache-miss-notices-snapshot (constantly true)]
       (is (= {:role :notice :style :warning
               :content "Compaction: 12k tokens billed (~$0.01)"}
              (notice nil :compaction {:input 10000 :output 1000
@@ -952,7 +998,7 @@
                                       :cost {:total 0.012}}))
           "pi: Compaction: <tokens> tokens billed (~$cost) when usage is present")
       (is (nil? (notice nil :compaction nil)) "no usage → no notice"))
-    (with-redefs [cfg/get-show-cache-miss-notices (constantly false)]
+    (with-redefs [cfg/get-show-cache-miss-notices-snapshot (constantly false)]
       (is (nil? (notice nil :compaction {:input 1 :output 1 :cost 0.5}))
           "gated on :show-cache-miss-notices (pi: showCacheMissNotices)"))))
 
@@ -1805,7 +1851,7 @@
         notices (fn [] (filterv #(= :info (:role %))
                                 @(:messages-atom ch)))]
     (try
-      (with-redefs [cfg/get-show-reasoning-drop-notices (constantly true)]
+      (with-redefs [cfg/get-show-reasoning-drop-notices-snapshot (constantly true)]
         (add! :openai-input-transformations 1)
         (add! :openai-input-transformations 2)
         (layout/maybe-show-reasoning-drop-notice! cs)
@@ -1828,11 +1874,11 @@
                                     :diagnostics (diagnostics :openai-input-transformations 6)})
         (layout/maybe-show-reasoning-drop-notice! cs)
         (is (= 2 (count (notices))) "an aborted current entry is gated"))
-      (with-redefs [cfg/get-show-reasoning-drop-notices (constantly false)]
+      (with-redefs [cfg/get-show-reasoning-drop-notices-snapshot (constantly false)]
         (add! :openai-input-transformations 4)
         (layout/maybe-show-reasoning-drop-notice! cs)
         (is (= 2 (count (notices))) "gated off"))
-      (with-redefs [cfg/get-show-reasoning-drop-notices (constantly true)]
+      (with-redefs [cfg/get-show-reasoning-drop-notices-snapshot (constantly true)]
         (let [handler ((var layout/make-agent-event-handler)
                        {:chat-history ch
                         :tui {:render-requested? (atom false)}

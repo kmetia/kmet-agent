@@ -58,7 +58,11 @@ recomposition (open below).
   and the session view carries `:persisted?`; a client opens no local session
   file or session directory for an attached session. Ask-all is a hub/session setting
   (`:permissions {:policy :ask-all}`) provisioned per agent, not a profile;
-  `:bundle/gated` remains the reusable composition bundle.
+  `:bundle/gated` remains the reusable composition bundle. The same boundary
+  covers hub-owned reads and writes: `edit-preview` reads only under
+  `:allowed-roots`, and `save-setting` persists only the client-writable
+  settings allowlist (hub-owned keys such as `:permissions`, `:allowed-roots`
+  and `:session-dir` are refused).
 - **A reload reports a removed provider; it never waits.** `/reload` reloads
   the mounted extension rows, catalogs, settings and session worlds and
   publishes `:session-start :reload`, but never recomposes rows. A dependent
@@ -77,14 +81,38 @@ recomposition (open below).
   it to late subscribers, and settles on the first `:respond` or on
   timeout/cancel/disconnect, publishing `:request-resolved` to every client;
   the socket client's `:request!` uses it and falls back locally when refused.
+  A requester that detaches while another subscriber remains cancels its
+  pending dialog (`:cancelled`); the last subscriber leaving or a session move
+  resolves pending questions `:detached`, and a dropped-record stream gap is
+  followed by `get-ui-state` to resync stateful output.
+- **Approvals wait; extension dialogs time out.** An `:ask` has no deadline by
+  design: it waits for the first `:respond`, the run's cancel signal, or the
+  last subscriber detaching (a deny with `:request-resolved :detached`). An
+  extension dialog has a hub deadline (`:request-timeout-ms`, five minutes by
+  default) and takes the ABI default for its kind (`:confirm` false, the rest
+  nil) on timeout or cancellation, publishing the resolution to every client.
 - **Every cached session-state mutation broadcasts.** A hub mutation that
   changes config, scoped models, run options, queue modes, image blocking,
   HTTP timeouts, active tools, system prompt or session entries publishes
   `:session-state-changed {:field …}` so every attached client invalidates its
-  `get-state` and session caches.
+  `get-state` and session caches. A hub `save-setting` write updates live
+  session configs for that path and broadcasts the same config field.
 - **`:auth` credentials are process-wide by decision** (phase 1 is one
   principal); multi-tenancy later is `token → principal → child ctx`, above
-  agents.
+  agents. `/login` and `/logout` therefore run only in the in-process TUI (a
+  socket client is refused; credentials stay hub-local), and the hub serves
+  the model catalog through `get-models` so aliases declared on the hub reach
+  clients. The other front-end-only surfaces are equally local and unavailable
+  to remote clients: interactive bash `!`/`!!`, extension CLI flags,
+  contributed themes/keybindings and the plugin/composition editor.
+- **The hub serves session-time environment, resources and settings.**
+  `get-state` answers `:repo-root` and `:git-branch` for the session cwd;
+  `edit-preview` previews on the hub; `share-session` runs `gh` there;
+  `get-resources` carries the stored selection, hub settings paths and eval
+  verbs; `get-loaded-resources` carries the hub extension list; `get-models`
+  returns the available catalog plus resolved scoped ids, and the footer and
+  extension context read the hub's `:model-record`. The client's own
+  registries and model catalog are standalone fallbacks only.
 - **Extension renderers are not protocol data.** Renderer functions (message,
   entry, tool, markdown transformer, `ui-custom`) stay in the hub extension
   host and are unavailable to remote clients; clients render EDN entry/tool/

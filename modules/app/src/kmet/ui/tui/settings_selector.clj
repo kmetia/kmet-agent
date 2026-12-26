@@ -98,6 +98,11 @@
   ([f] (value-handler keyword f))
   ([apply! save!] (value-handler keyword apply! save!)))
 
+(defn- hub-save!
+  "A path/value persistence callback on the hub for ENGINE."
+  [engine]
+  (fn [path value] (runtime/save-setting! engine path value)))
+
 (defn- swap-save-handler
   "Build a handler that stores the parsed value at KEY in STATE-ATOM and
    persists it under PATH."
@@ -110,26 +115,27 @@
 
 (defn- editor-setting-handler
   "Build a handler that applies VALUE with SETTER to every mounted editor
-   and persists it under PATH."
+   and persists it under PATH on the hub."
   [cs setter path]
   (value-handler identity
                  (fn [value]
                    (set-editor-setting! cs #(setter % value)))
-                 #(cfg/save-setting! path %)))
+                 #(runtime/save-setting! (:engine cs) path %)))
 
 (defn- timeout-handler
   "Build a handler that maps a timeout label to its :ms choice and applies
-   and persists the result."
-  [choices apply! path]
+   and persists it on the hub."
+  [engine choices apply! path]
   (value-handler (fn [value]
                    (:ms (some #(when (= value (:label %)) %) choices)))
                  apply!
-                 #(cfg/save-setting! path %)))
+                 #(runtime/save-setting! engine path %)))
 
 (defn- save-setting-and-apply!
-  "Persist PATH=VALUE, then re-apply the dependent runtime state with APPLY!."
-  [apply! path value]
-  (cfg/save-setting! path value)
+  "Persist PATH=VALUE on the hub, then re-apply the dependent runtime state
+   with APPLY!."
+  [engine apply! path value]
+  (runtime/save-setting! engine path value)
   (apply!))
 
 (defn- bool-row
@@ -159,135 +165,144 @@
       :value (str (:image-width-cells @subs/image-settings-atom))
       :values ["60" "80" "120"]}]))
 
+(defn- save-only
+  "A row handler that persists its value to PATH through SAVE!."
+  [save! path]
+  (fn [value] (save! path value)))
+
 (defn- display-row-handlers
-  "Settings rows that touch only the display stack: images, transcript
-   rendering, padding, and the hardware cursor."
+  "Settings rows that touch the display stack: images, transcript
+   rendering, padding, and the hardware cursor. Each applies live and
+   persists the value through the hub settings command."
   [{:keys [cs engine]}]
-  {:show-images
-   (swap-save-handler subs/image-settings-atom :show-images
-                      [:terminal :show-images] cfg/save-setting! enabled-value?)
+  (let [save! (hub-save! engine)]
+    {:show-images
+     (swap-save-handler subs/image-settings-atom :show-images
+                        [:terminal :show-images] save! enabled-value?)
 
-   :image-width-cells
-   (swap-save-handler subs/image-settings-atom :image-width-cells
-                      [:terminal :image-width-cells] cfg/save-setting! parse-long)
+     :image-width-cells
+     (swap-save-handler subs/image-settings-atom :image-width-cells
+                        [:terminal :image-width-cells] save! parse-long)
 
-   :block-images
-   (bool-handler #(runtime/set-block-images! engine %)
-                 #(cfg/save-setting! [:images :block-images] %))
+     :block-images
+     (bool-handler #(runtime/set-block-images! engine %)
+                   (save-only save! [:images :block-images]))
 
-   :skill-commands
-   ;; the autocomplete provider reads the setting live when it opens
-   ;; (pi: setupAutocompleteProvider on change)
-   (bool-handler cfg/set-enable-skill-commands!)
+     :skill-commands
+     ;; the autocomplete provider reads the hub config live when it opens
+     ;; (pi: setupAutocompleteProvider on change)
+     (bool-handler (save-only save! [:enable-skill-commands]))
 
-   :clear-on-shrink
-   (bool-handler #(tui/tui-set-clear-on-shrink! (:tui cs) %)
-                 cfg/set-clear-on-shrink!)
+     :clear-on-shrink
+     (bool-handler #(tui/tui-set-clear-on-shrink! (:tui cs) %)
+                   (save-only save! [:terminal :clear-on-shrink]))
 
-   :terminal-progress
-   (bool-handler cfg/set-show-terminal-progress!)
+     :terminal-progress
+     (bool-handler (save-only save! [:show-terminal-progress]))
 
-   :thinking-mode
-   (keyword-handler
-    #(chat-history/chat-history-set-thinking-mode! (:chat-history cs) %)
-    cfg/set-thinking-mode!)
+     :thinking-mode
+     (keyword-handler
+      #(chat-history/chat-history-set-thinking-mode! (:chat-history cs) %)
+      (save-only save! [:thinking-mode]))
 
-   :tool-display-mode
-   (keyword-handler
-    #(chat-history/chat-history-set-tool-display-mode! (:chat-history cs) %)
-    (fn [mode]
-      (cfg/save-setting! [:tool-display-mode] mode)
-      (when-let [hdr (:header-comp cs)]
-        (expandable-text/expandable-text-set-expanded!
-         hdr (= :expanded mode)))
-      (when-let [lr (:loaded-resources-comp cs)]
-        (loaded-resources/loaded-resources-set-expanded!
-         lr (= :expanded mode)))
-      (when (:tui cs)
-        (tui/tui-request-render (:tui cs) true))))
+     :tool-display-mode
+     (keyword-handler
+      #(chat-history/chat-history-set-tool-display-mode! (:chat-history cs) %)
+      (fn [mode]
+        (save! [:tool-display-mode] mode)
+        (when-let [hdr (:header-comp cs)]
+          (expandable-text/expandable-text-set-expanded!
+           hdr (= :expanded mode)))
+        (when-let [lr (:loaded-resources-comp cs)]
+          (loaded-resources/loaded-resources-set-expanded!
+           lr (= :expanded mode)))
+        (when (:tui cs)
+          (tui/tui-request-render (:tui cs) true))))
 
-   :editor-padding
-   (editor-setting-handler cs protocols/editor-set-padding-x!
-                           [:editor-padding-x])
+     :editor-padding
+     (editor-setting-handler cs protocols/editor-set-padding-x!
+                             [:editor-padding-x])
 
-   :output-padding
-   (value-handler
-    identity
-    #(chat-history/chat-history-set-output-pad! (:chat-history cs) %)
-    #(cfg/save-setting! [:output-pad] %))
+     :output-padding
+     (value-handler
+      identity
+      #(chat-history/chat-history-set-output-pad! (:chat-history cs) %)
+      (save-only save! [:output-pad]))
 
-   :autocomplete-max-visible
-   (editor-setting-handler cs protocols/editor-set-autocomplete-max-visible!
-                           [:autocomplete-max-visible])
+     :autocomplete-max-visible
+     (editor-setting-handler cs protocols/editor-set-autocomplete-max-visible!
+                             [:autocomplete-max-visible])
 
-   :show-hardware-cursor
-   (bool-handler #(tui/tui-set-show-hardware-cursor! (:tui cs) %)
-                 cfg/set-show-hardware-cursor!)
+     :show-hardware-cursor
+     (bool-handler #(tui/tui-set-show-hardware-cursor! (:tui cs) %)
+                   (save-only save! [:show-hardware-cursor]))
 
-   ;; read live at emit time — no runtime state needed
-   :cache-miss-notices
-   (bool-handler #(cfg/save-setting! [:show-cache-miss-notices] %))
+     ;; read from the hub session config at emit time — no runtime state needed
+     :cache-miss-notices
+     (bool-handler (save-only save! [:show-cache-miss-notices]))
 
-   :reasoning-drop-notices
-   (bool-handler #(cfg/save-setting! [:show-reasoning-drop-notices] %))})
+     :reasoning-drop-notices
+     (bool-handler (save-only save! [:show-reasoning-drop-notices]))}))
 
 (defn- agent-row-handlers
-  "Settings rows that change the agent runtime's live options."
+  "Settings rows that change the agent runtime's live options and persist
+   them on the hub."
   [{:keys [cs engine]}]
-  {:auto-compact
-   (bool-handler
-    #(runtime/set-auto-compact! engine %)
-    (fn [on?]
-      (cfg/save-setting! [:auto-compact] on?)
-      (when-let [f (:footer-comp cs)]
-        (footer/footer-set-auto-compact! f on?))))
+  (let [save! (hub-save! engine)]
+    {:auto-compact
+     (bool-handler
+      #(runtime/set-auto-compact! engine %)
+      (fn [on?]
+        (save! [:auto-compact] on?)
+        (when-let [f (:footer-comp cs)]
+          (footer/footer-set-auto-compact! f on?))))
 
-   :eval-only
-   (bool-handler (fn [enabled?]
-                   (runtime/set-run-options! engine {:eval-only enabled?})
-                   (runtime/set-active-tools! engine nil))
-                 #(cfg/save-setting! [:eval-only] %))
+     :eval-only
+     (bool-handler (fn [enabled?]
+                     (runtime/set-run-options! engine {:eval-only enabled?})
+                     (runtime/set-active-tools! engine nil))
+                   (save-only save! [:eval-only]))
 
-   :steering-mode
-   (keyword-handler #(runtime/set-steering-mode! engine %)
-                    #(cfg/save-setting! [:steering-mode] %))
+     :steering-mode
+     (keyword-handler #(runtime/set-steering-mode! engine %)
+                      (save-only save! [:steering-mode]))
 
-   :follow-up-mode
-   (keyword-handler #(runtime/set-follow-up-mode! engine %)
-                    #(cfg/save-setting! [:follow-up-mode] %))
+     :follow-up-mode
+     (keyword-handler #(runtime/set-follow-up-mode! engine %)
+                      (save-only save! [:follow-up-mode]))
 
-   :tree-filter-mode
-   (keyword-handler #(cfg/save-setting! [:tree-filter-mode] %))
+     :tree-filter-mode
+     (keyword-handler (save-only save! [:tree-filter-mode]))
 
-   :thinking
-   (keyword-handler
-    #(runtime/set-thinking-level! engine %)
-    (fn [level]
-      (cfg/save-setting! [:thinking] level)
-      (model-selector/sync-footer-model! cs)))
+     :thinking
+     (keyword-handler
+      #(runtime/set-thinking-level! engine %)
+      (fn [level]
+        (save! [:thinking] level)
+        (model-selector/sync-footer-model! cs)))
 
-   :thinking-loop-guard-enabled
-   (value-handler boolean
-                  #(runtime/set-run-options!
-                    engine {:thinking-loop-guard-enabled %})
-                  #(cfg/save-setting! [:thinking-loop-guard-enabled] %))})
+     :thinking-loop-guard-enabled
+     (value-handler boolean
+                    #(runtime/set-run-options!
+                      engine {:thinking-loop-guard-enabled %})
+                    (save-only save! [:thinking-loop-guard-enabled]))}))
 
 (defn- http-row-handlers
   "The HTTP transport rows: the timeouts and the transport mode."
   [{:keys [engine]}]
   {:http-idle-timeout
-   (timeout-handler http-idle-timeout-choices
+   (timeout-handler engine http-idle-timeout-choices
                     #(runtime/set-http-idle-timeout-ms! engine %)
                     [:http-idle-timeout-ms])
 
    :http-total-timeout
-   (timeout-handler http-total-timeout-choices
+   (timeout-handler engine http-total-timeout-choices
                     #(runtime/set-http-total-timeout-ms! engine %)
                     [:http-total-timeout-ms])
 
    :http-transport
-   (keyword-handler http/set-transport!
-                    #(cfg/save-setting! [:http-transport] %))})
+   (keyword-handler identity
+                    #(runtime/save-setting! engine [:http-transport] %))})
 
 (defn- retry-row-handlers
   "The retry and repeat-loop-guard rows: the panel's volatiles hold the
@@ -314,15 +329,15 @@
                       save-lg!)})
 
 (defn- theme-row-handlers
-  "pi: onThemeChange — persist the setting (a name or the automatic
-   \"light/dark\" string) and apply it; auto settings enable color-scheme
-   sync."
-  [{:keys [cs]}]
+  "pi: onThemeChange — persist the setting on the hub (a name or the
+   automatic light/dark string) and apply it locally; auto settings enable
+   color-scheme sync."
+  [{:keys [cs engine]}]
   {:theme
    (value-handler
     identity
     #(theme-ctrl/set-theme-setting! (:theme-controller cs) %)
-    #(cfg/save-setting! [:theme] %))})
+    #(runtime/save-setting! engine [:theme] %))})
 
 (defn- row-handlers
   "The settings panel's per-row change handlers (pi: SettingsSelector's
@@ -371,7 +386,7 @@
                                             (:eval-only (runtime/run-options engine))
                                             "Enable only the eval tool; tool rows and extension tools stay off, eval verbs are unaffected")
                                   (bool-row :skill-commands "Skill commands"
-                                            (cfg/get-enable-skill-commands config)
+                                            (cfg/get-enable-skill-commands-snapshot config)
                                             "Register skills as /skill:name commands")
                                   {:id :steering-mode
                                    :label "Steering mode"
@@ -396,15 +411,15 @@
                                   {:id :http-transport
                                    :label "HTTP transport"
                                    :description "Outbound HTTP transport: platform (http-client, curl fallback) or curl for every request"
-                     ;; the runtime knob is the truth (applied at config
-                     ;; load and on change) — not the settings file
-                                   :value (name (http/get-transport))
+                     ;; the hub session config carries the transport the
+                     ;; hub applies on a save-setting write
+                                   :value (name (cfg/get-http-transport config))
                                    :values (mapv name http/transport-modes)}
                                   (bool-row :cache-miss-notices "Cache miss notices"
-                                            (cfg/get-show-cache-miss-notices config)
+                                            (cfg/get-show-cache-miss-notices-snapshot config)
                                             "Show transcript notices for cache costs and provider recovery diagnostics")
                                   (bool-row :reasoning-drop-notices "Reasoning drop notices"
-                                            (cfg/get-show-reasoning-drop-notices config)
+                                            (cfg/get-show-reasoning-drop-notices-snapshot config)
                                             "Show a notice when a provider withholds replayed reasoning or thinking")
                                   {:id :tree-filter-mode
                                    :label "Tree filter mode"
@@ -452,7 +467,7 @@
                                  (when clear-on-shrink-row
                                    [clear-on-shrink-row])
                                  [(bool-row :terminal-progress "Terminal progress"
-                                            (cfg/get-show-terminal-progress config)
+                                            (cfg/get-show-terminal-progress-snapshot config)
                                             "Show OSC 9;4 progress indicators in the terminal tab bar")
                                   {:id :auto-retry
                                    :label "Auto retry"
@@ -520,20 +535,20 @@
         levels (if model (models/get-supported-thinking-levels model) [:off])
         current (or (some #{(keyword (runtime/thinking-level engine))} levels) (first levels))
         config (runtime/config engine)
-        retry-atom (atom (cfg/get-retry-settings-live config))
+        retry-atom (atom (cfg/get-retry-settings config))
         ;; Repeat-loop guard (kmet-specific): settings.edn :loop-guard block
-        lg-atom (atom (cfg/get-loop-guard-settings-live config))
+        lg-atom (atom (cfg/get-loop-guard-settings config))
         apply-lg! (fn []
                     (let [lg @lg-atom]
                       (runtime/set-run-options! engine
                                                 {:loop-guard-enabled (:enabled lg)
                                                  :loop-guard-threshold (:threshold lg)})))
-        save-lg! (partial save-setting-and-apply! apply-lg!)
+        save-lg! (partial save-setting-and-apply! engine apply-lg!)
 
         ;; or-guard: an explicit nil in settings.edn must not reach quot
-        idle-ms (or (cfg/get-setting-live config :http-idle-timeout-ms 120000) 120000)
+        idle-ms (or (cfg/get-config-setting config :http-idle-timeout-ms 120000) 120000)
         ;; live value: nil (absent) = use idle; explicit = override
-        total-ms (cfg/get-setting-live config :http-total-timeout-ms 0)
+        total-ms (cfg/get-config-setting config :http-total-timeout-ms 0)
         apply-retry! (fn []
                        (let [r @retry-atom]
                          (runtime/set-run-options!
@@ -541,7 +556,7 @@
                           {:max-retries (if (:enabled r) (:max-retries r) 0)
                            :base-delay-ms (:base-delay-ms r)
                            :max-agent-delay-ms (:max-agent-delay-ms r)})))
-        save-retry! (partial save-setting-and-apply! apply-retry!)
+        save-retry! (partial save-setting-and-apply! engine apply-retry!)
         items (settings-items {:cs cs :engine engine :config config
                                :retry-atom retry-atom :idle-ms idle-ms
                                :total-ms total-ms :current current

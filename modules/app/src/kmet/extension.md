@@ -1157,6 +1157,10 @@ is hub-side extension code and never crosses the wire.
   methods (`:notify`, `:set-status`, `:set-widget`, `:set-title`, `:chat-info`,
   `:set-editor-text`, `:paste-to-editor`) are EDN `:ui-request` records; the
   answer shape for each kind is in [`docs/serve.md`](../../../../docs/serve.md).
+  An approval has no deadline: it waits for the first answer, the run's cancel
+  signal or the last subscriber detaching (a deny). An extension dialog has a
+  hub deadline (`:request-timeout-ms`) and takes the ABI default for its kind
+  on timeout or cancellation, resolving the pending question for every client.
 
 Custom entry `:data`, custom message `:content`/`:details` and every protocol
 record must be EDN-safe (plain maps, vectors, sets, scalars; no atoms,
@@ -1182,14 +1186,22 @@ filtered by `:frontend`; remote slash-command input checks and executes those
 commands on the hub, merging the hub catalog with local front-end view
 commands for `/help` and autocomplete. Front-end-only view commands stay local
 to the front end that renders them, and local builtins are the explicit
-fallback. The remaining front-end-only extension surfaces are CLI flags
-(`--ext-*` process argv), extension-contributed themes and keybindings/
-shortcuts, and the local terminal widget/dialog capability map
-(`kmet.ui.tui.interactive.ui-registry`). Extension renderer functions are
-hub-side code (see above) and likewise unavailable to remote clients. An
-attached client mounts no extension host, so those reads degrade to the empty
-defaults; the hub still invokes extension commands, hooks and hub-owned session
-events with the session context bound.
+fallback. The remaining front-end-only surfaces are CLI flags (`--ext-*
+process argv), extension-contributed themes and keybindings/shortcuts,
+composition edits (`kmet plugins`, patch files — restart-required), the local
+terminal widget/dialog capability map (`kmet.ui.tui.interactive.ui-registry`),
+in-process `/login` and `/logout` (credentials are hub-local, a socket client
+is refused), and interactive bash `!`/`!!` (in-process TUI only; a socket
+client is refused). Hub-owned reads and writes cross the protocol instead:
+`get-state` answers `:repo-root`/`:git-branch`, `edit-preview` previews on the
+hub, `share-session` runs `/share` there, `get-models` serves the hub model
+catalog (`/model` completions included), `get-resources`/`get-loaded-resources`
+serve the session world, and `save-setting` persists the allowlisted hub
+settings. Extension renderer functions are hub-side code (see above) and
+likewise unavailable to remote clients. An attached client mounts no extension
+host, so those reads degrade to the empty defaults; the hub still invokes
+extension commands, hooks and hub-owned session events with the session context
+bound.
 
 ```clojure
 (ext/ui-set-status api "my-ext" "loaded")   ; footer status; nil clears
@@ -1304,8 +1316,10 @@ The attached client's terminal provider also exposes a local `:request` for
 terminal dialogs when no client listener answers. A client can originate the
 same pending-dialog path with the protocol's `:dialog` command: it publishes a
 `:ui-request` on its attached session, replays to late subscribers, settles on
-the first `:respond`, and dismisses with `:request-resolved` on timeout or
-disconnect; the socket client's `:request!` uses it and falls back locally when
+the first `:respond`, and dismisses with `:request-resolved` (`:timeout` on
+deadline, `:cancelled` on a cancelled response or a detached requester while
+others remain, `:detached` when the last subscriber leaves or the session
+moves); the socket client's `:request!` uses it and falls back locally when
 the transport has no answer. Kinds without a dedicated
 surface auto-answer — `:select` → nil, `:confirm` → false,
 `:input`/`:editor`/`:custom` → nil — and `dispose!` resolves any request still
@@ -1354,9 +1368,15 @@ records (`kmet.app.ui-port/record-port` wraps the hub provider's port):
 `ui-set-editor-text` and `ui-paste-to-editor` publish records on the session's
 stream, in order with the event records and carrying the session's `:seq`.
 They are stamped session-stream records in the replay ring like other stream
-records; a late subscriber also receives the last stateful output (statuses,
-widgets, title) as a `:ui-state` snapshot. `ui-set-widget` records only string
-lines, as RPC does. The TUI event handler applies every output method through its local
+records. Stateful methods (`:set-status`, `:set-widget`, `:set-title`) are
+tracked in a per-session aggregate replayed to a late subscriber as a
+`:ui-state` snapshot; transient methods (`:notify`, `:chat-info`,
+`:set-editor-text`, `:paste-to-editor`) are ordinary replay-ring records
+(delivered in order, not snapshotted). A client that sees a dropped-record
+`:stream-gap` pulls the current snapshot with `get-ui-state`; a reset
+`:stream-gap` (a session move) clears local output state and the new stream
+carries its own snapshot. `ui-set-widget` records only string lines, as RPC
+does. The TUI event handler applies every output method through its local
 terminal surface (`ui-notify`, `ui-set-status`, `ui-set-widget` lines,
 `ui-set-title`, `ui-chat-info`, `ui-set-editor-text`, `ui-paste-to-editor`); a
 replayed `:ui-state` snapshot replaces extension statuses/widgets and sets the

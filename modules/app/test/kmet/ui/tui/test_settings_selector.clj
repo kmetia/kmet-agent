@@ -179,9 +179,9 @@
         defaults {:http-idle-timeout-ms 120000 :http-total-timeout-ms 0}]
     (with-redefs [core/tui-set-focus (fn [_ c] (reset! focused c))
                   core/tui-request-render (fn [_] nil)
-                  cfg/get-setting-live (fn
-                                         ([_ key] (get defaults key))
-                                         ([_ key default] (get defaults key default)))]
+                  cfg/get-config-setting (fn
+                                           ([_ key] (get defaults key))
+                                           ([_ key default] (get defaults key default)))]
       (ss/show-settings cs)
       (let [items @(:items-atom @focused)
             idle (some #(when (= :http-idle-timeout (:id %)) %) items)
@@ -195,12 +195,12 @@
         saved (atom [])]
     (with-redefs [core/tui-set-focus (fn [_ c] (reset! focused c))
                   core/tui-request-render (fn [_] nil)
-                  cfg/get-setting-live (fn
-                                         ([_ key] (get {} key))
-                                         ([_ key default]
-                                          (if (= key :http-total-timeout-ms)
-                                            nil
-                                            default)))
+                  cfg/get-config-setting (fn
+                                           ([_ key] (get {} key))
+                                           ([_ key default]
+                                            (if (= key :http-total-timeout-ms)
+                                              nil
+                                              default)))
                   cfg/save-setting! (fn [path value] (swap! saved conj [path value]))]
       (ss/show-settings cs)
       (let [sl @focused

@@ -20,7 +20,6 @@
             [kmet.tui.components.container :as container]
             [kmet.tui.components.expandable-text :as expandable-text]
             [kmet.tui.components.filler :as filler]
-            [kmet.ai.models :as models]
             [kmet.app.session.core :as session]
             [kmet.ui.client :as runtime]
             [kmet.app.keybindings :as app-kb]
@@ -64,7 +63,7 @@
    (pi's `missedTokens < 20_000 && missedCost < 0.1` is simplified to the
    token arm — kmet has no per-message price lookup here)."
   [cs run-messages]
-  (when (and (cfg/get-show-cache-miss-notices (runtime/config (:engine cs)))
+  (when (and (cfg/get-show-cache-miss-notices-snapshot (runtime/config (:engine cs)))
              ;; the run must have produced an assistant message with usage
              (some #(and (= :assistant (:role %)) (:usage %)) run-messages))
     (when-let [sess (runtime/session (:engine cs))]
@@ -131,7 +130,7 @@
    than the previous response, add a transcript notice. Reads the session
    branch because :message-end fires after the entry is appended."
   [cs]
-  (when (cfg/get-show-reasoning-drop-notices (runtime/config (:engine cs)))
+  (when (cfg/get-show-reasoning-drop-notices-snapshot (runtime/config (:engine cs)))
     (when-let [sess (runtime/session (:engine cs))]
       (when-let [{:keys [provider count nouns reasons]}
                  (reasoning-drop-notice (session/get-branch sess))]
@@ -647,12 +646,18 @@
     nil))
 
 (defn- handle-stream-gap!
-  "Adopt a reset or dropped gap: a reset also clears extension UI state and
-   dismisses its open dialogs."
+  "Adopt a reset or dropped gap. A reset clears extension UI state and
+   dismisses its open dialogs (the new stream sends its own snapshot); a
+   transport gap (dropped records) pulls the hub's current :ui-state snapshot
+   so stateful output lost in the hole converges again."
   [cs evt]
-  (when (:reset? evt)
-    (interactive-dialogs/dismiss-all! cs)
-    (ui-registry/reset-state! cs))
+  (if (:reset? evt)
+    (do
+      (interactive-dialogs/dismiss-all! cs)
+      (ui-registry/reset-state! cs))
+    (when-let [snapshot (try (runtime/ui-state (:engine cs))
+                             (catch Throwable _ nil))]
+      (ui-registry/apply-state! cs snapshot)))
   (session-admin/adopt-gap! cs evt))
 
 (defn- handle-transport-closed!
@@ -797,7 +802,7 @@
   (let [ch (:chat-history cs)
         mode (chat-history/chat-history-cycle-tool-display! ch)
         expanded? (= :expanded mode)]
-    (try (cfg/set-tool-display-mode! mode)
+    (try (runtime/save-setting! (:engine cs) [:tool-display-mode] mode)
          (catch Exception e
            (debug/log "Failed to persist tool-display-mode: " e)))
     (when-let [hdr (:header-comp cs)]
@@ -825,36 +830,56 @@
 
 (defn- cycle-model-action!
   "Cycle the session model in DIRECTION (-1/1) and persist the new default
-   (pi: onAction cycleModelForward/cycleModelBackward). Reports why nothing
-   moved when the session has a single model in scope."
+   through the hub settings command (pi: onAction cycleModelForward/
+   cycleModelBackward). Reports why nothing moved when the session has a
+   single model in scope."
   [cs direction]
   (let [engine (:engine cs)]
     (if (runtime/cycle-model! engine direction)
-      (do (cfg/set-default-model! (runtime/provider engine) (runtime/model engine))
-          (sync-footer-model! cs))
+      (do
+        (try
+          (runtime/save-default-model! engine
+                                       (runtime/provider engine)
+                                       (runtime/model engine))
+          (catch Exception e
+            (debug/log "Failed to persist default model: " e)))
+        (sync-footer-model! cs))
       (chat-history/chat-history-show-status!
        (:chat-history cs)
        (if (seq (runtime/scoped-models engine))
          "Only one model in scope"
          "Only one model available")))))
 
+(defn- hub-edit-preview
+  "A renderer edit-preview callback over ENGINE's hub; failures answer nil so
+   a render never throws."
+  [engine]
+  (fn [raw-path cwd edits]
+    (try (runtime/edit-preview engine raw-path cwd edits)
+         (catch Throwable _ nil))))
+
 (defn make-app-chat-history
   "The chat history the interactive layout mounts, wired to the app's state:
    the session's cwd (not the process's) and TOOL-FN, a 1-arg name → tool map
-   lookup over the run's registry. The per-tool renderers are the reason the
+   lookup over the run's registry. OPTS may carry :repo-root-fn and
+   :edit-preview-fn — the hub-backed renderer reads so an attached client
+   touches no local project file. The per-tool renderers are the reason the
    UI layer takes the lookup from its caller instead of reaching for a
    registry itself. Kept as one fn so the wiring can be tested without booting
    a terminal."
-  [config cwd-atom tool-fn]
-  (chat-history/make-chat-history
-   :cwd-fn #(deref cwd-atom)
-   ;; a tool's own renderers are the registry's, not the UI layer's: the
-   ;; lookup is supplied here so a tool result renders exactly as its live
-   ;; call did
-   :tool-fn tool-fn
-   :thinking-mode (cfg/get-thinking-mode config)
-   :tool-display-mode (cfg/get-tool-display-mode config)
-   :output-pad (cfg/get-output-pad config)))
+  ([config cwd-atom tool-fn] (make-app-chat-history config cwd-atom tool-fn nil))
+  ([config cwd-atom tool-fn {:keys [repo-root-fn edit-preview-fn]}]
+   (chat-history/make-chat-history
+    :cwd-fn #(deref cwd-atom)
+    ;; a tool's own renderers are the registry's, not the UI layer's: the
+    ;; lookup is supplied here so a tool result renders exactly as its live
+    ;; call did
+    :tool-fn tool-fn
+    :repo-root-fn repo-root-fn
+    :edit-preview-fn edit-preview-fn
+    :thinking-mode (cfg/get-thinking-mode config)
+    :tool-display-mode (cfg/get-tool-display-mode config)
+    :output-pad (cfg/get-output-pad config))))
 
 (defn create-opts
   "The session creation options a TUI run sends through the client: when the
@@ -916,7 +941,8 @@
    :tui-client client-conn
    :tui-state (atom nil)
    :tui-session (atom nil)
-   :tui-resources (atom nil)})
+   :tui-resources (atom nil)
+   :tui-models (atom nil)})
 
 (defn- connection-auth
   "The auth record every TUI connection sends: its cwd, the run's explicit
@@ -975,20 +1001,21 @@
    CLEANUP is an atom that receives the connection pieces right after the
    client attached; `build-layout` uses it to unwind a failure."
   ([config ctx opts cleanup]
-   (let [;; Resolve model and provider from config
-         provider (cfg/get-provider config)
-         model (models/resolve-config-model config)
-
-        ;; The client is the only access to the session: the hub owns the
+   (let [;; The client is the only access to the session: the hub owns the
         ;; live agent and the TUI renders the records it is sent. The hub
         ;; derives the session's skills, prompts and project settings from its
-        ;; cwd; the client only loads the user-scope resources its local
-        ;; extension/UI surface reads.
-         _ (packages/load-global-resources!)
+        ;; cwd; a local in-process run loads the process's user-scope resources,
+        ;; while an attached socket client loads no local client resources.
+         client-service (srce/get ctx :client)
+         _ (when-not (:remote? client-service)
+             (packages/load-global-resources!))
          connection (connect-session! ctx config opts)
          session (:session connection)
          {:keys [engine client-conn]} connection
          _ (reset! cleanup {:client-conn client-conn})
+         ;; The hub derives the session config; its settings drive display too.
+         config (merge config (runtime/config engine))
+         model-record (runtime/model-record engine)
          cwd-atom (:cwd engine)
          ;; The terminal is created only after the session is open, so a
          ;; refused session cannot leave a terminal (or raw mode) behind.
@@ -1018,13 +1045,16 @@
          tool-fn (if-let [tools (srce/get ctx :tools)]
                    (fn [name] (tool-registry/get-tool tools name))
                    (constantly nil))
-         ch (make-app-chat-history config cwd-atom tool-fn)
+         ch (make-app-chat-history
+             config cwd-atom tool-fn
+             {:repo-root-fn #(runtime/repo-root engine)
+              :edit-preview-fn (hub-edit-preview engine)})
          pending-tool-comps (atom {})  ;; Pi: pendingTools Map (tool-call-id → comp)
          cs-ref (atom nil)             ;; CoreState, filled after layout (for :status events)
 
         ;; Context window of the active model — drives the footer % and the
         ;; proactive auto-compaction check (pi: state.model.contextWindow)
-         ctx-window (or (:context-window (models/get-model provider model))
+         ctx-window (or (:context-window model-record)
                         (:context-window config))
         ;; B.1: welcome header — ExpandableText with compact/full variants
         ;; (pi: builtInHeader), toggled by app.tools.expand
@@ -1053,18 +1083,22 @@
               :cwd-atom cwd-atom
               :session session
               :provider-count (count (distinct (map :provider (model-catalog/scoped-or-available-models engine))))
-             ;; Phase 2: context window from the resolved Model record, falling
-             ;; back to the settings value when the model is unknown (pi footer
+             ;; Context window from the hub model record, falling back to the
+             ;; settings value when the model is unknown (pi footer
              ;; contextPercentDisplay)
               :context-window ctx-window
               :model (runtime/model engine) :provider (runtime/provider engine) :thinking (runtime/thinking-level engine)
              ;; pi: the thinking suffix renders only for reasoning models
-              :reasoning (boolean (:reasoning (models/get-model provider model))))
+              :reasoning (boolean (:reasoning model-record))
+              ;; the branch comes from the hub world, never a client git process
+              :git-branch-fn (fn [_cwd] (runtime/git-branch engine)))
          ftr (footer/make-footer :theme (config-theme config)
                                  :provider fdp
                             ;; pi: the "(auto)" badge reflects the autoCompact
                             ;; setting; overflow-only recovery doesn't count
-                                 :auto-compact (get config :auto-compact true))
+                                 :auto-compact (get (runtime/run-options engine)
+                                                    :auto-compact
+                                                    (get config :auto-compact true)))
 
         ;; Core state (status-indicator/status-root filled in after layout)
         ;; the active editor lives behind an atom so custom editors can swap
@@ -1120,7 +1154,7 @@
 
     ;; clear-on-shrink: the setting wins over the KMET_CLEAR_ON_SHRINK env
     ;; default (pi: terminal.clearOnShrink)
-     (tui/tui-set-clear-on-shrink! t (cfg/get-clear-on-shrink config))
+     (tui/tui-set-clear-on-shrink! t (cfg/get-clear-on-shrink-snapshot config))
 
     ;; Register builtin slash commands (autocomplete dropdown + dispatch)
      (builtins/register-builtin-commands! config (constantly ctx))
@@ -1317,7 +1351,7 @@
           ;; setting persists so the state survives restarts (write errors are
           ;; recorded — the cycle still applies)
                                        (let [mode (chat-history/chat-history-cycle-thinking-mode! ch)]
-                                         (try (cfg/set-thinking-mode! mode)
+                                         (try (runtime/save-setting! (:engine cs) [:thinking-mode] mode)
                                               (catch Exception e
                                                 (debug/log "Failed to persist thinking-mode: " e)))
                                          (chat-history/chat-history-show-status! ch
@@ -1327,7 +1361,9 @@
        (editor/editor-set-on-action! ed "app.thinking.cycle"
                                      (fn []
                                        (if-let [next-level (runtime/cycle-thinking-level! (:engine cs))]
-                                         (do (cfg/save-setting! [:thinking] next-level)
+                                         (do (try (runtime/save-setting! (:engine cs) [:thinking] next-level)
+                                                  (catch Exception e
+                                                    (debug/log "Failed to persist thinking level: " e)))
                                              (sync-footer-model! cs)
                                              (state/update-editor-border-color! cs next-level)
                                              (chat-history/chat-history-show-status! ch (str "Thinking level: " (name next-level)))

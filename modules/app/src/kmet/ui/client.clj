@@ -16,8 +16,7 @@
    The require guard (`kmet.ui.test-client-guard`) holds the explicit
    shared/client-local allowlist and fails when a TUI namespace adds a direct
    server-runtime require or an unlisted engine namespace again."
-  (:require [kmet.ai.models :as models]
-            [kmet.app.debug :as debug]
+  (:require [kmet.app.debug :as debug]
             [kmet.app.model-resolver :as resolver]
             [kmet.app.protocol :as protocol]))
 
@@ -261,16 +260,13 @@
     {:table {} :enabled #{}}))
 
 (defn extension-context
-  "The extension context over the attached client's state projection."
+  "The extension context over the attached client's state projection. The
+   model record is the hub's own (the client has no model catalog)."
   [engine]
-  (let [view (state-view engine)
-        provider (:provider view)
-        model-id (:model view)]
-    {:model (or (when (and provider model-id)
-                  (models/get-model provider model-id))
-                (:model-record view))
+  (let [view (state-view engine)]
+    {:model (:model-record view)
      :scoped-models (resolver/scoped-models-for-context
-                     (:scoped-models view) provider)
+                     (:scoped-models view) (:provider view))
      :thinking-level (:thinking-level view)}))
 
 (defn extension-runtime
@@ -407,6 +403,84 @@
   [engine]
   (client-data engine {:type :get-loaded-resources}))
 
+(defn remote?
+  "True when ENGINE is attached through a socket transport (the hub is
+   another process); false for the in-process client."
+  [engine]
+  (boolean (some-> (client-conn engine) :remote?)))
+
+(defn repo-root
+  "The hub's package root (the nearest README.md directory) for the session
+   cwd, or nil."
+  [engine]
+  (view-read engine :repo-root))
+
+(defn git-branch
+  "The hub's checked-out git branch for the session cwd, or nil."
+  [engine]
+  (view-read engine :git-branch))
+
+(defn edit-preview
+  "The hub's edit preview for RAW-PATH at CWD with EDITS — the renderer's
+   preview map, computed on the hub filesystem."
+  [engine raw-path cwd edits]
+  (client-data engine {:type :edit-preview
+                       :path raw-path
+                       :cwd cwd
+                       :edits edits}))
+
+(defn available-models
+  "The hub's available Model records as plain maps, cached until reload or an
+   in-process auth change."
+  [engine]
+  (let [cache (:tui-models engine)]
+    (if (and cache @cache)
+      @cache
+      (let [models (or (:available (client-data engine {:type :get-models})) [])]
+        (when cache (reset! cache models))
+        models))))
+
+(defn resolve-models
+  "The hub catalog's Model records for the scoped IDS (full \"provider/id\"),
+   dropping ids the hub catalog does not know."
+  [engine ids]
+  (if (seq ids)
+    (or (:resolved (client-data engine {:type :get-models
+                                        :ids (vec ids)}))
+        [])
+    []))
+
+(defn invalidate-models!
+  "Drop ENGINE's cached hub model catalog (an in-process login/logout or
+   alias declaration can change the available providers)."
+  [engine]
+  (reset-cache! engine :tui-models))
+
+(defn save-setting!
+  "Persist PATH=VALUE in the hub's global settings file (the hub owns the
+   settings files; the client writes none)."
+  [engine path value]
+  (mutate-nil! engine {:type :save-setting :path path :value value}))
+
+(defn save-default-model!
+  "Persist PROVIDER/MODEL-ID as the hub settings default model."
+  [engine provider model-id]
+  (save-setting! engine [:provider] provider)
+  (save-setting! engine [:model] (str model-id)))
+
+(defn share-session!
+  "Share the attached session's rendered HTML as a secret gist from the hub:
+   {:url} on success, or {:status …} / {:error …}."
+  [engine]
+  (client-data engine {:type :share-session}))
+
+(defn ui-state
+  "The hub's current stateful extension UI snapshot for the attached session,
+   or nil. A client calls this after a transport stream-gap to resync output
+   state the gap dropped."
+  [engine]
+  (:snapshot (client-data engine {:type :get-ui-state})))
+
 (defn reload!
   "Reload the hub's process state (extensions, models.edn, global resources) and
    this session's world/prompt; returns the reload summary map."
@@ -416,6 +490,7 @@
     (invalidate-state! engine)
     (invalidate-session! engine)
     (reset-resources! engine)
+    (reset-cache! engine :tui-models)
     (if (:success response)
       (:data response)
       (command-failure response))))
@@ -450,6 +525,9 @@
        :enabled-names (fn [kind]
                         (into #{} (map :name)
                               (filter :enabled? (resource-rows (data) kind))))
+       :stored (fn [scope kind]
+                 (get-in (data) [:stored scope kind]))
+       :settings-paths (fn [] (:paths (data)))
        :set-global! (fn [kind name value]
                       (write! {:type :set-resource :kind kind :name name
                                :scope :global :value value}))

@@ -149,7 +149,11 @@
            updated (not-empty updated)]
        (if updated
          (swap! settings assoc-in [:project k] updated)
-         (swap! settings update :project dissoc k))))})
+         (swap! settings update :project dissoc k))))
+   :stored (fn [scope kind]
+             (get-in @settings [scope (settings-key kind)]))
+   :settings-paths (fn [] {:global "/hub/agent/settings.edn"
+                           :project "/hub/project/.kmet/settings.edn"})})
 
 (defn- registry-handle
   "A registry handle with `[name owner]` SPECS registered under TAG."

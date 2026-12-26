@@ -221,6 +221,17 @@ file) and it applies on the next start.
 prompt template. kmet's sessions are EDN (`.ednl`), so `/import` takes a kmet
 session file — pi's JSONL sessions are not importable.
 
+An attached TUI client (`--port`/`--socket`) runs the session-affecting
+commands on the hub: `/settings`, `/model`, `/thinking`, `/scoped-models`,
+`/config` and `/share` read and persist hub state (`save-setting`,
+`get-models`, `get-resources`, `share-session`), and `/help`, autocomplete and
+`/model` argument completions merge the hub command/model catalogs with the
+local view commands. Local-only on a socket client: `/login` and `/logout`
+(credentials belong to the hub process), interactive `!`/`!!` bash (the hub
+process owns bash; agent tool calls still run there), CLI flags, extension
+themes/keybindings and `kmet plugins`/patch composition edits
+(restart-required).
+
 Sessions record their working directory: resuming or importing a session from
 another project moves the runtime there — tools resolve relative paths in it,
 the system prompt's `<cwd>` section and the footer pwd follow,

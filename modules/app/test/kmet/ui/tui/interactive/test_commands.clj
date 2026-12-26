@@ -11,6 +11,7 @@
             [kmet.tui.protocols :as protocols]
             [kmet.tui.core :as tui]
             [kmet.ui.tui.interactive.builtins :as builtins]
+            [kmet.ui.tui.interactive.ui-registry :as ui-registry]
             [kmet.ui.tui.interactive.state :as state]
             [kmet.ui.tui.interactive.status :as status]
             [kmet.ui.tui.interactive.turn :as turn]
@@ -144,6 +145,35 @@
     (t/is (= "hub units" (:description (by-name "units")))
           "the hub entry wins over the local fallback of the same name")
     (t/is (= :frontend (:scope (commands/find-command "theme"))))))
+
+(deftest test-autocomplete-uses-the-hub-catalog-and-model-completions
+  (commands/clear-commands!)
+  ((var builtins/register-builtin-commands!) cfg/default-config)
+  (let [conn {:send! (fn [command]
+                       (case (:type command)
+                         :get-commands
+                         {:type :response :command :get-commands :success true
+                          :data {:commands [{:name "hub-ext-cmd" :source :extension
+                                             :description "hub extension"}]}}
+                         :get-models
+                         {:type :response :command :get-models :success true
+                          :data {:available [{:provider :hub-provider :id "m1"
+                                              :reasoning true}]
+                                 :resolved []}}
+                         :get-state
+                         {:type :response :command :get-state :success true
+                          :data {:config {:enable-skill-commands true}}}
+                         {:type :response :command (:type command) :success true
+                          :data {}}))}
+        cmds (ui-registry/autocomplete-commands {:tui-client conn})
+        by-name (into {} (map (juxt :name identity)) cmds)
+        model-cmd (get by-name "model")]
+    (t/is (some? (get by-name "hub-ext-cmd"))
+          "hub extension commands feed autocomplete")
+    (t/is (some? model-cmd) "/model is in the merged catalog")
+    (t/is (= [{:value "hub-provider/m1" :label "hub-provider/m1"}]
+             ((:get-argument-completions model-cmd) ""))
+          "/model argument completions read the hub model catalog")))
 
 (deftest test-name-command-portable
   (testing "/name runs from the command ctx over a handle: it renames the live

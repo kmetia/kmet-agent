@@ -331,6 +331,49 @@
               "no spurious not-found from the process cwd"))
         (finally (fs/delete-tree dir))))))
 
+(deftest test-edit-preview-uses-the-injected-hub-callback
+  (testing "an attached client's edit preview runs the injected hub callback
+            instead of reading the local filesystem"
+    (let [calls (atom [])
+          context {:cwd "/hub/project" :args-complete true :state {}
+                   :set-state! (fn [_])
+                   :edit-preview-fn
+                   (fn [path cwd edits]
+                     (swap! calls conj [path cwd edits])
+                     {:success? true :diff "-1 hub\n+1 HUB"
+                      :diff-lines ["-1 hub" "+1 HUB"]})}
+          lines (plain (r/render-edit-call
+                        "edit"
+                        {:path "note.txt"
+                         :edits [{:oldText "hub" :newText "HUB"}]}
+                        th 60 context) 60)]
+      (is (= 1 (count @calls)) "the preview callback runs once")
+      (is (= "note.txt" (ffirst @calls)))
+      (is (= "/hub/project" (second (first @calls))))
+      (is (some #(str/includes? % "HUB") lines)
+          "the hub preview diff renders"))))
+
+(deftest test-docs-classification-uses-the-hub-repo-root
+  (testing "the read renderer classifies docs from the hub repo-root answer;
+            a known nil answer skips the local README walk"
+    (let [dir (str (fs/absolutize (test-tmp/temp-dir! "test-docs-root-")))]
+      (try
+        (fs/create-dirs dir)
+        (spit (str dir "/README.md") "# docs\n")
+        (let [context {:cwd dir :expanded false :repo-root dir}
+              lines (plain (r/render-read-call "read" {:path "examples/guide.md"}
+                                               th 80 context) 60)]
+          (is (some #(str/includes? % "read docs examples/guide.md") lines)
+              "the hub repo-root classifies a docs path"))
+        (let [context {:cwd dir :expanded false :repo-root nil}
+              lines (plain (r/render-read-call "read" {:path "examples/guide.md"}
+                                               th 80 context) 60)]
+          (is (not-any? #(str/includes? % "read docs examples/guide.md") lines)
+              "a nil hub answer does not walk the client filesystem")
+          (is (some #(str/includes? % "read examples/guide.md") lines)
+              "the plain read call path still renders"))
+        (finally (fs/delete-tree dir))))))
+
 (deftest test-edit-call-prefers-the-recorded-result-diff
   (testing "a call already carrying the result's :details diff renders that
             diff on the first pass: no filesystem preview computation, and

@@ -41,6 +41,22 @@
               "re-resolved with the new cwd after the swap")))
       (is (= ["/one" "/two"] @seen) "one resolution per cwd"))))
 
+(deftest test-git-branch-uses-the-injected-hub-resolver
+  (testing "the TUI injects the hub-backed branch resolver so a client reads
+            the hub's git branch, not its own filesystem"
+    (let [calls (atom [])
+          p (fdp/make-footer-data-provider
+             :cwd "/hub/project"
+             :git-branch-fn (fn [cwd]
+                              (swap! calls conj cwd)
+                              "hub-branch"))]
+      (is (= "hub-branch" (fdp/fdp-get-git-branch p)))
+      (is (= "hub-branch" (fdp/fdp-get-git-branch p)) "cached per cwd")
+      (fdp/fdp-set-cwd! p "/hub/other")
+      (fdp/fdp-get-git-branch p)
+      (is (= ["/hub/project" "/hub/other"] @calls)
+          "the injected resolver receives the session cwd"))))
+
 (deftest ^:slow test-git-branch-resolves-in-the-given-dir
   (testing "resolve-git-branch runs git in CWD, not the process cwd — before
             the cwd was threaded through, both dirs answered with a branch

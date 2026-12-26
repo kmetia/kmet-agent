@@ -35,7 +35,7 @@
    [kmet.ai.models :as models]
    [kmet.srce.core :as srce]))
 
-(declare agent-state compaction-queued config cwd model pending-compaction session system-prompt turn-running?
+(declare agent-state compaction-queued config cwd model provider pending-compaction session system-prompt turn-running?
          compacting? has-queued-messages? cancel-signal emit-event!)
 
 (defrecord Engine [agent-state session config subscribers last-run disposed?

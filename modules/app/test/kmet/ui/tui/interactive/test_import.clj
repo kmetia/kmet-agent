@@ -776,7 +776,7 @@
           sel-ref (atom nil)]
       (with-redefs [auth/configured? (fn [_] true)
                     chat-history/chat-history-add-message! (fn [_ _] nil)
-                    cfg/get-enabled-models-live (fn [_] nil)
+                    cfg/get-enabled-models (fn [_] nil)
                     model-catalog/update-available-provider-count! (fn [_] nil)
                     dock/mount! (support/capture-mount! sel-ref)
                     tui/tui-set-focus (fn [_ _])
@@ -791,7 +791,7 @@
                    (scoped-models-selector/scoped-models-get-enabled-ids @sel-ref))))
         (testing "settings :enabled-models patterns resolve"
           (loop-state/set-scoped-models! ag [])
-          (with-redefs [cfg/get-enabled-models-live
+          (with-redefs [cfg/get-enabled-models
                         (fn [_] ["opencode-go/deepseek-v4-flash"])]
             ((:handler (commands/find-command "scoped-models")) cs "")
             (t/is (= ["opencode-go/deepseek-v4-flash"]
@@ -799,7 +799,7 @@
         (testing "unresolved patterns survive as [unavailable] rows alongside
                   resolved ones (pi: no-match diagnostics appended)"
           (loop-state/set-scoped-models! ag [])
-          (with-redefs [cfg/get-enabled-models-live
+          (with-redefs [cfg/get-enabled-models
                         (fn [_] ["opencode-go/deepseek-v4-flash" "ghost/model"])]
             ((:handler (commands/find-command "scoped-models")) cs "")
             (t/is (= ["opencode-go/deepseek-v4-flash" "ghost/model"]
@@ -859,8 +859,9 @@
                                         available-at-save))
                     auth/configured? (fn [_] true)
                     chat-history/chat-history-add-message! (fn [_ _] nil)
-                    cfg/get-enabled-models-live (fn [_] nil)
-                    cfg/set-enabled-models! (fn [ids] (reset! saved ids))
+                    cfg/get-enabled-models (fn [_] nil)
+                    cfg/save-setting! (fn [_path ids]
+                                        (reset! saved ids))
                     model-catalog/update-available-provider-count! (fn [_] nil)
                     dock/mount! (support/capture-mount! sel-ref)
                     tui/tui-set-focus (fn [_ _])
@@ -957,7 +958,7 @@
       (with-redefs [auth/configured? (fn [_] true)
                     timg/get-capabilities (constantly no-image-caps)
                     chat-history/chat-history-get-thinking-mode (fn [_] :visible)
-                    cfg/get-retry-settings-live
+                    cfg/get-retry-settings
                     (fn [_] {:enabled true :max-retries 3 :base-delay-ms 2000})
                     cfg/save-setting! (fn [path value] (reset! saved [path value]))
                     dock/mount! (support/capture-mount! sl-ref)

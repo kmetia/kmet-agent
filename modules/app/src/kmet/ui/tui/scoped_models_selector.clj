@@ -6,7 +6,6 @@
    of \"provider/id\" full ids (may include ids absent from the catalog —
    they render as [unavailable] rows)."
   (:require [clojure.string :as str]
-            [kmet.ai.models :as models]
             [kmet.app.keybindings :as app-kb]
             [kmet.app.model-resolver :as resolver]
             [kmet.ui.client :as runtime]
@@ -269,9 +268,9 @@
   [cs]
   (let [sel-atom (atom nil)
         close! (fn [] (dock/close-atom! cs sel-atom))
-        available (models/get-available)
+        available (runtime/available-models (:engine cs))
         session-scoped (runtime/scoped-models (:engine cs))
-        patterns (cfg/get-enabled-models-live (runtime/config (:engine cs)))
+        patterns (cfg/get-enabled-models (runtime/config (:engine cs)))
         configured-ids (fn []
                          ;; resolve each pattern; unresolved ones survive as
                          ;; [unavailable] rows (pi: no-match diagnostics are
@@ -312,13 +311,14 @@
              available initial
              :on-change update-session-models
              :on-persist (fn [enabled-ids]
-                           (let [available-at-save (models/get-available)
+                           (let [available-at-save (runtime/available-models (:engine cs))
                                  available-ids (set (map model-catalog/model-full-id available-at-save))
                                  save-ids (when enabled-ids
                                             (filterv available-ids enabled-ids))
                                  all-enabled? (or (nil? enabled-ids)
                                                   (= available-ids (set save-ids)))]
-                             (cfg/set-enabled-models! (when-not all-enabled? save-ids))
+                             (runtime/save-setting! (:engine cs) [:enabled-models]
+                                                    (when-not all-enabled? save-ids))
                              (chat-history/chat-history-add-message!
                               (:chat-history cs)
                               {:role :assistant

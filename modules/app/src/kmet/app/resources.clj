@@ -580,6 +580,16 @@
               (check-kind kind)
               (catalog-rows handles kind))
 
+            :stored
+            (fn [scope kind]
+              (get-in (cfg/read-resource-settings)
+                      [scope (settings-key kind)]))
+
+            :paths
+            (fn []
+              {:global (cfg/global-settings-path)
+               :project (cfg/project-settings-path)})
+
             :available?
             (fn [kind name]
               (check-kind kind)

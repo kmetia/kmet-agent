@@ -576,6 +576,55 @@
        (if (contains? settings key) (get settings key) fallback)
        fallback))))
 
+(defn- env-flag
+  "V as a boolean when set, else whether ENV-NAME is 1."
+  [v env-name]
+  (if (nil? v)
+    (= (getenv env-name) "1")
+    (boolean v)))
+
+(defn get-config-setting
+  "Top-level KEY from a hub-derived session CONFIG snapshot, falling back to
+   DEFAULT. The hub updates a live session config on a settings write and
+   broadcasts :session-state-changed, so this is the live value without a
+   client-local settings file read."
+  ([config key] (get-config-setting config key nil))
+  ([config key default]
+   (get config key default)))
+
+(defn get-show-cache-miss-notices-snapshot
+  "Whether to show transcript notices for significant prompt-cache misses,
+   read from the hub session config snapshot (default false)."
+  [config]
+  (boolean (:show-cache-miss-notices config)))
+
+(defn get-show-reasoning-drop-notices-snapshot
+  "Whether to show notices when a provider withholds reasoning/thinking
+   blocks, read from the hub session config snapshot (default false)."
+  [config]
+  (boolean (:show-reasoning-drop-notices config)))
+
+(defn get-show-terminal-progress-snapshot
+  "Whether to show the OSC 9;4 terminal progress indicator, read from the hub
+   session config snapshot; an unset value falls back to the
+   KMET_TERMINAL_PROGRESS=1 env default."
+  [config]
+  (env-flag (:show-terminal-progress config) "KMET_TERMINAL_PROGRESS"))
+
+(defn get-clear-on-shrink-snapshot
+  "Whether empty rows are cleared when content shrinks, read from the hub
+   session config snapshot; an unset value falls back to the
+   KMET_CLEAR_ON_SHRINK=1 env default."
+  [config]
+  (env-flag (get-in config [:terminal :clear-on-shrink])
+            "KMET_CLEAR_ON_SHRINK"))
+
+(defn get-enable-skill-commands-snapshot
+  "Whether skills register as /skill:name commands, read from the hub session
+   config snapshot (default true)."
+  [config]
+  (boolean (get config :enable-skill-commands true)))
+
 (defn get-show-cache-miss-notices
   "Whether to show transcript notices for significant prompt-cache misses
    (pi: showCacheMissNotices — default false). Read live from the global
@@ -596,9 +645,7 @@
   "Whether the hardware terminal cursor is visible (pi: showHardwareCursor).
    An unset setting falls back to the KMET_HARDWARE_CURSOR=1 env default."
   [config]
-  (if (nil? (:show-hardware-cursor config))
-    (= (getenv "KMET_HARDWARE_CURSOR") "1")
-    (boolean (:show-hardware-cursor config))))
+  (env-flag (:show-hardware-cursor config) "KMET_HARDWARE_CURSOR"))
 
 (defn set-show-hardware-cursor!
   "Persist the hardware-cursor flag (pi: settingsManager
@@ -613,10 +660,8 @@
    falls back to the CONFIG snapshot, then the KMET_TERMINAL_PROGRESS=1 env
    default."
   [config]
-  (let [v (get-setting-live config :show-terminal-progress)]
-    (if (nil? v)
-      (= (getenv "KMET_TERMINAL_PROGRESS") "1")
-      (boolean v))))
+  (env-flag (get-setting-live config :show-terminal-progress)
+            "KMET_TERMINAL_PROGRESS"))
 
 (defn set-show-terminal-progress!
   "Persist the terminal-progress flag (pi: settingsManager
@@ -631,14 +676,12 @@
    setting falls back to the CONFIG snapshot, then the
    KMET_CLEAR_ON_SHRINK=1 env default (the TUI's historical default)."
   [config]
-  (let [v (if-let [settings (read-global-settings-map)]
-            (if (contains? (:terminal settings) :clear-on-shrink)
-              (get-in settings [:terminal :clear-on-shrink])
+  (env-flag (if-let [settings (read-global-settings-map)]
+              (if (contains? (:terminal settings) :clear-on-shrink)
+                (get-in settings [:terminal :clear-on-shrink])
+                (get-in config [:terminal :clear-on-shrink]))
               (get-in config [:terminal :clear-on-shrink]))
-            (get-in config [:terminal :clear-on-shrink]))]
-    (if (nil? v)
-      (= (getenv "KMET_CLEAR_ON_SHRINK") "1")
-      (boolean v))))
+            "KMET_CLEAR_ON_SHRINK"))
 
 (defn set-clear-on-shrink!
   "Persist the clear-on-shrink flag (pi: settingsManager

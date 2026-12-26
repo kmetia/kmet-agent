@@ -35,6 +35,7 @@
             [kmet.app.extensions.core :as extensions]
             [kmet.app.front-end :as front-end]
             [kmet.app.permissions :as permissions]
+            [kmet.net.http :as net-http]
             [kmet.app.presets :as presets]
             [kmet.app.protocol :as protocol]
             [kmet.app.session.core :as session]
@@ -408,6 +409,13 @@
                        :base-dir base-dir})))
     path))
 
+(defn- extension-summary
+  "One loaded extension as EDN for the loaded-resources panel: identity,
+   path and lifecycle state; a failure carries its message, not the throwable."
+  [ext]
+  (cond-> (select-keys ext [:name :path :kind :fiber-state :waiting-for])
+    (:error ext) (assoc :error (some-> (:error ext) ex-message))))
+
 (defn service
   "The `:sessionRegistry` value serving SCOPE over the `:agents` registry and
    the `:sessions` log. OPTS may carry `:max-records` (the replay ring size)
@@ -627,8 +635,7 @@
                                  hit (when (and cache (= key (:key @cache)))
                                        (:world @cache))]
                              (or hit
-                                 (let [derived (world/derive-for-ctx
-                                                scope cwd {:no-context-files? true})]
+                                 (let [derived (world/derive-for-ctx scope cwd {})]
                                    (when cache
                                      (reset! cache {:key key :world derived}))
                                    derived)))))
@@ -711,7 +718,7 @@
          relocate-entry! (fn [entry old-id new-id session]
                            (locked (:lock entry)
                                    (fn []
-                                     (deny-pending! entry max-records :cancelled)
+                                     (deny-pending! entry max-records :detached)
                                      (let [moved (moved-entry entry new-id session nil)]
                                        ;; the listener closes over its entry map;
                                        ;; rebuild it or events keep the old id
@@ -728,10 +735,10 @@
                         ;; returned for disposal after that lock is released
                         (locked (:lock entry)
                                 (fn []
-                                  (deny-pending! entry max-records :cancelled)
+                                  (deny-pending! entry max-records :detached)
                                   (locked (:lock target)
                                           (fn []
-                                            (deny-pending! target max-records :cancelled)
+                                            (deny-pending! target max-records :detached)
                                             (let [source-handle @(:handle entry)
                                                   target-handle @(:handle target)
                                                   base (if (and (nil? source-handle)
@@ -945,14 +952,19 @@
                                           (entry-world entry))))
        :loaded-resources (fn [id]
                            (let [entry (find-entry entries id)]
-                             (views/loaded-resources-view @(:handle entry)
-                                                          (entry-world entry))))
+                             (assoc (views/loaded-resources-view @(:handle entry)
+                                                                 (entry-world entry))
+                                    :extensions (mapv extension-summary
+                                                      (extensions/get-loaded-extensions)))))
        :tools (fn [id]
                 (views/tools-view @(:handle (find-entry entries id))))
        :resources (fn [id]
                     (let [entry (find-entry entries id)]
                       (views/resources-view @(:handle entry)
                                             (entry-world entry))))
+       :ui-state (fn [id]
+                   (let [entry (find-entry entries id)]
+                     (output-snapshot @(:ui-state entry) (:id entry))))
        :set-resource! (fn [id {:keys [kind name value] resource-scope :scope}]
                         (let [entry (find-entry entries id)
                               res (or (some-> @(:handle entry) runtime/resources)
@@ -983,6 +995,20 @@
                                 (emit-session-event!
                                  e {:type :resources-change :types [kind]}))))
                           [kind]))
+       :save-setting! (fn [path value]
+                        (cfg/save-setting! path value)
+                        (when (= path [:http-transport])
+                          (net-http/set-transport!
+                           (cfg/get-http-transport {:http-transport value})))
+                        (doseq [[_ entry] @entries]
+                          (some-> (:world-cache entry) (reset! nil))
+                          (some-> (:config-cache entry) (reset! nil))
+                          (when-let [handle @(:handle entry)]
+                            (when (instance? clojure.lang.IAtom (:config handle))
+                              (when-let [current (runtime/config handle)]
+                                (runtime/set-config! handle (assoc-in current path value)))))
+                          (emit-state-change! entry :config))
+                        path)
        :set-active-tools (fn [id names]
                            (let [entry (find-entry entries id)]
                              (runtime/set-active-tools! (ensured id) names)

@@ -6,7 +6,8 @@
    The line-oriented Myers O(ND) diff (pi: the diff package's diffLines) lives
    here too: in a JVM Clojure project this would be io.github.java-diff-utils;
    kept in-house because Babashka can't run it."
-  (:require [clojure.string :as str]))
+  (:require [babashka.fs :as fs]
+            [clojure.string :as str]))
 
 (def diff-context-lines 4)  ;; pi: contextLines = 4
 
@@ -613,3 +614,34 @@
                 (no-change-message path single? replacement-base matched identical)
                 {:type :edit-error})))
       {:base-content normalized-content :new-content new-content})))
+
+(defn preview-edit
+  "The edit tool's in-memory preview for EDITS over the file at
+   RESOLVED-PATH, answering the renderer's preview map. RAW-PATH is kept for
+   error messages so a preview error matches the tool's. Reads the file on
+   the caller's filesystem: the hub runs this for attached clients."
+  [raw-path resolved-path edits]
+  (if (or (nil? edits) (empty? edits))
+    {:success? false
+     :error "Edit tool input is invalid. edits must contain at least one replacement."}
+    (try
+      (if-not (fs/exists? resolved-path)
+        {:success? false :error (str "File not found: " raw-path)}
+        (let [content (slurp resolved-path)
+              {:keys [text]} (strip-bom content)
+              normalized (normalize-to-lf text)
+              {:keys [base-content new-content]}
+              (apply-edits-to-normalized-content normalized edits raw-path)
+              {:keys [diff]} (format-diff-lines
+                              (str/split-lines base-content)
+                              (str/split-lines new-content))]
+          (if (str/blank? diff)
+            {:success? true :diff "" :diff-lines []}
+            {:success? true
+             :diff diff
+             :diff-lines (vec (str/split-lines diff))})))
+      (catch Exception e
+        {:success? false
+         :error (if (= :edit-error (:type (ex-data e)))
+                  (ex-message e)
+                  (str "Error editing " raw-path ": " (ex-message e)))}))))

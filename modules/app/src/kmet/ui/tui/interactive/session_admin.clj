@@ -100,7 +100,7 @@
    (entry :usage). Gated on :show-cache-miss-notices, like the assistant
    cache-miss notice. Returns the message map to append, or nil."
   [config variant usage]
-  (when (and (cfg/get-show-cache-miss-notices config) usage)
+  (when (and (cfg/get-show-cache-miss-notices-snapshot config) usage)
     (when-let [u (usage/entry-usage usage)]
       (let [tokens (+ (long (or (:input u) 0)) (long (or (:output u) 0))
                       (long (or (:cache-read u) 0)) (long (or (:cache-write u) 0)))

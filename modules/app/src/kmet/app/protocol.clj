@@ -260,10 +260,11 @@
     :detach :prompt :steer :follow-up :abort :continue :send
     :extension-command? :execute-extension-command
     :session-start :session-shutdown :session-before-tree :user-bash
-    :get-state :get-live-state :get-system-prompt
+    :get-state :get-live-state :get-ui-state :get-system-prompt
     :ui
     :get-entries :get-session :set-entry-label :get-active-tools
-    :get-commands :get-loaded-resources :get-tools
+    :get-commands :get-loaded-resources :get-tools :get-models
+    :save-setting :edit-preview :share-session
     :get-resources :set-resource :set-active-tools :add-context-message
     :add-bash-result
     :dialog :respond :rebuild-system-prompt :plan-session-import

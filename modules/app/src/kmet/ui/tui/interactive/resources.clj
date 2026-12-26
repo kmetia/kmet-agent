@@ -1,13 +1,9 @@
 (ns kmet.ui.tui.interactive.resources
   "The loaded-resources sections shown by the interactive mode's
-   LoadedResources component (pi: showLoadedResources)."
-  (:require [babashka.fs :as fs]
-            [clojure.string :as str]
-            [kmet.app.config :as cfg]
-            [kmet.app.project-context :as context]
-            [kmet.app.skills :as skills]
-            [kmet.app.prompts :as prompts]
-            [kmet.app.extensions.core :as extensions]
+   LoadedResources component (pi: showLoadedResources). The sections come from
+   the hub session world through `kmet.ui.client/loaded-resources`; an attached
+   client reads no local skill/prompt/context registries."
+  (:require [clojure.string :as str]
             [kmet.app.libs.path :as path]
             [kmet.ui.client :as runtime]))
 
@@ -25,32 +21,32 @@
 
 (defn- extension-line
   "One extension's line in the expanded list: its path, plus what a pending or
-   failed mount is doing."
+   failed mount is doing. The hub projection carries :error as its message
+   string."
   [ext]
-  (str "  " (path/home-relative (:path ext))
-       (case (:fiber-state ext)
-         :pending "  [pending]"
-         :failed (str "  [failed: "
-                      (or (some-> (:error ext) ex-message) "activation threw")
-                      "]")
-         "")))
+  (let [e (:error ext)
+        error-message (if (string? e) e (some-> e ex-message))]
+    (str "  " (path/home-relative (:path ext))
+         (case (:fiber-state ext)
+           :pending "  [pending]"
+           :failed (str "  [failed: "
+                        (or error-message "activation threw")
+                        "]")
+           ""))))
 
 (defn build-loaded-resource-sections
   "Pi: showLoadedResources — one section per loaded resource group (Context,
-   Skills, Prompts, Extensions). ENGINE, when given, supplies the hub session
-   world's context paths, skills and prompts; without it the local process
-   registries are used. Sections carry raw items; styling happens in the
-   LoadedResources component render."
+   Skills, Prompts, Extensions), read from the hub session world through
+   ENGINE's attached client. Sections carry raw items; styling happens in the
+   LoadedResources component render. Without an attached client there is no
+   session world and the sections are empty."
   ([] (build-loaded-resource-sections nil))
   ([engine]
    (let [hub (when engine (runtime/loaded-resources engine))
-         context-files (if hub
-                         (:context-files hub)
-                         (mapv :path (context/load-project-context-files
-                                      (cfg/get-agent-dir) (str (fs/cwd)))))
-         skills (if hub (:skills hub) (skills/get-skills))
-         templates (if hub (:prompts hub) (prompts/get-prompt-templates))
-         extensions (extensions/get-loaded-extensions)
+         context-files (vec (:context-files hub))
+         skills (vec (:skills hub))
+         templates (vec (:prompts hub))
+         extensions (vec (:extensions hub))
          sections (cond-> []
                     (seq context-files)
                     (conj {:name "Context"

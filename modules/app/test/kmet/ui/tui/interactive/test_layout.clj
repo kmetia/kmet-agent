@@ -724,6 +724,27 @@
     (t/is (= [{:statuses {} :widgets {} :title nil}] @states)
           "a stream reset clears extension statuses, widgets and title")))
 
+(deftest test-a-dropped-gap-resyncs-extension-ui-state
+  ;; A transport gap (dropped records) pulls the hub's current :ui-state
+  ;; snapshot so stateful output lost in the hole converges again.
+  (let [states (atom [])
+        snapshot {:type :ui-state :statuses {"k" "v"}
+                  :widgets {} :title "T"}
+        cs {:extension-ui {:apply-state (fn [r] (swap! states conj r))}
+            :tui {}
+            :engine {:tui-client
+                     {:send! (fn [command]
+                               (t/is (= :get-ui-state (:type command)))
+                               {:type :response :command :get-ui-state
+                                :success true
+                                :data {:snapshot snapshot}})}}}
+        handler ((var layout/make-agent-event-handler)
+                 {:cs-ref (atom cs)})]
+    (with-redefs [session-admin/adopt-gap! (fn [_ _] nil)]
+      (t/is (nil? (handler {:type :stream-gap :dropped 3 :session "s"}))))
+    (t/is (= [snapshot] @states)
+          "the current snapshot is applied after the dropped gap")))
+
 (deftest test-client-dialog-mount-does-not-block-the-listener
   (let [closed (atom 0)
         sent (atom [])

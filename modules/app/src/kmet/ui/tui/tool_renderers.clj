@@ -2,10 +2,10 @@
   "Reusable built-in tool renderers. These functions are also the supported
    host renderer surface for extensions."
   (:require [clojure.string :as str]
-            [clojure.java.io :as io]
             [babashka.fs :as fs]
             [kmet.net.json :as json]
             [kmet.app.libs.path :as path]
+            [kmet.app.project-context :as project-context]
             [kmet.app.libs.text :as text]
             [kmet.tui.theme :as theme]
             [kmet.tui.utils :as utils]
@@ -245,20 +245,17 @@
 
 (defn- get-pi-docs-classification
   "Pi: getPiDocsClassification — README.md and docs/* / examples/* inside the
-   package root render as 'read docs'. In kmet the package root is the repo
-   root that contains README.md; walk up from CWD (the runtime cwd — the
-   project the session works in, not the process cwd). Returns
-   {:kind :docs :label str} or nil."
-  [absolute-path cwd]
+   package root render as 'read docs'. REPO-ROOT is the hub's package root for
+   the runtime cwd (a nil value means the hub answered 'none' and no local
+   walk runs); the ::local sentinel keeps the standalone/library fallback
+   through the shared project helper. Returns {:kind :docs :label str} or nil."
+  [absolute-path cwd repo-root]
   (try
-    (let [;; Find repo root by walking up from cwd until README.md is found
-          repo-root (loop [d (str (fs/absolutize cwd))]
-                      (cond
-                        (fs/exists? (str (fs/path d "README.md"))) d
-                        (= d (str (fs/parent d))) nil
-                        :else (recur (str (fs/parent d)))))]
-      (when repo-root
-        (let [rel (try (str (fs/relativize (fs/path repo-root) (fs/path absolute-path)))
+    (let [root (if (= ::local repo-root)
+                 (project-context/repo-root cwd)
+                 repo-root)]
+      (when root
+        (let [rel (try (str (fs/relativize (fs/path root) (fs/path absolute-path)))
                        (catch Exception _ nil))]
           (when (and rel
                      (not (str/blank? rel))
@@ -276,20 +273,21 @@
   "Pi: getCompactReadClassification — SKILL.md, AGENTS.md/CLAUDE.md, and pi-docs
    files render as compact labels instead of paths. Returns
    {:kind :skill|:resource|:docs :label str} or nil."
-  [raw-path cwd]
-  (when (and (string? raw-path) (pos? (count raw-path)))
-    (let [absolute (resolve-path raw-path cwd)
-          file-name (fs/file-name absolute)]
-      (cond
-        (= file-name "SKILL.md")
-        {:kind :skill
-         :label (or (some-> (fs/parent absolute) fs/file-name str) file-name)}
-        :else
-        (if-let [docs (get-pi-docs-classification absolute cwd)]
-          docs
-          (when (contains? compact-resource-file-names file-name)
-            {:kind :resource
-             :label (path-relative-to-cwd-or-absolute absolute cwd)}))))))
+  ([raw-path cwd] (compact-read-classification raw-path cwd ::local))
+  ([raw-path cwd repo-root]
+   (when (and (string? raw-path) (pos? (count raw-path)))
+     (let [absolute (resolve-path raw-path cwd)
+           file-name (fs/file-name absolute)]
+       (cond
+         (= file-name "SKILL.md")
+         {:kind :skill
+          :label (or (some-> (fs/parent absolute) fs/file-name str) file-name)}
+         :else
+         (if-let [docs (get-pi-docs-classification absolute cwd repo-root)]
+           docs
+           (when (contains? compact-resource-file-names file-name)
+             {:kind :resource
+              :label (path-relative-to-cwd-or-absolute absolute cwd)})))))))
 
 (defn- read-line-range
   "Pi: formatReadLineRange — ':start-end' warning suffix when offset/limit given."
@@ -324,57 +322,20 @@
 ;;   " ..." skip markers. Single-line -/+ pairs get word-level intra-line
 ;;   inverse highlighting (pi: diffWords + renderIntraLineDiff).
 
-(defn- compute-edit-preview
-  "Try to apply edits in memory and return a pi-format diff.
-   Args: path (raw, for messages — must match the edit tool's error text),
-   resolved-path (absolute: the file the tool will actually touch), edits —
-   vector of {:old-text str :new-text str}.
-   Uses the same BOM/line-ending normalization and exact-then-fuzzy matching
-   as the edit tool (kmet.app.libs.edit-diff) so preview and result are
-   byte-comparable and error messages match.
-   Returns {:success? bool :diff str :diff-lines [\"+123 content\" ...] :error str?}
-   with :diff-lines [] when the edit produces no visible diff (whitespace-only change)."
-  [path resolved-path edits]
-  (try
-    (let [f (io/file resolved-path)]
-      (if-not (fs/exists? f)
-        {:success? false :error (str "File not found: " path)}
-        (let [content (slurp f)
-              {:keys [text]} (edit-diff/strip-bom content)
-              normalized (edit-diff/normalize-to-lf text)
-              {:keys [base-content new-content]}
-              (edit-diff/apply-edits-to-normalized-content normalized edits path)
-              {:keys [diff]} (edit-diff/format-diff-lines
-                              (str/split-lines base-content)
-                              (str/split-lines new-content))]
-          (if (str/blank? diff)
-            ;; Only whitespace/trailing-newline changes — no visible diff
-            ;; lines, so don't store a diff-lines vector with one empty line
-            ;; (renders as a blank box line: \"diff with no difference\").
-            {:success? true :diff "" :diff-lines []}
-            {:success? true
-             :diff diff
-             :diff-lines (vec (str/split-lines diff))}))))
-    (catch Exception e
-      ;; Pi: preview and tool surface the same error so the render-result can
-      ;; suppress an execution error already shown by the preview
-      {:success? false
-       :error (if (= :edit-error (:type (ex-data e)))
-                (ex-message e)
-                (str "Error editing " path ": " (ex-message e)))})))
-
 (defn- edit-preview
-  "Compute the edit preview, failing on missing/empty edits (pi: validateEditInput).
-   PATH is the raw argument (kept for the error message, which must match
-   the edit tool's); CWD — the render context's runtime cwd — resolves a
-   relative path to the file the tool will actually touch, since the tool
-   resolves against the session's cwd too (:cwd nil leaves the path as-is)."
-  [path cwd edits]
-  (if (or (nil? edits) (empty? edits))
-    {:success? false :error "Edit tool input is invalid. edits must contain at least one replacement."}
-    (compute-edit-preview path
-                          (if (and cwd (string? path)) (resolve-path path cwd) path)
-                          edits)))
+  "Compute the edit preview, failing on missing/empty edits (pi:
+   validateEditInput). PREVIEW-FN, when supplied, is the hub-backed preview
+   callback (raw path, cwd, edits) so an attached client reads the file on the
+   hub; without it the shared pure library previews the local filesystem for
+   the standalone renderer surface."
+  ([path cwd edits] (edit-preview path cwd edits nil))
+  ([path cwd edits preview-fn]
+   (if (and preview-fn (fn? preview-fn))
+     (preview-fn path cwd edits)
+     (let [resolved (if (and cwd (string? path))
+                      (resolve-path path cwd)
+                      path)]
+       (edit-diff/preview-edit path resolved edits)))))
 
 (defn- normalize-edit-args
   "Pi: prepareEditArguments — normalize edit tool args into a vector of
@@ -556,7 +517,11 @@
         raw-path (:file_path args (:path args))
         range-str (read-line-range args theme)
         classification (when-not (:expanded context)
-                         (compact-read-classification raw-path (:cwd context)))]
+                         (compact-read-classification
+                          raw-path (:cwd context)
+                          (if (contains? context :repo-root)
+                            (:repo-root context)
+                            ::local)))]
     (h/compile-tree
      (tool-text
       (if classification
@@ -838,7 +803,8 @@
                   result-error? nil
                   (and (:args-complete context)
                        (renderable-edit-input raw-path edits))
-                  (let [p (edit-preview raw-path (:cwd context) edits)]
+                  (let [p (edit-preview raw-path (:cwd context) edits
+                                        (:edit-preview-fn context))]
                     (when set-state! (set-state! (assoc state :edit-preview p)))
                     p)
                   :else nil)]

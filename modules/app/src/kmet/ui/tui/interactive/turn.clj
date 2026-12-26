@@ -53,7 +53,7 @@
   (when cs
     (when-let [term (some-> cs :tui :terminal deref)]
       (when (or (not active?)
-                (cfg/get-show-terminal-progress (runtime/config (:engine cs))))
+                (cfg/get-show-terminal-progress-snapshot (runtime/config (:engine cs))))
         (term/set-progress! term active?)))))
 
 ;; ─── Agent response handler ────────────────────────────────────────────────
@@ -168,11 +168,18 @@
   [cs command exclude-from-context?]
   (debug/log "bash command: " command " (exclude-context: " exclude-from-context? ")")
 
-  (if (or @(:bash-running? cs) (bash-pending? cs))
+  (cond
+    (runtime/remote? (:engine cs))
+    (chat-history/show-warning! (:chat-history cs)
+                                "Interactive bash !/!! runs in the hub process and is unavailable to an attached client.")
+
+    (or @(:bash-running? cs) (bash-pending? cs))
     (do
       (debug/log "bash: already running, ignoring")
       (chat-history/show-warning! (:chat-history cs)
                                   "A bash command is already running. Press Escape to cancel it first."))
+
+    :else
     (do
       (reset! (:bash-signal cs) false)
       (reset! (:bash-running? cs) true)

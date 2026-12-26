@@ -102,6 +102,9 @@
   "Build a ToolRenderContext map for the given component and last-component.
    SHOW-IMAGES is whether images render (the :show-images setting AND
    terminal support — pi: ToolRenderContext showImages, made effective).
+   :repo-root is present only when the caller supplied a hub/filesystem
+   answer (a nil answer means none, not a local walk); :edit-preview-fn is the
+   hub-backed edit preview callback when one is installed.
 
    :last-component is the previous pass's renderer output. A renderer that
    keeps its own instance returns it back to REUSE it (the identical
@@ -110,28 +113,30 @@
    every other component in the tree (tui.md §5.1) — so a renderer holding
    a dropped component across passes must not expect it to stay live."
   [comp last-comp show-images]
-  {:display-mode (or (some-> (:tools-expanded-atom comp) deref) :collapsed)
-   :args @(:args-atom comp)
-   :tool-call-id @(:tool-call-id-atom comp)
-   ;; invalidation schedules the frame itself (§3.4 hook) — extension
-                 ;; renderers need no injected render callback
-   :invalidate (fn [] (protocols/invalidate comp))
-   :last-component last-comp
-   :state @(:renderer-state-atom comp)
-   :set-state! (fn [new-state]
-                 (reset! (:renderer-state-atom comp) new-state))
-   :cwd @(:cwd-atom comp)
-   :execution-started (some? @(:started-at-atom comp))
-   :args-complete @(:args-complete-atom comp)
-   :details @(:details-atom comp)
-   :is-partial (nil? @(:ended-at-atom comp))
-   ;; quiet projects to collapsed for renderers (quiet never reaches them
-   ;; — the branch below returns first — but a mid-pass mode flip must
-   ;; not leak a truthy keyword into a boolean test either)
-   :expanded (boolean (or @(:expanded-atom comp)
-                          (= :expanded (some-> (:tools-expanded-atom comp) deref))))
-   :show-images show-images
-   :is-error @(:is-error-atom comp)})
+  (cond-> {:display-mode (or (some-> (:tools-expanded-atom comp) deref) :collapsed)
+           :args @(:args-atom comp)
+           :tool-call-id @(:tool-call-id-atom comp)
+           ;; invalidation schedules the frame itself (§3.4 hook) — extension
+           ;; renderers need no injected render callback
+           :invalidate (fn [] (protocols/invalidate comp))
+           :last-component last-comp
+           :state @(:renderer-state-atom comp)
+           :set-state! (fn [new-state]
+                         (reset! (:renderer-state-atom comp) new-state))
+           :cwd @(:cwd-atom comp)
+           :execution-started (some? @(:started-at-atom comp))
+           :args-complete @(:args-complete-atom comp)
+           :details @(:details-atom comp)
+           :is-partial (nil? @(:ended-at-atom comp))
+           ;; quiet projects to collapsed for renderers (quiet never reaches them
+           ;; — the branch below returns first — but a mid-pass mode flip must
+           ;; not leak a truthy keyword into a boolean test either)
+           :expanded (boolean (or @(:expanded-atom comp)
+                                  (= :expanded (some-> (:tools-expanded-atom comp) deref))))
+           :show-images show-images
+           :is-error @(:is-error-atom comp)}
+    (:repo-root-provided? comp) (assoc :repo-root (:repo-root comp))
+    (:edit-preview-fn comp) (assoc :edit-preview-fn (:edit-preview-fn comp))))
 
 ;; ─── Record ────────────────────────────────────────────────────────────────
 ;; Pi matching: ToolExecutionComponent manages its own timing — started-at when
@@ -167,6 +172,9 @@
                last-state-component-atom  ;; component from previous render's tail state line
                renderer-state-atom        ;; persistent state for custom renderers
                cwd-atom                ;; current working directory
+               repo-root               ;; hub/filesystem package root (README.md dir), or nil
+               repo-root-provided?     ;; whether repo-root is an answer vs absent
+               edit-preview-fn         ;; hub-backed edit preview callback, or nil
                box             ;; outer Box (padding + bg)
                inner-container ;; Container for call/result children
                cache-atom]     ;; render cache (track!)
@@ -406,11 +414,16 @@
    :status is the tool definition's status opt-in: truthy renders the tail
    state line (pending/success/error + Elapsed/Took), nil renders none —
    except when both the call and result renderers produce nothing, where
-   the tail line renders regardless so the block keeps a presence."
-  [& {:keys [name args content is-error output-pad output-pad-atom expanded? tools-expanded-atom render-call-fn render-result-fn title-fn truncation details cwd render-shell status]
+   the tail line renders regardless so the block keeps a presence.
+   :repo-root is the caller's package-root answer (README.md directory);
+   :repo-root-provided? marks a nil answer as known (nil means none) rather
+   than an absent fallback. :edit-preview-fn is the hub-backed preview
+   callback (raw path, cwd, edits)."
+  [& {:keys [name args content is-error output-pad output-pad-atom expanded? tools-expanded-atom render-call-fn render-result-fn title-fn truncation details cwd repo-root edit-preview-fn render-shell status]
       :or {name "" args {} content "" is-error false
            output-pad 1 expanded? false truncation nil details nil
-           cwd (or (System/getProperty "user.dir") ".")}}]
+           cwd (or (System/getProperty "user.dir") ".")}
+      :as opts}]
   (let [inner-container (container/make-container)
         ;; Option 1 (state on the tail): the box body background is constant
         ;; for the block's whole life — the state rides the tail line
@@ -446,6 +459,11 @@
                                   :last-state-component-atom (atom nil)
                                   :renderer-state-atom (atom {})
                                   :cwd-atom (atom cwd)
+                                  :repo-root repo-root
+                                  :repo-root-provided? (if (contains? opts :repo-root-provided?)
+                                                         (boolean (:repo-root-provided? opts))
+                                                         (contains? opts :repo-root))
+                                  :edit-preview-fn edit-preview-fn
                                   :box (atom b)
                                   :inner-container (atom inner-container)
                                   :cache-atom (atom nil)})))

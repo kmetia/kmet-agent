@@ -18,6 +18,7 @@
             [kmet.ai.model-config :as model-config]
             [kmet.ai.models :as models]
             [kmet.app.config :as cfg]
+            [kmet.ui.client :as runtime]
             [kmet.ui.tui.interactive.state :as state]))
 
 ;; ─── Login/logout (pi getLoginProviderOptions / showLoginAuthTypeSelector /
@@ -129,6 +130,7 @@
       (try
         (let [credential ((:login oauth) interaction)]
           (auth/set-oauth-credential! (:id provider) credential)
+          (runtime/invalidate-models! (:engine cs))
           (chat-history/chat-history-add-message! (:chat-history cs)
                                                   {:role :assistant
                                                    :content (str "Logged in to " (:name provider)
@@ -167,6 +169,7 @@
                               dlg (str "Enter " (:name p) " API key") nil)))]
           (if (seq key)
             (do (auth/set-credential! (:id p) key)
+                (runtime/invalidate-models! (:engine cs))
                 (chat-history/chat-history-add-message! (:chat-history cs)
                                                         {:role :assistant
                                                          :content (str "Saved API key for " (:name p)
@@ -390,6 +393,7 @@
   (try
     (model-config/add-account! alias-id {:provider (:id base)} (cfg/get-agent-dir))
     (models/load-models-config! (cfg/get-agent-dir))
+    (runtime/invalidate-models! (:engine cs))
     (if-let [p (models/get-provider alias-id)]
       (do
         (chat-history/chat-history-add-message!
@@ -457,50 +461,65 @@
    directly, several hits on one provider open its method selector, and no
    hit opens the provider selector pre-filtered with the typed text. A
    `base#label` reference for an undeclared account creates the account in
-   models.edn first (the alias convention from model-config)."
+   models.edn first (the alias convention from model-config). Credentials and
+   the provider catalog belong to the hub process, so a socket-attached client
+   is refused; an in-process TUI shares the hub process."
   [cs provider-ref]
-  (let [ref (str/trim (str provider-ref))]
-    (cond
-      (str/blank? ref)
-      (show-login-auth-type-selector! cs)
+  (if (runtime/remote? (:engine cs))
+    (chat-history/show-warning!
+     (:chat-history cs)
+     "Login is unavailable to an attached client: credentials belong to the hub process. Run /login in an in-process TUI or configure the hub's auth.edn.")
+    (let [ref (str/trim (str provider-ref))]
+      (cond
+        (str/blank? ref)
+        (show-login-auth-type-selector! cs)
 
-      (models/get-provider (keyword ref))
-      (start-login-options! cs ref)
+        (models/get-provider (keyword ref))
+        (start-login-options! cs ref)
 
-      :else
-      (if-let [{:keys [id provider]} (model-config/parse-account-ref ref)]
-        (handle-account-login! cs id provider)
-        (start-login-options! cs ref)))))
+        :else
+        (if-let [{:keys [id provider]} (model-config/parse-account-ref ref)]
+          (handle-account-login! cs id provider)
+          (start-login-options! cs ref))))))
 
 (defn handle-logout-command!
   "pi showOAuthSelector(\"logout\"): the searchable selector over the stored
-   credentials; selecting removes the credential (pi modelRuntime.logout)."
+   credentials; selecting removes the credential (pi modelRuntime.logout).
+   Refused for a socket-attached client: credentials are the hub's."
   [cs]
-  (let [entries (logout-provider-options)]
-    (if (empty? entries)
-      (chat-history/chat-history-add-message! (:chat-history cs)
-                                              {:role :assistant
-                                               :content "No stored credentials to remove. /logout only removes credentials saved by /login; environment variables are unchanged."})
-      (let [sel-atom (atom nil)
-            close! (fn [] (dock/close-atom! cs sel-atom))
-            sel (auth-selector/make-auth-selector
-                 :logout entries
-                 (fn [provider-id _selected-type]
-                   (close!)
-                   (when-let [entry (some #(when (= provider-id (:id %)) %) entries)]
-                     (try
-                       (auth/remove-credential! (keyword provider-id))
-                       (when (and (:session (:engine cs)) (:footer-comp cs)
-                                  (:footer-provider cs))
-                         (state/update-footer! cs))
-                       (chat-history/chat-history-add-message! (:chat-history cs)
-                                                               {:role :assistant
-                                                                :content (if (= :oauth (:auth-type entry))
-                                                                           (str "Logged out of " (:name entry))
-                                                                           (str "Removed stored API key for " (:name entry)
-                                                                                ". Environment variables are unchanged."))})
-                       (catch Exception e
-                         (chat-history/show-warning! (:chat-history cs)
-                                                     (str "Logout failed: " (ex-message e)))))))
-                 (fn [] (close!)))]
-        (dock/show-panel! cs sel-atom sel)))))
+  (if (runtime/remote? (:engine cs))
+    (chat-history/show-warning!
+     (:chat-history cs)
+     "Logout is unavailable to an attached client: credentials belong to the hub process.")
+    (let [entries (logout-provider-options)]
+      (if (empty? entries)
+        (chat-history/chat-history-add-message!
+         (:chat-history cs)
+         {:role :assistant
+          :content "No stored credentials to remove. /logout only removes credentials saved by /login; environment variables are unchanged."})
+        (let [sel-atom (atom nil)
+              close! (fn [] (dock/close-atom! cs sel-atom))
+              sel (auth-selector/make-auth-selector
+                   :logout entries
+                   (fn [provider-id _selected-type]
+                     (close!)
+                     (when-let [entry (some #(when (= provider-id (:id %)) %) entries)]
+                       (try
+                         (auth/remove-credential! (keyword provider-id))
+                         (runtime/invalidate-models! (:engine cs))
+                         (when (and (:session (:engine cs)) (:footer-comp cs)
+                                    (:footer-provider cs))
+                           (state/update-footer! cs))
+                         (chat-history/chat-history-add-message!
+                          (:chat-history cs)
+                          {:role :assistant
+                           :content (if (= :oauth (:auth-type entry))
+                                      (str "Logged out of " (:name entry))
+                                      (str "Removed stored API key for " (:name entry)
+                                           ". Environment variables are unchanged."))})
+                         (catch Exception e
+                           (chat-history/show-warning!
+                            (:chat-history cs)
+                            (str "Logout failed: " (ex-message e)))))))
+                   (fn [] (close!)))]
+          (dock/show-panel! cs sel-atom sel))))))

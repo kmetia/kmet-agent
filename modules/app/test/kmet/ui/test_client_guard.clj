@@ -52,8 +52,7 @@
 (def ^:private client-allowed-requires
   "Shared, protocol-only namespaces the client seam may require. A new require
    here is a deliberate change to the seam, not an engine shortcut."
-  '#{kmet.ai.models kmet.app.debug kmet.app.model-resolver
-     kmet.app.protocol})
+  '#{kmet.app.debug kmet.app.model-resolver kmet.app.protocol})
 
 (def ^:private allowed-require-prefixes
   "Layers UI code may require without a per-namespace entry: standard
@@ -70,6 +69,7 @@
   '#{kmet.ai.models
      kmet.ai.usage
      kmet.app.child-env
+     kmet.app.commands
      kmet.app.compaction.core
      kmet.app.config
      kmet.app.debug
@@ -77,6 +77,7 @@
      kmet.app.keybindings
      kmet.app.model-resolver
      kmet.app.program-resume
+     kmet.app.project-context
      kmet.app.skill-block
      kmet.app.tools.bash
      kmet.app.tools.bash-output
@@ -84,47 +85,36 @@
      kmet.app.ui-port
      kmet.srce.core})
 
-(def ^:private ui-phase-2-local-requires
-  "Stateful or local-file namespaces UI code still reaches while the Phase 2
-   protocol parity audit (`todo.md`) closes them. Each value names the gap:
-   these are explicit exceptions, not shared libraries — new entries need a
-   gap reference and must not grow silently."
+(def ^:private ui-local-only-requires
+  "Explicit client-local namespaces UI code still reaches for the surfaces
+   that stay local-only by design: the in-process extension host, plugins/
+   composition editing, client themes/keybindings, and interactive bash in the
+   in-process TUI. Session-affecting and hub-owned reads go through the
+   protocol; new entries must name the local-only surface."
   '{kmet.ai.auth
-    "local credential file library; /login and /logout placement: Phase 2 audit"
+    "local credential file library for the in-process TUI's /login and /logout (remote clients are refused; credentials are hub-local)"
     kmet.ai.model-config
-    "local models.edn account aliases: Phase 2 settings/model audit"
-    kmet.app.commands
-    "local command registry: Phase 2 extension commands/flags audit"
+    "local models.edn account alias declaration for the in-process TUI's /login (remote clients are refused)"
     kmet.app.commands.builtins
-    "engine-portable commands registered locally: Phase 2 audit"
+    "local fallback registration of hub builtins (the hub catalog/executor is authoritative)"
     kmet.app.extensions.core
-    "local in-process extension host (local-only by design; session-affecting host placement is Phase 2)"
+    "local in-process extension host surface for renderers and UI context; an attached client mounts no extension host"
     kmet.app.extensions.layers
-    "local composition patch editor (`kmet plugins`, restart-required by design)"
+    "local composition patch editor (`kmet plugins`; composition edits remain restart-required)"
     kmet.app.extensions.rows
-    "local extension reload/composition rows; hub /reload is Phase 2"
+    "local extension reload/composition rows (composition edits remain restart-required)"
     kmet.app.packages
-    "local package/resource loading: Phase 2 /reload and resource discovery"
+    "local package/theme/keybinding front-end resource loading (`kmet plugins`, `/reload` theme paths)"
     kmet.app.permissions
-    "client-local approval surface for the attached TUI provider"
-    kmet.app.project-context
-    "loaded-resources panel/context files: Phase 2 resource discovery"
-    kmet.app.prompts
-    "local prompt registry: Phase 2 resource discovery"
-    kmet.app.resources
-    "local resource settings/stored-state checks: Phase 2 /config"
+    "terminal provider's local dialog/approval row for an in-process TUI"
     kmet.app.root
-    "local process root for /units: Phase 2 audit"
+    "local process root for the fallback `/units` command registration"
     kmet.app.session.core
     "pure session projections plus the local resume-selector fallback scan; attached clients use protocol listings/headers/plans/fork-from"
-    kmet.app.skills
-    "local skill registry: Phase 2 resource discovery"
     kmet.app.tools.bash-executor
-    "interactive bash !/!! runs client-side: Phase 2 audit"
+    "in-process interactive bash !/!! (socket-attached clients are refused)"
     kmet.app.tools.registry
-    "local tool registry table for renderers/plugins: Phase 2 tool/renderer data"
-    kmet.app.tools.shell
-    "local shell refresh on /reload: Phase 2 /reload hub command"})
+    "local tool table for extension renderers and the plugins UI"})
 
 (def ^:private socket-import-prefixes
   "Host-specific socket packages neither UI code nor the client seam imports."
@@ -177,7 +167,7 @@
   (remove (fn [dep]
             (or (some #(str/starts-with? (str dep) %) allowed-require-prefixes)
                 (contains? ui-shared-requires dep)
-                (contains? ui-phase-2-local-requires dep)))
+                (contains? ui-local-only-requires dep)))
           (required-kmet path)))
 
 (deftest test-every-ui-require-is-explicitly-allowed
@@ -190,7 +180,7 @@
         (is false (str f " requires " (vec (sort extra))
                        " — route it through kmet.ui.client, add it to "
                        "ui-shared-requires if pure/shared, or add it to "
-                       "ui-phase-2-local-requires with its gap reference"))))))
+                       "ui-local-only-requires with its gap reference"))))))
 
 (deftest test-the-client-seam-is-protocol-only
   (testing "kmet.ui.client requires no server-runtime or socket internals"

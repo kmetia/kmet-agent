@@ -97,6 +97,33 @@
           (when-let [context-file (load-context-file-from-dir worktree-root)]
             (str (fs/path main-repo-root (fs/file-name (:path context-file))))))))))
 
+(defn repo-root
+  "The nearest directory at or above DIR that contains README.md — the
+   package root the read renderer classifies docs against — or nil. Runs on
+   the hub filesystem; an attached client reads the answer from get-state."
+  [dir]
+  (try
+    (loop [d (norm-dir dir)]
+      (cond
+        (fs/exists? (str (fs/path d "README.md"))) d
+        (= d (str (fs/parent d))) nil
+        :else (recur (str (fs/parent d)))))
+    (catch Exception _ nil)))
+
+(defn git-branch
+  "The checked-out branch of the git repository containing DIR, or nil
+   outside a repository or on a detached HEAD. Reads the HEAD file that
+   find-git-paths locates (pi: resolveGitBranchSync's git branch
+   --show-current) without spawning a process, on the hub filesystem."
+  [dir]
+  (try
+    (when-let [head (:head-path (find-git-paths (norm-dir dir)))]
+      (let [content (str/trim (slurp head))
+            prefix "ref: refs/heads/"]
+        (when (str/starts-with? content prefix)
+          (subs content (count prefix)))))
+    (catch Exception _ nil)))
+
 (defn load-project-context-files
   "Load context files for the system prompt (pi: loadProjectContextFiles):
    the agent dir's own AGENTS.md/CLAUDE.md first, then those found walking up

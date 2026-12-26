@@ -139,7 +139,7 @@
    getDefaultThinkingLevel): the live settings.edn :thinking, else the
    config snapshot value. Invalid values fall back to :off."
   [cs]
-  (let [v (cfg/get-setting-live (runtime/config (:engine cs)) :thinking :off)]
+  (let [v (cfg/get-config-setting (runtime/config (:engine cs)) :thinking :off)]
     (if (keyword? v) v :off)))
 
 (defn show-thinking-selector

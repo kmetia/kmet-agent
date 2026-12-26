@@ -19,6 +19,9 @@ Credentials entered with `/login` are stored in
 `~/.kmet/agent/auth.edn` (or the agent directory selected by
 `--agent-dir` or `KMET_CODING_AGENT_DIR`). Environment variables are never written to the
 settings file. `/logout [provider]` removes a stored credential.
+Credentials belong to the kmet process: `/login` and `/logout` run in the
+in-process TUI, and a socket-attached client (`--port`/`--socket`) is refused
+(configure or log in on the hub instead).
 
 `auth.edn` maps each provider id (or account alias) to its stored credential:
 

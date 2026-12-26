@@ -8,6 +8,7 @@
 
   (:require [babashka.fs :as fs]
             [kmet.app.commands :as commands]
+            [kmet.app.project-context :as project-context]
             [kmet.app.prompts :as prompts]
             [kmet.app.resources :as resources]
             [kmet.app.session.core :as session]
@@ -76,14 +77,19 @@
    agent (nil before the first send), ATTACHED is the subscriber count and
    STATUS is the handle's run status. CREATE-OPTS supplies the config a
    session-only entry still has, from which the pre-agent state projects the
-   model, thinking level and run options the session starts with."
+   model, thinking level and run options the session starts with. :repo-root
+   and :git-branch are hub filesystem answers for the session cwd."
   ([base handle attached status create-opts]
    (state base handle attached status create-opts nil))
   ([base handle attached status create-opts config]
-   (let [live (live? handle)]
+   (let [live (live? handle)
+         cwd (or (when live (runtime/cwd handle)) (:cwd base))]
      (merge base
             {:live? (some? handle)
-             :attached attached}
+             :attached attached
+             :cwd cwd
+             :repo-root (when cwd (project-context/repo-root cwd))
+             :git-branch (when cwd (project-context/git-branch cwd))}
             (if live
               {:status status
                :model (runtime/model handle)
@@ -92,7 +98,6 @@
                :thinking-level (runtime/thinking-level handle)
                :scoped-models (runtime/scoped-models handle)
                :config (or (runtime/config handle) (:config create-opts))
-               :cwd (or (runtime/cwd handle) (:cwd base))
                :run-options (runtime/run-options handle)
                :queues (runtime/queues handle)
                :turn-running? (runtime/turn-running? handle)
@@ -216,10 +221,23 @@
            (map (fn [[name entry]] (assoc entry :name (str name))))
            vec))))
 
+(defn- stored-selection
+  "RES's raw stored selection keyed by scope and kind, or nil when the service
+   does not expose one."
+  [res]
+  (when (fn? (:stored res))
+    (into {}
+          (for [scope [:global :project]]
+            [scope (into {}
+                         (for [kind [:tool :skill :prompt :verb]]
+                           [kind ((:stored res) scope kind)]))]))))
+
 (defn resources-view
   "The available resource rows plus the stored-but-unavailable rows for both
    scopes. Rows are the `kmet.app.resources` maps (plain data); eval verbs are
-   read from the live sandbox when the composition mounted one. PWORLD is the
+   read from the live sandbox when the composition mounted one. :stored carries
+   the raw stored selection keyed by kind and scope, and :paths the hub's
+   settings files, so /config never reads the client filesystem. PWORLD is the
    session world for an idle session whose handle has no live agent yet."
   ([handle] (resources-view handle nil))
   ([handle pworld]
@@ -235,8 +253,11 @@
                                             (mapcat #((:unavailable res) % scope)
                                                     [:tool :skill :prompt])
                                             (resources/external-unavailable
-                                             :verb scope (mapv :name verbs))))]))]
-       {:available available :unavailable unavailable})
+                                             :verb scope (mapv :name verbs))))]))
+           stored (stored-selection res)]
+       (cond-> {:available available :unavailable unavailable}
+         stored (assoc :stored stored)
+         (fn? (:paths res)) (assoc :paths ((:paths res)))))
      {:available [] :unavailable {:global [] :project []}})))
 
 (defn tree-view

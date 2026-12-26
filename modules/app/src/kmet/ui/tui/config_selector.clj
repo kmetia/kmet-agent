@@ -20,8 +20,6 @@
    `:resources-change` with the affected types; it never edits composition,
    remounts providers or re-runs discovery."
   (:require [clojure.string :as str]
-            [kmet.app.config :as cfg]
-            [kmet.app.resources :as resources]
             [kmet.ui.client :as runtime]
             [kmet.tui.theme :as th]
             [kmet.tui.core :as tui]
@@ -167,20 +165,21 @@
      width "...")))
 
 (defn- stored-entries
-  "The raw stored entry list for KIND in SCOPE, used to tell a real write from
-   a normalized no-op."
-  [scope kind]
-  (get-in (cfg/read-resource-settings) [scope (resources/settings-key kind)]))
+  "The raw stored entry list for KIND in SCOPE on the hub, used to tell a
+   real write from a normalized no-op. The client reads no settings file."
+  [service scope kind]
+  ((:stored service) scope kind))
 
 (defn- with-scope
-  "Persist one row's change in SCOPE. Returns `[kind]` when the stored
-   selection changed, nil when the write was a normalized no-op."
+  "Persist one row's change in SCOPE through the hub resources command.
+   Returns `[kind]` when the stored selection changed, nil when the write was
+   a normalized no-op."
   [service scope [kind resource-name] value]
-  (let [before (stored-entries scope kind)]
+  (let [before (stored-entries service scope kind)]
     (if (= scope :global)
       ((:set-global! service) kind resource-name (= "enabled" value))
       ((:set-project! service) kind resource-name (keyword value)))
-    (when (not= before (stored-entries scope kind))
+    (when (not= before (stored-entries service scope kind))
       [kind])))
 
 (defn- next-value
@@ -242,11 +241,12 @@
                       "space cycle inherit/+/- · unavailable forgets"
                       "space toggle · unavailable forgets"))
      :scope-line (fn [scope]
-                   (str (if (= scope :global)
-                          (cfg/global-settings-path)
-                          ".kmet/settings.edn")
-                        (when (= scope :project)
-                          " · inherited global resources are dimmed")))}))
+                   (let [{:keys [global project]} ((:settings-paths service))]
+                     (str (if (= scope :global)
+                            (or global "settings.edn")
+                            (or project ".kmet/settings.edn"))
+                          (when (= scope :project)
+                            " · inherited global resources are dimmed"))))}))
 
 (defn show-config
   "Open the builtin `/config` resource selector over the engine's live

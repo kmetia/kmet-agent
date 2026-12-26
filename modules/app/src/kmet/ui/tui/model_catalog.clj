@@ -2,7 +2,6 @@
   "Shared model catalog/session helpers and selected-model details for the
    /model and /scoped-models overlays."
   (:require [clojure.string :as str]
-            [kmet.ai.models :as models]
             [kmet.ui.tui.footer-data-provider :as fdp]
             [kmet.ui.client :as runtime]
             [kmet.tui.theme :as theme]))
@@ -12,27 +11,15 @@
   [model]
   (str (name (:provider model)) "/" (:id model)))
 
-(defn- scoped-model-snapshot
-  "Models matched against first (pi: session scoped models when set, else
-   the available snapshot). Scoped entries that no longer resolve drop out."
+(defn scoped-or-available-models
+  "pi: session scoped models when set, else the available snapshot (feeds
+   cycling, /model, and the footer provider count) — read from the hub model
+   catalog. Scoped ids the hub no longer resolves drop out."
   [engine]
   (let [scoped (runtime/scoped-models engine)]
     (if (seq scoped)
-      (vec (keep (fn [id]
-                   (let [slash (str/index-of id "/")]
-                     (when slash
-                       (models/get-model (keyword (subs id 0 slash))
-                                         (subs id (inc slash))))))
-                 scoped))
-      (models/get-available))))
-
-(defn scoped-or-available-models
-  "pi: session scoped models when set, else the available snapshot (feeds
-   cycling, /model, and the footer provider count)."
-  [engine]
-  (if (seq (runtime/scoped-models engine))
-    (scoped-model-snapshot engine)
-    (models/get-available)))
+      (runtime/resolve-models engine scoped)
+      (runtime/available-models engine))))
 
 (defn update-available-provider-count!
   "Footer provider count from the scoped models when set, else the available

@@ -24,12 +24,14 @@
             [kmet.app.hub :as hub]
             [kmet.app.modes.server :as server-mode]
             [kmet.app.session.core :as session]
+            [kmet.app.share :as share]
             [kmet.ai.models :as models]
             [kmet.app.packages :as packages]
             [kmet.app.protocol :as protocol]
             [kmet.app.root :as root]
             [kmet.app.test-support :as support :refer [with-mode-run]]
             [kmet.host.concurrent :as concurrent]
+            [kmet.net.http :as http]
             [kmet.srce.core :as srce]
             [kmet.ui.client :as ui-client]
             [kmet.test-tmp :as test-tmp])
@@ -788,6 +790,141 @@
             ((:close! c))
             ((:close! d))))))))
 
+(deftest a-pending-approval-survives-a-detach-and-replays-to-a-late-client
+  ;; One client detaching while another is attached leaves the approval open;
+  ;; a late subscriber receives the pending question, and the remaining
+  ;; client's answer settles it for the waiting run.
+  (with-server
+    {:send-message (tool-calling) :patch (ask-all!)}
+    (fn [server]
+      (let [c (protocol-client server)
+            late (protocol-client server)]
+        (try
+          (let [sid (get-in (create-session! c) [:data :session-id])]
+            ((:send! c) {:type :prompt :id "p1" :message "run a tool"})
+            (is (support/wait-until
+                 #(some (fn [r] (= :request (:type r))) ((:records c)))
+                 20000))
+            (let [request (first (filter (fn [r] (= :request (:type r)))
+                                         ((:records c))))]
+              (is (true? (:success ((:send! late) {:type :attach :id "late"
+                                                   :session sid :since 0}))))
+              (is (support/wait-until
+                   #(some (fn [r] (and (= :request (:type r))
+                                       (= (:id request) (:id r))))
+                          ((:records late)))
+                   5000)
+                  "a late subscriber receives the pending approval")
+              (is (true? (:success ((:send! c) {:type :detach :id "detach-c"}))))
+              (is (empty? (filter (fn [r]
+                                    (and (= :request-resolved (:type r))
+                                         (= (:id request) (:id r))))
+                                  ((:records late))))
+                  "the pending approval is not dismissed while a client remains")
+              (is (true? (get-in ((:send! late)
+                                  {:type :respond
+                                   :id (:id request)
+                                   :data {:decision :allow}})
+                                 [:data :answered]))
+                  "the remaining client answers the approval")
+              (is (support/wait-until
+                   #(some (fn [r] (and (= :request-resolved (:type r))
+                                       (= (:id request) (:id r))
+                                       (= :answered (:reason r))))
+                          ((:records late)))
+                   5000)
+                  "the resolution reaches the attached client")
+              (is (wait-for-type late :agent-settled)
+                  "the approved call runs and settles")))
+          (finally
+            ((:close! c))
+            ((:close! late))))))))
+
+(deftest a-pending-approval-denies-when-the-last-client-detaches
+  ;; With no subscriber left, the registry answers the waiting approval with a
+  ;; deny and publishes :request-resolved :detached; a later attach replays
+  ;; the resolved question and the finished run.
+  (with-server
+    {:send-message (tool-calling) :patch (ask-all!)}
+    (fn [server]
+      (let [c (protocol-client server)
+            late (protocol-client server)]
+        (try
+          (let [sid (get-in (create-session! c) [:data :session-id])]
+            ((:send! c) {:type :prompt :id "p1" :message "run a tool"})
+            (is (support/wait-until
+                 #(some (fn [r] (= :request (:type r))) ((:records c)))
+                 20000))
+            (let [request (first (filter (fn [r] (= :request (:type r)))
+                                         ((:records c))))]
+              (is (true? (:success ((:send! c) {:type :detach :id "last"}))))
+              (is (true? (:success ((:send! late) {:type :attach :id "late"
+                                                   :session sid :since 0}))))
+              (is (support/wait-until
+                   #(some (fn [r] (and (= :request-resolved (:type r))
+                                       (= (:id request) (:id r))
+                                       (= :detached (:reason r))))
+                          ((:records late)))
+                   20000)
+                  "the last subscriber's detach resolves the question :detached")
+              (is (wait-for-type late :agent-settled)
+                  "the denied call lets the run settle")))
+          (finally
+            ((:close! c))
+            ((:close! late))))))))
+
+(deftest two-clients-racing-responses-have-one-winner
+  ;; Concurrent :respond commands for the same pending approval: exactly one
+  ;; is accepted, the other is answered false, and one resolution is
+  ;; published to every client.
+  (with-server
+    {:send-message (tool-calling) :patch (ask-all!)}
+    (fn [server]
+      (let [c (protocol-client server)
+            d (protocol-client server)]
+        (try
+          (let [sid (get-in (create-session! c) [:data :session-id])]
+            (is (true? (:success ((:send! d) {:type :attach :id "d2"
+                                              :session sid :since 0}))))
+            ((:send! c) {:type :prompt :id "p1" :message "run a tool"})
+            (is (support/wait-until
+                 #(and (some (fn [r] (= :request (:type r))) ((:records c)))
+                       (some (fn [r] (= :request (:type r))) ((:records d))))
+                 20000))
+            (let [request (first (filter (fn [r] (= :request (:type r)))
+                                         ((:records c))))
+                  gate (promise)
+                  answer (fn [conn decision]
+                           (future
+                             (deref gate 5000 :timeout)
+                             (get-in ((:send! conn)
+                                      {:type :respond
+                                       :id (:id request)
+                                       :data {:decision decision}})
+                                     [:data :answered])))
+                  rc (answer c :allow)
+                  rd (answer d :deny)]
+              (deliver gate :go)
+              (let [results [(deref rc 5000 ::timeout)
+                             (deref rd 5000 ::timeout)]]
+                (is (= 1 (count (filter true? results)))
+                    "exactly one racing response is accepted")
+                (is (= 1 (count (filter false? results)))
+                    "the losing response answers false"))
+              (doseq [conn [c d]]
+                (is (support/wait-until
+                     #(= 1 (count (filter (fn [r]
+                                            (and (= :request-resolved (:type r))
+                                                 (= (:id request) (:id r))))
+                                          ((:records conn)))))
+                     5000)
+                    "each client sees one resolution record"))
+              (is (wait-for-type c :agent-settled)
+                  "the run settles once after the winning answer")))
+          (finally
+            ((:close! c))
+            ((:close! d))))))))
+
 (defn- hub-extension-context
   "The session context a hub operation binds: SID plus the composition's
    hub UI provider port, which routes dialogs and output to that session's
@@ -846,6 +983,45 @@
                 (is (support/wait-until #(= true @answer) 5000)
                     "the first answer resolves the extension dialog"))
               (finally ((:close! c)))))))
+      (finally (root/restore-root! prev-root)))))
+
+(deftest an-extension-dialog-times-out-with-the-abi-default
+  ;; A real-server extension dialog with a short hub timeout resolves with
+  ;; :request-resolved :timeout on the stream and the confirm ABI default false.
+  (let [prev-root (root/reset-root!)]
+    (try
+      (with-redefs [hub/default-ui-request-timeout-ms 40]
+        (with-server
+          (fn [server]
+            (let [c (protocol-client server)]
+              (try
+                (let [sid (get-in (create-session! c) [:data :session-id])
+                      answer (promise)]
+                  (future
+                    (binding [extensions/*agent-context* (hub-extension-context sid)]
+                      (deliver answer
+                               (extensions/ui-call :request
+                                                   {:kind :confirm
+                                                    :title "Continue?"}))))
+                  (is (support/wait-until
+                       #(some (fn [r] (and (= :ui-request (:type r))
+                                           (= :confirm (:kind r))))
+                              ((:records c)))
+                       5000)
+                      "the dialog reaches the client")
+                  (let [req (first (filter (fn [r] (and (= :ui-request (:type r))
+                                                        (= :confirm (:kind r))))
+                                           ((:records c))))]
+                    (is (false? (deref answer 5000 ::timeout))
+                        "an unanswered confirm takes the ABI default")
+                    (is (support/wait-until
+                         #(some (fn [r] (and (= :request-resolved (:type r))
+                                             (= (:id req) (:id r))
+                                             (= :timeout (:reason r))))
+                                ((:records c)))
+                         5000)
+                        "the timeout resolution is published to attached clients")))
+                (finally ((:close! c))))))))
       (finally (root/restore-root! prev-root)))))
 
 (deftest a-slow-listener-gets-a-gap
@@ -1426,6 +1602,60 @@
               (finally ((:close! c)))))))
       (finally (fs/delete-tree project)))))
 
+(deftest a-remote-client-reads-project-environment-and-edit-preview-on-the-hub
+  ;; The renderer/footer environment reads (repo root, git branch, edit-diff
+  ;; preview) come from the hub filesystem: an attached client sees the
+  ;; session cwd's README/.git state and previews the hub file, while a path
+  ;; outside the allowed roots is refused.
+  (let [dir (str (fs/absolutize
+                  (fs/create-temp-dir {:dir (fs/create-dirs "target")
+                                       :prefix "server-env-"})))]
+    (try
+      (fs/create-dirs (fs/path dir ".git"))
+      (spit (str (fs/path dir ".git" "HEAD")) "ref: refs/heads/hub-branch\n")
+      (spit (str (fs/path dir "README.md")) "# Docs\n")
+      (spit (str (fs/path dir "AGENTS.md")) "# Rules\n")
+      (spit (str (fs/path dir "note.txt")) "hello world\n")
+      (with-server
+        (fn [server]
+          (let [c (socket-client/connect!
+                   {:port (:port server) :token (:token server)
+                    :auth {:cwd dir}})]
+            (try
+              (let [created ((:send! c) {:type :create-session :id "cs"
+                                         :dir (str (support/sessions-dir))
+                                         :cwd dir})]
+                (is (true? (:success created)))
+                (let [state (get-in ((:send! c) {:type :get-state :id "gs"})
+                                    [:data])]
+                  (is (= (str (fs/absolutize dir)) (:repo-root state))
+                      "the hub answers the README package root")
+                  (is (= "hub-branch" (:git-branch state))
+                      "the hub answers the checked-out branch"))
+                (let [loaded (get-in ((:send! c)
+                                      {:type :get-loaded-resources :id "lr"})
+                                     [:data])]
+                  (is (some #(= (str (fs/path dir "AGENTS.md")) %)
+                            (:context-files loaded))
+                      "idle session loaded resources include hub context files"))
+                (let [preview (get-in ((:send! c) {:type :edit-preview :id "ep"
+                                                   :path "note.txt" :cwd dir
+                                                   :edits [{:old-text "hello"
+                                                            :new-text "hi"}]})
+                                      [:data])]
+                  (is (true? (:success? preview))
+                      "the edit preview is computed on the hub")
+                  (is (str/includes? (str (:diff preview)) "hi world")
+                      "the preview carries the hub file's diff"))
+                (let [refused ((:send! c) {:type :edit-preview :id "ep2"
+                                           :path "/etc/passwd" :cwd dir
+                                           :edits []})]
+                  (is (false? (:success refused)))
+                  (is (str/includes? (str (:error refused)) "allowed roots")
+                      "an outside path is refused by the trust boundary")))
+              (finally ((:close! c)))))))
+      (finally (fs/delete-tree dir)))))
+
 (deftest reload-reloads-settings-and-refreshes-attached-clients
   ;; /reload is a hub command: it re-derives every session's world from the
   ;; current settings, refreshes attached clients, and reports whether a
@@ -1596,6 +1826,47 @@
             ((:close! c))
             ((:close! d))))))))
 
+(deftest a-client-originated-request-cancellation-reaches-every-client
+  (with-server
+    (fn [server]
+      (let [c (protocol-client server)
+            d (protocol-client server)]
+        (try
+          (let [sid (get-in (create-session! c) [:data :session-id])
+                _ ((:send! d) {:type :attach :id "d1" :session sid :since 0})
+                pending (future ((:send! c) {:type :dialog :id "q4"
+                                             :request {:kind :confirm
+                                                       :title "Cancel me?"}}))]
+            (is (support/wait-until
+                 #(some (fn [r] (and (= :ui-request (:type r))
+                                     (= :confirm (:kind r))))
+                        ((:records d)))
+                 5000))
+            (let [req (first (filter (fn [r] (and (= :ui-request (:type r))
+                                                  (= :confirm (:kind r))))
+                                     ((:records d))))]
+              (is (true? (get-in ((:send! d) {:type :respond
+                                              :id (:id req)
+                                              :cancelled true
+                                              :value nil})
+                                 [:data :answered])))
+              (let [response (deref pending 5000 ::timeout)]
+                (is (= :response (:type response)))
+                (is (false? (get-in response [:data :value]))
+                    "cancelling a confirm request takes the dialog default")
+                (is (= (:id req) (get-in response [:data :request-id]))))
+              (doseq [conn [c d]]
+                (is (support/wait-until
+                     #(some (fn [r] (and (= :request-resolved (:type r))
+                                         (= (:id req) (:id r))
+                                         (= :cancelled (:reason r))))
+                            ((:records conn)))
+                     5000)
+                    "every attached client sees the cancellation"))))
+          (finally
+            ((:close! c))
+            ((:close! d))))))))
+
 (deftest a-detaching-requester-dismisses-its-pending-request
   (with-server
     (fn [server]
@@ -1713,6 +1984,78 @@
             ((:close! a))
             ((:close! b))))))))
 
+(deftest hub-settings-writes-and-model-catalog-come-from-the-hub
+  ;; A client persists settings through the hub settings file, its live
+  ;; session config updates and reaches other clients as a config state change;
+  ;; hub-owned setting paths are refused. The model catalog is the hub's
+  ;; available catalog, with scoped ids resolved through the hub catalog.
+  (let [saved (atom [])
+        applied-transport (atom nil)
+        model (models/map->Model {:provider :test-provider :id "m1"
+                                  :reasoning true :context-window 4096})]
+    (with-redefs [models/get-available (fn [] [model])
+                  models/get-model (fn [provider id]
+                                     (when (and (= provider :test-provider)
+                                                (= id "m1"))
+                                       model))
+                  cfg/save-setting! (fn [path value]
+                                      (swap! saved conj [path value]))
+                  http/set-transport! (fn [mode] (reset! applied-transport mode))]
+      (with-server
+        (fn [server]
+          (let [a (protocol-client server)
+                b (protocol-client server)]
+            (try
+              (let [sid (get-in (create-session! a) [:data :session-id])]
+                ((:send! b) {:type :attach :id "b1" :session sid :since 0})
+                ((:send! a) {:type :prompt :id "p1" :message "hello"})
+                (is (wait-for-type a :agent-settled 30000))
+                (let [models-res (get-in ((:send! a)
+                                          {:type :get-models :id "gm"
+                                           :ids ["test-provider/m1"]})
+                                         [:data])]
+                  (is (some (fn [m] (and (= :test-provider (:provider m))
+                                         (= "m1" (:id m))))
+                            (:available models-res))
+                      "get-models returns the hub available catalog")
+                  (is (= 1 (count (:resolved models-res)))
+                      "get-models resolves the requested ids on the hub"))
+                (let [before (count (filter (fn [r]
+                                              (and (= :session-state-changed (:type r))
+                                                   (= :config (:field r))))
+                                            ((:records b))))
+                      response ((:send! a) {:type :save-setting :id "ss"
+                                            :path [:thinking] :value :high})]
+                  (is (true? (:success response)))
+                  (is (= [[:thinking] :high] (last @saved))
+                      "the hub settings writer persisted the value")
+                  (is (support/wait-until
+                       #(> (count (filter (fn [r]
+                                            (and (= :session-state-changed (:type r))
+                                                 (= :config (:field r))))
+                                          ((:records b))))
+                           before)
+                       5000)
+                      "other clients see the config state change")
+                  (let [state (get-in ((:send! b) {:type :get-state :id "st"})
+                                      [:data])]
+                    (is (= :high (get-in state [:config :thinking]))
+                        "the live session config carries the saved value")))
+                (is (true? (:success ((:send! a) {:type :save-setting :id "ht"
+                                                  :path [:http-transport]
+                                                  :value :curl}))))
+                (is (= :curl @applied-transport)
+                    "saving the HTTP transport applies it on the hub")
+                (let [refused ((:send! a) {:type :save-setting :id "bad"
+                                           :path [:permissions]
+                                           :value {:policy :allow-all}})]
+                  (is (false? (:success refused)))
+                  (is (str/includes? (str (:error refused)) "cannot set")
+                      "a hub-owned setting path is refused")))
+              (finally
+                ((:close! a))
+                ((:close! b))))))))))
+
 (deftest resource-selection-changes-reach-affected-sessions
   ;; A resource selection write refreshes every session it affects and
   ;; publishes :resources-change to their subscribers.
@@ -1739,6 +2082,40 @@
             (finally
               ((:close! a))
               ((:close! b)))))))))
+
+(deftest hub-resource-views-carry-stored-state-paths-and-extensions
+  ;; /config and the loaded-resources panel read the hub's stored selection,
+  ;; settings paths, eval-verb catalog and loaded extensions as EDN, so an
+  ;; attached client reads no local settings file or registry.
+  (let [agent-dir (test-tmp/temp-dir! "resource-views-")]
+    (with-server
+      {:args ["--agent-dir" agent-dir]}
+      (fn [server]
+        (let [c (protocol-client server)]
+          (try
+            (create-session! c)
+            (let [resources (get-in ((:send! c) {:type :get-resources :id "r0"})
+                                    [:data])
+                  loaded (get-in ((:send! c) {:type :get-loaded-resources :id "l0"})
+                                 [:data])]
+              (is (contains? (:stored resources) :global)
+                  "the stored global selection crosses the protocol")
+              (is (contains? (:stored resources) :project)
+                  "the stored project selection crosses the protocol")
+              (is (string? (get-in resources [:paths :global]))
+                  "the hub's global settings path is answered")
+              (is (string? (get-in resources [:paths :project]))
+                  "the hub's project settings path is answered")
+              (is (vector? (:extensions loaded))
+                  "loaded extensions are projected as EDN data")
+              (is (vector? (:context-files loaded))))
+            (let [written ((:send! c) {:type :set-resource :id "sr"
+                                       :kind :tool :name "read"
+                                       :scope :global :value false})]
+              (is (true? (:success written)))
+              (is (= [:tool] (get-in written [:data :changed]))
+                  "the write reports the affected resource kind"))
+            (finally ((:close! c)))))))))
 
 (deftest hub-command-catalog-filters-frontends-and-runs-hub-builtins
   ;; The hub catalog carries builtins and extension commands with front-end
@@ -2192,7 +2569,8 @@
       (with-redefs [models/get-model
                     (fn [provider id]
                       (models/map->Model {:provider provider :id id
-                                          :reasoning true}))]
+                                          :reasoning true}))
+                    share/share-html! (fn [_html] {:url "https://gist.example"})]
         (with-server
           {:args ["--agent-dir" agent-dir]}
           (fn [server]
@@ -2260,6 +2638,11 @@
                     (call :get-loaded-resources {})
                     (call :get-tools {})
                     (call :get-resources {})
+                    (call :get-models {:ids []})
+                    (call :save-setting {:path [:thinking] :value (or thinking :off)})
+                    (call :edit-preview {:path file :cwd (project-cwd) :edits []})
+                    (call :share-session {})
+                    (call :get-ui-state {})
                     (call :get-session {:since 0})
                     (call :get-tree {})
                     (call :folder-completions {:prefix ""})
@@ -2473,6 +2856,10 @@
                   (is (= {"k" "v"} (:statuses snapshot)))
                   (is (= {:lines ["a" "b"] :placement :below-editor}
                          (get-in snapshot [:widgets "w"])))
-                  (is (= "T" (:title snapshot)))))
+                  (is (= "T" (:title snapshot)))
+                  (is (= snapshot
+                         (get-in ((:send! d) {:type :get-ui-state :id "us"})
+                                 [:data :snapshot]))
+                      "get-ui-state answers the current snapshot for a transport-gap resync")))
               (finally ((:close! c)) ((:close! d)))))))
       (finally (root/restore-root! prev-root)))))

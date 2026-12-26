@@ -108,7 +108,7 @@
             (t/is (= :interactive (:mode ctx)))
             (t/is (true? (:has-ui ctx)))
             (t/is (string? (:cwd ctx)))
-            (t/is (identical? model (:model ctx)))
+            (t/is (= (into {} model) (:model ctx)))
             (t/is (= :test-provider (:provider (:model ctx))))
             (t/is (identical? model ((:find (:models
                                              (binding [extensions/*agent-context*
@@ -234,21 +234,21 @@
                                :ui (ui-registry/build-extension-ui-registry
                                     {:tui nil :cs cs}
                                     {:fdp (fdp/make-footer-data-provider)} nil)}}]
-          (t/is (identical? native (:model (extensions/build-extension-context))))
+          (t/is (= (into {} native) (:model (extensions/build-extension-context))))
           (testing "a provider switch resolves the record even when the model ID is unchanged"
             (reset! (:provider ag) :test-adapter)
             (let [model (:model (extensions/build-extension-context))]
-              (t/is (identical? adapter model))
+              (t/is (= (into {} adapter) model))
               (t/is (= "https://adapter.test/v1" (:base-url model)))
               (t/is (= {"X-Test" "yes"} (:headers model)))))
           (testing "model and session changes are read from the current agent"
             (reset! (:model ag) "other")
-            (t/is (identical? alternate (:model (extensions/build-extension-context))))
+            (t/is (= (into {} alternate) (:model (extensions/build-extension-context))))
             (reset! (:agent-state (:engine cs))
                     (agent/make-agent-state :provider :test-native
                                             :model "test-model"
                                             :ctx (:ctx handle)))
-            (t/is (identical? native (:model (extensions/build-extension-context)))))
+            (t/is (= (into {} native) (:model (extensions/build-extension-context)))))
           (testing "unregistered selections have no resolved model"
             (reset! (:model (runtime/agent-state (:engine cs))) "missing")
             (t/is (nil? (:model (extensions/build-extension-context))))

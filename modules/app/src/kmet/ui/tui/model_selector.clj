@@ -6,7 +6,6 @@
    footer sync."
   (:require [clojure.string :as str]
             [kmet.ui.tui.key-hint :as key-hint]
-            [kmet.ai.models :as models]
             [kmet.app.model-resolver :as resolver]
             [kmet.ui.client :as runtime]
             [kmet.ui.tui.chat-history :as chat-history]
@@ -27,14 +26,14 @@
   "Push the agent's current model/provider/thinking/reasoning into the footer
    data provider and re-render (the fdp atoms are set once at startup; /model,
    the selector, and cycling must refresh them). The context window follows
-   the resolved Model record, falling back to the settings value — synced to
-   the agent too, so the proactive compaction check tracks model switches."
+   the hub model record, falling back to the settings value — synced to the
+   agent too, so the proactive compaction check tracks model switches."
   [cs]
   (let [engine (:engine cs)
         fdp (:footer-provider cs)
         model (runtime/model engine)
         provider (runtime/provider engine)
-        m (models/get-model provider model)
+        m (runtime/model-record engine)
         window (or (:context-window m)
                    (:context-window (runtime/config engine)))]
     (fdp/fdp-set-model! fdp model)
@@ -200,22 +199,18 @@
    replaces the editor dock): a visible search filter, wrap-around arrow
    navigation, the current model marked with ✓ — bound to Ctrl+L, bare
    /model, and the /model resolution-failure path with SEARCH-TERM
-   pre-filled. When session scoped models are set the selector opens
-   scoped (Tab toggles all/scoped)."
+   pre-filled. Models come from the hub catalog; when session scoped models
+   are set the selector opens scoped (Tab toggles all/scoped)."
   ([cs] (show-model-selector cs nil))
   ([cs search-term]
-   (let [available (models/get-available)]
+   (let [engine (:engine cs)
+         available (runtime/available-models engine)]
      (if (empty? available)
        (chat-history/chat-history-add-message! (:chat-history cs)
                                                {:role :assistant
                                                 :content "No models available. Configure a provider first (/login)."})
-       (let [scoped (vec (keep (fn [id]
-                                 (let [slash (str/index-of id "/")]
-                                   (when slash
-                                     (models/get-model (keyword (subs id 0 slash))
-                                                       (subs id (inc slash))))))
-                               (runtime/scoped-models (:engine cs))))
-             current (runtime/model-record (:engine cs))
+       (let [scoped (runtime/resolve-models engine (runtime/scoped-models engine))
+             current (runtime/model-record engine)
              sel-atom (atom nil)
              close! (fn [] (dock/close-atom! cs sel-atom))
              sel (make-model-selector

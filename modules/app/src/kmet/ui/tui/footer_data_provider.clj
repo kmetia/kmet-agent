@@ -3,33 +3,23 @@
    core/footer-data-provider.ts). Pure data, no TUI deps: cwd, git branch
    (cached, resolved lazily), session (usage totals + context estimates),
    configured provider count, and the model context window."
-  (:require [clojure.string :as str]
-            [babashka.process :as proc]
-            [kmet.app.child-env :as child-env]
+  (:require [kmet.app.project-context :as project-context]
             [kmet.app.session.core :as session]
             [kmet.ai.usage :as usage]
             [kmet.app.compaction.core :as core]))
 
 (defrecord FooterDataProvider [cwd-atom git-branch-atom git-branch-resolved?-atom
+                               git-branch-fn
                                session-atom provider-count-atom context-window-atom
                                model-atom provider-atom thinking-atom reasoning-atom])
 
 (defn- resolve-git-branch
-  "Resolve the git branch for CWD via `git branch --show-current`; nil
-   outside a git repository. CWD is the runtime working directory — a
-   session switch moves it — so the branch belongs to the session's project,
-   not the directory kmet was launched in (pi: resolveGitBranchSync reads
-   this.gitPaths, which setCwd recomputes from the new cwd)."
+  "Local filesystem fallback for the git branch at CWD: reads the repository's
+   HEAD through the pure project helper (no subprocess). The TUI injects the
+   hub-backed resolver with :git-branch-fn so an attached client reads the
+   hub's answer, never its own filesystem."
   [cwd]
-  (try
-    (let [r (proc/shell (cond-> {:out :string :err :string
-                                 :env (child-env/extra)}
-                          cwd (assoc :dir cwd))
-                        "git" "branch" "--show-current")]
-      (when (and r (str/blank? (:err r)))
-        (let [b (str/trim (:out r))]
-          (when (seq b) b))))
-    (catch Exception _ nil)))
+  (project-context/git-branch cwd))
 
 (defn make-footer-data-provider
   "Create a FooterDataProvider.
@@ -46,14 +36,18 @@
      :thinking       — current thinking level keyword
      :reasoning      — whether the current model supports reasoning (pi:
                        state.model.reasoning — gates the footer's thinking
-                       suffix)"
-  [& {:keys [cwd cwd-atom session provider-count context-window model provider thinking reasoning]
+                       suffix)
+     :git-branch-fn  — 1-arg fn (cwd -> branch) resolving the branch; the TUI
+                       passes the hub-backed resolver, default is the local
+                       pure fallback"
+  [& {:keys [cwd cwd-atom session provider-count context-window model provider thinking reasoning git-branch-fn]
       :or {cwd (System/getProperty "user.dir")
            provider-count 1}}]
   (map->FooterDataProvider
    {:cwd-atom (or cwd-atom (atom cwd))
     :git-branch-atom (atom nil)
     :git-branch-resolved?-atom (atom false)
+    :git-branch-fn git-branch-fn
     :session-atom (atom session)
     :provider-count-atom (atom provider-count)
     :context-window-atom (atom context-window)
@@ -76,12 +70,14 @@
 (defn fdp-get-git-branch
   "Resolve the git branch once per cwd, then return the cached value (pi:
    FooterDataProvider.getGitBranch). fdp-set-cwd! clears the cache because
-   the branch depends on the cwd."
+   the branch depends on the cwd. Uses the injected hub-backed resolver when
+   present, else the local pure fallback."
   [provider]
   (when-not @(:git-branch-resolved?-atom provider)
     (reset! (:git-branch-resolved?-atom provider) true)
     (reset! (:git-branch-atom provider)
-            (resolve-git-branch (fdp-get-cwd provider))))
+            ((or (:git-branch-fn provider) resolve-git-branch)
+             (fdp-get-cwd provider))))
   @(:git-branch-atom provider))
 
 (defn fdp-get-session [provider] @(:session-atom provider))

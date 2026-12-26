@@ -30,6 +30,7 @@
             [kmet.ui.tui.footer :as footer]
             [kmet.ui.tui.footer-data-provider :as fdp]
             [kmet.ui.tui.loaded-resources :as loaded-resources]
+            [kmet.ui.tui.model-catalog :as model-catalog]
             [kmet.ui.tui.status-indicator :as status-indicator]
             [kmet.ui.tui.interactive.builtins :as builtins]
             [kmet.ui.tui.interactive.dialogs :as dialogs]
@@ -43,19 +44,36 @@
 ;; call the kmet.app.extensions.core ui-* fns, which dispatch through it. All
 ;; closures capture the layout pieces they mutate.
 
-(defn- hub-folder-completions
-  "Give the path-taking `/new` builtin's argument completions the hub's folder
-   listing when a client is attached; the local completion is the no-client
-   fallback."
+(defn- hub-argument-completions
+  "Give path-taking `/new` and model-taking `/model` argument completions the
+   hub's answer when a client is attached; the local completion stays the
+   no-client fallback. The hub catalog is the session's model catalog, not a
+   client-local one."
   [engine cmd]
-  (if (and (= "new" (:name cmd))
-           (:get-argument-completions cmd))
+  (cond
+    (and (= "new" (:name cmd))
+         (:get-argument-completions cmd))
     (assoc cmd :get-argument-completions
            (fn [prefix]
              (if-some [items (runtime/folder-completions engine prefix)]
                items
                ((:get-argument-completions cmd) prefix))))
-    cmd))
+
+    (= "model" (:name cmd))
+    (assoc cmd :get-argument-completions
+           (fn [prefix]
+             (let [items (mapv (fn [m]
+                                 (let [v (model-catalog/model-full-id m)]
+                                   {:value v :label v}))
+                               (runtime/available-models engine))
+                   needle (str/lower-case (str prefix))]
+               (if (str/blank? needle)
+                 items
+                 (filterv #(str/includes? (str/lower-case (str (:value %)))
+                                          needle)
+                          items)))))
+
+    :else cmd))
 
 (defn autocomplete-commands
   "The input-completion commands from the TUI command catalog: the hub
@@ -65,9 +83,9 @@
    autocomplete open. The path-taking commands complete folders on the hub
    when a client is attached."
   [engine]
-  (let [catalog (mapv #(hub-folder-completions engine %)
+  (let [catalog (mapv #(hub-argument-completions engine %)
                       (builtins/command-catalog engine))]
-    (if (cfg/get-enable-skill-commands (runtime/config engine))
+    (if (cfg/get-enable-skill-commands-snapshot (runtime/config engine))
       catalog
       (vec (remove #(= :skill (:source %)) catalog)))))
 
@@ -500,7 +518,7 @@
                               (let [mode (keyword mode)]
                                 (when (not= mode (chat-history/chat-history-get-thinking-mode ch))
                                   (chat-history/chat-history-set-thinking-mode! ch mode)
-                                  (try (cfg/set-thinking-mode! mode)
+                                  (try (runtime/save-setting! (:engine cs) [:thinking-mode] mode)
                                        (catch Exception e
                                          (debug/log "Failed to persist thinking-mode: " e)))
                                   (turn/request-global-reflow-render! cs))))
@@ -552,7 +570,7 @@
          :set-tool-display-mode (fn [mode]
                                   (when (not= mode (chat-history/chat-history-get-tool-display-mode ch))
                                     (chat-history/chat-history-set-tool-display-mode! ch mode)
-                                    (try (cfg/set-tool-display-mode! mode)
+                                    (try (runtime/save-setting! (:engine cs) [:tool-display-mode] mode)
                                          (catch Exception e
                                            (debug/log "Failed to persist tool-display-mode: " e)))
                                     (expandable-text/expandable-text-set-expanded!

@@ -15,7 +15,10 @@ Settings are loaded from:
 With the default paths, global settings live in
 `~/.kmet/agent/settings.edn`, credentials entered with `/login` live in
 `~/.kmet/agent/auth.edn`, and session transcripts live in `~/.kmet/sessions/`
-unless `:session-dir` changes that location. Project settings and resources
+unless `:session-dir` changes that location. An attached TUI client writes
+settings through the hub's `save-setting` command, so the hub's settings file
+is the one that changes; the client's own files hold front-end-local state
+(keybindings, theme assets, composition edits). Project settings and resources
 can live under `.kmet/`; the global agent directory can be relocated with
 `--agent-dir <dir>` or `KMET_CODING_AGENT_DIR`, in that precedence order.
 

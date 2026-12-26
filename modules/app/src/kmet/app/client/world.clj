@@ -199,6 +199,15 @@
                                           "export-session :path" false)
     :else path))
 
+(defn check-file-path!
+  "The trust-boundary check for a hub file path PATH read on behalf of a
+   client (an edit preview): under the allowed roots and naming a file, not a
+   directory. A trusted/no-policy world passes PATH through."
+  [world path what]
+  (if (policy-active? world)
+    (allowed-file! world path what false)
+    path))
+
 (defn folder-completions
   "Directory argument completions for PREFIX on the hub, resolved against the
    connection's cwd. An untrusted connection may only complete directories

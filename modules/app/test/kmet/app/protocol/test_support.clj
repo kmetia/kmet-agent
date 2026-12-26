@@ -209,6 +209,12 @@
    :get-loaded-resources {}
    :get-tools {}
    :get-resources {}
+   :get-models {:ids ["test/m1"]}
+   :save-setting {:path [:thinking] :value :high}
+   :edit-preview {:path "a.clj" :cwd "/tmp/project"
+                  :edits [{:old-text "a" :new-text "b"}]}
+   :share-session {}
+   :get-ui-state {}
    :set-resource {:kind :tool :name "read" :scope :global :value true}
    :set-active-tools {:names ["read" "bash"]}
    :add-context-message {:message {:role :user :content "note"}}

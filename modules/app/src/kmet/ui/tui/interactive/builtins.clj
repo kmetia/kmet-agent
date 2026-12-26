@@ -6,8 +6,6 @@
    registered by register-builtin-commands! first."
   (:require [clojure.string :as str]
             [babashka.fs :as fs]
-            [babashka.process :as proc]
-            [kmet.app.child-env :as child-env]
             [kmet.app.debug :as debug]
             [kmet.app.config :as cfg]
             [kmet.tui.core :as tui]
@@ -33,6 +31,7 @@
             [kmet.ui.tui.fork-selector :refer [show-fork-selector]]
             [kmet.ui.tui.hotkeys :as hotkeys-ui]
             [kmet.ui.tui.loaded-resources :as loaded-resources]
+            [kmet.ui.tui.model-catalog :as model-catalog]
             [kmet.ui.tui.model-selector :refer [apply-model-switch! resolve-model-ref
                                                 show-model-selector sync-footer-model!]]
             [kmet.ui.tui.scoped-models-selector :refer [show-scoped-models-selector]]
@@ -43,7 +42,6 @@
             [kmet.ui.tui.thinking-selector :as thinking-selector]
             [kmet.ui.tui.tools-selector :as tools-selector]
             [kmet.tui.clipboard :as clipboard]
-            [kmet.host.process :as process]
             [kmet.tui.terminal-escape :as lib-term]
             [kmet.ui.tui.interactive.auth :as auth]
             [kmet.ui.tui.interactive.resources :as resources]
@@ -76,7 +74,7 @@
    (str (if persist? "Default thinking level: " "Thinking level: ")
         (name level)))
   (when persist?
-    (cfg/save-setting! [:thinking] level)))
+    (runtime/save-setting! (:engine cs) [:thinking] level)))
 
 (defn- handle-thinking-command!
   "pi handleThinkingCommand: a bare /thinking mounts the level selector; an
@@ -219,30 +217,11 @@
 
 ;; ─── Share (/share — gh gist) ───────────────────────────────────────────────
 
-(defn- gh-auth-status
-  "Pi: handleShareCommand — :ok when gh is installed and authenticated,
-   :not-logged-in when gh exists but auth is missing, :not-installed when
-   gh cannot be spawned, :timed-out when gh did not respond in time."
-  []
-  (try
-    (let [p (proc/process ["gh" "auth" "status"]
-                          {:out :string :err :string
-                           :in (fs/file (if process/windows-os? "NUL" "/dev/null"))
-                           :env (child-env/extra)})
-          r (deref p 10000 :timed-out)]
-      (cond
-        (= r :timed-out)
-        (do (when-let [pid (try (-> p :proc .pid) (catch Exception _ nil))]
-              (process/kill-process-tree! pid))
-            :timed-out)
-        (zero? (:exit r)) :ok
-        :else :not-logged-in))
-    (catch Exception _ :not-installed)))
-
 (defn- share-session!
-  "Export the current session to a temp HTML file on the connection and
-   create a secret gist (pi: handleShareCommand). Runs on a future with a
-   spinner status indicator; the chat reply carries the gist URL."
+  "Share the current session through the hub: it renders the HTML and runs gh
+   in its own environment (pi: handleShareCommand). Runs on a future with a
+   spinner status indicator; the chat reply carries the gist URL or the
+   failure reason."
   [cs]
   (let [chat (:chat-history cs)
         indicator (spinner/make-spinner :text "Creating gist" :active true)
@@ -251,30 +230,10 @@
     ;; spinner animation rides the transient-indicator frame driver while
     ;; :share is up (cleared below on completion/timeout)
     (future
-      (let [result
-            (try
-              (let [tmp-dir (or (System/getenv "TMPDIR")
-                                (System/getProperty "java.io.tmpdir"))
-                    tmp (fs/create-temp-file {:prefix "kmet-share-" :suffix ".html" :dir tmp-dir})]
-                (try
-                  (spit (str tmp) (runtime/render-session-html (:engine cs))
-                        :encoding "UTF-8")
-                  (let [p (proc/process ["gh" "gist" "create" "--public=false" (str tmp)]
-                                        {:out :string :err :string
-                                         :in (fs/file (if process/windows-os? "NUL" "/dev/null"))
-                                         :env (child-env/extra)})
-                        r (deref p 60000 :timed-out)]
-                    (if (= r :timed-out)
-                      (do (when-let [pid (try (-> p :proc .pid) (catch Exception _ nil))]
-                            (process/kill-process-tree! pid))
-                          {:error "Gist creation timed out."})
-                      (if (zero? (:exit r))
-                        {:url (str/trim (:out r))}
-                        {:error (str/trim (:err r))})))
-                  (finally (fs/delete-if-exists tmp))))
-              (catch Exception e
-                {:error (or (ex-message e) (str e))}))]
-        (deliver done result)))
+      (deliver done
+               (try (runtime/share-session! (:engine cs))
+                    (catch Exception e
+                      {:error (or (ex-message e) (str e))}))))
     (future
       (let [result (deref done 90000 :timeout)]
         (status/release-background-status! cs :share)
@@ -283,6 +242,18 @@
          (cond
            (= result :timeout)
            {:role :info :label "Share" :content "Gist creation timed out."}
+
+           (= :not-installed (:status result))
+           {:role :info :label "Share"
+            :content "GitHub CLI (gh) is not installed. Install it from https://cli.github.com/"}
+
+           (= :not-logged-in (:status result))
+           {:role :info :label "Share"
+            :content "GitHub CLI is not logged in. Run 'gh auth login' first."}
+
+           (= :timed-out (:status result))
+           {:role :info :label "Share"
+            :content "GitHub CLI did not respond (timed out)."}
 
            (:error result)
            {:role :info :label "Share"
@@ -384,7 +355,7 @@
      :argument-hint "<provider:model[:thinking]>"
      :get-argument-completions
      (fn [_]
-       (mapv (fn [m] (let [v (str (name (:provider m)) "/" (:id m))]
+       (mapv (fn [m] (let [v (model-catalog/model-full-id m)]
                        {:value v :label v}))
              (models/get-available)))
      :handler
@@ -516,39 +487,22 @@
      :description "Share session as a secret GitHub gist"
      :handler (fn [cs _]
                 (let [chat (:chat-history cs)]
-                  (case (gh-auth-status)
-                    :not-installed
+                  (cond
+                    (nil? (runtime/session (:engine cs)))
                     (chat-history/chat-history-add-message! chat
                                                             {:role :info :label "Share"
-                                                             :content "GitHub CLI (gh) is not installed. Install it from https://cli.github.com/"})
+                                                             :content "No active session."})
 
-                    :not-logged-in
+                   ;; one share at a time: the background-status release is
+                   ;; kind-gated, so a second flow would take over the slot
+                   ;; the first one clears when it finishes
+                    (= :share (:kind (some-> (:status-current cs) deref)))
                     (chat-history/chat-history-add-message! chat
                                                             {:role :info :label "Share"
-                                                             :content "GitHub CLI is not logged in. Run 'gh auth login' first."})
+                                                             :content "A share is already in progress."})
 
-                    :timed-out
-                    (chat-history/chat-history-add-message! chat
-                                                            {:role :info :label "Share"
-                                                             :content "GitHub CLI did not respond (timed out)."})
-
-                    :ok
-                    (cond
-                      (nil? (runtime/session (:engine cs)))
-                      (chat-history/chat-history-add-message! chat
-                                                              {:role :info :label "Share"
-                                                               :content "No active session."})
-
-                     ;; one share at a time: the background-status release is
-                     ;; kind-gated, so a second flow would take over the slot
-                     ;; the first one clears when it finishes
-                      (= :share (:kind (some-> (:status-current cs) deref)))
-                      (chat-history/chat-history-add-message! chat
-                                                              {:role :info :label "Share"
-                                                               :content "A share is already in progress."})
-
-                      :else
-                      (share-session! cs)))))})
+                    :else
+                    (share-session! cs))))})
    (register-builtin-command!
     {:name "copy"
      :description "Copy last agent message to clipboard"
@@ -595,7 +549,7 @@
                   (if (seq name)
                     (let [result (theme-ctrl/set-theme-name! tc name)]
                       (when (:success result)
-                        (cfg/save-setting! [:theme] name))
+                        (runtime/save-setting! (:engine cs) [:theme] name))
                       (chat-history/chat-history-add-message! (:chat-history cs)
                                                               {:role :assistant
                                                                :content (if (:success result)
@@ -660,7 +614,7 @@
                    :image-width-cells (cfg/get-image-width-cells config)})
           (runtime/set-block-images! engine (cfg/get-block-images config))
           (when (:tui cs)
-            (tui/tui-set-clear-on-shrink! (:tui cs) (cfg/get-clear-on-shrink config)))
+            (tui/tui-set-clear-on-shrink! (:tui cs) (cfg/get-clear-on-shrink-snapshot config)))
           (state/update-footer! cs)
           (chat-history/chat-history-add-message!
            chat-history

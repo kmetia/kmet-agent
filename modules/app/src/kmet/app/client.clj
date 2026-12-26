@@ -22,6 +22,11 @@
    is `kmet.app.client.stream`, shared with the socket client."
 
   (:require [babashka.fs :as fs]
+            [clojure.string :as str]
+            [kmet.ai.models :as models]
+            [kmet.app.config :as cfg]
+            [kmet.app.libs.edit-diff :as edit-diff]
+            [kmet.app.share :as share]
             [kmet.app.client.stream :as stream]
             [kmet.app.debug :as debug]
             [kmet.app.client.world :as world]
@@ -455,6 +460,101 @@
   (check-stored-cwd! (:world @client) (:path command))
   (move! client command op [(:path command)]))
 
+(def ^:private client-setting-paths
+  "Global settings paths a protocol client may persist: session run
+   preferences and display settings the TUI panel writes. Hub-owned keys
+   (permissions, allowed-roots, session-dir, resources, shell, ...) are not
+   in this set and are refused."
+  #{[:auto-compact]
+    [:provider]
+    [:model]
+    [:eval-only]
+    [:steering-mode]
+    [:follow-up-mode]
+    [:tree-filter-mode]
+    [:thinking]
+    [:thinking-loop-guard-enabled]
+    [:http-idle-timeout-ms]
+    [:http-total-timeout-ms]
+    [:http-transport]
+    [:retry :enabled]
+    [:retry :max-retries]
+    [:retry :base-delay-ms]
+    [:loop-guard :enabled]
+    [:loop-guard :threshold]
+    [:enabled-models]
+    [:images :block-images]
+    [:enable-skill-commands]
+    [:thinking-mode]
+    [:tool-display-mode]
+    [:terminal :show-images]
+    [:terminal :image-width-cells]
+    [:terminal :clear-on-shrink]
+    [:show-hardware-cursor]
+    [:show-terminal-progress]
+    [:show-cache-miss-notices]
+    [:show-reasoning-drop-notices]
+    [:output-pad]
+    [:editor-padding-x]
+    [:autocomplete-max-visible]
+    [:theme]})
+
+(defn- model-map
+  "A Model record as plain EDN data."
+  [model]
+  (into {} model))
+
+(defn- models-view
+  "The hub model catalog: every available Model as plain data, plus the
+   requested scoped IDs resolved against the hub catalog."
+  [{:keys [ids]}]
+  (let [resolved (keep (fn [id]
+                         (when (string? id)
+                           (when-let [slash (str/index-of id "/")]
+                             (some-> (models/get-model
+                                      (keyword (subs id 0 slash))
+                                      (subs id (inc slash)))
+                                     model-map))))
+                       ids)]
+    {:available (mapv model-map (models/get-available))
+     :resolved (vec resolved)}))
+
+(defn- save-setting-command
+  "Persist PATH=VALUE in the hub global settings file after checking PATH
+   against the client-writable allowlist."
+  [client command]
+  (let [path (:path command)
+        value (:value command)]
+    (if (contains? client-setting-paths path)
+      (do
+        (if-let [save! (:save-setting! (:registry @client))]
+          (save! path value)
+          (cfg/save-setting! path value))
+        (respond! client command
+                  (protocol/success :save-setting {:path path :value true})))
+      (fail! client command
+             (str "this connection cannot set " (pr-str path)
+                  "; allowed settings: "
+                  (pr-str (vec (sort client-setting-paths))))))))
+
+(defn- edit-preview-command
+  "Compute the edit preview on the hub filesystem for PATH at CWD with EDITS,
+   enforcing the connection allowed-roots policy."
+  [client command]
+  (let [raw (:path command)
+        cwd (or (:cwd command) (get-in @client [:world :cwd]) (str (fs/cwd)))]
+    (if-not (string? raw)
+      (fail! client command "edit-preview requires a string :path")
+      (let [resolved (if (fs/absolute? raw)
+                       (str (fs/absolutize raw))
+                       (str (fs/normalize (fs/path cwd raw))))
+            checked (world/check-file-path! (:world @client) resolved
+                                            "edit-preview :path")]
+        (respond! client command
+                  (protocol/success
+                   :edit-preview
+                   (edit-diff/preview-edit raw checked (:edits command))))))))
+
 (defn- command-handlers
   "The client's command table: one small handler per `kmet.app.protocol/client-commands`
    type. The table is built per connection because every handler answers this
@@ -576,6 +676,8 @@
    :get-state (query client :get-state (fn [id] ((:state registry) id)))
    :get-live-state (query client :get-live-state
                           (fn [id] (views/live-state ((:handle registry) id))))
+   :get-ui-state (query client :get-ui-state
+                        (fn [id] {:snapshot ((:ui-state registry) id)}))
    :get-system-prompt (query client :get-system-prompt
                              (fn [id]
                                {:system-prompt
@@ -614,6 +716,20 @@
                                             {:commands ((:commands registry)
                                                         id (:frontend command))})))))
    :get-tools (query client :get-tools (fn [id] ((:tools registry) id)))
+   :get-models (fn [command]
+                 (respond! client command
+                           (protocol/success :get-models
+                                             (models-view command))))
+   :save-setting (fn [command] (save-setting-command client command))
+   :edit-preview (fn [command] (edit-preview-command client command))
+   :share-session (fn [command]
+                    (on-session client command
+                                (fn [id]
+                                  (respond! client command
+                                            (protocol/success
+                                             :share-session
+                                             (share/share-html!
+                                              ((:render-html! registry) id)))))))
    :get-loaded-resources (query client :get-loaded-resources
                                 (fn [id] ((:loaded-resources registry) id)))
    :reload (fn [command]

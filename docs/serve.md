@@ -133,8 +133,12 @@ client sends no loaded settings: the hub derives each session's world from the
 session cwd — global settings overlaid by `<session-cwd>/.kmet/settings.edn`,
 project skills/prompts/context files from that cwd, and the session resource
 selection. The session header keeps explicit creation overrides only (not the
-derived config), so loading it re-derives the current settings. Credentials
-remain the server process's.
+derived config), so loading it re-derives the current settings. The client
+writes settings through the hub (`save-setting`), reads the hub model catalog,
+project environment, resources and loaded extensions through protocol
+commands, and shares through `share-session`; its own files hold only
+front-end-local state (keybindings, theme assets, composition). Credentials
+remain the server process's, and `/login`/`/logout` are in-process TUI actions.
 
 `--session <id|path>` is resolved on the connection, `--continue` loads this
 cwd's newest stored session, and `--resume` lists the sessions; the picker's
@@ -168,10 +172,13 @@ The command vocabulary is `kmet.app.protocol/client-commands`; the handlers are
   session, carries `:request {:kind … :title … …}` (a dialog kind from
   `protocol/dialog-kinds`), publishes a pending `:ui-request` record on the
   session stream, and waits for the first `:respond`. A late subscriber sees
-  the pending request; a timeout, cancellation or disconnect of the requesting
-  client dismisses it with a `:request-resolved` record (`:timeout`,
-  `:cancelled` or `:detached`) and answers the caller with the dialog default.
-  The response carries `{:request-id ID :value ANSWER}`;
+  the pending request. A timeout dismisses it `:timeout`; an explicit
+  cancellation (`:cancelled true`), a cancelled run, or the requesting client
+  detaching/changing session while other subscribers remain dismisses it
+  `:cancelled`; the last subscriber leaving or a session move dismisses it
+  `:detached`. Each publishes a `:request-resolved` record and answers the
+  caller with the dialog default. The response carries
+  `{:request-id ID :value ANSWER}`;
 - `extension-command?` and `execute-extension-command` are the hub command
   check/executor (the names predate hub builtins): they cover extension commands
   and hub-owned builtins, filtered by the command's `:frontend` field, and run
@@ -242,6 +249,22 @@ allowed roots below: `load-session` and `switch-session` paths, the
 `:base-dir`, and `create-session`/`new-session` `:cwd` are refused outside
 their policy instead of touching a server path the connection does not own.
 
+The hub answers the session-time environment and resource reads the front end
+used to compute locally: `get-state` carries the session cwd's `:repo-root` and
+`:git-branch`; `edit-preview` computes the edit call's diff preview on the hub
+(`:path`, `:cwd`, `:edits`, under the allowed roots); `get-models` returns the
+hub catalog's available models plus requested scoped ids resolved on the hub;
+`get-resources` carries `:stored` raw selection by scope/kind, `:paths` to the
+hub settings files and the eval-verb catalog; `get-loaded-resources` carries
+`:extensions` too; `get-ui-state` returns the current stateful extension UI
+snapshot; `share-session` renders the HTML and runs `gh` on the hub. Client
+settings writes use `save-setting` (`:path`, `:value`): only the client-writable
+allowlist is accepted (session/agent/display preferences, default provider and
+model); hub-owned keys such as `:permissions`, `:allowed-roots`, `:session-dir`
+and `:resources` are refused. The hub writes its settings file, updates live
+session configs and publishes `:session-state-changed {:field :config}`.
+The TUI's `/model` argument completions also read the hub model catalog.
+
 ## The world a session brings
 
 The hub owns the session world. An `:auth` record brings the connection's
@@ -305,9 +328,14 @@ Where settings persist: the session header stores explicit creation overrides
 current settings and cwd on load or switch. Model and thinking changes are
 session log entries (`:model-change`, `:thinking-level-change`). Resource
 selection writes the hub settings files (the global agent dir and the session
-cwd's `.kmet/settings.edn`). Other live run settings (scoped models, run
-options, compaction/steering modes) live on the session's agent while it is
-live; composition edits and presets remain hub composition and restart-required.
+cwd's `.kmet/settings.edn`). Client setting changes use the hub's
+`save-setting` command (allowlisted paths): it persists the hub settings file,
+updates each live session's config for that path and publishes the config
+state change; a client writes no settings file. Other live run settings
+(scoped models, run options, compaction/steering modes) live on the session's
+agent while it is live; composition edits and presets remain hub composition
+and restart-required. Front-end-local files hold keybindings, theme assets and
+composition edits, which are unavailable to remote clients.
 
 Two connections of one server can run in two worlds, and no process-wide cell
 moved to make that true. Credentials are the exception: `:auth` is the
@@ -402,7 +430,11 @@ only a pending question of the session it is attached to. The first answer wins
 and publishes a resolution to every attached client; one client detaching while
 another is attached leaves the question open, and when the session's last
 subscriber detaches the registry answers its outstanding questions with a deny
-and publishes `:request-resolved` with `:reason :detached`.
+and publishes `:request-resolved` with `:reason :detached`. Approvals have
+no deadline by design: another client may answer at any time while the run
+waits, the run's cancel signal denies the question (`:reason :cancelled`), and
+the connection's idle reaper never drops a connection with a live run. Only
+extension dialogs use the hub's request deadline (below).
 
 Ask-all is a hub/session policy, not a profile: set
 `:permissions {:policy :ask-all}` in the hub's settings, and the agent driver
@@ -444,7 +476,9 @@ publishes the resolution to every subscriber:
  :session "1a178f32cc6-34fbe4c1" :seq 43}
 ```
 
-`:reason` is `:answered`, `:cancelled`, `:timeout` or `:detached` (the last
+`:reason` is `:answered`, `:cancelled` (an explicit cancel, a cancelled run,
+or the requesting client of a client-originated dialog detaching or changing
+session while other subscribers remain), `:timeout`, or `:detached` (the last
 subscriber left or the session moved); the record also enters the replay ring,
 so replay shows the question closed. Stateful output is tracked per session
 (keyed statuses and widgets, last write wins; nil clears a key) and a late
@@ -456,6 +490,11 @@ subscriber receives one snapshot after the replayed records:
  :widgets {"cost" {:lines ["$0.02"] :placement :below-editor}}
  :title "kmet"}
 ```
+
+A client that receives a dropped-record `:stream-gap` pulls `get-ui-state` and
+re-applies the current snapshot so stateful output lost in the hole converges;
+a reset `:stream-gap` (a session move) clears local output state and the new
+stream carries its own snapshot.
 
 A client applies output records (`:notify`, `:set-status`, `:set-widget`,
 `:set-title`, `:chat-info`, `:set-editor-text`, `:paste-to-editor`) to its
@@ -496,24 +535,52 @@ The socket carries the protocol records, but not every local-only surface:
   data records.
 - Direct extension widget mounting is local-only; extension UI travels as
   `:ui-request` stream records a client renders generically. A client
-  publishes one with the `:ui` command and its `:record` payload.
+  publishes one with the `:ui` command and its `:record` payload. Stateful
+  output (`:set-status`, `:set-widget`, `:set-title`) is replayed to a late
+  subscriber as a `:ui-state` snapshot; `get-ui-state` returns the current
+  snapshot so a client that saw a dropped-record `:stream-gap` resyncs its
+  statuses, widgets and title.
 - Renderer code does not cross the protocol. Extension-contributed message/
   entry/tool renderers, markdown transformers and `ui-custom` factories are
   hub-side extension code and unavailable to remote clients; clients render
   built-in/default renderers from the EDN session entry, tool-call/result and
   dialog shapes (`extension.md` § Renderers and custom UI data).
-- Front-end-only extension surfaces remain local: CLI flags, contributed
-  themes/keybindings/shortcuts, renderers, and the terminal widget/dialog
-  capability map. The hub command catalog (`get-commands`) carries extension
-  commands and portable hub builtins (filtered by `:frontend`); front-end-only
-  view commands stay in the client that renders them. Remote slash-command
-  input checks and executes hub commands through the server's command
-  check/executor, merging the hub catalog with local view commands for `/help`
-  and autocomplete, with local builtins as the explicit fallback. Loaded
-  context/skills/prompts (`get-loaded-resources`) come from the hub session
-  world too; local registries are only a no-client fallback. Session-affecting
-  extensions, commands and hooks run on the hub with the session context
-  bound.
+- Hub-owned environment, resource and model reads cross the protocol.
+  `get-state` answers the session cwd's `:repo-root` (the nearest README.md
+  directory) and `:git-branch` (read from the hub worktree's HEAD; no client
+  git process); `edit-preview` computes the edit call's diff preview on the
+  hub (a path outside the connection's allowed roots is refused);
+  `share-session` renders the session HTML and runs `gh` in the hub process
+  for `/share`. `get-models` returns the hub's available model catalog and
+  resolves requested scoped ids against the hub catalog; the footer and
+  extension context read the hub's `:model-record`, and `/model` and
+  `/scoped-models` read and write through it. `save-setting` persists the hub
+  settings file (the allowlist covers session/agent/display preferences;
+  hub-owned keys such as `:permissions`, `:allowed-roots` and `:session-dir`
+  are refused), updates the live session config and broadcasts
+  `:session-state-changed {:field :config}`; a client writes no `settings.edn`.
+  `get-resources` carries the stored selection, the hub settings paths and the
+  eval-verb catalog, so `/config` reads and writes hub state; the loaded-
+  resources panel gets the hub session world's context files, skills, prompts
+  and loaded extensions. Local registries and the client model catalog are
+  only no-client standalone fallbacks.
+- Front-end-only surfaces remain local: CLI flags (`--ext-*` process argv),
+  extension-contributed themes/keybindings/shortcuts, renderer functions, the
+  terminal widget/dialog capability map, and composition edits (`kmet
+  plugins`, patch files, restart-required). Credentials are process-wide hub
+  state: `/login` and `/logout` run in the in-process TUI and a socket-attached
+  client is refused by name; account aliases declared on the hub appear in the
+  hub model catalog. Interactive bash `!`/`!!` is unavailable to a
+  socket-attached client (refused; the hub process owns bash), while agent
+  tool calls still run on the hub. The hub command catalog (`get-commands`)
+  carries extension commands and portable hub builtins (filtered by
+  `:frontend`); front-end-only view commands stay in the client that renders
+  them. Remote slash-command input checks and executes hub commands through
+  the server's command check/executor, merging the hub catalog with local view
+  commands for `/help` and autocomplete (including `/model` argument
+  completions from the hub catalog), with local builtins as the explicit
+  fallback. Session-affecting extensions, commands and hooks run on the hub
+  with the session context bound.
 - Session-file and path preflights run on the hub. `read-session-header`
   returns the stored header plus the hub's `:missing-cwd` answer (a recorded
   cwd the hub no longer has); `plan-session-import` resolves and validates the
@@ -540,7 +607,8 @@ The socket carries the protocol records, but not every local-only surface:
   `:session-start :reload` published to every attached client). Composition
   edits (`kmet plugins`, patch files) remain restart-required; a provider
   removal left `:pending` answers `:restart-required true` with the pending
-  rows.
+  rows. The client re-applies its local keybindings and theme paths on the
+  result.
 
 `kmet.app.client.socket/connect!` is the reference client for this subset.
 The receive side (`kmet.app.client.stream`) is shared with the in-process
