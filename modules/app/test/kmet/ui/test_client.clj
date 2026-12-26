@@ -319,6 +319,14 @@
             {:type :delete-session :path "/s/a.ednl"}]
            (take-last 2 @calls)))))
 
+(deftest test-remote-session-loaders-return-empty-on-list-failure
+  (let [conn {:remote? true
+              :send! (fn [_] {:success false :error "listing failed"})}
+        loaders (ui-client/session-loaders {:tui-client conn} "/p")]
+    (is (some? loaders))
+    (is (= [] ((:current loaders) nil nil)))
+    (is (= [] ((:all loaders) nil nil)))))
+
 (deftest test-local-session-loaders-keep-the-local-default
   (is (nil? (ui-client/session-loaders {} "/p"))))
 

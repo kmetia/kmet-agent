@@ -302,24 +302,43 @@
          vec)
     ((:list registry) dir)))
 
+(defn- field-subsets
+  "Every subset of FIELDS, including the empty set."
+  [fields]
+  (reduce (fn [acc field]
+            (into acc (map #(conj % field) acc)))
+          [[]]
+          fields))
+
 (defn- list-sessions-response
   "The `:list-sessions` success response: the scoped registry sessions,
-   dropping transcript text (:all-messages-text) when the full correlated
-   response would exceed the protocol record bound so a large history still
-   lists."
+   progressively dropping transcript/message/name text when the full
+   correlated response would exceed the protocol record bound so a large
+   history still lists."
   [client registry command]
   (let [sessions (scoped-sessions registry command)
-        response (protocol/success :list-sessions {:sessions sessions})
-        record (-> response
-                   (protocol/with-session
-                     (or (:session command) (:session @client)))
-                   (protocol/correlated (:id command)))
-        transcript-chars (reduce + 0 (map #(count (:all-messages-text %)) sessions))]
-    (if (or (>= transcript-chars protocol/max-record-bytes)
-            (nil? (protocol/wire-record record)))
-      (protocol/success :list-sessions
-                        {:sessions (mapv #(dissoc % :all-messages-text) sessions)})
-      response)))
+        text-fields [:all-messages-text :first-message :name]
+        field-chars (into {} (for [field text-fields]
+                               [field (reduce + 0
+                                              (map #(count (or (get % field) ""))
+                                                   sessions))]))
+        total-chars (reduce + 0 (vals field-chars))
+        session (or (:session command) (:session @client))
+        fits? (fn [candidate]
+                (let [response (protocol/success :list-sessions
+                                                 {:sessions candidate})
+                      record (-> response
+                                 (protocol/with-session session)
+                                 (protocol/correlated (:id command)))]
+                  (when (some? (protocol/wire-record record))
+                    response)))]
+    (or (some (fn [removed]
+                (let [removed-chars (reduce + 0 (map field-chars removed))]
+                  (when (< (- total-chars removed-chars)
+                           protocol/max-record-bytes)
+                    (fits? (mapv #(apply dissoc % removed) sessions)))))
+              (sort-by #(reduce + 0 (map field-chars %)) (field-subsets text-fields)))
+        (fits? (mapv #(apply dissoc % text-fields) sessions)))))
 
 (defn- command-handlers
   "The client's command table: one small handler per `kmet.app.protocol/client-commands`

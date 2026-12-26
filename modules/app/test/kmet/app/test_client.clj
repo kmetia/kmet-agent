@@ -291,6 +291,53 @@
     (is (= 2 (count (get-in response [:data :sessions])))
         "both the cwd-encoded and legacy directories are listed")))
 
+(deftest test-list-sessions-bounds-first-message-and-name
+  (with-redefs [protocol/max-record-bytes 300]
+    (let [session {:id "s1" :path "/s/a.ednl" :cwd "/p"
+                   :name "n"
+                   :first-message (apply str (repeat 1000 "f"))
+                   :all-messages-text "ok"}
+          registry (assoc (fake-registry)
+                          :list (fn [_] [session]))
+          c ((:connect! (client/service registry)))
+          response ((:send! c) {:type :list-sessions :id "l4"
+                                :dir "/s"})]
+      (is (true? (:success response)))
+      (is (= [(dissoc session :first-message)]
+             (get-in response [:data :sessions]))
+          "an oversized first message is dropped before smaller fields")))
+  (with-redefs [protocol/max-record-bytes 300]
+    (let [session {:id "s1" :path "/s/a.ednl" :cwd "/p"
+                   :name (apply str (repeat 1000 "n"))
+                   :first-message "short"
+                   :all-messages-text "ok"}
+          registry (assoc (fake-registry)
+                          :list (fn [_] [session]))
+          c ((:connect! (client/service registry)))
+          response ((:send! c) {:type :list-sessions :id "l5"
+                                :dir "/s"})]
+      (is (true? (:success response)))
+      (is (= [(dissoc session :name)]
+             (get-in response [:data :sessions]))
+          "an oversized name is dropped without losing message text"))))
+
+(deftest test-list-sessions-lists-a-shared-cwd-directory-once
+  (let [calls (atom [])
+        cwd "/p/plain"
+        registry (assoc (fake-registry)
+                        :list (fn [dir]
+                                (swap! calls conj dir)
+                                [{:id "s" :path (str dir "/s.ednl")
+                                  :cwd cwd :modified 1}]))
+        c ((:connect! (client/service registry)))
+        response ((:send! c) {:type :list-sessions :id "l6"
+                              :dir "/sessions" :cwd cwd})]
+    (is (= (session/session-dir-for-cwd "/sessions" cwd)
+           (session/legacy-session-dir-for-cwd "/sessions" cwd)))
+    (is (= [(session/session-dir-for-cwd "/sessions" cwd)] @calls)
+        "matching legacy and current dirs are listed once")
+    (is (= 1 (count (get-in response [:data :sessions]))))))
+
 (deftest test-the-client-carries-settings-resources-and-tree
   (let [registry (fake-registry)
         c ((:connect! (client/service registry)))]

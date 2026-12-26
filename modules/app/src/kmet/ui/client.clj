@@ -748,13 +748,17 @@
                                  :tty? (boolean tty?)})))
 
 (defn list-sessions
-  "The attached client's stored sessions, newest first. When CWD is given the
-   server scopes the listing to its cwd-encoded and legacy directories and the
-   recorded cwds are matched canonically here."
+  "The attached client's stored sessions, newest first, or an empty list when
+   the listing fails. When CWD is given the server scopes the listing to its
+   cwd-encoded and legacy directories and the recorded cwds are matched
+   canonically here."
   [conn cwd]
   (let [command (cond-> {:type :list-sessions}
                   cwd (assoc :cwd cwd))
-        sessions (or (:sessions (response-data! conn command)) [])]
+        response ((:send! conn) command)
+        sessions (if (:success response)
+                   (or (get-in response [:data :sessions]) [])
+                   [])]
     (if cwd
       (let [canonical (try (str (fs/canonicalize cwd))
                            (catch Throwable _ cwd))
