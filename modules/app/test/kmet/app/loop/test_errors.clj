@@ -164,6 +164,10 @@
   (t/is (retry/retryable-error? "Software caused connection abort: recv failed"))
   (t/is (retry/retryable-error? "Stream error: Software caused connection abort"))
   (t/is (retry/retryable-error? "An existing connection was forcibly closed by the remote host"))
+  ;; TLS record-layer alert ending the response connection — java.net.http
+  ;; surfaces an SSLException message with no "network error" token (#33)
+  (t/is (retry/retryable-error? "(bad_record_mac) Received fatal alert: bad_record_mac"))
+  (t/is (retry/retryable-error? "javax.net.ssl.SSLException: Received fatal alert: bad_record_mac"))
   (t/is (retry/retryable-error? "Broken pipe"))
   ;; Mid-stream close on the sse read path — java.net.http surfaces a
   ;; dropped connection as a bare "closed" IOException, wrapped by kmet's

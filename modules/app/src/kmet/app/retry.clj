@@ -70,6 +70,10 @@
                               ;; kmet's SSE wrapper over a mid-stream close (java.net.http
                               ;; surfaces a dropped connection as a bare "closed")
                               "stream error: .*closed"
+                              ;; TLS record-layer alert ending the connection mid-request
+                              ;; (e.g. "(bad_record_mac) Received fatal alert: bad_record_mac");
+                              ;; kmet-specific — pi has no TLS-alert token
+                              "bad.?record.?mac"
                               ;; premature end of the response stream (e.g. the JDK
                               ;; HTTP client's 'EOF reached while reading')
                               "eof"
