@@ -551,7 +551,7 @@
   (with-redefs [program-resume/token (constantly nil)]
     (is (false? ((var inter/program-resume-reporter?) {:engine {}})))))
 
-(deftest share-session-maps-hub-results-to-chat-messages
+(deftest ^:slow share-session-maps-hub-results-to-chat-messages
   (doseq [[result expected]
           [[{:status :not-installed}
             "GitHub CLI (gh) is not installed. Install it from https://cli.github.com/"]
@@ -1370,7 +1370,7 @@
     (@tick)
     (is (= [:deny] @answers) "the predicate closes the dialog once the run is gone")))
 
-(deftest ^:slow a-cancelled-run-answers-its-open-question
+(deftest a-cancelled-run-answers-its-open-question
   (testing "a run cancelled while its permission question waits answers it
             with the run-cancelled deny — the dialog must not hold a run that
             is already gone (the poll is a timer thunk, so the close happens on
@@ -1378,18 +1378,20 @@
     (let [signal (atom false)
           answers (atom [])
           abandon {:decision :deny :reason "abandoned for the test"}
-          watcher ((var interactive-dialogs/abandon-on-cancel!)
-                   {:signal signal :abandon abandon}
-                   (fn [answer] (swap! answers conj answer)))]
-      (try
-        (Thread/sleep 130)
-        (timers/pump!)
-        (is (empty? @answers) "nothing while the run is live")
-        (reset! signal true)
-        (Thread/sleep 130)
-        (timers/pump!)
-        (is (= [abandon] @answers) "the question is answered once, with the deny")
-        (finally (timers/cancel! watcher))))))
+          clock (atom 0)]
+      (with-redefs [timers/now-ms #(deref clock)]
+        (let [watcher ((var interactive-dialogs/abandon-on-cancel!)
+                       {:signal signal :abandon abandon}
+                       (fn [answer] (swap! answers conj answer)))]
+          (try
+            (swap! clock + 100)
+            (timers/pump!)
+            (is (empty? @answers) "nothing while the run is live")
+            (reset! signal true)
+            (swap! clock + 100)
+            (timers/pump!)
+            (is (= [abandon] @answers) "the question is answered once, with the deny")
+            (finally (timers/cancel! watcher))))))))
 
 (deftest run-resume-opens-on-a-landing-session
   (testing "kmetia/kmet-agent#24: --resume starts on a fresh landing session

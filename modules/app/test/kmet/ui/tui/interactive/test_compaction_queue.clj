@@ -387,7 +387,7 @@
       (t/is (empty? (runtime/compaction-queued (:engine cs))) "not queued")
       (commands/clear-commands!))))
 
-(deftest test-manual-compact-posts-the-reply-and-refreshes-the-footer
+(deftest ^:slow test-manual-compact-posts-the-reply-and-refreshes-the-footer
   (testing "a successful /compact posts its completion message after the
             transcript rebuild and refreshes the footer's cached session view
             (regression: the async client stream erased the reply and left the

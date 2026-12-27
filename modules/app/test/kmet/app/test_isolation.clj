@@ -84,7 +84,7 @@
   [ends tool]
   (:result (first (filter #(= tool (:tool-name %)) ends))))
 
-(deftest two-agents-run-in-two-worlds
+(deftest ^:slow two-agents-run-in-two-worlds
   (fs/delete-tree tmp-root)
   (fs/create-dirs tmp-root)
   (let [boot (app-runtime/boot (core/compose-config {:profile :tui}) {})

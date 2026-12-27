@@ -344,7 +344,7 @@
          (error-type #(runtime/boundary! (srce/root))))
       "and a boundary with no queue names the same error"))
 
-(deftest one-boundary-runs-at-a-time
+(deftest ^:slow one-boundary-runs-at-a-time
   ;; A submitted thunk may mount, and the kernel runs plugin code on one thread
   ;; at a time — so two agents settling at once must not drain at once. The
   ;; check is the ordering, not a clock: the second boundary cannot run its
@@ -376,20 +376,31 @@
       (finally (runtime/shutdown! {:ctx ctx})))))
 
 (defn- undoing-row
-  "A row whose disposer hands back HANDLE instead of finishing inline."
-  [handle]
-  {:id :undoing
-   :plugin {:name :probe/undoing
-            :apply (fn [ctx _]
-                     (srce/effect ctx (fn [] (fn [] handle)) :probe/undoing)
-                     nil)}})
+  "A row whose disposer records ENTERED (when given) and hands back HANDLE
+   instead of finishing inline."
+  ([handle] (undoing-row handle nil))
+  ([handle entered]
+   {:id :undoing
+    :plugin {:name :probe/undoing
+             :apply (fn [ctx _]
+                      (srce/effect ctx
+                                   (fn []
+                                     (fn []
+                                       (when entered
+                                         (deliver entered true))
+                                       handle))
+                                   :probe/undoing)
+                      nil)}}))
 
-(deftest ^:slow shutdown-awaits-a-disposer-that-handed-back-work
+(deftest shutdown-awaits-a-disposer-that-handed-back-work
   (let [handle (promise)
-        {:keys [ctx]} (runtime/boot {:rows [(undoing-row handle)]})
+        entered (promise)
+        {:keys [ctx]} (runtime/boot {:rows [(undoing-row handle entered)]})
         returned (promise)]
     (future (deliver returned (runtime/shutdown! {:ctx ctx})))
-    (is (= ::waiting (deref returned 200 ::waiting))
+    (is (true? (deref entered 2000 false))
+        "shutdown! ran the disposer")
+    (is (not (realized? returned))
         "shutdown! waits for the handle the disposer returned")
     (deliver handle :undone)
     (is (nil? (deref returned 2000 ::timeout)) "and returns once the teardown settles")))

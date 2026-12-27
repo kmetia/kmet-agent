@@ -98,7 +98,7 @@
     (t/is (str/includes? (pr-str (:arglists (get help "core/fetch"))) "follow-redirects"))
     (t/is (not (contains? help "core/session-recall")))))
 
-(t/deftest test-strings-side-channel
+(t/deftest ^:slow test-strings-side-channel
   (let [s (kept-context)
         path (str "target/test-strings-" (random-uuid) ".py")
         content "pattern = r\"\\s+\"\n"]
@@ -353,7 +353,7 @@
     (t/is (not marker-exists?)
           "Escape kills a process spawned by an already-finished script")))
 
-(t/deftest test-p-sh-accepts-trailing-keyword-options
+(t/deftest ^:slow test-p-sh-accepts-trailing-keyword-options
   (let [s (kept-context)
         code (str "(core/emit (:out (p/sh "
                   (str/join " " (map pr-str (read-stdin-argv)))
@@ -483,7 +483,7 @@
           (fs/delete-tree dir)
           (fs/delete-if-exists marker-name))))))
 
-(t/deftest test-core-verbs-use-the-implementations-not-the-tool-bridge (let [s (kept-context) read-tools {"read" (tool-def "read")} bash-tools {"bash" (tool-def "bash")} path (str "target/test-core-verbs-" (random-uuid) ".txt")] (t/is (str/includes? (:content (run-with-dispatch s read-tools "(core/emit (core/read \"no-such-file\"))")) "File not found") "core/read calls the read implementation, not the tool stub") (t/is (= "hi\n" (:content (run-with-dispatch s bash-tools "(core/emit (core/bash \"echo hi\"))"))) "core/bash calls the bash implementation, not the tool stub") (try (run-with-dispatch s {"write" (tool-def "write")} (str "(core/write " (pr-str path) " \"old\")")) (t/is (= "old" (slurp path))) (run-with-dispatch s {"edit" (tool-def "edit")} (str "(core/edit " (pr-str path) " \"old\" \"new\")")) (t/is (= "new" (slurp path))) (finally (fs/delete-if-exists path)))))
+(t/deftest ^:slow test-core-verbs-use-the-implementations-not-the-tool-bridge (let [s (kept-context) read-tools {"read" (tool-def "read")} bash-tools {"bash" (tool-def "bash")} path (str "target/test-core-verbs-" (random-uuid) ".txt")] (t/is (str/includes? (:content (run-with-dispatch s read-tools "(core/emit (core/read \"no-such-file\"))")) "File not found") "core/read calls the read implementation, not the tool stub") (t/is (= "hi\n" (:content (run-with-dispatch s bash-tools "(core/emit (core/bash \"echo hi\"))"))) "core/bash calls the bash implementation, not the tool stub") (try (run-with-dispatch s {"write" (tool-def "write")} (str "(core/write " (pr-str path) " \"old\")")) (t/is (= "old" (slurp path))) (run-with-dispatch s {"edit" (tool-def "edit")} (str "(core/edit " (pr-str path) " \"old\" \"new\")")) (t/is (= "new" (slurp path))) (finally (fs/delete-if-exists path)))))
 
 (defn- with-server
   "Run F with the base URL of a one-shot server handled by HANDLER."
@@ -509,7 +509,7 @@
             (recur (+ off read))))))
     (String. buf)))
 
-(t/deftest test-fetch-get-string
+(t/deftest ^:slow test-fetch-get-string
   (with-response "200 OK" "hello" {"Content-Type" "text/plain"}
     (fn [base]
       (let [r (script/fetch-response (str base "/") nil nil)]
@@ -517,7 +517,7 @@
         (t/is (= "hello" (:body r)))
         (t/is (= "text/plain" (get (:headers r) "content-type")))))))
 
-(t/deftest test-fetch-status-and-throw
+(t/deftest ^:slow test-fetch-status-and-throw
   (with-response "404 Not Found" "missing" {"Content-Type" "text/plain"}
     (fn [base]
       (let [r (script/fetch-response (str base "/") nil nil)]
@@ -527,7 +527,7 @@
                               (script/fetch-response (str base "/")
                                                      {:throw? true} nil))))))
 
-(t/deftest test-fetch-sends-headers
+(t/deftest ^:slow test-fetch-sends-headers
   (with-server
     (fn [s _ headers _]
       (http-server/respond s "200 OK" (get headers "x-test" "") {}))
@@ -535,7 +535,7 @@
       (t/is (= "yes" (:body (script/fetch-response
                              (str base "/") {:headers {"X-Test" "yes"}} nil)))))))
 
-(t/deftest test-fetch-json
+(t/deftest ^:slow test-fetch-json
   (with-response "200 OK" "{\"a\":1}" {"Content-Type" "application/json; charset=utf-8"}
     (fn [base]
       (t/is (= {:a 1} (:body (script/fetch-response (str base "/") {:as :json} nil))))))
@@ -556,7 +556,7 @@
     (fn [base]
       (t/is (= "oops" (:body (script/fetch-response (str base "/") {:as :json} nil)))))))
 
-(t/deftest test-fetch-json-parse-error-names-url-and-status
+(t/deftest ^:slow test-fetch-json-parse-error-names-url-and-status
   (with-response "200 OK" "not json" {"Content-Type" "application/json"}
     (fn [base]
       (let [url (str base "/bad")
@@ -568,7 +568,7 @@
         (t/is (str/includes? (ex-message error) "200"))
         (t/is (not (str/includes? (ex-message error) "not json")))))))
 
-(t/deftest test-fetch-json-request-body-and-content-type
+(t/deftest ^:slow test-fetch-json-request-body-and-content-type
   (let [seen (atom nil)]
     (with-server
       (fn [s _ headers rdr]
@@ -623,7 +623,7 @@
                           (script/fetch-response "http://example.test/"
                                                  {:as :bytes} nil))))
 
-(t/deftest test-fetch-is-a-referred-core-verb
+(t/deftest ^:slow test-fetch-is-a-referred-core-verb
   (with-response "200 OK" "hello" {}
     (fn [base]
       (let [s (kept-context)

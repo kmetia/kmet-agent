@@ -32,7 +32,7 @@
     (fs/create-dirs dir)
     (try (f dir) (finally (fs/delete-tree dir)))))
 
-(t/deftest agent-dir-stamp-sees-created-rewritten-and-untouched
+(t/deftest ^:slow agent-dir-stamp-sees-created-rewritten-and-untouched
   ;; the guard is only as good as its change detection: a created file and a
   ;; rewritten one must both show up, and a quiet run must show nothing
   (temp-agent-dir

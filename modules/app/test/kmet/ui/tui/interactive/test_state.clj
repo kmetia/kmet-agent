@@ -16,7 +16,7 @@
       (is (false? @(:bash-running? cs)) "the running flag drops")
       (is (false? (state/cancel-bash! cs)) "an idle command reports false"))))
 
-(deftest settle-bash-cancels-and-waits
+(deftest ^:slow settle-bash-cancels-and-waits
   (testing "settle-bash! signals a running command and returns only after its
             result was recorded; with no command it is immediate"
     (is (true? (state/settle-bash!
@@ -54,5 +54,3 @@
                   runtime/resume-command (fn [_ _]
                                            (throw (ex-info "server gone" {})))]
       (is (nil? (state/format-resume-command {:tui-client :conn}))))))
-
-

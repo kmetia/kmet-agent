@@ -455,7 +455,7 @@
     (t/is (str/includes? (:content r)
                          "showing last 1.0KB of line 1 (line is 19.5KB)"))))
 
-(t/deftest test-codemode-streaming
+(t/deftest ^:slow test-codemode-streaming
   (let [updates (atom [])
         r (run "(dotimes [i 4] (core/emit i) (core/sleep 50))"
                {}
@@ -1107,7 +1107,7 @@
           (Thread/sleep 600)
           (t/is (zero? @updates)
                 "updates from a call that began after the result are dropped"))))))
-(t/deftest test-codemode-result-reports-time
+(t/deftest ^:slow test-codemode-result-reports-time
   ;; :timeout is seconds (bash's unit) and bash's nil/0/negative semantics:
   ;; no deadline. The result reports the effective timeout and the measured
   ;; total as :elapsed-ms

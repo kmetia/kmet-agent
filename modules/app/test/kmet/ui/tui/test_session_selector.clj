@@ -379,7 +379,7 @@
 
 ;; ─── Delete ─────────────────────────────────────────────────────────────────
 
-(t/deftest delete-confirmation-flow
+(t/deftest ^:slow delete-confirmation-flow
   (install-keybindings!)
   (let [deleted (atom [])
         backing (atom nil)
@@ -415,7 +415,7 @@
     (wait-for #(not-any? (fn [l] (str/includes? l "delete me"))
                          (render-text sel 100)))))
 
-(t/deftest delete-failure-shows-error
+(t/deftest ^:slow delete-failure-shows-error
   (let [a (info "/tmp/s/a.ednl")
         sel (new-sel :current [a]
                      :delete-session (fn [_] {:ok false :method :unlink
@@ -439,7 +439,7 @@
 
 ;; ─── Rename ─────────────────────────────────────────────────────────────────
 
-(t/deftest rename-panel-flow
+(t/deftest ^:slow rename-panel-flow
   (let [renamed (atom [])
         named (info "/tmp/s/a.ednl" :name "old name")
         sel (new-sel :current [named]
@@ -474,7 +474,7 @@
 
 ;; ─── Empty states ───────────────────────────────────────────────────────────
 
-(t/deftest empty-state-messages
+(t/deftest ^:slow empty-state-messages
   (let [sel (new-sel :current [])]
     (t/is (some #(str/includes? % "No sessions in current folder. Press Tab to view all.")
                 (render-text sel 100)))
@@ -569,7 +569,7 @@
                 (protocols/render sel 100))
           "and the rebuilt search input too")))
 
-(t/deftest async-load-completes-and-refreshes
+(t/deftest ^:slow async-load-completes-and-refreshes
   (let [done (promise)
         sel (ss/make-session-selector
              :loaders {:current (fn [_ _] (deliver done true)
@@ -585,7 +585,7 @@
     (wait-for #(boolean (some (fn [l] (str/includes? l "async row"))
                               (render-text sel 100))))))
 
-(t/deftest streaming-partials-are-selectable-filtered-and-stable
+(t/deftest ^:slow streaming-partials-are-selectable-filtered-and-stable
   ;; partial listings land in the rows as they stream: a session is
   ;; selectable before the scan finishes, the query filters each snapshot,
   ;; and the cursor follows the selected session as later snapshots arrive
@@ -625,7 +625,7 @@
     (press sel "enter")
     (t/is (= "/tmp/s/c.ednl" @selected))))
 
-(t/deftest empty-streamed-snapshot-keeps-loaded-rows-and-cursor
+(t/deftest ^:slow empty-streamed-snapshot-keeps-loaded-rows-and-cursor
   ;; a partial publish can be empty when only headerless legacy files
   ;; finished so far; it must not wipe the rows already on screen or
   ;; reset the cursor while the scan continues
@@ -653,7 +653,7 @@
     (t/is (str/includes? (selected-row-text sel 100) "second")
           "the cursor stayed on the row the user picked")))
 
-(t/deftest tab-to-an-uncached-scope-drops-stale-rows
+(t/deftest ^:slow tab-to-an-uncached-scope-drops-stale-rows
   ;; pi: toggleScope always sets the list from the new scope's cache
   ;; (sessions ?? []); the previous scope's rows must not linger while the
   ;; new scope's listing has produced no snapshot yet
@@ -674,7 +674,7 @@
     (wait-for #(boolean (some (fn [l] (str/includes? l "current row"))
                               (render-text sel 100))))))
 
-(t/deftest a-newer-load-supersedes-and-stops-the-old-one
+(t/deftest ^:slow a-newer-load-supersedes-and-stops-the-old-one
   ;; launching a newer load of the same scope flips the old loader's stop?;
   ;; its late snapshot and final result never reach the cache
   (install-keybindings!)
@@ -709,7 +709,7 @@
           "the stale load's final result is dropped")
     (t/is (not-any? #(str/includes? % "first load") (render-text sel 100)))))
 
-(t/deftest dispose-stops-an-in-flight-listing
+(t/deftest ^:slow dispose-stops-an-in-flight-listing
   ;; the dock can dispose a selector without hide! (clear!); dispose must
   ;; still flip stop? so the scan ends
   (install-keybindings!)
@@ -733,7 +733,7 @@
     (deliver gate true)
     (wait-for #(realized? finished))))
 
-(t/deftest named-filter-applies-to-streamed-snapshots
+(t/deftest ^:slow named-filter-applies-to-streamed-snapshots
   ;; the ctrl+n name filter re-derives from every partial, like the query
   (install-keybindings!)
   (let [named (info "/tmp/s/n.ednl" :name "named work" :first-message "named work")
@@ -758,7 +758,7 @@
     (t/is (some #(str/includes? % "named work") (render-text sel 100)))
     (t/is (not-any? #(str/includes? % "anon work") (render-text sel 100)))))
 
-(t/deftest close-and-select-stop-the-streaming-loader
+(t/deftest ^:slow close-and-select-stop-the-streaming-loader
   ;; while a listing is still blocked, selecting or closing flips the
   ;; loader's stop?; its late snapshot and final result are dropped, so a
   ;; closed selector cannot repopulate its cache

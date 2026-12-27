@@ -482,7 +482,7 @@
         (finally
           (dispose-reload-fixture! fixture))))))
 
-(deftest ^:slow test-fifty-reload-cycles-leave-no-watches-behind
+(deftest test-fifty-reload-cycles-leave-no-watches-behind
   (testing "50 widget set+render+reset cycles keep
             live-watch-count flat and unwind every with-let cleanup — a
             regression guard for the /reload drop sites"

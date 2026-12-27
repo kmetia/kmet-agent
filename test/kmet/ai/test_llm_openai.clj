@@ -449,7 +449,7 @@
 
 ;; ─── Regression: openai-completions trailing usage chunk (footer tokens/cost) ──
 
-(t/deftest test-openai-completions-trailing-usage-chunk
+(t/deftest ^:slow test-openai-completions-trailing-usage-chunk
   ;; Regression: the openai-completions wire must deliver the provider usage
   ;; from the FINAL usage-only chunk. Standard OpenAI-compatible servers
   ;; (opencode-go mimo, hetzner, opencode, ...) stream: content chunks → a
@@ -1374,4 +1374,3 @@
           (t/is (= "sess-azure" (:prompt_cache_key payload)))))
       (finally
         (.close ss)))))
-

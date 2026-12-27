@@ -329,7 +329,7 @@
 
 ;; ── tests: the session protocol over the socket ───────────────────────────
 
-(deftest a-socket-client-round-trips-the-session-protocol
+(deftest ^:slow a-socket-client-round-trips-the-session-protocol
   ;; The production client over the production server: create, prompt, event
   ;; stream, attach replay, detach. Every record is EDN, every response
   ;; correlates by id, and the stream carries its session and sequence.
@@ -391,7 +391,7 @@
             (is (nil? ((:session c))) "detach drops the attachment"))
           (finally ((:close! c))))))))
 
-(deftest two-clients-keep-independent-stream-cursors
+(deftest ^:slow two-clients-keep-independent-stream-cursors
   ;; Both clients attach to one session: a late client replays only the
   ;; records after its own `:since` cursor, and once both are attached each
   ;; receives the same live broadcast under the session's next sequence
@@ -433,7 +433,7 @@
             ((:close! a))
             ((:close! b))))))))
 
-(deftest a-socket-client-service-connects
+(deftest ^:slow a-socket-client-service-connects
   (with-server
     (fn [server]
       (let [c ((:connect!
@@ -466,7 +466,7 @@
         (is (nil? (get-in @seen [:auth :config]))
             "the client sends no full loaded config")))))
 
-(deftest a-remote-front-end-opens-and-reattaches-a-session
+(deftest ^:slow a-remote-front-end-opens-and-reattaches-a-session
   ;; The attached TUI startup path: a connection creates the session, then a
   ;; second connection resolves the same id and attaches. `session-for-command!`
   ;; returns the session view the TUI renders from.
@@ -492,7 +492,7 @@
                 (finally ((:close! second))))))
           (finally ((:close! conn))))))))
 
-(deftest a-late-socket-listener-can-replay-history
+(deftest ^:slow a-late-socket-listener-can-replay-history
   ;; The TUI attaches before it can build its event handler. A socket conn's
   ;; opt-in replay delivers the records already in the ring, so a remote
   ;; renderer does not lose the attach/run history.
@@ -513,7 +513,7 @@
           (is (some (fn [r] (= :agent-settled (:type r))) @seen))
           (finally ((:close! c))))))))
 
-(deftest a-listener-may-send-and-wait
+(deftest ^:slow a-listener-may-send-and-wait
   ;; A record listener runs on its own thread, not the socket reader: a
   ;; listener that sends a command and waits for its response must not block
   ;; the only thread that can read that response. This is the shape of the
@@ -536,7 +536,7 @@
           (is (true? (:success @answer)))
           (finally ((:close! c))))))))
 
-(deftest a-stalled-run-does-not-block-another-client
+(deftest ^:slow a-stalled-run-does-not-block-another-client
   ;; The server thread serves commands; a run executes on its own thread. One
   ;; client's stalled turn must not stop another connection from reading its
   ;; session.
@@ -564,7 +564,7 @@
               ((:close! a))
               ((:close! b)))))))))
 
-(deftest closing-a-client-leaves-the-run-alive-for-another
+(deftest ^:slow closing-a-client-leaves-the-run-alive-for-another
   ;; A run belongs to the session, not the connection that asked: closing
   ;; one client's socket detaches only that client, and the other attached
   ;; client still sees the run settle.
@@ -592,7 +592,7 @@
             (finally
               ((:close! b)))))))))
 
-(deftest two-connections-hold-two-sessions
+(deftest ^:slow two-connections-hold-two-sessions
   ;; A connection is a client, not an agent: each creates and owns its own
   ;; session, and one client's move does not touch the other's.
   (with-server
@@ -623,7 +623,7 @@
             ((:close! a))
             ((:close! b))))))))
 
-(deftest an-unknown-command-is-a-failure-record
+(deftest ^:slow an-unknown-command-is-a-failure-record
   (with-server
     (fn [server]
       (let [c (protocol-client server)]
@@ -635,7 +635,7 @@
             (is (str/includes? (str (:error answer)) "Unknown command")))
           (finally ((:close! c))))))))
 
-(deftest a-client-that-stops-reading-gets-a-gap-and-resyncs
+(deftest ^:slow a-client-that-stops-reading-gets-a-gap-and-resyncs
   ;; A run streams to its end whether or not the client is reading. The lane is
   ;; one record deep and the receive buffer tiny, so a client that stops reading
   ;; sees a gap instead of silently losing the middle of a message, then
@@ -663,7 +663,7 @@
 
 ;; ── tests: the transport's rules ──────────────────────────────────────────
 
-(deftest a-connection-must-authenticate-before-it-gets-a-client
+(deftest ^:slow a-connection-must-authenticate-before-it-gets-a-client
   (with-server
     (fn [{:keys [conn!]}]
       (let [unauthed (conn! {:auth? false})]
@@ -682,7 +682,7 @@
         (ready right)
         (is (some? (first ((:of-type right) :ready))))))))
 
-(deftest a-supplied-token-is-the-way-in-and-is-not-echoed
+(deftest ^:slow a-supplied-token-is-the-way-in-and-is-not-echoed
   (with-server
     {:args ["--token" "secret-token"]}
     (fn [{:keys [conn! records]}]
@@ -707,7 +707,7 @@
         (is (not (str/includes? out ":listening")) "and nothing listened")
         (is (false? @loaded) "and loads no process resources")))))
 
-(deftest server-mode-loads-process-resources
+(deftest ^:slow server-mode-loads-process-resources
   ;; The server front end loads the process's skills and prompt templates
   ;; before binding its socket: every session's get-commands and prompt
   ;; expansion see them. The client asks for expansion with `:expand?`.
@@ -742,7 +742,7 @@
                 "the prompt expands through the loaded template")
             (finally ((:close! c)))))))))
 
-(deftest an-approval-is-answered-by-the-client
+(deftest ^:slow an-approval-is-answered-by-the-client
   ;; The policy asks, the registry sends the question to both subscribers,
   ;; and the first answer wins: the call runs with `:allow` while the later
   ;; denial changes nothing.
@@ -790,7 +790,7 @@
             ((:close! c))
             ((:close! d))))))))
 
-(deftest a-pending-approval-survives-a-detach-and-replays-to-a-late-client
+(deftest ^:slow a-pending-approval-survives-a-detach-and-replays-to-a-late-client
   ;; One client detaching while another is attached leaves the approval open;
   ;; a late subscriber receives the pending question, and the remaining
   ;; client's answer settles it for the waiting run.
@@ -840,7 +840,7 @@
             ((:close! c))
             ((:close! late))))))))
 
-(deftest a-pending-approval-denies-when-the-last-client-detaches
+(deftest ^:slow a-pending-approval-denies-when-the-last-client-detaches
   ;; With no subscriber left, the registry answers the waiting approval with a
   ;; deny and publishes :request-resolved :detached; a later attach replays
   ;; the resolved question and the finished run.
@@ -873,7 +873,7 @@
             ((:close! c))
             ((:close! late))))))))
 
-(deftest two-clients-racing-responses-have-one-winner
+(deftest ^:slow two-clients-racing-responses-have-one-winner
   ;; Concurrent :respond commands for the same pending approval: exactly one
   ;; is accepted, the other is answered false, and one resolution is
   ;; published to every client.
@@ -934,7 +934,7 @@
    :front-end {:mode :rpc :has-ui true
                :ui (:port (srce/get (root/ctx) :ui))}})
 
-(deftest an-extension-dialog-request-routes-through-the-hub
+(deftest ^:slow an-extension-dialog-request-routes-through-the-hub
   ;; The server's session context carries the hub UI provider as the
   ;; extension front-end surface: an extension's dialog request becomes a
   ;; :ui-request record on the run's session stream, and the first client
@@ -985,7 +985,7 @@
               (finally ((:close! c)))))))
       (finally (root/restore-root! prev-root)))))
 
-(deftest an-extension-dialog-times-out-with-the-abi-default
+(deftest ^:slow an-extension-dialog-times-out-with-the-abi-default
   ;; A real-server extension dialog with a short hub timeout resolves with
   ;; :request-resolved :timeout on the stream and the confirm ABI default false.
   (let [prev-root (root/reset-root!)]
@@ -1024,7 +1024,7 @@
                 (finally ((:close! c))))))))
       (finally (root/restore-root! prev-root)))))
 
-(deftest a-slow-listener-gets-a-gap
+(deftest ^:slow a-slow-listener-gets-a-gap
   ;; The listener queue is bounded; a listener that stops draining loses the
   ;; middle and sees a :stream-gap before what survives, instead of growing the
   ;; client's memory with the whole run.
@@ -1060,7 +1060,7 @@
               (deliver release :stop)
               ((:close! c)))))))))
 
-(deftest a-server-dialog-uses-the-run-session-and-times-out
+(deftest ^:slow a-server-dialog-uses-the-run-session-and-times-out
   (let [answer (promise)
         pending (promise)
         request {:kind :confirm :title "Continue?"}
@@ -1092,7 +1092,7 @@
       (is (false? (#'hub/ui-request! unanswered 10 request))
           "outside a run there is no session to ask"))))
 
-(deftest a-blocking-command-does-not-block-another-client
+(deftest ^:slow a-blocking-command-does-not-block-another-client
   ;; Commands run on a per-connection worker. A `new-session` that waits for a
   ;; stalled run to settle must not hold the server thread that answers another
   ;; connection.
@@ -1124,7 +1124,7 @@
               ((:close! a))
               ((:close! b)))))))))
 
-(deftest a-server-caps-its-sessions
+(deftest ^:slow a-server-caps-its-sessions
   (with-server
     {:args ["--max-sessions" "1"]}
     (fn [{:keys [conn!]}]
@@ -1139,7 +1139,7 @@
         (is (some? (connect-when-accepted conn! 5000))
             "a closed connection frees its seat")))))
 
-(deftest an-idle-connection-is-reaped
+(deftest ^:slow an-idle-connection-is-reaped
   (with-server
     {:args ["--idle-timeout" "1"]}
     (fn [{:keys [conn!]}]
@@ -1160,7 +1160,7 @@
           "{:type :listening :port 4123 :token \"t\"}
 {:type :rea"))))
 
-(deftest create-session-uses-the-cwd-encoded-directory
+(deftest ^:slow create-session-uses-the-cwd-encoded-directory
   ;; A created session lives under the cwd's encoded subdirectory of the
   ;; session root, so the resume hint names the id without --session-dir.
   (with-server
@@ -1181,7 +1181,7 @@
           (finally
             ((:close! c))))))))
 
-(deftest a-connection-brings-its-own-world
+(deftest ^:slow a-connection-brings-its-own-world
   (let [world (fn [name]
                 (let [dir (fs/absolutize (str "target/test-server-worlds/" name))]
                   (fs/create-dirs dir)
@@ -1221,7 +1221,7 @@
               ((:close! a))
               ((:close! b)))))))))
 
-(deftest a-session-world-is-hub-derived-and-not-stored
+(deftest ^:slow a-session-world-is-hub-derived-and-not-stored
   ;; The hub derives a session's config from its cwd settings; the session
   ;; header keeps explicit creation overrides only, never a full derived config.
   (let [dir (fs/absolutize "target/test-server-worlds/config")]
@@ -1261,7 +1261,7 @@
                :auth {:cwd (str dir) :config {:model "client-model"}}}))
             "a connection's full loaded config is refused by name")))))
 
-(deftest a-session-world-follows-its-cwd-project-resources
+(deftest ^:slow a-session-world-follows-its-cwd-project-resources
   ;; The hub derives project skills/prompts from the session cwd: a session
   ;; created for a project sees that project's resources before any agent
   ;; exists, and another cwd sees its own world.
@@ -1320,7 +1320,7 @@
               ((:close! a))
               ((:close! b)))))))))
 
-(deftest client-supplied-config-and-presets-are-refused
+(deftest ^:slow client-supplied-config-and-presets-are-refused
   ;; The hub owns policy/config: a socket connection can send run overrides
   ;; (--model etc.) but not a config override map or preset names.
   (let [dir (test-tmp/temp-dir! "server-trust-")]
@@ -1344,7 +1344,7 @@
                 (is (str/includes? (:error response) "cannot supply :config or :presets"))))
             (finally ((:close! c)))))))))
 
-(deftest a-socket-connection-is-confined-to-the-hub-root-and-allowed-roots
+(deftest ^:slow a-socket-connection-is-confined-to-the-hub-root-and-allowed-roots
   ;; The trust boundary for client-supplied auth and command fields: the hub
   ;; owns the session root, policy keys and allowed roots; every session-file
   ;; command and session cwd stays inside them.
@@ -1449,7 +1449,7 @@
                     "/export applies the same allowed-roots policy as export-session"))
               (finally ((:close! c))))))))))
 
-(deftest a-remote-resume-selector-edits-the-server-log
+(deftest ^:slow a-remote-resume-selector-edits-the-server-log
   ;; The resume selector lists the server's sessions; rename and delete must
   ;; write the server's log, not a client-side file.
   (with-server
@@ -1504,7 +1504,7 @@
             ((:close! c))
             ((:close! c2))))))))
 
-(deftest a-remote-session-admin-refuses-outside-paths
+(deftest ^:slow a-remote-session-admin-refuses-outside-paths
   ;; An authenticated client may not turn the admin commands into arbitrary
   ;; filesystem writes/deletes outside the server's session root.
   (let [outside (session/create-session
@@ -1529,7 +1529,7 @@
                          (session/load-session path)))))
             (finally ((:close! c)))))))))
 
-(deftest a-remote-export-runs-on-the-server
+(deftest ^:slow a-remote-export-runs-on-the-server
   ;; /export must use the server's live agent (system prompt and tools), not
   ;; reserialize a client-side transcript snapshot.
   (let [path (str (fs/absolutize "target/test-server-export.html"))]
@@ -1556,7 +1556,7 @@
               ((:close! c))
               (fs/delete-if-exists path))))))))
 
-(deftest a-remote-session-path-preflight-runs-on-the-hub
+(deftest ^:slow a-remote-session-path-preflight-runs-on-the-hub
   (let [project (test-tmp/temp-dir! "server-path-project-")
         gone (str (fs/path project "gone-project"))
         alpha (str (fs/create-dirs (fs/path project "alpha")))]
@@ -1610,7 +1610,7 @@
               (finally ((:close! c)))))))
       (finally (fs/delete-tree project)))))
 
-(deftest a-remote-client-reads-project-environment-and-edit-preview-on-the-hub
+(deftest ^:slow a-remote-client-reads-project-environment-and-edit-preview-on-the-hub
   ;; The renderer/footer environment reads (repo root, git branch, edit-diff
   ;; preview) come from the hub filesystem: an attached client sees the
   ;; session cwd's README/.git state and previews the hub file, while a path
@@ -1664,7 +1664,7 @@
               (finally ((:close! c)))))))
       (finally (fs/delete-tree dir)))))
 
-(deftest reload-reloads-settings-and-refreshes-attached-clients
+(deftest ^:slow reload-reloads-settings-and-refreshes-attached-clients
   ;; /reload is a hub command: it re-derives every session's world from the
   ;; current settings, refreshes attached clients, and reports whether a
   ;; provider removal left rows pending (a restart is required for those).
@@ -1696,7 +1696,7 @@
             ((:close! a))
             ((:close! b))))))))
 
-(deftest two-remote-clients-share-a-session-across-a-move
+(deftest ^:slow two-remote-clients-share-a-session-across-a-move
   ;; Two TUI-shaped clients create/attach one session, see the same stream,
   ;; and survive a move: the non-initiating client learns the new id from the
   ;; reset gap and can address the moved session again.
@@ -1750,7 +1750,7 @@
             ((:close! a))
             ((:close! b))))))))
 
-(deftest a-client-can-originate-a-ui-request
+(deftest ^:slow a-client-can-originate-a-ui-request
   ;; The client-originated :dialog command publishes a pending dialog on the
   ;; attached session's stream; a late subscriber sees it, the first :respond
   ;; wins, the answer returns to the requester, and the resolution is
@@ -1802,7 +1802,7 @@
             ((:close! c))
             ((:close! d))))))))
 
-(deftest a-client-originated-request-times-out-and-dismisses
+(deftest ^:slow a-client-originated-request-times-out-and-dismisses
   (with-server
     (fn [server]
       (let [c (protocol-client server)
@@ -1834,7 +1834,7 @@
             ((:close! c))
             ((:close! d))))))))
 
-(deftest a-client-originated-request-cancellation-reaches-every-client
+(deftest ^:slow a-client-originated-request-cancellation-reaches-every-client
   (with-server
     (fn [server]
       (let [c (protocol-client server)
@@ -1875,7 +1875,7 @@
             ((:close! c))
             ((:close! d))))))))
 
-(deftest a-detaching-requester-dismisses-its-pending-request
+(deftest ^:slow a-detaching-requester-dismisses-its-pending-request
   (with-server
     (fn [server]
       (let [c (protocol-client server)
@@ -1904,7 +1904,7 @@
             ((:close! c))
             ((:close! d))))))))
 
-(deftest session-state-mutations-reach-other-clients
+(deftest ^:slow session-state-mutations-reach-other-clients
   ;; Client A mutates session settings/state; client B receives a
   ;; :session-state-changed event and its get-state/get-active-tools/get-session
   ;; views converge on the new values.
@@ -1992,7 +1992,7 @@
             ((:close! a))
             ((:close! b))))))))
 
-(deftest hub-settings-writes-and-model-catalog-come-from-the-hub
+(deftest ^:slow hub-settings-writes-and-model-catalog-come-from-the-hub
   ;; A client persists settings through the hub settings file, its live
   ;; session config updates and reaches other clients as a config state change;
   ;; hub-owned setting paths are refused. The model catalog is the hub's
@@ -2064,7 +2064,7 @@
                 ((:close! a))
                 ((:close! b))))))))))
 
-(deftest resource-selection-changes-reach-affected-sessions
+(deftest ^:slow resource-selection-changes-reach-affected-sessions
   ;; A resource selection write refreshes every session it affects and
   ;; publishes :resources-change to their subscribers.
   (let [agent-dir (test-tmp/temp-dir! "resource-sessions-")]
@@ -2091,7 +2091,7 @@
               ((:close! a))
               ((:close! b)))))))))
 
-(deftest hub-resource-views-carry-stored-state-paths-and-extensions
+(deftest ^:slow hub-resource-views-carry-stored-state-paths-and-extensions
   ;; /config and the loaded-resources panel read the hub's stored selection,
   ;; settings paths, eval-verb catalog and loaded extensions as EDN, so an
   ;; attached client reads no local settings file or registry.
@@ -2125,7 +2125,7 @@
                   "the write reports the affected resource kind"))
             (finally ((:close! c)))))))))
 
-(deftest hub-command-catalog-filters-frontends-and-runs-hub-builtins
+(deftest ^:slow hub-command-catalog-filters-frontends-and-runs-hub-builtins
   ;; The hub catalog carries builtins and extension commands with front-end
   ;; filtering; a remote slash command executes on the hub, and /units renders
   ;; the hub process root rather than the client's.
@@ -2213,7 +2213,7 @@
         (commands/unregister-command! web-cmd [:app :extensions web-cmd])
         (commands/unregister-command! hub-cmd [:app :extensions hub-cmd])))))
 
-(deftest a-connections-cwd-must-exist
+(deftest ^:slow a-connections-cwd-must-exist
   (with-server
     (fn [server]
       (let [c (try
@@ -2224,7 +2224,7 @@
         (is (instance? Throwable c))
         (is (str/includes? (str (ex-message c)) "cwd"))))))
 
-(deftest a-unix-socket-serves-the-same-protocol
+(deftest ^:slow a-unix-socket-serves-the-same-protocol
   (let [path "target/test-server.sock"]
     (fs/delete-if-exists path)
     (try
@@ -2273,7 +2273,7 @@
     (is (= 1 code))
     (is (str/includes? err "--max-sessions needs a number"))))
 
-(deftest an-accept-failure-does-not-end-the-accept-loop
+(deftest ^:slow an-accept-failure-does-not-end-the-accept-loop
   (let [attempts (atom 0)
         logs (atom [])
         transport {:accept (fn []
@@ -2301,7 +2301,7 @@
     (is (= 1 @attempts))
     (is (empty? @logs) "closing the listener is not an error")))
 
-(deftest a-closed-tcp-listener-accepts-nil
+(deftest ^:slow a-closed-tcp-listener-accepts-nil
   (let [transport (#'server-mode/tcp-transport 0)]
     (is (pos? (:port transport)))
     ((:close! transport))
@@ -2341,7 +2341,7 @@
     (#'server-mode/accept-connections! transport q 1 (fn [& _]))
     (is (true? @closed?) "a rejected open still closes the socket")))
 
-(deftest inbound-budget-applies-backpressure
+(deftest ^:slow inbound-budget-applies-backpressure
   (let [conn {:inbound-limit 1
               :in-flight (atom 0)
               :released? (atom false)}
@@ -2364,7 +2364,7 @@
       (is (false? (acquire! conn))
           "a released connection never admits another inbound line"))))
 
-(deftest a-server-sanitizes-outbound-records
+(deftest ^:slow a-server-sanitizes-outbound-records
   (let [outq (concurrent/bounded-queue 4)
         conn {:dead? (atom false) :outq outq :log! (fn [_ _ _])}]
     (#'server-mode/send!
@@ -2406,7 +2406,7 @@
                 "an unexpected server close surfaces to the client listener"))
           (finally ((:close! c))))))))
 
-(deftest controls-are-served-while-a-branch-summary-blocks-on-the-same-connection
+(deftest ^:slow controls-are-served-while-a-branch-summary-blocks-on-the-same-connection
   (let [started (promise)
         release (promise)]
     (with-server
@@ -2441,7 +2441,7 @@
               (deliver release :stop)
               ((:close! c)))))))))
 
-(deftest a-disconnect-cancels-a-running-branch-summary
+(deftest ^:slow a-disconnect-cancels-a-running-branch-summary
   (let [started (promise)
         captured (atom nil)
         release (promise)]
@@ -2463,7 +2463,7 @@
                 "closing the socket cancels the in-flight branch summary")
             (finally (deliver release :stop))))))))
 
-(deftest an-interactive-connection-is-not-reaped
+(deftest ^:slow an-interactive-connection-is-not-reaped
   (with-server
     {:args ["--idle-timeout" "1"]}
     (fn [{:keys [conn!]}]
@@ -2480,7 +2480,7 @@
               "the interactive connection still serves commands")
           (finally ((:close! c))))))))
 
-(deftest a-remote-move-resets-the-replay-ring
+(deftest ^:slow a-remote-move-resets-the-replay-ring
   (with-server
     (fn [server]
       (let [c (protocol-client server)]
@@ -2502,7 +2502,7 @@
                 "a replay listener after a moved session sees no old-session records"))
           (finally ((:close! c))))))))
 
-(deftest handshake-advertises-version-capabilities-and-limits
+(deftest ^:slow handshake-advertises-version-capabilities-and-limits
   (with-server
     {:args ["--queue-depth" "5"]}
     (fn [{:keys [conn! token]}]
@@ -2531,7 +2531,7 @@
           (is (= protocol/protocol-capabilities (:capabilities ready)))
           (is (= 5 (get-in ready [:limits :max-in-flight-commands]))))))))
 
-(deftest an-incompatible-protocol-version-is-refused
+(deftest ^:slow an-incompatible-protocol-version-is-refused
   (with-server
     (fn [{:keys [conn! token]}]
       (let [c (conn! {:auth? false})]
@@ -2542,7 +2542,7 @@
                            "unsupported protocol version"))
         (is (support/wait-until (:closed? c) 5000))))))
 
-(deftest malformed-auth-capabilities-are-refused
+(deftest ^:slow malformed-auth-capabilities-are-refused
   (with-server
     (fn [{:keys [conn! token]}]
       (let [c (conn! {:auth? false})]
@@ -2552,7 +2552,7 @@
         (is (str/includes? (str (:error (first ((:of-type c) :error))))
                            ":capabilities"))))))
 
-(deftest an-oversized-line-is-refused-and-discarded
+(deftest ^:slow an-oversized-line-is-refused-and-discarded
   (with-redefs [protocol/max-line-bytes 512]
     (with-server
       (fn [{:keys [conn!]}]
@@ -2578,7 +2578,7 @@
                 "the next line is served normally")
             (finally ((:close! c)))))))))
 
-(deftest every-client-command-is-served-by-the-real-server
+(deftest ^:slow every-client-command-is-served-by-the-real-server
   (let [ext-name "conformance-ext"
         agent-dir (test-tmp/temp-dir! "conformance-agent-")]
     (try
@@ -2791,7 +2791,7 @@
                   ((:close! c))))))))
       (finally (commands/unregister-command! ext-name)))))
 
-(deftest real-server-protocol-error-cases
+(deftest ^:slow real-server-protocol-error-cases
   (with-server
     (fn [{:keys [conn!]}]
       (let [c (conn! {})]
@@ -2833,7 +2833,7 @@
                                       ((:records c))))))))
           (finally ((:close! c))))))))
 
-(deftest extension-output-channels-publish-session-records
+(deftest ^:slow extension-output-channels-publish-session-records
   (let [prev-root (root/reset-root!)]
     (try
       (with-server

@@ -659,7 +659,7 @@
       ((var status/clear-status-indicator!) cs :working)
       (t/is (= :compaction (:kind @(:status-current cs)))))))
 
-(deftest ^:slow test-release-background-status
+(deftest test-release-background-status
   (testing "a background status (share/branch summary) releases its slot and
             gives the working spinner back while the turn still streams"
     (let [cs (support/test-status-cs)
@@ -704,10 +704,11 @@
       ;; a :turn-start revived the working spinner while the background op
       ;; ran — the late release must not touch it
       ((var status/activate-working-indicator!) cs)
-      (let [start @(:start-atom (:spinner (:status-indicator cs)))]
-        (Thread/sleep 5)
+      (let [start-atom (:start-atom (:spinner (:status-indicator cs)))]
+        (reset! start-atom 0)
         ((var status/release-background-status!) cs :share)
-        (t/is (= start @(:start-atom (:spinner (:status-indicator cs))))))))
+        (t/is (= 0 @start-atom)
+              "a revived working spinner is not restarted (its animation clock survives)"))))
   (testing "a turn ending mid-revival must not leave a spinner behind (the
             post-revival re-check rolls it back)"
     (let [cs (support/test-status-cs)

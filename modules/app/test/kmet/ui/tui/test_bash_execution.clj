@@ -2,7 +2,6 @@
   (:require [clojure.string :as str]
             [clojure.test :as t]
             [kmet.ui.tui.bash-execution :as be]
-            [kmet.host.concurrent :as concurrent]
             [kmet.tui.components.spinner :as spinner]
             [kmet.tui.core :as core]
             [kmet.hikap.component :as component]
@@ -109,28 +108,30 @@
       (t/is (not (contains? (timers/scheduled) driver))
             "completion cancels the registry timer"))))
 
-(t/deftest ^:slow test-bash-execution-elapsed-ticks-while-running
+(t/deftest test-bash-execution-elapsed-ticks-while-running
   (t/testing "1s elapsed ticker (pi renderResult setInterval parity) re-stamps while :running; completion clears it"
-    (let [c (be/make-bash-execution :command "sleep 5")
-          ticker @(:elapsed-ticker-id-atom c)]
-      (t/is (some? ticker) "elapsed ticker armed with the component")
-      (t/is (contains? (timers/scheduled) ticker))
-      (protocols/render c 40)
-      (let [before @(:now-atom c)]
-        ;; the loop pumps; headless we pump by hand once the tick is due
-        (Thread/sleep 1200)
-        (timers/pump!)
-        (t/is (> @(:now-atom c) before) "now re-stamped after ~1s")
-        (t/is (some #(clojure.string/includes? % "Elapsed") (protocols/render c 40))
-              "elapsed line renders while running"))
-      (let [ticker @(:elapsed-ticker-id-atom c)]
-        (be/bash-execution-set-complete! c 0 false)
-        (t/is (nil? @(:elapsed-ticker-id-atom c)) "completion clears the elapsed ticker")
-        (t/is (not (contains? (timers/scheduled) ticker))
-              "completion cancels the registry timer")
-        (t/is (some #(clojure.string/includes? % "Took") (protocols/render c 40))
-              "took line renders after completion"))
-      (protocols/dispose c))))
+    (let [clock (atom 0)]
+      (with-redefs [timers/now-ms #(deref clock)]
+        (let [c (be/make-bash-execution :command "sleep 5")
+              ticker @(:elapsed-ticker-id-atom c)]
+          (t/is (some? ticker) "elapsed ticker armed with the component")
+          (t/is (contains? (timers/scheduled) ticker))
+          (protocols/render c 40)
+          (reset! (:now-atom c) 0)
+          ;; the loop pumps; headless we advance the clock and pump by hand
+          (reset! clock 1000)
+          (timers/pump!)
+          (t/is (pos? @(:now-atom c)) "now re-stamped after 1s")
+          (t/is (some #(clojure.string/includes? % "Elapsed") (protocols/render c 40))
+                "elapsed line renders while running")
+          (let [ticker @(:elapsed-ticker-id-atom c)]
+            (be/bash-execution-set-complete! c 0 false)
+            (t/is (nil? @(:elapsed-ticker-id-atom c)) "completion clears the elapsed ticker")
+            (t/is (not (contains? (timers/scheduled) ticker))
+                  "completion cancels the registry timer")
+            (t/is (some #(clojure.string/includes? % "Took") (protocols/render c 40))
+                  "took line renders after completion"))
+          (protocols/dispose c))))))
 
 (t/deftest test-bash-execution-borders-flush
   ;; The top/bottom rules span the full width and the content carries no
@@ -174,55 +175,58 @@
           (be/bash-execution-set-complete! c 0 false)
           (protocols/dispose c))))))
 
-(t/deftest ^:slow test-dispose-stops-frame-driver
+(t/deftest test-dispose-stops-frame-driver
   ;; A component dropped from the chat (e.g. /new while a run is in
   ;; flight) must not keep firing schedule-frame! into the frame hook.
-  ;; The loop pumps the registry; here we pump by hand, so the assertion
-  ;; is deterministic — no settle window, no wall-clock race.
-  (let [c (be/make-bash-execution :command "sleep 10")
-        fired (atom 0)]
-    (core/render c 40)
-    (component/register-frame-hook! ::test-hook #(swap! fired inc))
-    (try
-      (t/is (zero? @fired) "nothing fired before a pump")
-      ;; open the quiet gate (a frame long ago), then wait out the driver's
-      ;; bucket so the due tick is pumped
-      (timers/mark-frame! (- (concurrent/monotonic-ms) 100000))
-      (Thread/sleep (+ 60 spinner/default-interval-ms))
-      (timers/pump!)
-      (t/is (pos? @fired) "driver fires while running")
-      (protocols/dispose c)
-      (t/is (nil? @(:ticker-id-atom c)) "dispose cleared the driver")
-      (let [n @fired]
-        (timers/pump!)
-        (t/is (= n @fired) "no frames scheduled after dispose"))
-      (finally
-        (component/unregister-frame-hook! ::test-hook)))))
+  ;; The loop pumps the registry; here we pump by hand against a fake clock.
+  (let [clock (atom 0)]
+    (with-redefs [timers/now-ms #(deref clock)]
+      (let [c (be/make-bash-execution :command "sleep 10")
+            fired (atom 0)]
+        (core/render c 40)
+        (component/register-frame-hook! ::test-hook #(swap! fired inc))
+        (try
+          (t/is (zero? @fired) "nothing fired before a pump")
+          ;; open the quiet gate (a frame long ago), then advance to the due tick
+          (timers/mark-frame! (- (timers/now-ms) 100000))
+          (reset! clock spinner/default-interval-ms)
+          (timers/pump!)
+          (t/is (pos? @fired) "driver fires while running")
+          (protocols/dispose c)
+          (t/is (nil? @(:ticker-id-atom c)) "dispose cleared the driver")
+          (let [n @fired]
+            (reset! clock (+ (timers/now-ms) spinner/default-interval-ms))
+            (timers/pump!)
+            (t/is (= n @fired) "no frames scheduled after dispose"))
+          (finally
+            (component/unregister-frame-hook! ::test-hook)))))))
 
-(t/deftest ^:slow test-frame-driver-quiet-gate
+(t/deftest test-frame-driver-quiet-gate
   ;; The driver consults the quiet gate: a frame painted within the last half
   ;; bucket already carries the current animation frame, so the due tick
   ;; must not schedule another whole-tree walk.
-  (let [c (be/make-bash-execution :command "sleep 10")
-        fired (atom 0)]
-    (core/render c 40)
-    ;; isolate the frame driver from the 1s elapsed ticker
-    (when-let [ticker @(:elapsed-ticker-id-atom c)]
-      (timers/cancel! ticker)
-      (reset! (:elapsed-ticker-id-atom c) nil))
-    (component/register-frame-hook! ::test-hook #(swap! fired inc))
-    (try
-      (Thread/sleep (+ 60 spinner/default-interval-ms))
-      (timers/mark-frame!)                          ;; fresh frame: gate closed
-      (timers/pump!)
-      (t/is (zero? @fired) "a fresh frame closes the gate")
-      (timers/mark-frame! (- (concurrent/monotonic-ms) 100000))
-      (Thread/sleep (+ 60 spinner/default-interval-ms))
-      (timers/pump!)
-      (t/is (pos? @fired) "an aged frame opens the gate")
-      (finally
-        (component/unregister-frame-hook! ::test-hook)
-        (protocols/dispose c)))))
+  (let [clock (atom 0)]
+    (with-redefs [timers/now-ms #(deref clock)]
+      (let [c (be/make-bash-execution :command "sleep 10")
+            fired (atom 0)]
+        (core/render c 40)
+        ;; isolate the frame driver from the 1s elapsed ticker
+        (when-let [ticker @(:elapsed-ticker-id-atom c)]
+          (timers/cancel! ticker)
+          (reset! (:elapsed-ticker-id-atom c) nil))
+        (component/register-frame-hook! ::test-hook #(swap! fired inc))
+        (try
+          (reset! clock spinner/default-interval-ms)
+          (timers/mark-frame!)                          ;; fresh frame: gate closed
+          (timers/pump!)
+          (t/is (zero? @fired) "a fresh frame closes the gate")
+          (timers/mark-frame! (- (timers/now-ms) 100000))
+          (swap! clock + spinner/default-interval-ms)
+          (timers/pump!)
+          (t/is (pos? @fired) "an aged frame opens the gate")
+          (finally
+            (component/unregister-frame-hook! ::test-hook)
+            (protocols/dispose c)))))))
 
 (t/deftest test-append-output-schedules-frame
   ;; The on-chunk path retired its manual request-render — the state swap

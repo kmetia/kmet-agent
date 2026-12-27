@@ -110,7 +110,7 @@
 
           (finally (mcp/shutdown api)))))))
 
-(deftest ^:slow script-mode-setting-is-ignored
+(deftest script-mode-setting-is-ignored
   (tu/with-agent-dir
     (fn [_]
       (tu/write-edn! (config/global-config-path)

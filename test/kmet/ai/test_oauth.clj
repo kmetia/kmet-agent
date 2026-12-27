@@ -803,7 +803,7 @@
     (t/is (str/includes? html "&lt;b&gt;detail&lt;/b&gt;"))
     (t/is (str/includes? html "class=\"details\""))))
 
-(t/deftest test-callback-server-http
+(t/deftest ^:slow test-callback-server-http
   (let [received (atom nil)
         server (oauth/start-callback-server
                 0
@@ -867,7 +867,7 @@
                        interaction code-p {:type :manual-code :message "m"} 100))))
     (deliver manual-p "x")))
 
-(t/deftest test-anthropic-callback-server
+(t/deftest ^:slow test-anthropic-callback-server
   (let [server (@#'oauth/start-anthropic-callback-server "exp-state" 54603)]
     (try
       (let [base "http://127.0.0.1:54603"]
@@ -917,7 +917,7 @@
       (t/is (thrown-with-msg? Exception #"invalid JSON"
                               (@#'oauth/exchange-anthropic-authorization-code "c" "s" "v"))))))
 
-(t/deftest test-anthropic-login-callback
+(t/deftest ^:slow test-anthropic-login-callback
   (let [test-port 54601
         auth-url (atom nil)
         manual-p (promise)
@@ -958,7 +958,7 @@
         (t/is (= "manual-code" (first @exchanged)))
         (t/is (some? (second @exchanged)) "state falls back to the verifier")))))
 
-(t/deftest test-codex-browser-login-callback
+(t/deftest ^:slow test-codex-browser-login-callback
   (let [test-port 54604
         auth-url (atom nil)
         manual-p (promise)
@@ -1044,7 +1044,7 @@
     (t/is (thrown-with-msg? Exception #"no \"key\""
                             (@#'oauth/exchange-openrouter-code "c" "v")))))
 
-(t/deftest test-openrouter-callback-server
+(t/deftest ^:slow test-openrouter-callback-server
   (with-redefs [oauth/exchange-openrouter-code
                 (fn [_ _] {:type :oauth :access "key" :refresh "" :expires 1})]
     (let [server (@#'oauth/start-openrouter-callback-server "/oauth/callback/abc" "verifier")]
@@ -1074,7 +1074,7 @@
                 "error_description is preferred over error")))
       (finally ((:close server))))))
 
-(t/deftest test-openrouter-login-callback
+(t/deftest ^:slow test-openrouter-login-callback
   (let [callback-url (atom nil)
         manual-p (promise)
         interaction {:signal (atom false)

@@ -49,12 +49,12 @@
 
 ;; -- Tests --------------------------------------------------------------
 
-(deftest ^:bb-only in-git-repo?-in-repo-test
+(deftest ^:slow ^:bb-only in-git-repo?-in-repo-test
   (with-test-repo
     (fn [dir]
       (is (true? (g/in-git-repo? (exec dir)))))))
 
-(deftest ^:bb-only in-git-repo?-out-of-repo-test
+(deftest ^:slow ^:bb-only in-git-repo?-out-of-repo-test
   ;; The subject is "no parent repository", so the path cannot come from the
   ;; run's scratch root (kmet.test-tmp) — that lives inside this checkout,
   ;; whose own .git a walk up would find. A system temp dir has no parent
@@ -67,7 +67,7 @@
       (is (false? (g/in-git-repo? (exec non-repo))))
       (finally (p/sh "rm" "-rf" non-repo)))))
 
-(deftest ^:bb-only local-branches-test
+(deftest ^:slow ^:bb-only local-branches-test
   (with-test-repo
     (fn [dir]
       (let [branches (g/local-branches (exec dir))]
@@ -76,7 +76,7 @@
        ;; no "remotes/" entries
         (is (not-any? #(str/starts-with? % "remotes/") branches))))))
 
-(deftest ^:bb-only recent-commits-test
+(deftest ^:slow ^:bb-only recent-commits-test
   (with-test-repo
     (fn [dir]
      ;; repo has 2 commits on main + 1 on feature
@@ -87,31 +87,31 @@
         (is (every? :title commits))
         (is (every? #(re-matches #"[0-9a-f]{7,40}" (:sha %)) commits))))))
 
-(deftest ^:bb-only recent-commits-limit-test
+(deftest ^:slow ^:bb-only recent-commits-limit-test
   (with-test-repo
     (fn [dir]
       (let [commits (g/recent-commits (exec dir) 2)]
         (is (= 2 (count commits)))))))
 
-(deftest ^:bb-only current-branch-test
+(deftest ^:slow ^:bb-only current-branch-test
   (with-test-repo
     (fn [dir]
       (is (= "main" (g/current-branch (exec dir)))))))
 
-(deftest ^:bb-only default-branch-test
+(deftest ^:slow ^:bb-only default-branch-test
   (with-test-repo
     (fn [dir]
      ;; No origin/HEAD configured in our throwaway repo, so it falls
      ;; back to "main" (which exists in the local branches).
       (is (= "main" (g/default-branch (exec dir)))))))
 
-(deftest ^:bb-only uncommitted?-clean-test
+(deftest ^:slow ^:bb-only uncommitted?-clean-test
   (with-test-repo
     (fn [dir]
       (is (false? (g/uncommitted? (exec dir))))
       (is (false? (g/pending-changes? (exec dir)))))))
 
-(deftest ^:bb-only uncommitted?-untracked-test
+(deftest ^:slow ^:bb-only uncommitted?-untracked-test
   (with-test-repo
     (fn [dir]
       (spit (str dir "/new.txt") "x")
@@ -119,7 +119,7 @@
      ;; untracked files do NOT block branch switching
       (is (false? (g/pending-changes? (exec dir)))))))
 
-(deftest ^:bb-only pending-changes?-modified-test
+(deftest ^:slow ^:bb-only pending-changes?-modified-test
   (with-test-repo
     (fn [dir]
       (spit (str dir "/README.md") "modified\n")
@@ -127,7 +127,7 @@
      ;; modified tracked file blocks branch switching
       (is (true? (g/pending-changes? (exec dir)))))))
 
-(deftest ^:bb-only merge-base-fallback-test
+(deftest ^:slow ^:bb-only merge-base-fallback-test
   ;; `merge-base` first tries the upstream tracking branch (which
   ;; doesn't exist in our throwaway repo); the fallback should still
   ;; resolve a sha via `git merge-base HEAD <branch>`.

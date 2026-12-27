@@ -30,6 +30,19 @@
 (defn- wait-for-tool [state name]
   (tu/wait-until #(contains? (:tools @state) name) 8000))
 
+(defn- wait-for-resync-idle
+  "Wait until NAME has seen at least MIN-CHANGES list_changed notifications and
+   its background resync has covered them all."
+  [name min-changes]
+  (tu/wait-until
+   (fn []
+     (let [state @@#'mcp/state-atom]
+       (when-let [server (get-in @state [:servers name])]
+         (and (>= @(:resync-changes server) min-changes)
+              (not @(:resyncing server))
+              (>= @(:resync-covered server) @(:resync-changes server))))))
+   8000))
+
 ;; ─── stdio proxy smoke ────────────────────────────────────────────────────
 
 (deftest ^:slow proxy-over-stdio
@@ -113,9 +126,13 @@
                                  "(ns main)"))))
 
           (testing "a list_changed storm does not resync without bound"
-            (let [before (s {:tool "e2e_list_count" :args {}})
+            (let [state @@#'mcp/state-atom
+                  server (get-in @state [:servers "e2e"])
+                  before-changes @(:resync-changes server)
+                  before (s {:tool "e2e_list_count" :args {}})
                   _ (s {:tool "e2e_storm" :args {}})
-                  _ (Thread/sleep 2000)
+                  _ (is (wait-for-resync-idle "e2e" (+ before-changes 3))
+                        "the storm resync settles after covering all three notifications")
                   after (s {:tool "e2e_list_count" :args {}})
                   calls (- (Long/parseLong (str/trim (:content after)))
                            (Long/parseLong (str/trim (:content before))))]
@@ -151,14 +168,14 @@
             ;; the fake notifies open subscriptions only, so a changed
             ;; catalog proves the adapter's subscriptions/listen carried it;
             ;; the connect opens the subscription in the background, so the
-            ;; trigger can race its ack — retry (add-tool is idempotent)
-            (is (loop [tries 0]
-                  (cond
-                    (str/includes? (:content (s {:server "modern"})) "echo2") true
-                    (< tries 5) (do (s {:tool "modern_add_tool" :args {}})
-                                    (Thread/sleep 800)
-                                    (recur (inc tries)))
-                    :else false))))
+            ;; trigger can race its ack — retry until the change is visible
+            (is (tu/wait-until
+                 (fn []
+                   (or (str/includes? (:content (s {:server "modern"})) "echo2")
+                       (do (s {:tool "modern_add_tool" :args {}})
+                           false)))
+                 5000)
+                "the subscription carries the catalog change"))
           (testing "the modern server disconnects"
             (is (str/includes? (:content (s {:disconnect "modern"})) "Disconnected")))
           (finally (mcp/shutdown api)))))))

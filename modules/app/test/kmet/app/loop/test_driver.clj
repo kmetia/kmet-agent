@@ -239,7 +239,7 @@
               nil
               (catch Exception e (:type (ex-data e)))))))
 
-(deftest two-agents-run-their-own-turns
+(deftest ^:slow two-agents-run-their-own-turns
   ;; The landing's gate: two agents created through `create!` each run a turn
   ;; and settle once — one registry, two ctxs, two states.
   (let [{:keys [root agents]} (mounted)
@@ -686,7 +686,7 @@
     (doseq [op agents/handle-ops]
       (is (fn? (get handle op)) (str "the loop handle answers " op)))))
 
-(deftest a-handle-submits-through-its-own-chain
+(deftest ^:slow a-handle-submits-through-its-own-chain
   ;; The TUI's submit path over the handle: the input hooks (told whether the
   ;; text will be steered), the expansion opt and the handle's own
   ;; start-or-queue rule — not the driver's prompt plumbing.

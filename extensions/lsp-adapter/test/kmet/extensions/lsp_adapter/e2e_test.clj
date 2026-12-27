@@ -84,7 +84,7 @@
         (runtime/shutdown-all! st)
         (tu/delete-tree! dir)))))
 
-(deftest ^:slow broken-server-fails-fast-and-sticks
+(deftest broken-server-fails-fast-and-sticks
   (let [dir (tu/temp-dir! "broken")
         file (str dir "/m.zzz")]
     (try

@@ -175,7 +175,13 @@
                (catch Exception _ nil))
           ;; the fake reads stdin inside the slow call, so the cancel lands
           ;; once that call returns
-          (Thread/sleep 1600)
+          (is (tu/wait-until
+               (fn []
+                 (str/includes? (try (slurp log-file)
+                                     (catch Exception _ ""))
+                                "notifications/cancelled"))
+               5000)
+              "the cancel reaches the server once the slow call returns")
           (let [logged (try (slurp log-file) (catch Exception _ ""))]
             (testing "an abandoned request is cancelled, not just dropped"
               (is (str/includes? logged "notifications/cancelled"))
@@ -188,9 +194,8 @@
     (try
       (is (true? (mcp/alive? conn)))
       (proc/destroy-tree (:proc conn))
-      (Thread/sleep 300)
       (testing "a killed server is detected"
-        (is (not (mcp/alive? conn))))
+        (is (tu/wait-until #(not (mcp/alive? conn)) 5000)))
       (testing "the next request reports the process exit with its stderr"
         (is (try (mcp/request! conn "tools/list" {})
                  false
@@ -200,8 +205,7 @@
     (let [{:keys [conn]} (mcp/connect! (stdio-def) {})
           p (:proc conn)]
       (mcp/close! conn)
-      (Thread/sleep 300)
-      (is (not (proc/alive? p))))))
+      (is (tu/wait-until #(not (proc/alive? p)) 5000)))))
 
 ;; ─── streamable HTTP ──────────────────────────────────────────────────────
 
@@ -365,7 +369,8 @@
                                                          (swap! seen conj msg))})]
     (try
       (let [listener (mcp/listen! conn {:toolsListChanged true})]
-        (Thread/sleep 800)
+        (is (tu/wait-until #(some? (:agreed @listener)) 5000)
+            (str label " subscription acknowledged"))
         (testing (str label " subscription is live")
           (is (true? (mcp/listening? conn))))
         (testing (str label " ack is the first frame")

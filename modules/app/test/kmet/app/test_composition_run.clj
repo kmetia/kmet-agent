@@ -144,7 +144,7 @@
       (finally (srce/dispose-subtree! (:ctx boot))
                (fs/delete-tree sessions-dir)))))
 
-(deftest a-tool-swaps-at-the-turn-boundary
+(deftest ^:slow a-tool-swaps-at-the-turn-boundary
   ;; 7b-ii's second leg. The registry is live and what the model is offered is
   ;; read per request (`loop-state/active-tools`), so a tool registered between
   ;; two turns is in the next turn's declaration — and out of it again the turn

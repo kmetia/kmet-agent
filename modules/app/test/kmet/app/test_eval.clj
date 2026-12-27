@@ -432,7 +432,7 @@
     (t/is (not (str/includes? text "Jolt")))
     (t/is (not (str/includes? text "JVM")))))
 
-(t/deftest test-core-verbs-are-referred-unqualified
+(t/deftest ^:slow test-core-verbs-are-referred-unqualified
   (let [env (support/eval-ctx)
         cwd (:cwd env)]
     (spit (str (fs/path cwd "note.txt")) "bare")
@@ -469,7 +469,7 @@
                                       "(and (nil? (resolve 'read-many)) (nil? (resolve 'bash-many)))")))
           "the batch variants are gone from the core surface")))
 
-(t/deftest test-native-batching
+(t/deftest ^:slow test-native-batching
   (let [env (support/eval-ctx)
         cwd (:cwd env)]
     (spit (str (fs/path cwd "a.txt")) "alpha")
@@ -482,17 +482,17 @@
       (t/is (str/includes? r "one") r)
       (t/is (str/includes? r "two") r))))
 
-(t/deftest test-a-nonzero-process-exit-is-a-result
+(t/deftest ^:slow test-a-nonzero-process-exit-is-a-result
   (let [env (support/eval-ctx)
         result (support/eval! env "(:exit (p/sh \"sh\" \"-c\" \"exit 3\" {:out :string :err :string :continue true}))")]
     (t/is (= "3" (:content result)))))
 
-(t/deftest test-bash-is-enabled-in-eval
+(t/deftest ^:slow test-bash-is-enabled-in-eval
   (let [env (support/eval-ctx)]
     (t/is (= "hi" (:content (support/eval! env "(bash \"printf hi\")"))))
     (t/is (= "hi" (:content (support/eval! env "(:out (p/sh \"printf\" \"hi\" {:out :string}))"))))))
 
-(t/deftest test-direct-verbs-see-the-run-context
+(t/deftest ^:slow test-direct-verbs-see-the-run-context
   ;; The eval thread is not a bridge worker, but its direct verbs still need
   ;; the run's skill resolver, shell settings and session env.
   (let [env (support/eval-ctx)
@@ -510,7 +510,7 @@
         (t/is (str/includes? (:content result) "session-1:yes")
               (:content result))))))
 
-(t/deftest test-host-objects-render-as-data
+(t/deftest ^:slow test-host-objects-render-as-data
   (let [env (support/eval-ctx)
         cwd (:cwd env)]
     (spit (str (fs/path cwd "three.txt")) "abc")
@@ -621,4 +621,3 @@
              [((:library service)) ((:sources service)) ((:failures service))]))
     (t/is (thrown-with-msg? clojure.lang.ExceptionInfo #"disposed"
                             (support/eval! env "1")))))
-

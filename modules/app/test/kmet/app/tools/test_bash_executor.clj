@@ -1,10 +1,10 @@
 (ns kmet.app.tools.test-bash-executor
-  "The bash executor's spawn and stream half, exercised for real: one subprocess
-   per case (hence ^:slow). Covers the result shape the tool turns into a
-   message — exit code, stdout and stderr capture, the rolling tail's
-   truncation and its spill file, the timeout tree kill, the cancel signal, the
-   spawn hook and env merge, and the argv transports create-default-ops
-   chooses."
+  "The bash executor's spawn and stream half, exercised for real: each spawn
+   case runs a subprocess (hence ^:slow); preflight rejections stay fast.
+   Covers the result shape the tool turns into a message — exit code, stdout
+   and stderr capture, the rolling tail's truncation and its spill file, the
+   timeout tree kill, the cancel signal, the spawn hook and env merge, and the
+   argv transports create-default-ops chooses."
   (:require [clojure.test :as t]
             [clojure.string :as str]
             [clojure.edn :as edn]
@@ -96,13 +96,13 @@
         (t/is (true? (:timed-out r)))
         (t/is (< elapsed 4000) "the wait did not run to the command's own length"))))
 
-  (t/deftest ^:slow cancel-signal-aborts-the-run
+  (t/deftest cancel-signal-aborts-the-run
     (t/testing "a raised cancel signal is reported as cancelled"
       (let [r (execute! {:command "sleep 5" :signal (atom true)})]
         (t/is (true? (:cancelled r)))
         (t/is (not (:timed-out r))))))
 
-  (t/deftest ^:slow missing-working-directory-is-an-error
+  (t/deftest missing-working-directory-is-an-error
     (t/testing "a cwd that does not exist is an error, not a spawn"
       (let [r (execute! {:command "echo hi"
                          :cwd "/definitely/not/a/directory/kmet-test"})]
@@ -204,7 +204,7 @@
             (fs/delete-if-exists script)
             (fs/delete-if-exists out))))))
 
-  (t/deftest ^:slow custom-shell-path-must-exist
+  (t/deftest custom-shell-path-must-exist
     (t/testing "create-default-ops refuses a missing custom shell up front"
       (t/is (thrown? Exception
                      (exec/create-default-ops
@@ -266,7 +266,7 @@
       (t/is (< elapsed 4000)
             "the wait did not run to the command's own length")))
 
-  (t/deftest ^:slow windows-cmd-cancel-signal-aborts
+  (t/deftest windows-cmd-cancel-signal-aborts
     (let [r (execute! {:command "ping -n 10 127.0.0.1 >NUL"
                        :shell-path (windows-cmd)
                        :signal (atom true)})]
@@ -282,7 +282,7 @@
       (t/is (< elapsed 4000)
             "stdin hit EOF instead of inheriting the terminal")))
 
-  (t/deftest ^:slow windows-cmd-missing-working-directory-is-an-error
+  (t/deftest windows-cmd-missing-working-directory-is-an-error
     (let [r (execute! {:command "echo hi"
                        :shell-path (windows-cmd)
                        :cwd "C:\\definitely\\not\\a\\directory\\kmet-test"})]

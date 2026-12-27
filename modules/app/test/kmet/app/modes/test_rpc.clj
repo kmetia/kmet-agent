@@ -91,7 +91,7 @@
   [records id]
   (first (filter #(= id (:id %)) (responses records))))
 
-(deftest rpc-mode-serves-a-prompt-and-streams-the-wire
+(deftest ^:slow rpc-mode-serves-a-prompt-and-streams-the-wire
   (with-mode-run
     (answering "hello from the model")
     (fn []
@@ -112,7 +112,7 @@
         (is (some #(= :agent-settled (:type %)) records)
             "and the settle is the end a client waits for")))))
 
-(deftest rpc-expands-a-clients-text-before-the-agent-sees-it
+(deftest ^:slow rpc-expands-a-clients-text-before-the-agent-sees-it
   ;; 5n's expansion chain is the front end's in rpc too: a prompt's text is
   ;; expanded (`/skill:`, templates) before the run, never by the model.
   (let [request (atom nil)]
@@ -134,7 +134,7 @@
                         :content first :text))
                 "the run's message is the expansion, not the command")))))))
 
-(deftest a-portable-command-is-dispatched-before-the-model
+(deftest ^:slow a-portable-command-is-dispatched-before-the-model
   ;; docs/rpc.md § Portable slash commands: the prompt's slash line runs the
   ;; registry with {:runtime handle :ui command-ui :frontend :rpc}; the answer
   ;; is :handled and nothing reaches the model. An unknown slash stays a prompt
@@ -162,7 +162,7 @@
                     records)
               "the command's reply travels the port's output channel"))))))
 
-(deftest a-wire-prompt-runs-the-extension-input-hooks
+(deftest ^:slow a-wire-prompt-runs-the-extension-input-hooks
   ;; The wire's prompt is the submission chain, not a direct send (10a): an
   ;; extension's input hook sees the client's text and may transform it, and
   ;; the front-end kind it sees is :rpc.
@@ -186,7 +186,7 @@
                         :content first :text))
                 "the run receives the hooked text, and the hook saw :rpc")))))))
 
-(deftest rpc-mode-answers-a-malformed-line-and-an-unknown-command
+(deftest ^:slow rpc-mode-answers-a-malformed-line-and-an-unknown-command
   (with-mode-run
     (answering "never runs")
     (fn []
@@ -200,7 +200,7 @@
             "an unknown type says so, so a client can tell a typo from a
              refusal")))))
 
-(deftest the-tables-last-command-answers-silently
+(deftest ^:slow the-tables-last-command-answers-silently
   ;; the legacy CLI's table is complete: `respond` is the one command pi answers no
   ;; record to, and this mode has nothing pending to resolve (the app's extension
   ;; ABI carries no dialogs — the live request/response pair is the server's
@@ -223,7 +223,7 @@
         (is (str/includes? (str (:error (by-id records "f"))) "Unknown command")
             "an unknown type still reads as a typo")))))
 
-(deftest the-command-registry-is-on-the-wire
+(deftest ^:slow the-command-registry-is-on-the-wire
   ;; get-commands reports the same filtered registry `prompt` dispatches
   ;; through (docs/rpc.md), so a client builds a palette without guessing: the
   ;; portable builtins as :builtin, then prompt templates and skills.
@@ -239,7 +239,7 @@
         (is (every? #(contains? #{:builtin :extension :prompt :skill} (:source %)) commands)
             "every entry names its source")))))
 
-(deftest the-state-a-client-polls
+(deftest ^:slow the-state-a-client-polls
   (with-mode-run
     (answering "ok")
     (fn []
@@ -257,7 +257,7 @@
             "whether a turn is in flight, which is what a reconnecting client
              folds")))))
 
-(deftest the-invocations-model-reaches-the-run
+(deftest ^:slow the-invocations-model-reaches-the-run
   ;; `--model` and `--provider` are the agent's creation options here too — the
   ;; driver resolves the pattern per creation, exactly as in print mode. Without
   ;; this the mode would silently run the settings' model while the command line
@@ -278,7 +278,7 @@
             (is (= :high (:thinking-level state))
                 "and its thinking level, which the settings did not set")))))))
 
-(deftest an-image-reaches-a-run-but-never-a-queue
+(deftest ^:slow an-image-reaches-a-run-but-never-a-queue
   ;; The handle carries a prompt's images to the loop (landing 8), so a client
   ;; that sends one gets it run. A queue command still refuses: the loop's
   ;; queues carry text, and dropping the image would be a wrong answer.
@@ -305,7 +305,7 @@
           (is (str/includes? (str (:error (by-id records "s"))) ":images")
               "a queue command still refuses by name"))))))
 
-(deftest the-model-and-compaction-setters-answer-on-the-wire
+(deftest ^:slow the-model-and-compaction-setters-answer-on-the-wire
   ;; 8's three lifted commands: the handle writes this agent's state, the
   ;; answer is the wire's, and the next get-state reads the change back.
   (with-redefs [models/get-available (fn [& _] [{:provider :opencode-go
@@ -330,7 +330,7 @@
           (is (str/includes? (str (:error (by-id records "bad"))) "Model not found")
               "an unavailable model is refused by name"))))))
 
-(deftest the-session-log-is-on-the-wire
+(deftest ^:slow the-session-log-is-on-the-wire
   ;; get-entries is the log a client reads after a run, in append order: the
   ;; queue bookkeeping the send appended, then the turn. The log is the record,
   ;; not a transcript view — a client that wants only messages filters roles.
@@ -359,7 +359,7 @@
             "a text prompt's queue fact carries the string it queued, not a
              wrapper map — the payload shape is part of the log's")))))
 
-(deftest the-session-reads-are-on-the-wire
+(deftest ^:slow the-session-reads-are-on-the-wire
   ;; docs/rpc.md § Session: the reads a client makes after a settle — the
   ;; transcript, /copy's text, the /session numbers, the tree, and the export.
   ;; Each is a read of the agent this mode serves; none moves the session.
@@ -435,7 +435,7 @@
             "the leaf id is the tip the next append chains onto"))
       (finally (fs/delete-tree dir)))))
 
-(deftest the-session-moves-are-on-the-wire
+(deftest ^:slow the-session-moves-are-on-the-wire
   ;; docs/rpc.md § Session: new-session, switch-session, clone and
   ;; set-session-name move the one agent this mode serves, and get-state reads
   ;; the move back. switch-session takes a file the test wrote, so the client's
@@ -502,7 +502,7 @@
         (is (= "Session name cannot be empty" (:error (by-id records "bn")))
             "and a whitespace-only name is refused")))))
 
-(deftest the-cycles-and-queue-modes-answer
+(deftest ^:slow the-cycles-and-queue-modes-answer
   ;; docs/rpc.md § Model, thinking, and queue modes: each setter writes this
   ;; agent's state, get-state reads it back, and an invalid value is refused by
   ;; name. The catalog is pinned to two models so the cycle has somewhere to go.
@@ -561,7 +561,7 @@
     (is (false? (:success response)))
     (is (str/includes? (:error response) "compaction"))))
 
-(deftest clear-queue-answers-the-texts-it-dropped
+(deftest ^:slow clear-queue-answers-the-texts-it-dropped
   ;; pi: clear_queue — the queues are the loop's, and a client that clears them
   ;; gets the texts back. The run stalls, so the follow-up queued behind it is
   ;; still there to drop: a steer would be racy here, because the loop drains
@@ -590,7 +590,7 @@
                 "and the queues are empty afterwards"))
           (finally (deliver release true)))))))
 
-(deftest a-queue-command-tells-the-client-what-it-did
+(deftest ^:slow a-queue-command-tells-the-client-what-it-did
   ;; the app's delivery rule is start-or-queue: `steer`/`follow-up` on an idle
   ;; agent starts a run (the legacy CLI queued and waited for one), so the answer says
   ;; `:started` rather than a `:queued` nothing would drain. While a run is live
@@ -631,7 +631,7 @@
     (is (= [{:kind :user}] @cancelled)
         "the compaction was cancelled, and only once")))
 
-(deftest the-model-catalog-is-on-the-wire
+(deftest ^:slow the-model-catalog-is-on-the-wire
   ;; get-available-models answers the snapshot a `--model` pattern resolves
   ;; against. What the catalog contains is kmet.ai.models' subject; what this
   ;; mode owes is the answer.
@@ -644,7 +644,7 @@
           (is (= [{:provider :opencode-go :id "deepseek-v4-flash"}]
                  (:models (:data (by-id records "m"))))))))))
 
-(deftest an-idle-abort-is-a-no-op
+(deftest ^:slow an-idle-abort-is-a-no-op
   (with-mode-run
     (answering "ok")
     (fn []
@@ -654,7 +654,7 @@
                (by-id records "a"))
             "nothing was running, so nothing was cancelled")))))
 
-(deftest rpc-mode-binds-a-front-end-with-a-port
+(deftest ^:slow rpc-mode-binds-a-front-end-with-a-port
   ;; the legacy CLI's rpc mode is `:mode :rpc`, `has-ui true`, with a port whose output
   ;; channels travel the protocol: an extension's message reaches the client as
   ;; a `:ui-request` record.
@@ -696,7 +696,7 @@
         (is (false? @loaded)
             "and no process resources were loaded")))))
 
-(deftest legacy-cli-mode-alias-reaches-the-same-mode
+(deftest ^:slow legacy-cli-mode-alias-reaches-the-same-mode
   ;; `--mode rpc` is the legacy CLI spelling of `--profile rpc` (landing 5b): it now
   ;; boots a mode instead of reporting that the profile has none.
   (with-mode-run
@@ -708,7 +708,7 @@
         (is (some? (by-id records "g"))
             "the alias boots the same protocol mode")))))
 
-(deftest rpc-mode-loads-process-resources
+(deftest ^:slow rpc-mode-loads-process-resources
   ;; Startup loads the process's skills and prompt templates: get-commands
   ;; reports them and a prompt expands through the loaded template.
   (let [agent-dir (support/resource-fixture)
@@ -736,7 +736,7 @@
                              "Say hello to Bob.")
               "the prompt expands through the loaded template"))))))
 
-(deftest an-abort-leaves-the-reader-serving
+(deftest ^:slow an-abort-leaves-the-reader-serving
   ;; The provider stalls, so the run is live for every command after the first.
   ;; The abort answers without waiting for it — a reader parked in a wait would
   ;; stop serving, and the get-state that follows is what proves it did not.

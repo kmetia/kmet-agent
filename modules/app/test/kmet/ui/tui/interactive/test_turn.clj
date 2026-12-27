@@ -28,7 +28,7 @@
         (> (System/currentTimeMillis) deadline) false
         :else (do (Thread/sleep 10) (recur))))))
 
-(t/deftest a-user-bash-command-runs-with-the-agents-shell
+(t/deftest ^:slow a-user-bash-command-runs-with-the-agents-shell
   (testing "`!` passes the agent's :shell settings to the executor — the
             process default that used to cover this path is gone"
     (let [calls (atom [])
@@ -58,7 +58,7 @@
         (is (= [(:engine cs) "echo hi" {:output "ok" :exit-code 0} false]
                @added))))))
 
-(t/deftest a-user-bash-command-without-shell-settings-passes-none
+(t/deftest ^:slow a-user-bash-command-without-shell-settings-passes-none
   (testing "an agent whose config names no shell has nothing to pass — the
             executor's platform default is the answer, not another agent's
             settings"

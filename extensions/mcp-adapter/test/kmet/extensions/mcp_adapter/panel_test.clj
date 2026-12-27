@@ -166,12 +166,17 @@
 
 ;; ─── Inactivity timer ─────────────────────────────────────────────────────
 
-(deftest ^:slow inactivity-timer-restarts-without-closing
+(deftest inactivity-timer-restarts-without-closing
   (let [done (atom nil)
         pan (make-panel (fn [r] (reset! done r)))
         timer @(:inactivity-timer-atom pan)]
-    ;; an interrupt must short-circuit the timer's sleep, not end the panel
-    (.interrupt ^Thread timer)
+    ;; input restarts inactivity: the generation bump must keep the
+    ;; interrupted old timer from closing the panel
     (core/handle-input pan "\u001b[B")
-    (Thread/sleep 150)
+    (.join ^Thread timer 5000)
+    ;; retire the restarted timer too so it does not sleep on past the test
+    (let [restarted @(:inactivity-timer-atom pan)]
+      (swap! (:inactivity-gen-atom pan) inc)
+      (.interrupt ^Thread restarted)
+      (.join ^Thread restarted 5000))
     (is (nil? @done))))

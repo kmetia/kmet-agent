@@ -296,7 +296,7 @@
                          ((:session registry) id))
                 "an empty session with no log entry is dropped")))))))
 
-(deftest test-first-approval-wins
+(deftest ^:slow test-first-approval-wins
   (with-registry
     (fn [{:keys [registry created]}]
       (let [s ((:create! registry) {:dir "dir" :cwd "/tmp/project"})
@@ -601,7 +601,7 @@
             (is (true? (respond! id {:id (:id request) :data {:confirmed true}})))
             (is (= {:confirmed true} (deref answer 1000 :timeout)))))))))
 
-(deftest test-a-pending-ask-replays-and-survives-one-client-detaching
+(deftest ^:slow test-a-pending-ask-replays-and-survives-one-client-detaching
   (with-registry
     {:max-records 1}
     (fn [{:keys [registry created]}]
@@ -691,7 +691,7 @@
                            (= :cancelled (:reason record))))
                     @other)))))))
 
-(deftest test-a-cancelled-ask-publishes-its-dismissal
+(deftest ^:slow test-a-cancelled-ask-publishes-its-dismissal
   (with-registry
     (fn [{:keys [registry created]}]
       (let [s ((:create! registry) {:dir "dir" :cwd "/tmp/project"})

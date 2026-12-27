@@ -144,7 +144,7 @@
           (off-a)
           (off-b))))))
 
-(deftest an-image-prompt-reaches-the-model
+(deftest ^:slow an-image-prompt-reaches-the-model
   (testing "an image sent with a prompt is an image block on the request the
             model sees; a queued image is refused by name rather than dropped"
     (let [ctx (:ctx @booted)

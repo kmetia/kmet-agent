@@ -737,7 +737,7 @@
     (is (not (message-start? (replay "after-move")))
         "a later replay listener sees no old-session records")))
 
-(deftest test-close-cancels-a-running-branch-summary
+(deftest ^:slow test-close-cancels-a-running-branch-summary
   (let [started (promise)
         registry (assoc (fake-registry)
                         :branch-summary! (fn [_id _entries _custom signal _replace]

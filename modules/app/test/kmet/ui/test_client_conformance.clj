@@ -385,7 +385,7 @@
       (finally
         (cleanup)))))
 
-(deftest test-the-same-tui-flow-conforms-across-transports
+(deftest ^:slow test-the-same-tui-flow-conforms-across-transports
   (let [snapshots (into {}
                         (map (fn [kind] [kind (run-flow kind)]))
                         [:fake :in-process :socket])
@@ -428,7 +428,7 @@
     (is (apply = (vals snapshots))
         "fake, in-process and socket connections behave interchangeably")))
 
-(deftest socket-client-rejects-an-incompatible-server-version
+(deftest ^:slow socket-client-rejects-an-incompatible-server-version
   (let [bad-version (inc protocol/protocol-version)
         server (start-server! (fake-registry) bad-version)]
     (try
