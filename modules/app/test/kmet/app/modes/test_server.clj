@@ -1040,17 +1040,25 @@
             (create-session! c)
             ((:subscribe! c) "slow-listener"
                              (fn [record]
-                               (when-not (realized? release)
-                                 (deref release 2000 :timeout))
+                               (deref release 30000 :timeout)
                                (swap! seen conj record)))
             ((:send! c) {:type :prompt :id "p1" :message "flood"})
             (is (= :done (deref done 60000 :timeout)))
+            ;; The model callback finishing does not mean its flood has reached
+            ;; the client: wait for the run's stream end before unblocking the
+            ;; listener, so the queue definitely overflows while it is stalled.
+            (is (support/wait-until
+                 #(some (fn [r] (= :agent-settled (:type r))) ((:records c)))
+                 60000)
+                "the run's stream reached the client while the listener stalled")
             (deliver release :stop)
             (is (support/wait-until
                  #(some (fn [r] (= :stream-gap (:type r))) @seen)
                  10000)
                 "the slow listener is told its stream has a hole")
-            (finally ((:close! c)))))))))
+            (finally
+              (deliver release :stop)
+              ((:close! c)))))))))
 
 (deftest a-server-dialog-uses-the-run-session-and-times-out
   (let [answer (promise)

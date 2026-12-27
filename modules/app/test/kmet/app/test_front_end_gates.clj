@@ -39,7 +39,7 @@
       (f)
       (finally
         (runtime-app/shutdown! boot)
-        (fs/delete-tree sessions-dir)
+        (test-tmp/delete! sessions-dir)
         (reset! booted nil)))))
 
 (t/use-fixtures :each with-boot)
@@ -151,30 +151,37 @@
           agents (srce/get ctx :agents)
           handle ((:create! agents) ctx {:config (config-for "claude-haiku-5-5")})
           requests (atom [])
+          settled (promise)
+          off (events/on! (:ctx handle) :agent-settled #(deliver settled %))
           image {:type :image :data "aGVsbG8=" :mime-type "image/png"}]
-      (with-redefs [cfg/get-api-key (fn [_] "test-key")
-                    llm/send-message (fn [opts]
-                                       (swap! requests conj opts)
-                                       (future
-                                         (when-let [done (:on-done opts)]
-                                           (done :stop))))]
-        ;; the prompt is a message map when images ride along (the editor's
-        ;; path), a plain string for text-only sends
-        ((:send! agents) handle {:text "look at this" :images [image]}
-                         {:target :next-turn})
-        (is (support/wait-until #(seq @requests)) "the model was called")
-        (let [content (->> (:messages (first @requests))
-                           (filter #(= :user (:role %)))
-                           last
-                           :content)]
-          (is (some #(= "aGVsbG8=" (:data %)) content)
-              "the provider request carries the image bytes")
-          (is (some #(= "look at this" (:text %)) content)
-              "and the text rides with it"))
-        (is (= :kmet.app/unsupported-images
-               (try
-                 ((:send! agents) handle {:text "queued" :images [image]}
-                                  {:target :steering})
-                 :none
-                 (catch Exception e (:type (ex-data e)))))
-            "a queued message carries text, so an image may only start a prompt")))))
+      (try
+        (with-redefs [cfg/get-api-key (fn [_] "test-key")
+                      llm/send-message (fn [opts]
+                                         (swap! requests conj opts)
+                                         (future
+                                           (when-let [done (:on-done opts)]
+                                             (done :stop))))]
+          ;; the prompt is a message map when images ride along (the editor's
+          ;; path), a plain string for text-only sends
+          ((:send! agents) handle {:text "look at this" :images [image]}
+                           {:target :next-turn})
+          (is (support/wait-until #(seq @requests)) "the model was called")
+          (let [content (->> (:messages (first @requests))
+                             (filter #(= :user (:role %)))
+                             last
+                             :content)]
+            (is (some #(= "aGVsbG8=" (:data %)) content)
+                "the provider request carries the image bytes")
+            (is (some #(= "look at this" (:text %)) content)
+                "and the text rides with it"))
+          (is (= :kmet.app/unsupported-images
+                 (try
+                   ((:send! agents) handle {:text "queued" :images [image]}
+                                    {:target :steering})
+                   :none
+                   (catch Exception e (:type (ex-data e)))))
+              "a queued message carries text, so an image may only start a prompt")
+          (is (= :completed (:outcome (deref settled 5000 ::timeout)))
+              "the turn settles before the fixture tears down its session dir"))
+        (finally
+          (off))))))
