@@ -574,11 +574,12 @@
   ;; continuation line — previously only the first line kept it.
   (let [styled (str "\u001b[38;5;245m" (clojure.string/join " " (repeat 8 "word123456")) "\u001b[39m")
         lines (u/wrap-text-with-ansi styled 20)]
-    (t/is (>= (count lines) 2) "line wraps")
+    (t/is (= 8 (count lines)) "one word per line fits the width")
     (doseq [l lines]
       (t/is (clojure.string/includes? l "\u001b[38")
             (str "every wrapped line is re-styled: " (pr-str l))))
-    (t/is (= 87 (apply + (map u/visible-width lines))) "all characters kept")))
+    (t/is (= 80 (apply + (map u/visible-width lines)))
+          "every word is kept; spaces at wrapped breaks are dropped")))
 
 (t/deftest test-wrap-ansi-fast-path-first-piece-styled
   ;; A styled word that must be broken across lines (ASCII fast path) — the
@@ -589,7 +590,8 @@
     (doseq [l lines]
       (t/is (clojure.string/includes? l "\u001b[31m")
             (str "every piece is re-styled: " (pr-str l))))
-    (t/is (= 13 (apply + (map u/visible-width lines))) "all characters kept")))
+    (t/is (= 11 (apply + (map u/visible-width lines)))
+          "the words are kept; spaces at wrapped breaks are dropped")))
 
 (t/deftest test-wrap-ansi-styles-survive-literal-newline
   ;; A style left open on one line is re-emitted on the next input line (pi:
@@ -599,7 +601,8 @@
     (t/is (>= (count lines) 2))
     (doseq [l lines]
       (t/is (clojure.string/includes? l "\u001b[31m")
-            (str "each line is re-styled: " (pr-str l))))    (t/is (= 38 (apply + (map u/visible-width lines))))))
+            (str "each line is re-styled: " (pr-str l))))
+    (t/is (= 36 (apply + (map u/visible-width lines))))))
 
 (t/deftest test-wrap-cjk-width
   (let [lines (u/wrap-text-with-ansi (clojure.string/join "" (repeat 15 "汉字")) 22)]
@@ -629,6 +632,26 @@
       (t/is (= 60 (apply + (map u/visible-width lines))))
       (t/is (every? #(str/includes? % "\u001b[31m") lines)
             "every piece keeps the fg code"))))
+
+(t/deftest test-wrap-fills-width-with-emoji
+  ;; Regression: wrapping counted a phantom separator column, so a line that
+  ;; exactly fits max-width lost its last word to the following line.
+  (let [text (str "Referrer Google Play services ↗️ Google Play SDK index ↗️ "
+                  "All Play libraries ⤵️ Tools &amp; resources Tools for publishing,")]
+    (t/is (= ["Referrer Google Play services ↗️ Google"
+              "Play SDK index ↗️ All Play libraries ⤵️"
+              "Tools &amp; resources Tools for publishing,"]
+             (u/wrap-text-with-ansi text 43))
+          "the final word stays on a line that fills the width exactly")
+    (t/is (= ["hello" "world"] (u/wrap-text-with-ansi "hello world" 5)))
+    (t/is (= ["aaaa bold" "next word"]
+             (u/wrap-text-with-ansi "aaaa bold next word" 9)))))
+
+(t/deftest test-truncate-and-slice-vs16-grapheme-widths
+  ;; VS16 emoji measure as one 2-column grapheme, not base 1 + selector 0.
+  (t/is (= 2 (u/visible-width "↗️")))
+  (t/is (= "↗️" (u/truncate-to-width "↗️abc" 2 "")))
+  (t/is (= "↗️" (u/slice-by-column "↗️abc" 0 2))))
 
 ;; ─── ANSI-aware slicing + compositing (HStack support) ─────────────────────
 
