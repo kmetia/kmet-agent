@@ -64,13 +64,59 @@ Direction: live sessions, agents, tools and session-affecting extensions belong 
 - [x] Test multi-client edge cases: one client detaches while a request is pending and another client is attached, late attach while an ask/dialog is pending, all clients dismissing on resolve/timeout/cancel, UI output state resync after reconnect/stream-gap, extension-UI dialog timeouts take ABI defaults, approval wait/timeout behavior is defined, disconnected clients are reaped, and two clients race responses.
 - [x] Update the contract docs and tests for the resolved extension/UI behavior: add client-side output rendering tests (the allowlist guard, EDN round-trip and pending-request/UI lifecycle tests landed in Phase 1); reconcile `docs/serve.md`'s remote-subset/headless statements with `design.md` §3/§5 and close those open entries, align session-move resolution semantics (`:cancelled` vs documented `:detached`) and `extension.md`'s replayability statement, retire `ui-phase-2-local-requires` exceptions as gaps close, and update user docs.
 
-## Phase 3 — web UI (`:ui/web`)
+## Phase 3 — remove TUI-local (hub owns all actions)
 
-- [ ] Add a web front end over the same protocol as the TUI: browser actions map to protocol commands/`:respond`, session stream records map to rendered HTML patches. TUI and web attach to the same live session as two clients.
+Goal: every front end (TUI, web) keeps only rendering/input and front-end view state; the hub owns session, auth, bash, resource, dialog and command actions. Remove `runtime/local-process?` / `local-client?` so the in-process and socket TUI have parity and every path is reusable by the Phase 5 full web client.
+
+Fixed boundary: front-end config/assets/themes are client/TUI-only — themes, custom theme files, keybindings, extension-contributed themes/keybindings/shortcuts and view state stay in the client layer; the hub does not own them. `kmet plugins`/patch composition stays a separate restart-required CLI.
+
+Priority: interactions, auth, interactive bash, commands/fallbacks/cleanup, guards/tests/docs. Extension host/UI boundary is Phase 4.
+
+### 1. Interactions
+
+- [ ] One-shot hub interactions over the session registry's pending request/respond path: extend `:ui-request` with `:confirm`, `:select`, `:input`, `:editor`, `:form`, `:wait`, `:source :hub|:extension`, items/fields/actions/default/timeout; generalize `:respond` to an EDN answer map. Descriptors are plain EDN data (no Hiccup, functions or TUI-only keys). Handshake requires the exact `kmet.app.version/kmet-version` on both sides (`:hello`/`:ready`/`:auth`); missing or mismatched versions are refused and close the connection, with no cross-version compatibility shim. Interaction kinds and answer shapes match that exact build; unknown kinds are refused, not tolerated. No `:ui-view`/`:ui-action`/`:ui-update`.
+- [ ] Hub owns multi-step flow state in `:sessionRegistry` (the single owner of pending/replay/respond and flows; expose a small interaction helper through command context, no second registry); each step is one-shot. The client keeps only view state and may call read-only hub APIs during an interaction; reject stale/out-of-order answers and never accept a client-assembled final state for a hub action. Flow records hold per-flow cancel signals and run on hub worker tasks (not connection workers); bind session context and cancel/clean up on timeout, disconnect, session move or entry dispose.
+- [ ] Delivery: client-command flows default to `:initiator` (only that connection receives/replays/answers; detach or session move cancels; `:secret? true` forced initiator). Hub-run/extension prompts default to `:session` broadcast (first answer wins, late replay, last detach dismisses). Explicit scope override.
+- [ ] Client side: generalize the TUI renderer over existing dialog/list/settings components, mount non-blockingly, answer via `:respond`, dismiss on `:request-resolved`, handle replay/stream-gap; remove local flow and selector action logic. Delete the `no-client`/`answer-local!` fallback and remote terminal `:ui`/`:approvals` provider; route in-process extension dialogs/approvals through hub `:hub-ui`/`:hub-approvals`.
+
+### 2. Auth
+
+- [ ] Hub-owned auth as one-shot multi-step interactions, using hub auth command helpers over the existing `kmet.ai.auth`/`model-config`/`models` libraries (no new `:auth` service key): `/login` start/cancel, provider/method selection, API-key input (secret), OAuth URL/device-code/wait, `/logout`, and account aliases in hub `models.edn`; register the hub commands for both server and in-process hub paths.
+- [ ] After any credential/alias mutation, reload the hub model config and broadcast `:session-state-changed {:field :models}` to every session; clients invalidate their model cache and refresh footer/provider count. Drive TUI login/logout from interaction steps; remove the `local-process?` checks, local `kmet.ai.auth`/`model-config` usage and the attached-client warnings.
+
+### 3. Interactive bash
+
+- [ ] Hub operation for `!`/`!!` with the session cwd/env/shell, streaming chunks/status/cancel as EDN records and recording the result with pending/abort/branch ordering.
+- [ ] Replace the local `bash-executor` path in `interactive/turn.clj`; test socket/in-process parity, cancel and disconnect.
+
+### 4. Commands, fallbacks and cleanup
+
+- [ ] Make the hub command catalog authoritative: move session-affecting frontend builtins to `:scope :hub` (audit `/new`, `/resume`, `/fork`, `/clone`, `/tree`, `/import`, `/share`, `/session`, `/settings`, `/model`, `/thinking`, `/scoped-models`, `/tools`, `/config`, `/followup`, `/reload`, `/login`, `/logout`); keep pure view/config commands (`/help`, `/hotkeys`, `/quit`, `/copy`, `/theme`) client-side; update `/help` and autocomplete.
+- [ ] Delete local command-registry merge, local `/new` folder and `/model` catalog completions, resume scan, fork fs check and `client.clj` no-client branches; require an attached connection. Hub supplies the complete resume identity/argv/cwd/session-dir for OSC 7577 (remove the local reporter gate).
+- [ ] Make `--session-dir` a hub process setting resolved at startup on the `:world`/hub defaults (no new service key): the in-process client and server use the same hub root; remove the `layout/connection-auth` local branch, exclude `:session-dir` from client-sent auth/create-opts, refuse it from every connection, remove TUI-side `ensure-session-dir`, and test both transports plus refusal.
+- [ ] Add one hub-local `:global-resources` row to `:bundle/minimal` (`:when :local`, after the registry/extension rows) that calls `packages/load-global-resources!`; remove the call from print/rpc/server modes and the TUI layout, keep the `/reload` reload path, and update `test/kmet/test_front_end_policy.clj`.
+
+### 5. Guards, tests and docs
+
+- [ ] Update `docs/serve.md`, `extension.md`, `architecture.md`, user guides and tests for the final split; remove local-only warnings; shrink `ui-local-only-requires` and delete `local-process?`/`local-client?` when unused.
+- [ ] Conformance coverage for interactions, auth, bash, resume, dialogs/approvals, shape/EDN/secret checks and multi-client replay/first-answer/initiator rules over fake, in-process and socket transports, including a minimal non-TUI protocol client (web stand-in). Verify in-process/socket TUI parity.
+
+## Phase 4 — extension host and UI boundary
+
+- [ ] Decide the renderer/widget boundary with web parity in mind: hub sends EDN descriptors or hub-rendered HTML, or renderer functions stay TUI/front-end code with a documented web parity gap; web must not require the TUI/Clojure extension host.
+- [ ] Move local extension-context filesystem reads to hub state/commands; replace or document local `set-local-ui!` capabilities, widgets, custom editor/header/footer and shortcuts; remove local renderer lookups/fallbacks where the hub supplies data; keep built-in default renderers.
+
+## Phase 5 — full web UI client (TUI feature parity) — ON HOLD
+
+Goal: a full web UI client with feature parity to the TUI over the same protocol, hub command catalog and Phase 3 one-shot interaction protocol. The definition and feature-parity matrix are still to be defined after Phase 3 and Phase 4; the items below are preliminary inputs, not final scope. Do not start until Phase 3 and Phase 4 are complete.
+
+- [ ] Define the web feature-parity matrix against the finished TUI: every hub command, dialog/selector interaction, approval, extension UI output, auth flow, interactive bash, session-file/new/resume/fork/tree/import/export operation, model/config/settings/tools operation and reload path; identify client-owned surfaces (themes/CSS, layout, input handling, links/clipboard equivalents) and any explicit parity exceptions.
+- [ ] Consume the Phase 3 interaction protocol directly: map one-shot interaction descriptors to server-rendered HTML fragments/forms and SSE updates, keep flow state/actions/validation on the hub, support initiator-targeted and session-broadcast scopes, replay/timeout/cancel, and read-only hub API calls while an interaction is open; no web-only flow or action logic.
+- [ ] Add a full web UI client over the same protocol as the TUI: browser actions map to protocol commands/`:respond`, session stream records map to rendered HTML patches. TUI and web attach to the same live session as two clients.
 - [ ] Add portable HTTP/SSE server primitives to `kmet.net`, plus the web transport/mode (`kmet.ui.web`, `:mode-web`) and `:web` profile. Use token auth, CSRF/origin checks, loopback binding and static asset serving; keep SSE framing and transport in shared layers, with no EDN exposed to the browser.
-- [ ] Start with server-rendered HTML fragments and Datastar (pinned/vendored JS runtime) over HTTP/SSE. Write a pure Hiccup-to-HTML serializer with escaping, void elements, boolean/`data-*`/style/class attributes, sanitized markdown and SVG/MathML rules.
+- [ ] Initial rendering direction (to be validated when Phase 5 is defined): server-rendered HTML fragments and Datastar (pinned/vendored JS runtime) over HTTP/SSE; pure Hiccup-to-HTML serializer with escaping, void elements, boolean/`data-*`/style/class attributes, sanitized markdown and SVG/MathML rules.
 - [ ] Do not port glimmer-datastar. Add a `kmet.hikap` HTML backend only when stateful/reactive web components need component state, diffs or keyed reconciliation; render plain Hiccup per event first.
-- [ ] Reuse the hub's registry-backed dialogs/approvals so a browser and TUI both receive pending requests and the first answer wins. Preserve reconnect with `:since`, `:stream-gap` full resync and bounded per-client frame lanes; coalesce renders on a tick.
+- [ ] Reuse the hub's registry-backed interactions/approvals so a browser and TUI both receive pending requests and the first answer wins. Preserve reconnect with `:since`, `:stream-gap` full resync and bounded per-client frame lanes; coalesce renders on a tick.
 - [ ] Implement the `:ui/web` provider contract as decided (`kmet.ui.web`): browser-owned view with `render-tree` no-op until generic tree rendering exists, protocol-backed `request!`, and only capabilities the UI actually supports. Keep one `:ui` provider per process and route extension requests through the registry.
-- [ ] Test HTML fragment rendering, SSE framing/coalescing, reconnect/cursor/gap recovery, shared TUI+web live session, approvals from either client, disconnect/timeout defaults, auth/origin checks and sanitization.
+- [ ] Test HTML fragment rendering, SSE framing/coalescing, reconnect/cursor/gap recovery, shared TUI+web live session, approvals from either client, disconnect/timeout defaults, auth/origin checks and sanitization; exercise the same descriptors, interactions and hub commands as the TUI.
 - [ ] Update `modules/app/src/kmet/design.md` (move `:ui/web` out of Not doing and record its capability set), `docs/architecture.md`, generated composition docs and user guides.
