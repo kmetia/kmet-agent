@@ -128,7 +128,7 @@
      :set-thinking-level! (fn [_id level]
                             (reset! thinking-level level)
                             level)
-     :respond! (fn [_id _record] false)
+     :respond! (fn [_id _record _origin] false)
      :ui! (fn [id record]
             (emit! id (protocol/ui-request record))
             nil)}))

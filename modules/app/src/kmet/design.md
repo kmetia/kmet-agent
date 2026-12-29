@@ -82,31 +82,43 @@ recomposition (open below).
   builtins as the explicit fallback). `/help` and autocomplete merge that
   catalog with local front-end view commands, and `/units` renders the hub's
   process root.
-- **Client-originated interactions use the pending-request path.** The
-  protocol `:dialog` command publishes a `:ui-request` interaction descriptor
-  on the attached session (`:kind` confirm, select, input, editor, form or
-  wait; `:source :hub|:extension`; optional items/fields/actions/default/
-  timeout), replays it to late subscribers, and settles on the first `:respond`
-  answer map or on timeout/cancel/disconnect, publishing `:request-resolved` to
-  every client; the socket client's `:request!` uses it and falls back locally
-  when refused. Multi-step flows are hub state too: `:sessionRegistry` owns
-  each flow's record, per-flow cancel signal and one-shot pending steps; hub
-  commands receive a small `:interaction` helper that runs flow work on hub
-  worker tasks with the session context bound. Clients keep only view state
-  and may call read-only hub APIs during an interaction; stale/out-of-order
-  answers are refused and a hub action is computed from validated steps, never
-  from a client-assembled final state. Timeout, disconnect, session move and
-  entry dispose cancel and clean up the flow. A requester that detaches while
-  another subscriber remains cancels its pending dialog (`:cancelled`); the
-  last subscriber leaving or a
-  session move resolves pending questions `:detached`, and a dropped-record
-  stream gap is followed by `get-ui-state` to resync stateful output.
+- **Interactions are scope-delivered and use the pending-request path.**
+  The protocol `:dialog` command publishes a `:ui-request` interaction
+  descriptor on the attached session (`:kind` confirm, select, input, editor,
+  form or wait; `:source :hub|:extension`; optional items/fields/actions/
+  default/timeout/scope), waits for its `:respond` answer map
+  (`:request-resolved` carries the outcome), and defaults to `:initiator`
+  delivery: only the requesting connection receives and replays the record,
+  answers it and sees the resolution; detaching or a session move cancels it,
+  and only its origin can answer. An explicit `:scope :session` broadcasts to
+  every subscriber (first answer wins, late replay, last detach dismisses), so
+  the socket client's `:request!` uses this path and falls back locally when
+  refused. Hub-run and extension prompts (`:ui-request`, approvals) default to
+  `:session` broadcast; a descriptor may override scope, but an initiator-scoped
+  prompt needs an originating connection. A secret descriptor (`:secret? true`,
+  top-level or field) always forces `:initiator` and is never broadcast so
+  credentials cannot leak to other clients. Multi-step flows are hub state too:
+  `:sessionRegistry` owns each flow's record, per-flow cancel signal and
+  one-shot pending steps; hub commands receive a small `:interaction` helper
+  that runs flow work on hub worker tasks with the session context bound.
+  Client-command flows default to `:initiator` steps and hub-run flows to
+  `:session` steps, with a per-step `:scope` override and secret forcing
+  `:initiator`. Clients keep only view state and may call read-only hub APIs
+  during an interaction; stale/out-of-order answers are refused and a hub
+  action is computed from validated steps, never from a client-assembled final
+  state. Timeout, disconnect, session move and entry dispose cancel and clean
+  up the flow. Initiator-scoped records and resolutions are visible only to
+  their origin; session-scoped ones replay to late subscribers, and the last
+  subscriber leaving or a session move resolves pending questions `:detached`.
+  A dropped-record stream gap is followed by `get-ui-state` to resync stateful
+  output.
 - **Approvals wait; extension dialogs time out.** An `:ask` has no deadline by
   design: it waits for the first `:respond`, the run's cancel signal, or the
   last subscriber detaching (a deny with `:request-resolved :detached`). An
   extension dialog has a hub deadline (`:request-timeout-ms`, five minutes by
   default) and takes the ABI default for its kind (`:confirm` false, the rest
-  nil) on timeout or cancellation, publishing the resolution to every client.
+  nil) on timeout or cancellation, publishing the resolution in its delivery
+  scope (every attached client for a session-scoped prompt).
 - **Every cached session-state mutation broadcasts.** A hub mutation that
   changes config, scoped models, run options, queue modes, image blocking,
   HTTP timeouts, active tools, system prompt or session entries publishes

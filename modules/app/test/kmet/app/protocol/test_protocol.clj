@@ -416,7 +416,13 @@
                 :default {:cancelled true}
                 :timeout-ms 5000}]
       (is (nil? (protocol/shape-error form)))
-      (is (= form (protocol/project-record form))))
+      (is (= form (protocol/project-record form)))
+      (is (nil? (protocol/shape-error
+                 {:type :ui-request :id "ui-s" :kind :input :source :hub
+                  :scope :initiator})))
+      (is (string? (protocol/shape-error
+                    {:type :ui-request :id "ui-s" :kind :input :source :hub
+                     :scope :bogus}))))
     (is (string? (protocol/shape-error
                   {:type :ui-request :id "ui-x" :kind :input :source :hub
                    :view [:box {} "hi"]})))

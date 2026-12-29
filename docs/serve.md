@@ -174,26 +174,36 @@ The command vocabulary is `kmet.app.protocol/client-commands`; the handlers are
   unreadable line never reaches the wire or tears the connection down;
 - `respond` requires an attached session and is scoped to it: its `:answer`
   field is an EDN answer map (for approvals, the verdict map), a pending id in
-  the attached session is answered, an id pending in another session or one
-  already resolved answers `:answered false`, and a command naming another
-  `:session` is refused. A malformed answer — not a map, or a map that does
-  not match the pending interaction kind — is refused with a failure response
-  and leaves the pending interaction open;
+  the attached session is answered, an id pending in another session, an
+  initiator-scoped question answered from another connection, or one already
+  resolved answers `:answered false`, and a command naming another `:session`
+  is refused. A malformed answer — not a map, or a map that does not match the
+  pending interaction kind — is refused with a failure response and leaves the
+  pending interaction open;
 - `dialog` is the client-originated interaction path: it requires an attached
   session, carries a `:request` descriptor with `:kind` from
   `protocol/interaction-kinds` — `:confirm`, `:select`, `:input`, `:editor`,
   `:form`, `:wait` — and `:source :hub|:extension` (a client-originated
   descriptor defaults to `:hub`), publishes a pending `:ui-request` record on
-  the session stream, and waits for the first `:respond`. Descriptors carry
-  optional `:title`, `:message`, `:items`, `:fields`, `:actions`, `:default`
-  and `:timeout`/`:timeout-ms`, and are plain EDN data: no Hiccup, functions,
-  live objects or TUI-only keys. An unknown kind is refused, not tolerated. A
-  late subscriber sees the pending request. A timeout dismisses it `:timeout`;
-  an explicit cancellation (`:answer {:cancelled true}`), a cancelled run, or
-  the requesting client detaching/changing session while other subscribers
-  remain dismisses it `:cancelled`; the last subscriber leaving or a session
-  move dismisses it `:detached`. Each publishes a `:request-resolved` record
-  and answers the caller with the interaction default. The response carries
+  the session stream, and waits for its `:respond` answer map. Descriptors
+  carry optional `:title`, `:message`, `:items`, `:fields`, `:actions`,
+  `:default`, `:timeout`/`:timeout-ms` and `:scope` (`:session` or
+  `:initiator`), and are plain EDN data: no Hiccup, functions, live objects or
+  TUI-only keys. An unknown kind is refused, not tolerated. A client-originated
+  dialog defaults to `:initiator` delivery: only the requesting connection
+  receives and replays its record, answers it and sees its
+  `:request-resolved`; detaching or changing session from that connection
+  cancels it, and a session move dismisses it. An explicit `:scope :session`
+  overrides that default: the record is broadcast to every subscriber, a late
+  subscriber sees the pending request, the first `:respond` wins, and the last
+  subscriber leaving or a session move dismisses it `:detached`. A descriptor
+  with `:secret? true` (top-level or on any field) is always delivered to its
+  initiator and never broadcast. A timeout dismisses it `:timeout`; an explicit
+  cancellation (`:answer {:cancelled true}`), a cancelled run, or the
+  requesting connection detaching or changing session dismisses it
+  `:cancelled`. Each dismissal publishes a `:request-resolved` record in the
+  interaction's delivery scope and answers the caller with the interaction
+  default. The response carries
   `{:request-id ID :answer ANSWER-MAP :value VALUE}`;
 - interaction answers are EDN maps keyed by kind: `:confirm` takes
   `{:value boolean}` (or `{:confirmed boolean}`), `:select` takes
@@ -205,17 +215,26 @@ The command vocabulary is `kmet.app.protocol/client-commands`; the handlers are
   `:cancel!`, `:cancel-all!`, `:flows`). `:start!` runs the flow's run function
   on a hub worker task with the session context bound; the run receives a
   per-flow `:signal` atom and a one-shot `:ask!` step helper. Each `:ask!`
-  mints a fresh request id, publishes one `:ui-request` and waits for its
-  `:respond` answer map; only the current step's pending id can be answered,
-  so stale, duplicate or out-of-order answers return `:answered false` and
-  never advance the flow. The client keeps only view state and may call
-  read-only hub APIs while a step is open; a hub action is computed by the
-  hub flow from validated step answers, never assembled and submitted by a
-  client. Step timeout, client disconnect (the originating
-  connection's detach cancels its flows; the last detach cancels all), session
-  move and entry dispose cancel the flow's signal, resolve its pending step
-  with `:cancelled`/`:timeout`/`:detached`, publish `:request-resolved`, and
-  remove the flow record.
+  mints a fresh request id, publishes one `:ui-request` and waits for the
+  current step's `:respond` answer map; only the current step's pending id and,
+  for an initiator-scoped step, its originating connection can answer it, so
+  stale, duplicate or out-of-order answers return `:answered false` and never
+  advance the flow. A flow started by a client command defaults to
+  `:initiator` delivery (only that connection receives, replays and answers
+  each step; detaching or moving the session cancels the flow); a hub-run flow
+  defaults to `:session` broadcast (first answer wins, late replay, last
+  detach dismisses). `:start!` opts or a step descriptor may name
+  `:scope :session` or `:scope :initiator` explicitly, and a secret descriptor
+  (top-level or field `:secret? true`) always forces `:initiator`; an
+  initiator-scoped step with no attached origin is not published. The client
+  keeps only view state and may call read-only hub APIs while a step is open;
+  a hub action is computed by the hub flow from validated step answers, never
+  assembled and submitted by a client. Step timeout, client disconnect (the
+  originating connection's detach cancels its flows; the last detach cancels
+  all), session move and entry dispose cancel the flow's signal, resolve its
+  pending step with `:cancelled`/`:timeout`/`:detached`, publish
+  `:request-resolved` in the step's delivery scope, and remove the flow
+  record.
 - `extension-command?` and `execute-extension-command` are the hub command
   check/executor (the names predate hub builtins): they cover extension commands
   and hub-owned builtins, filtered by the command's `:frontend` field, and run
@@ -238,10 +257,13 @@ The command vocabulary is `kmet.app.protocol/client-commands`; the handlers are
   leaves tracking to its user. The stream is in memory, so a server restart is
   the same case and the log is authoritative;
 - `attach` with `:since` replays the session's stream after that cursor and
-  then goes live. A still-pending approval or dialog whose record the cursor has
-  not seen is replayed even when the bounded ring evicted it, and a late
-  subscriber receives the current `:ui-state` snapshot when stateful extension
-  output is set; a late listener can ask the reference client to replay its
+  then goes live, hiding initiator-scoped records from every connection but
+  their origin. A still-pending approval or dialog whose record the cursor has
+  not seen is replayed even when the bounded ring evicted it (session-scoped
+  pending questions to every subscriber, initiator-scoped ones only to their
+  origin), and a late subscriber receives the current `:ui-state` snapshot
+  when stateful extension output is set; a late listener can ask the reference
+  client to replay its
   record ring (`{:replay? true}`), and the TUI seam does so when the connection
   advertises `:replay-on-subscribe?`. An attachment change or reset
   `:stream-gap` clears the receive ring, so a later replay listener never sees
@@ -459,7 +481,8 @@ answers `:ask`, the question travels the session's stream:
 {:type :respond :id "req-…" :answer {:decision :allow}}
 ```
 
-The question is a stamped session-stream record in the replay ring, so a late
+An approval is a hub-run question, so it defaults to `:session` broadcast:
+the question is a stamped session-stream record in the replay ring, and a late
 client learns about a pending approval. The run blocks until the answer arrives
 — that is what a question means — so a client that cannot ask should keep the
 default approver. The same `:respond` scoping applies here: a client answers
@@ -509,6 +532,12 @@ refused. Answers are EDN maps under `:respond`'s `:answer`: `:confirm`
 may answer `{:cancelled true}`. A malformed or kind-mismatched answer is
 refused and leaves the pending request open. The hub stamps `:source :extension`
 for an extension request and `:source :hub` for a hub/client-originated one.
+Hub-run and extension prompts default to `:session` broadcast; a descriptor may
+name `:scope :initiator` explicitly, but an initiator-scoped prompt needs an
+originating connection. A descriptor with `:secret? true` (top-level or on any
+field) always forces `:initiator` delivery and is never broadcast; an extension
+prompt with no originating connection cannot be delivered and takes the ABI
+default instead of leaking to subscribers.
 
 UI records are projected to EDN too: `:type`, `:id` and the live `:signal`
 control object belong to the registry, not the client, so they are replaced
@@ -517,10 +546,14 @@ output call (`:notify`, `:set-status`, `:set-widget`, `:set-title`,
 `:chat-info`, `:set-editor-text`, `:paste-to-editor`) — enters the replay ring
 like any other stream record.
 
-A pending dialog is replayed to a late subscriber whose cursor has not seen it,
-even when the ring evicted it. When an `:answer` map, a timeout (`:cause :timeout`
-on `:respond`) or a cancellation (`:answer {:cancelled true}`) settles a
-pending question, the registry publishes the resolution to every subscriber:
+A session-scoped pending dialog is replayed to a late subscriber whose cursor
+has not seen it, even when the ring evicted it; an initiator-scoped pending
+dialog is replayed only to its originating connection, and other subscribers
+never see its request or resolution. When an `:answer` map, a timeout (`:cause
+:timeout` on `:respond`) or a cancellation (`:answer {:cancelled true}`) settles
+a pending question, the registry publishes the resolution in the question's
+delivery scope (every subscriber for `:session`, only the originating connection
+for `:initiator`):
 
 ```clojure
 {:type :request-resolved :id "ui-…" :reason :answered
@@ -573,10 +606,13 @@ The socket carries the protocol records, but not every local-only surface:
 
 - `:request!` uses the protocol's client-originated `:dialog` command: the
   requester's attached session publishes a plain-EDN interaction descriptor
-  (`:kind`, `:source`, items/fields/actions/default/timeout) as a pending
-  `:ui-request` and waits for the first `:respond` answer map (replay, timeout
-  and dismissal follow the same rules as an extension dialog). Unknown kinds
-  and malformed answers are refused. A transport failure answers no-listener,
+  (`:kind`, `:source`, items/fields/actions/default/timeout/scope) as a pending
+  `:ui-request` and waits for its `:respond` answer map. It defaults to
+  `:initiator` delivery (only the requesting connection receives, replays and
+  answers it; an explicit `:scope :session` broadcasts like an extension
+  dialog), and replay, timeout and dismissal follow the same delivery rules.
+  Unknown kinds and malformed answers are refused. A transport failure answers
+  no-listener,
   so `kmet.ui.client/request!` falls back to the local dialog surface.
 - The in-process extension host is local-only by design — it carries services
   and functions, not EDN. An attached client's composition mounts no

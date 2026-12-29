@@ -16,8 +16,10 @@
    selection and reload operations, session moves, approvals (`respond`) and
    extension UI records (`ui!`). A dialog goes the other way: `:request!` (and
    the protocol's client-originated `:dialog` command) publishes a
-   `:ui-request` on the session stream and blocks until the first `:respond`
-   resolves it, with timeout and dismissal semantics. The receive side — bounded record
+   `:ui-request` on the session stream and blocks until a `:respond` resolves
+   it, with timeout and dismissal semantics; a client dialog defaults to
+   `:initiator` delivery (visible and answerable only on this connection) and
+   an explicit `:scope :session` broadcasts. The receive side — bounded record
    ring, listener lane and its gap, replay-on-subscribe, reset-gap adoption —
    is `kmet.app.client.stream`, shared with the socket client."
 
@@ -140,7 +142,7 @@
           timeout-ms (protocol/interaction-timeout-ms
                       request ui-request-timeout-ms)]
       (when-let [promise (when-let [request! (:request! registry)]
-                           (request! session request))]
+                           (request! session request {:origin (:id @client)}))]
         (let [deadline (+ (concurrent/monotonic-ms) (long timeout-ms))
               cause (loop []
                       (cond
@@ -157,7 +159,8 @@
             (when-let [respond! (:respond! registry)]
               (try (respond! session {:id request-id
                                       :cause cause
-                                      :answer {:cancelled true :value nil}})
+                                      :answer {:cancelled true :value nil}}
+                             (:id @client))
                    (catch Throwable _ nil))))
           (let [answer (if (realized? promise)
                          @promise
@@ -818,7 +821,8 @@
                   (respond! client command
                             (protocol/success
                              :respond
-                             {:answered ((:respond! registry) attached command)})))))
+                             {:answered ((:respond! registry) attached command
+                                                              (:id @client))})))))
 
    :set-model (fn [command]
                 (setting! client command :set-model-by-id!

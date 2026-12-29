@@ -1154,9 +1154,17 @@ is hub-side extension code and never crosses the wire.
 - **Dialogs and output** — a dialog request is a plain-EDN `:ui-request`
   interaction descriptor with `:kind` one of `:confirm`, `:select`, `:input`,
   `:editor`, `:form`, `:wait`, `:source :hub|:extension`, and optional
-  `:title`, `:message`, `:items`, `:fields`, `:actions`, `:default` and
-  `:timeout`/`:timeout-ms`; Hiccup, functions, live objects and TUI-only keys
-  never cross, and an unknown kind is refused. The answer is the `:respond`
+  `:title`, `:message`, `:items`, `:fields`, `:actions`, `:default`,
+  `:timeout`/`:timeout-ms` and `:scope` (`:session` or `:initiator`);
+  Hiccup, functions, live objects and TUI-only keys never cross, and an
+  unknown kind is refused. Hub-run and extension prompts default to
+  `:session` broadcast (first answer wins, late replay, last detach
+  dismisses); a client-originated dialog defaults to `:initiator` delivery
+  (only the requesting connection receives, replays and answers it). An
+  explicit `:scope` overrides the default; a secret descriptor
+  (`:secret? true`, top-level or field) always forces `:initiator` and is
+  never broadcast, so an extension prompt without an originating connection
+  is not published and takes the ABI default. The answer is the `:respond`
   command with an EDN `:answer` map: `{:value boolean}` (or
   `{:confirmed boolean}`) for `:confirm`, `{:value chosen}` for `:select`,
   `{:value string}` for `:input`/`:editor`, `{:values {…} :action keyword}`
@@ -1169,7 +1177,9 @@ is hub-side extension code and never crosses the wire.
   An approval has no deadline: it waits for the first answer, the run's cancel
   signal or the last subscriber detaching (a deny). An extension dialog has a
   hub deadline (`:request-timeout-ms`) and takes the ABI default for its kind
-  on timeout or cancellation, resolving the pending question for every client.
+  on timeout or cancellation, resolving the pending question in its delivery
+  scope (every subscriber for a session-scoped prompt, only the origin for an
+  initiator-scoped one).
 
 Custom entry `:data`, custom message `:content`/`:details` and every protocol
 record must be EDN-safe (plain maps, vectors, sets, scalars; no atoms,
@@ -1327,16 +1337,22 @@ terminal dialogs when no client listener answers. A client can originate the
 same pending-interaction path with the protocol's `:dialog` command: it
 publishes a plain-EDN descriptor as a `:ui-request` on its attached session
 (`:kind` confirm, select, input, editor, form or wait; `:source` hub or
-extension; optional items/fields/actions/default/timeout), replays to late
-subscribers, settles on the first `:respond` answer map, and dismisses with
-`:request-resolved` (`:timeout` on deadline, `:cancelled` on a cancelled
-answer or a detached requester while others remain, `:detached` when the last
-subscriber leaves or the session moves); unknown kinds and malformed answers
-are refused. Multi-step command flows stay on the hub: the command context's
-`:interaction` helper starts a flow on a hub worker with one-shot `:ask!`
-steps, per-flow cancellation and session-context binding, and the client only
-renders each step and answers with `:respond`. The socket client's `:request!`
-uses it and falls back locally when the transport has no answer. Kinds without a dedicated surface
+extension; optional items/fields/actions/default/timeout/scope), defaults to
+`:initiator` delivery (only that connection receives and replays it, answers
+it and sees `:request-resolved`; detach or session move cancels; explicit
+`:scope :session` broadcasts with late replay, first answer wins and last
+subscriber dismisses), settles on its `:respond` answer map, and dismisses
+with `:request-resolved` (`:timeout` on deadline, `:cancelled` on a cancelled
+answer or a detached requester, `:detached` when the last subscriber leaves or
+the session moves); unknown kinds and malformed answers are refused. Multi-step
+command flows stay on the hub: the command context's `:interaction` helper
+starts a flow on a hub worker with one-shot `:ask!` steps, per-flow
+cancellation and session-context binding, and the client only renders each
+step and answers with `:respond`. Client-command flows default to
+`:initiator` steps and hub-run flows to `:session` steps, with per-step
+`:scope` override and secret forcing `:initiator`. The socket client's
+`:request!` uses the dialog path and falls back locally when the transport has
+no answer. Kinds without a dedicated surface
 auto-answer — `:select` → nil, `:confirm` → false,
 `:input`/`:editor`/`:form`/`:wait` → nil — and `dispose!` resolves any request
 still pending with the request's default. No built-in extension capability routes
@@ -1397,19 +1413,23 @@ does. The TUI event handler applies every output method through its local
 terminal surface (`ui-notify`, `ui-set-status`, `ui-set-widget` lines,
 `ui-set-title`, `ui-chat-info`, `ui-set-editor-text`, `ui-paste-to-editor`); a
 replayed `:ui-state` snapshot replaces extension statuses/widgets and sets the
-title, and `:request-resolved` dismisses a dialog another client answered (or
-that timed out or detached). Output application, dialog timers and dismissal
+title, and `:request-resolved` dismisses a session-scoped dialog another client
+answered (or that timed out or detached), while an initiator-scoped dialog is
+seen only by its originating connection. Output application, dialog timers and dismissal
 run without blocking the client listener, so a dialog can stay open while
 other records are processed.
 
-Dialog requests take the session stream's request/respond path: a session
-dialog is a stamped `:ui-request` carrying `:kind`, `:source`
-(`:hub`/`:extension`) and its optional items/fields/actions/default/timeout
-data, the TUI event handler (or another protocol client) mounts the terminal
-dialog, and the answer returns as a `:respond` command whose `:answer` is an
-EDN map (`{:value …}` for `:confirm`/`:select`/`:input`/`:editor`,
-`{:values … :action …}` for `:form`, any EDN map for `:wait`, or
-`{:cancelled true}` when the dialog closed). Approval asks travel the same
+Dialog requests take the session stream's request/respond path: a dialog is a
+stamped `:ui-request` carrying `:kind`, `:source` (`:hub`/`:extension`) and its
+optional items/fields/actions/default/timeout data. Hub-run and extension
+dialogs default to `:session` broadcast, so the TUI event handler (or another
+protocol client) mounts the terminal dialog and the first answer returns as a
+`:respond` command whose `:answer` is an EDN map (`{:value …}` for
+`:confirm`/`:select`/`:input`/`:editor`, `{:values … :action …}` for `:form`,
+any EDN map for `:wait`, or `{:cancelled true}` when the dialog closed). A
+client-originated dialog defaults to `:initiator` delivery and is visible only
+to that connection; an explicit `:scope` overrides, and `:secret? true` always
+forces initiator delivery. Approval asks travel the same
 stream as `:request` records with `:method :ask` and are answered with
 `:respond` carrying `:answer {:decision … :scope …}`. With no
 client listener the attached client's terminal provider mounts the dialog

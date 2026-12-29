@@ -252,6 +252,38 @@
    (support/wait-until #(some (fn [r] (= type (:type r))) ((:records conn)))
                        timeout-ms)))
 
+(defn- interaction-request
+  "The first pending interaction request record of KIND in CONN's records."
+  [conn kind]
+  (first (filter #(and (= :ui-request (:type %))
+                       (= kind (:kind %)))
+                 ((:records conn)))))
+
+(defn- wait-for-interaction
+  "Wait until CONN has received an interaction request of KIND."
+  ([conn kind] (wait-for-interaction conn kind 5000))
+  ([conn kind timeout-ms]
+   (support/wait-until #(some? (interaction-request conn kind)) timeout-ms)))
+
+(defn- wait-for-resolution
+  "Wait until CONN has received the :request-resolved record for ID with REASON."
+  ([conn id reason] (wait-for-resolution conn id reason 5000))
+  ([conn id reason timeout-ms]
+   (support/wait-until
+    #(some (fn [r] (and (= :request-resolved (:type r))
+                        (= id (:id r))
+                        (= reason (:reason r))))
+           ((:records conn)))
+    timeout-ms)))
+
+(defn- interaction-traffic?
+  "Predicate matching an interaction request of KIND or any resolution record."
+  [kind]
+  (fn [record]
+    (or (and (= :ui-request (:type record))
+             (= kind (:kind record)))
+        (= :request-resolved (:type record)))))
+
 (defn- resync!
   ([conn] (resync! conn 10 5000))
   ([conn max-asks answer-wait-ms]
@@ -1755,11 +1787,9 @@
             ((:close! a))
             ((:close! b))))))))
 
-(deftest ^:slow a-client-can-originate-a-ui-request
-  ;; The client-originated :dialog command publishes a pending dialog on the
-  ;; attached session's stream; a late subscriber sees it, the first :respond
-  ;; wins, the answer returns to the requester, and the resolution is
-  ;; broadcast as :request-resolved.
+(deftest ^:slow a-client-originated-dialog-defaults-to-initiator
+  ;; A client-originated dialog defaults to initiator-only delivery: only the
+  ;; requesting connection receives, replays and answers it.
   (with-server
     (fn [server]
       (let [c (protocol-client server)
@@ -1769,24 +1799,53 @@
                 pending (future ((:send! c) {:type :dialog :id "q1"
                                              :request {:kind :input
                                                        :title "Name?"}}))]
-            (is (support/wait-until
-                 #(some (fn [r] (and (= :ui-request (:type r))
-                                     (= :input (:kind r))))
-                        ((:records c)))
-                 5000)
+            (is (wait-for-interaction c :input)
+                "the requester sees the pending dialog on the stream")
+            (is (true? (:success ((:send! d) {:type :attach :id "late"
+                                              :session sid :since 0}))))
+            (let [req (interaction-request c :input)]
+              (is (string? (:id req)))
+              (is (false? (get-in ((:send! d) {:type :respond :id (:id req)
+                                               :value "Ada"})
+                                  [:data :answered]))
+                  "another connection cannot answer an initiator dialog")
+              (is (true? (get-in ((:send! c) {:type :respond :id (:id req)
+                                              :value "Ada"})
+                                 [:data :answered])))
+              (let [response (deref pending 5000 ::timeout)]
+                (is (= :response (:type response)))
+                (is (= "Ada" (get-in response [:data :value])))
+                (is (= (:id req) (get-in response [:data :request-id]))))
+              (is (wait-for-resolution c (:id req) :answered)
+                  "the requester sees the resolution")
+              (is (not-any? (interaction-traffic? :input) ((:records d)))
+                  "another attached client never sees the initiator dialog or resolution")))
+          (finally
+            ((:close! c))
+            ((:close! d))))))))
+
+(deftest ^:slow a-session-scoped-client-dialog-broadcasts-to-subscribers
+  ;; Explicit :scope :session overrides the initiator default: a late
+  ;; subscriber sees the pending dialog, the first :respond wins, and the
+  ;; resolution is broadcast.
+  (with-server
+    (fn [server]
+      (let [c (protocol-client server)
+            d (protocol-client server)]
+        (try
+          (let [sid (get-in (create-session! c) [:data :session-id])
+                pending (future ((:send! c) {:type :dialog :id "q1"
+                                             :request {:kind :input
+                                                       :title "Name?"
+                                                       :scope :session}}))]
+            (is (wait-for-interaction c :input)
                 "the requester sees the pending dialog on the stream")
             (is (true? (:success ((:send! d) {:type :attach :id "late"
                                               :session sid :since 0})))
                 "a late subscriber attaches while the dialog is pending")
-            (is (support/wait-until
-                 #(some (fn [r] (and (= :ui-request (:type r))
-                                     (= :input (:kind r))))
-                        ((:records d)))
-                 5000)
+            (is (wait-for-interaction d :input)
                 "a late subscriber receives the pending dialog")
-            (let [req (first (filter #(and (= :ui-request (:type %))
-                                           (= :input (:kind %)))
-                                     ((:records d))))]
+            (let [req (interaction-request d :input)]
               (is (string? (:id req)))
               (is (true? (get-in ((:send! d) {:type :respond :id (:id req)
                                               :value "Ada"})
@@ -1796,12 +1855,7 @@
                 (is (= "Ada" (get-in response [:data :value])))
                 (is (= (:id req) (get-in response [:data :request-id]))))
               (doseq [conn [c d]]
-                (is (support/wait-until
-                     #(some (fn [r] (and (= :request-resolved (:type r))
-                                         (= (:id req) (:id r))
-                                         (= :answered (:reason r))))
-                            ((:records conn)))
-                     5000)
+                (is (wait-for-resolution conn (:id req) :answered)
                     "every attached client sees the resolution"))))
           (finally
             ((:close! c))
@@ -1816,25 +1870,22 @@
           (let [sid (get-in (create-session! c) [:data :session-id])]
             ((:send! d) {:type :attach :id "d1" :session sid :since 0})
             (with-redefs [app-client/ui-request-timeout-ms 40]
-              (let [response (deref (future ((:send! c)
-                                             {:type :dialog :id "q2"
-                                              :request {:kind :confirm
-                                                        :title "Sure?"}}))
-                                    5000 ::timeout)]
+              (let [pending (future ((:send! c)
+                                     {:type :dialog :id "q2"
+                                      :request {:kind :confirm
+                                                :title "Sure?"}}))
+                    response (deref pending 5000 ::timeout)]
                 (is (= :response (:type response)))
                 (is (false? (get-in response [:data :value]))
                     "a confirm timeout takes the dialog default")
-                (let [req (first (filter #(and (= :ui-request (:type %))
-                                               (= :confirm (:kind %)))
-                                         ((:records d))))]
+                (is (wait-for-interaction c :confirm))
+                (let [req (interaction-request c :confirm)]
                   (is (some? req))
-                  (is (support/wait-until
-                       #(some (fn [r] (and (= :request-resolved (:type r))
-                                           (= (:id req) (:id r))
-                                           (= :timeout (:reason r))))
-                              ((:records d)))
-                       5000)
-                      "the timeout dismisses the dialog for every client")))))
+                  (is (wait-for-resolution c (:id req) :timeout)
+                      "the requester sees the timeout dismissal")
+                  (is (not-any? (interaction-traffic? :confirm)
+                                ((:records d)))
+                      "another client never sees the initiator dialog")))))
           (finally
             ((:close! c))
             ((:close! d))))))))
@@ -1849,15 +1900,10 @@
                 _ ((:send! d) {:type :attach :id "d1" :session sid :since 0})
                 pending (future ((:send! c) {:type :dialog :id "q4"
                                              :request {:kind :confirm
-                                                       :title "Cancel me?"}}))]
-            (is (support/wait-until
-                 #(some (fn [r] (and (= :ui-request (:type r))
-                                     (= :confirm (:kind r))))
-                        ((:records d)))
-                 5000))
-            (let [req (first (filter (fn [r] (and (= :ui-request (:type r))
-                                                  (= :confirm (:kind r))))
-                                     ((:records d))))]
+                                                       :title "Cancel me?"
+                                                       :scope :session}}))]
+            (is (wait-for-interaction d :confirm))
+            (let [req (interaction-request d :confirm)]
               (is (true? (get-in ((:send! d) {:type :respond
                                               :id (:id req)
                                               :cancelled true
@@ -1869,12 +1915,7 @@
                     "cancelling a confirm request takes the dialog default")
                 (is (= (:id req) (get-in response [:data :request-id]))))
               (doseq [conn [c d]]
-                (is (support/wait-until
-                     #(some (fn [r] (and (= :request-resolved (:type r))
-                                         (= (:id req) (:id r))
-                                         (= :cancelled (:reason r))))
-                            ((:records conn)))
-                     5000)
+                (is (wait-for-resolution conn (:id req) :cancelled)
                     "every attached client sees the cancellation"))))
           (finally
             ((:close! c))
@@ -1891,20 +1932,12 @@
             (let [pending (future ((:send! c) {:type :dialog :id "q3"
                                                :request {:kind :input
                                                          :title "Name?"}}))]
-              (is (support/wait-until
-                   #(some (fn [r] (= :ui-request (:type r))) ((:records d)))
-                   5000))
-              (let [req (first (filter #(= :ui-request (:type %)) ((:records d))))
-                    detached ((:send! c) {:type :detach :id "detach-q"})]
-                (is (true? (:success detached)))
-                (is (support/wait-until
-                     #(some (fn [r] (and (= :request-resolved (:type r))
-                                         (= (:id req) (:id r))
-                                         (= :cancelled (:reason r))))
-                            ((:records d)))
-                     5000)
-                    "detaching the requester dismisses the pending dialog")
-                (is (= :response (:type (deref pending 5000 ::timeout)))))))
+              (is (wait-for-interaction c :input))
+              (is (true? (:success ((:send! c) {:type :detach :id "detach-q"}))))
+              (is (= :response (:type (deref pending 5000 ::timeout)))
+                  "detaching the requester releases the pending dialog")
+              (is (not-any? (interaction-traffic? :input) ((:records d)))
+                  "another subscriber never sees the private request")))
           (finally
             ((:close! c))
             ((:close! d))))))))

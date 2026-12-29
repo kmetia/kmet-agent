@@ -1079,7 +1079,8 @@
             (is (= first-request (edn/read-string (pr-str first-request))))
             (is (true? ((:respond! registry)
                         id {:id (:id first-request)
-                            :answer {:value "Ada"}}))))
+                            :answer {:value "Ada"}}
+                        "c1"))))
           (is (wait-record seen (ui-request-of :confirm nil))
               "the second step starts only after the first answer")
           (let [first-request (record-in seen (ui-request-of :input nil))
@@ -1088,15 +1089,18 @@
                 "each step is a fresh one-shot request")
             (is (false? ((:respond! registry)
                          id {:id (:id first-request)
-                             :answer {:value "late"}}))
+                             :answer {:value "late"}}
+                         "c1"))
                 "a stale answer to the previous step is rejected")
             (is (false? ((:respond! registry)
                          id {:id "ui-future"
-                             :answer {:value true}}))
+                             :answer {:value true}}
+                         "c1"))
                 "an out-of-order answer is rejected")
             (is (true? ((:respond! registry)
                         id {:id (:id second-request)
-                            :answer {:value true}}))))
+                            :answer {:value true}}
+                        "c1"))))
           (let [{:keys [r1 r2 final]} (deref finished 5000 ::timeout)]
             (is (= :answered (:reason r1)))
             (is (= "Ada" (:value r1)))
@@ -1214,3 +1218,215 @@
           (is (support/wait-until #(empty? ((:flows @helper))) 5000))
           (finally
             (commands/unregister-command! "flowtest")))))))
+
+(defn- interaction-traffic?
+  "True for a pending interaction request descriptor or its resolution, not
+   for extension output records."
+  [record]
+  (or (and (= :ui-request (:type record))
+           (some? (:kind record)))
+      (= :request-resolved (:type record))))
+
+(deftest test-client-command-flows-default-to-initiator-delivery
+  (with-registry
+    (fn [{:keys [registry]}]
+      (let [s ((:create! registry) {:dir "dir" :cwd "/tmp/project"})
+            id (:id s)
+            seen-c1 (atom [])
+            seen-c2 (atom [])
+            result (atom nil)
+            respond! (:respond! registry)]
+        ((:attach! registry) id (subscriber "c1" seen-c1) {:since 0})
+        ((:attach! registry) id (subscriber "c2" seen-c2) {:since 0})
+        (let [flow-id (start-asking! registry id {:origin "c1"}
+                                     {:kind :input :title "Private?"}
+                                     result)]
+          (is (wait-record seen-c1 (ui-request-of :input "Private?")))
+          (let [request (record-in seen-c1 (ui-request-of :input "Private?"))
+                flow (first (filter #(= flow-id (:id %))
+                                    ((:flows registry) id)))]
+            (is (= :initiator (:scope flow)))
+            (is (empty? @seen-c2)
+                "a client-command flow defaults to initiator-only delivery")
+            (is (false? (respond! id {:id (:id request)
+                                      :answer {:value "no"}} "c2")))
+            (is (false? (respond! id {:id (:id request)
+                                      :answer {:value "no"}}))
+                "an unnamed caller cannot answer an initiator request")
+            (is (true? (respond! id {:id (:id request)
+                                     :answer {:value "Ada"}} "c1")))
+            (is (= :answered (:reason (await-value result))))
+            (is (= "Ada" (:value @result)))
+            (is (wait-record seen-c1 (resolution-of :answered)))
+            (is (not-any? interaction-traffic? @seen-c2)
+                "non-origin clients receive neither the request nor its resolution")
+            (let [late (atom [])
+                  attached ((:attach! registry) id
+                                                (subscriber "c3" late)
+                                                {:since 0})]
+              (is (zero? (:replayed attached)))
+              (is (empty? @late)
+                  "a late subscriber does not replay another connection's request"))))))))
+
+(deftest test-session-scoped-flows-broadcast-and-override
+  (with-registry
+    (fn [{:keys [registry]}]
+      (let [s ((:create! registry) {:dir "dir" :cwd "/tmp/project"})
+            id (:id s)
+            seen-c1 (atom [])
+            seen-c2 (atom [])
+            result (atom nil)]
+        ((:attach! registry) id (subscriber "c1" seen-c1) {:since 0})
+        ((:attach! registry) id (subscriber "c2" seen-c2) {:since 0})
+        (start-asking! registry id {} {:kind :confirm :title "Hub?"} result)
+        (is (= :session (:scope (first ((:flows registry) id))))
+            "a hub-run flow defaults to session broadcast")
+        (is (wait-record seen-c1 (ui-request-of :confirm "Hub?")))
+        (is (wait-record seen-c2 (ui-request-of :confirm "Hub?")))
+        (let [seen-c3 (atom [])
+              attached ((:attach! registry) id (subscriber "c3" seen-c3)
+                                            {:since 0})]
+          (is (= 1 (:replayed attached))
+              "a late subscriber replays the pending session request")
+          (is (some (ui-request-of :confirm "Hub?") @seen-c3)))
+        (let [request (record-in seen-c2 (ui-request-of :confirm "Hub?"))]
+          (is (true? ((:respond! registry)
+                      id {:id (:id request) :answer {:value true}} "c2")))
+          (is (false? ((:respond! registry)
+                       id {:id (:id request) :answer {:value false}} "c3"))
+              "the first answer wins"))
+        (is (= :answered (:reason (await-value result))))
+        (is (wait-record seen-c1 (resolution-of :answered)))
+        (let [seen-a (atom [])
+              seen-b (atom [])
+              override-result (atom nil)]
+          ((:attach! registry) id (subscriber "c4" seen-a) {:since 0})
+          ((:attach! registry) id (subscriber "c5" seen-b) {:since 0})
+          (start-asking! registry id {:origin "c4" :scope :session}
+                         {:kind :select :title "All pick?"
+                          :items ["a" "b"]}
+                         override-result)
+          (is (wait-record seen-a (ui-request-of :select "All pick?")))
+          (is (wait-record seen-b (ui-request-of :select "All pick?"))
+              "an explicit :scope :session overrides the initiator default")
+          (is (= :session
+                 (:scope (first (filter #(= "c4" (:origin %))
+                                        ((:flows registry) id))))))
+          (let [request (record-in seen-b (ui-request-of :select "All pick?"))]
+            (is (true? ((:respond! registry)
+                        id {:id (:id request) :answer {:value "b"}} "c5")))
+            (is (false? ((:respond! registry)
+                         id {:id (:id request) :answer {:value "a"}} "c4"))))
+          (is (= :answered (:reason (await-value override-result))))
+          (is (wait-record seen-a (resolution-of :answered))))))))
+
+(deftest test-secret-interactions-force-initiator-delivery
+  (with-registry
+    (fn [{:keys [registry]}]
+      (let [s ((:create! registry) {:dir "dir" :cwd "/tmp/project"})
+            id (:id s)
+            seen-c1 (atom [])
+            seen-c2 (atom [])]
+        ((:attach! registry) id (subscriber "c1" seen-c1) {:since 0})
+        ((:attach! registry) id (subscriber "c2" seen-c2) {:since 0})
+        (let [answer ((:request! registry) id
+                                           {:kind :input :title "Token?"
+                                            :secret? true :scope :session}
+                                           {:origin "c1"})]
+          (is (some? answer))
+          (is (wait-record seen-c1 (ui-request-of :input "Token?")))
+          (is (empty? @seen-c2)
+              "a secret descriptor forces initiator delivery over :scope :session")
+          (let [request (record-in seen-c1 (ui-request-of :input "Token?"))]
+            (is (false? ((:respond! registry)
+                         id {:id (:id request) :answer {:value "x"}} "c2")))
+            (is (true? ((:respond! registry)
+                        id {:id (:id request) :answer {:value "tok"}} "c1"))))
+          (is (= "tok" (:value (deref answer 1000 :timeout)))))
+        (let [before-a (count @seen-c1)
+              before-b (count @seen-c2)
+              answer ((:request! registry) id
+                                           {:kind :input :title "Lonely?" :secret? true})]
+          (is (nil? answer)
+              "a secret request with no originating connection is not delivered")
+          (is (= before-a (count @seen-c1)))
+          (is (= before-b (count @seen-c2))))
+        (let [result (atom nil)
+              flow-id (start-asking! registry id
+                                     {:origin "c1" :scope :session}
+                                     {:kind :form
+                                      :title "Credentials"
+                                      :fields [{:id :key :kind :input :secret? true}]
+                                      :actions [:submit]}
+                                     result)]
+          (is (some? flow-id))
+          (is (wait-record seen-c1 (ui-request-of :form "Credentials")))
+          (is (empty? @seen-c2)
+              "a secret field in one flow step forces that step to the initiator")
+          (let [request (record-in seen-c1 (ui-request-of :form "Credentials"))]
+            (is (true? ((:respond! registry)
+                        id {:id (:id request)
+                            :answer {:values {:key "k"} :action :submit}}
+                        "c1"))))
+          (is (= :answered (:reason (await-value result))))
+          (is (= {:key "k"} (:value @result))))))))
+
+(deftest test-initiator-request-is-private-replayed-to-origin-and-cancelled-on-detach
+  (with-registry
+    {:max-records 1}
+    (fn [{:keys [registry]}]
+      (let [s ((:create! registry) {:dir "dir" :cwd "/tmp/project"})
+            id (:id s)
+            seen-c1 (atom [])
+            seen-c2 (atom [])]
+        ((:attach! registry) id (subscriber "c1" seen-c1) {:since 0})
+        ((:attach! registry) id (subscriber "c2" seen-c2) {:since 0})
+        (let [answer ((:request! registry) id
+                                           {:kind :confirm :title "Private?"}
+                                           {:origin "c1"})]
+          (is (some? answer))
+          (is (wait-record seen-c1 (ui-request-of :confirm "Private?")))
+          (is (empty? @seen-c2))
+          (let [request (record-in seen-c1 (ui-request-of :confirm "Private?"))]
+            (is (false? ((:respond! registry)
+                         id {:id (:id request) :answer {:value true}} "c2"))
+                "only the initiating connection may answer")
+            ((:ui! registry) id {:method :notify :message "evicts the request"})
+            (is (wait-record seen-c2 (fn [record]
+                                       (= :notify (:method record))))
+                "the broadcast output record reaches every subscriber")
+            (let [late2 (atom [])
+                  attached2 ((:attach! registry) id
+                                                 (subscriber "c2-late" late2)
+                                                 {:since 0})]
+              (is (= 1 (:replayed attached2)))
+              (is (not-any? interaction-traffic? @late2)
+                  "a non-origin late subscriber does not replay the private request"))
+            (let [before (count @seen-c1)
+                  attached1 ((:attach! registry) id
+                                                 (subscriber "c1" seen-c1)
+                                                 {:since 0})]
+              (is (= 2 (:replayed attached1))
+                  "the origin's replay gets the evicted pending request and the ring")
+              (is (some #(and (= :ui-request (:type %))
+                              (= (:id request) (:id %)))
+                        (drop before @seen-c1))
+                  "pending-records supplies the evicted request to its origin"))
+            (is (true? ((:respond! registry)
+                        id {:id (:id request) :answer {:value true}} "c1")))
+            (is (= {:value true} (deref answer 1000 :timeout)))))
+        (let [answer ((:request! registry) id
+                                           {:kind :confirm :title "Detach?"}
+                                           {:origin "c1"})]
+          (is (some? answer))
+          (is (wait-record seen-c1 (ui-request-of :confirm "Detach?")))
+          (let [request (record-in seen-c1 (ui-request-of :confirm "Detach?"))]
+            ((:detach! registry) id "c1")
+            (is (= {:cancelled true :value nil} (deref answer 1000 :timeout))
+                "detaching the initiator cancels its pending request")
+            (is (not-any? interaction-traffic? @seen-c2)
+                "other subscribers never see the private request or cancellation")
+            (let [late (atom [])]
+              ((:attach! registry) id (subscriber "c3" late) {:since 0})
+              (is (not-any? #(= (:id request) (:id %)) @late)
+                  "late replay hides the cancelled private interaction"))))))))

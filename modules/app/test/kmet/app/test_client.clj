@@ -171,14 +171,14 @@
      :request-compaction! (fn [_id _instructions _opts] :scheduled)
      :tree (fn [_id] [{:id "root" :children []}])
      :last-request last-request
-     :request! (fn [_id request]
+     :request! (fn [_id request _opts]
                  (reset! last-request request)
                  (doto (promise)
                    (deliver (case (:kind request)
                               :confirm {:confirmed false}
                               :select {:value "picked"}
                               {:cancelled true}))))
-     :respond! (fn [_id _record] true)
+     :respond! (fn [_id _record _origin] true)
      :ui! (fn [id record]
             (let [record (assoc record :type :ui-request :id "ui-1" :session id :seq 7)]
               (emit! id record)
@@ -616,8 +616,8 @@
 (deftest test-a-dialog-request-times-out
   (let [answered (atom nil)
         registry (assoc (fake-registry)
-                        :request! (fn [_ _] (promise))
-                        :respond! (fn [session record]
+                        :request! (fn [_ _ _opts] (promise))
+                        :respond! (fn [session record _origin]
                                     (is (= "s1" session))
                                     (reset! answered record)
                                     true))
@@ -692,8 +692,8 @@
 (deftest test-respond-requires-an-attached-session-and-its-own-session
   (let [seen (atom nil)
         registry (assoc (fake-registry)
-                        :respond! (fn [id record]
-                                    (reset! seen [id record])
+                        :respond! (fn [id record origin]
+                                    (reset! seen [id record origin])
                                     true))
         c ((:connect! (client/service registry)))]
     (let [unattached ((:send! c) {:type :respond :id "r0"
@@ -798,12 +798,12 @@
 (deftest test-dialog-accepts-interaction-descriptors-and-answer-maps
   (let [pending (atom nil)
         registry (assoc (fake-registry)
-                        :request! (fn [_request-id request]
+                        :request! (fn [_request-id request _opts]
                                     (reset! pending request)
                                     (doto (promise)
                                       (deliver {:values {:name "Ada"}
                                                 :action :submit})))
-                        :respond! (fn [_session _record] true))
+                        :respond! (fn [_session _record _origin] true))
         c ((:connect! (client/service registry)))]
     ((:send! c) {:type :create-session :id "c1" :dir "dir"
                  :cwd "/tmp/project"})

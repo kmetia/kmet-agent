@@ -69,6 +69,22 @@
   "Where a one-shot interaction came from: the hub itself or an extension."
   #{:hub :extension})
 
+(def interaction-scopes
+  "How a pending interaction is delivered: `:session` broadcasts to every
+   subscriber; `:initiator` delivers only to the originating connection."
+  #{:session :initiator})
+
+(defn interaction-secret?
+  "True when interaction descriptor REQUEST carries secret input: a top-level
+   `:secret? true` or a field with `:secret? true`. A secret interaction is
+   always delivered to its initiator, never broadcast."
+  [request]
+  (boolean
+   (and (map? request)
+        (or (true? (:secret? request))
+            (some #(and (map? %) (true? (:secret? %)))
+                  (:fields request))))))
+
 (def protocol-capabilities
   "Protocol features a peer advertises. Unknown capabilities are ignored, so a
    newer peer can add one without breaking an older reader."
@@ -191,7 +207,7 @@
   "Descriptor envelope keys allowed on the wire. TUI view/render keys are
    deliberately absent; arbitrary EDN answer data lives under :default or
    item/field values."
-  #{:type :id :kind :source :session :seq
+  #{:type :id :kind :source :session :seq :scope
     :title :message :description :label :prompt
     :items :options :fields :actions
     :default :timeout :timeout-ms
@@ -294,6 +310,10 @@
 
         (not (contains? interaction-sources (:source record)))
         ":ui-request interaction requires :source :hub or :extension"
+
+        (and (contains? record :scope)
+             (not (contains? interaction-scopes (:scope record))))
+        ":ui-request :scope must be :session or :initiator"
 
         (and (contains? record :method) (some? (:method record)))
         ":ui-request cannot carry both :method and :kind"
@@ -669,9 +689,10 @@
   "An extension UI record for a session: the EDN shape an extension's UI call
    takes on the wire (`:notify`, `:set-status`, `:set-title`, `:chat-info`,
    `:set-editor-text`, `:set-widget`, …). A descriptor carrying `:kind`
-   defaults its `:source` to `:hub` when the caller named none. The record is
-   projected to EDN and transport-owned keys are replaced; ID correlates the
-   record and is generated when the caller has none."
+   defaults its `:source` to `:hub` when the caller named none. An optional
+   `:scope` (`:session` or `:initiator`) is a delivery hint the session registry
+   consumes. The record is projected to EDN and transport-owned keys are
+   replaced; ID correlates the record and is generated when the caller has none."
   ([record] (ui-request record (str (random-uuid))))
   ([record id]
    (let [record (project-ui-record record)

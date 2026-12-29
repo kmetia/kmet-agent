@@ -17,11 +17,14 @@
    agent a send is starting.
 
    Approvals and extension UI requests are per session. A question is a
-   stamped stream record in the replay ring and broadcast to every subscriber;
-   the first answer settles it and publishes a `:request-resolved` record to
-   every subscriber. A late attach replays pending questions that its cursor
-   has not seen (even if the ring evicted them) and a `:ui-state` snapshot of
-   the stateful extension output (statuses, widgets, title). With no subscriber
+   stamped stream record in the replay ring, delivered by scope: `:session`
+   broadcasts to every subscriber (first answer wins, late attach replays
+   pending questions even if the ring evicted them), while `:initiator`
+   delivers only to the originating connection (only it replays and answers,
+   and its detach or a session move cancels). A secret descriptor forces
+   `:initiator`. A resolved question publishes `:request-resolved` in the same
+   scope. A late attach also receives a `:ui-state` snapshot of stateful
+   extension output (statuses, widgets, title). With no permitted subscriber
    the answer is the default deny (approvals) or no listener (UI requests) and
    the pending question is dismissed. That is the routing rule the socket
    transport and the in-process client share."
@@ -53,6 +56,10 @@
             [kmet.host.concurrent :as concurrent]
             [kmet.srce.core :as srce])
   (:import [java.util.concurrent.locks ReentrantLock]))
+
+(def ^:private cancelled-interaction-answer
+  "The answer map for a cancelled or dismissed UI interaction."
+  {:cancelled true :value nil})
 
 (def default-max-records
   "How many session-stream records one session keeps for replay. A reconnect
@@ -173,11 +180,13 @@
    :last-active (atom (now-ms))})
 
 (defn- remember!
-  "Append RECORD to ENTRY's replay ring, keeping at most MAX-RECORDS."
-  [entry record max-records]
+  "Append RECORD to ENTRY's replay ring with its delivery ORIGIN (nil for a
+   broadcast record, a subscriber id for an initiator-scoped record), keeping
+   at most MAX-RECORDS."
+  [entry record origin max-records]
   (swap! (:records entry)
          (fn [records]
-           (let [records (conj records record)
+           (let [records (conj records {:record record :origin origin})
                  excess (- (count records) max-records)]
              (if (pos? excess)
                (subvec records excess)
@@ -190,32 +199,35 @@
                       {:type :kmet.app/bad-session-subscriber}))))
 
 (defn- broadcast!
-  "Send RECORD to every subscriber. A failing subscriber is logged and
-   dropped; one dead wire must not stop the session's other clients or the
-   run. Returns how many subscribers accepted the record."
-  [entry record]
-  (reduce (fn [delivered [id subscriber]]
-            (try
-              ((:send! subscriber) record)
-              (inc delivered)
-              (catch Throwable t
-                (debug/log "session registry: subscriber send failed (dropping " id "): " t)
-                (swap! (:subscribers entry) dissoc id)
-                delivered)))
-          0
-          @(:subscribers entry)))
+  "Send RECORD to subscribers. A non-nil ORIGIN targets only that subscriber
+   (initiator scope); nil sends to every subscriber. A failing subscriber is
+   logged and dropped; one dead wire must not stop the session's other clients
+   or the run. Returns how many subscribers accepted the record."
+  [entry record origin]
+  (let [subscribers (cond-> @(:subscribers entry)
+                      origin (select-keys [origin]))]
+    (reduce (fn [delivered [id subscriber]]
+              (try
+                ((:send! subscriber) record)
+                (inc delivered)
+                (catch Throwable t
+                  (debug/log "session registry: subscriber send failed (dropping " id "): " t)
+                  (swap! (:subscribers entry) dissoc id)
+                  delivered)))
+            0
+            subscribers)))
 
 (defn- record-stream!
   "Stamp RECORD as this session's next stream record, refresh ENTRY's
-   activity clock and keep it for replay; returns the stamped record. The
-   record is projected to EDN first: a record with a live object is logged and
-   dropped (nil), so it never enters the ring or a subscriber. The caller holds
-   ENTRY's lock."
-  [entry record max-records]
+   activity clock and keep it for replay with delivery ORIGIN; returns the
+   stamped record. The record is projected to EDN first: a record with a live
+   object is logged and dropped (nil), so it never enters the ring or a
+   subscriber. The caller holds ENTRY's lock."
+  [entry record origin max-records]
   (if-let [projected (protocol/wire-record record)]
     (let [record (protocol/stamp projected (:seqs entry) (:id entry))]
       (reset! (:last-active entry) (now-ms))
-      (remember! entry record max-records)
+      (remember! entry record origin max-records)
       record)
     (do
       (debug/log "session registry: dropping a non-EDN stream record")
@@ -223,14 +235,16 @@
 
 (defn- emit!
   "Stamp RECORD as this session's next stream record, keep it for replay and
-   send it to every subscriber. Returns the stamped record, or nil when the
-   record was not EDN-safe and was dropped."
-  [entry record max-records]
-  (locked (:lock entry)
-          (fn []
-            (when-let [record (record-stream! entry record max-records)]
-              (broadcast! entry record)
-              record))))
+   send it to every subscriber, or only ORIGIN when non-nil. Returns the
+   stamped record, or nil when the record was not EDN-safe and was dropped."
+  ([entry record max-records]
+   (emit! entry record nil max-records))
+  ([entry record origin max-records]
+   (locked (:lock entry)
+           (fn []
+             (when-let [record (record-stream! entry record origin max-records)]
+               (broadcast! entry record origin)
+               record)))))
 
 (defn- publish!
   "Stamp EVENT as this session's next stream record, keep it for replay and
@@ -239,37 +253,52 @@
   (emit! entry (wire/wire-event event) max-records))
 
 (defn- publish-pending!
-  "Publish RAW as a stamped pending question identified by ID (PENDING carries
-   the answer promise and UI flag). Registers it before broadcasting so an
-   answer racing the delivery is accepted. Returns true when at least one
-   subscriber accepted the record; when none did, removes the pending entry
-   and publishes a `:request-resolved :detached` record so replay never
-   shows an unanswerable question. A non-EDN record is dropped and answers
-   nil; a full pending map (MAX-PENDING) refuses a new request without
-   broadcasting it."
+  "Publish RAW as a stamped pending question identified by ID. PENDING carries
+   the answer promise, UI flag, delivery `:scope` (`:session` or `:initiator`)
+   and the originating subscriber `:origin` for initiator scope. Registers the
+   pending entry before broadcasting so an answer racing delivery is accepted.
+   A session-scoped question goes to every subscriber; an initiator-scoped one
+   only to `:origin`. Returns `:published` when delivered, else `:no-target`,
+   `:pending-limit`, `:duplicate`, `:detached` or `:invalid`. A failed
+   publication removes the pending entry and may publish a
+   `:request-resolved :detached` record so replay never shows an unanswerable
+   question."
   [entry id pending raw max-records max-pending]
   (locked (:lock entry)
           (fn []
-            (when (and (seq @(:subscribers entry))
-                       (< (count @(:pending entry)) max-pending)
-                       (not (contains? @(:pending entry) id)))
-              (when-let [record (record-stream! entry raw max-records)]
-                (swap! (:pending entry) assoc id (assoc pending :record record))
-                (if (pos? (broadcast! entry record))
-                  true
+            (let [scope (or (:scope pending) :session)
+                  origin (when (= :initiator scope) (:origin pending))
+                  subscribers @(:subscribers entry)
+                  reaches? (if (= :initiator scope)
+                             (contains? subscribers origin)
+                             (boolean (seq subscribers)))]
+              (cond
+                (not reaches?) :no-target
+                (>= (count @(:pending entry)) max-pending) :pending-limit
+                (contains? @(:pending entry) id) :duplicate
+                :else
+                (if-let [record (record-stream! entry raw origin max-records)]
                   (do
-                    (swap! (:pending entry) dissoc id)
-                    (emit! entry {:type :request-resolved
-                                  :id id
-                                  :reason :detached}
-                           max-records)
-                    false)))))))
+                    (swap! (:pending entry) assoc id
+                           (assoc pending :scope scope :origin origin
+                                  :record record))
+                    (if (pos? (broadcast! entry record origin))
+                      :published
+                      (do
+                        (swap! (:pending entry) dissoc id)
+                        (emit! entry {:type :request-resolved
+                                      :id id
+                                      :reason :detached}
+                               origin max-records)
+                        :detached)))
+                  :invalid))))))
 
 (defn- resolve-pending!
   "Close pending question ID in ENTRY: remove it, publish a
-   `:request-resolved` record carrying REASON, and deliver ANSWER-FN's value
-   for the pending entry to the waiting caller. Returns true when this call
-   closed it, false when it was already resolved."
+   `:request-resolved` record carrying REASON to the pending entry's delivery
+   scope, and deliver ANSWER-FN's value for the pending entry to the waiting
+   caller. Returns true when this call closed it, false when it was already
+   resolved."
   [entry id answer-fn reason max-records]
   (locked (:lock entry)
           (fn []
@@ -278,46 +307,66 @@
                 (emit! entry {:type :request-resolved
                               :id id
                               :reason reason}
-                       max-records)
+                       (:origin pending) max-records)
                 (deliver (:answer pending) (answer-fn pending))
                 true)))))
 
+(defn- delivery-visible?
+  "Whether a delivery ORIGIN is visible to SUBSCRIBER-ID: nil means broadcast,
+   otherwise only the named subscriber receives the record."
+  [origin subscriber-id]
+  (or (nil? origin) (= origin subscriber-id)))
+
 (defn- pending-records
-  "Pending question records that SINCE has not seen and REPLAY does not
-   already carry: an evicted ask or dialog a late subscriber must still be
-   able to answer."
-  [entry replay since]
-  (let [replayed-ids (into #{}
+  "Pending question records that SINCE has not seen, REPLAY does not already
+   carry, and SUBSCRIBER-ID may receive: an evicted ask or dialog a late
+   subscriber must still be able to answer, filtered by delivery scope."
+  [entry replay since subscriber-id]
+  (let [pending-seq #(or (:seq (:record %)) 0)
+        replayed-ids (into #{}
                            (comp (filter #(#{:request :ui-request} (:type %)))
                                  (keep :id))
                            replay)]
     (->> @(:pending entry)
          vals
-         (keep :record)
-         (filter (fn [record]
-                   (and (not (contains? replayed-ids (:id record)))
-                        (> (or (:seq record) 0) since))))
-         (sort-by :seq)
-         vec)))
+         (filter (fn [pending]
+                   (and (delivery-visible? (:origin pending) subscriber-id)
+                        (not (contains? replayed-ids (:id (:record pending))))
+                        (> (pending-seq pending) since))))
+         (sort-by pending-seq)
+         (mapv :record))))
 
 (defn- deny-pending!
   "Answer every question ENTRY still holds with a deny (approvals) or a
    cancelled interaction answer and publish a `:request-resolved` dismissal
-   (REASON) for each, so replay and other attached clients see the question
-   closed. Used when the last subscriber detaches, the session moves or its
-   agent goes away: nobody can answer now, and a run must not stay parked on a
-   question nobody will see."
+   (REASON) for each in its delivery scope, so replay and the permitted
+   attached clients see the question closed. Used when the last subscriber
+   detaches, the session moves or its agent goes away: nobody can answer now,
+   and a run must not stay parked on a question nobody will see."
   [entry max-records reason]
   (let [[old _] (swap-vals! (:pending entry) (constantly {}))]
-    (doseq [[id {:keys [answer ui?]}] old]
+    (doseq [[id {:keys [answer ui? origin]}] old]
       (deliver answer (if ui?
-                        {:cancelled true :value nil}
+                        cancelled-interaction-answer
                         {:decision :deny
                          :reason "no client is attached to this session"}))
       (emit! entry {:type :request-resolved
                     :id id
                     :reason reason}
-             max-records))))
+             origin max-records))))
+
+(defn- cancel-pending-by-origin!
+  "Resolve every pending initiator-scoped question whose origin is ORIGIN with
+   a cancelled answer and REASON."
+  [entry origin reason max-records]
+  (doseq [id (->> @(:pending entry)
+                  (keep (fn [[id pending]]
+                          (when (and origin (= origin (:origin pending)))
+                            id)))
+                  vec)]
+    (resolve-pending! entry id
+                      (constantly cancelled-interaction-answer)
+                      reason max-records)))
 
 (defn- entry-by-ctx
   [entries ctx]
@@ -439,6 +488,35 @@
                        :request request})))
     [request-id (:kind request) record]))
 
+(defn- effective-interaction-scope
+  "The delivery scope for interaction REQUEST within SCOPE-DEFAULT: a secret
+   request is always :initiator; an explicit `:scope` on the request overrides
+   SCOPE-DEFAULT; otherwise ORIGIN defaults to :initiator and a hub/extension
+   request to :session."
+  [request scope-default origin]
+  (let [scope (or (:scope request) scope-default)]
+    (when (and (some? scope)
+               (not (contains? protocol/interaction-scopes scope)))
+      (throw (ex-info ":scope must be :session or :initiator"
+                      {:type :kmet.app/invalid-interaction
+                       :scope scope})))
+    (cond
+      (protocol/interaction-secret? request) :initiator
+      scope scope
+      origin :initiator
+      :else :session)))
+
+(defn- prepare-interaction!
+  "Validate REQUEST into `[request-id kind record scope origin]` for delivery.
+   SCOPE-DEFAULT is the flow or request-opts default, ORIGIN the originating
+   subscriber id. A record that named `:scope` echoes its resolved scope."
+  [request scope-default origin]
+  (let [[request-id kind record] (interaction-request! request)
+        scope (effective-interaction-scope request scope-default origin)
+        record (cond-> record
+                 (contains? request :scope) (assoc :scope scope))]
+    [request-id kind record scope (when (= :initiator scope) origin)]))
+
 (def default-interaction-timeout-ms
   "How long a hub flow step waits for an answer when its descriptor names no
    deadline and the flow has no shorter remaining lifetime."
@@ -460,7 +538,7 @@
                   (when-let [request-id @(:current flow)]
                     (resolve-pending!
                      entry request-id
-                     (constantly {:cancelled true :value nil})
+                     (constantly cancelled-interaction-answer)
                      reason max-records))
                   true))))))
 
@@ -493,7 +571,7 @@
   "The result map for a validated step ANSWER, its protocol VALUE and REASON.
    The two-argument arity is the cancelled-answer result."
   ([request-id record reason]
-   (flow-result request-id record {:cancelled true :value nil} reason))
+   (flow-result request-id record cancelled-interaction-answer reason))
   ([request-id record answer reason]
    {:request-id request-id
     :answer answer
@@ -501,10 +579,12 @@
     :reason reason}))
 
 (defn- submit-flow-step!
-  "Register a one-shot pending interaction for FLOW under REQUEST-ID. Returns
-   nil when the question was installed and ANSWER will settle it, or a closed
-   cancellation result when the flow cannot accept the step."
-  [entry flow request-id kind record answer deadline max-records max-pending]
+  "Register a one-shot pending interaction for FLOW under REQUEST-ID with
+   delivery SCOPE and ORIGIN. Returns nil when the question was installed and
+   ANSWER will settle it, or a closed cancellation result when the flow cannot
+   accept the step."
+  [entry flow request-id kind record answer deadline max-records max-pending
+   scope origin]
   (let [flow-id (:id flow)]
     (locked (:lock entry)
             (fn []
@@ -525,28 +605,38 @@
                       (flow-result request-id record :timeout))
 
                   :else
-                  (if (publish-pending! entry request-id
-                                        {:answer answer
-                                         :ui? true
-                                         :kind kind
-                                         :flow-id flow-id}
-                                        record max-records max-pending)
-                    (do (reset! (:current flow) request-id)
-                        nil)
-                    (if (empty? @(:subscribers entry))
+                  (let [status (publish-pending! entry request-id
+                                                 {:answer answer
+                                                  :ui? true
+                                                  :kind kind
+                                                  :flow-id flow-id
+                                                  :scope scope
+                                                  :origin origin}
+                                                 record max-records max-pending)]
+                    (case status
+                      :published
+                      (do (reset! (:current flow) request-id)
+                          nil)
+
+                      :pending-limit
+                      (throw (ex-info "too many pending interactions"
+                                      {:type :kmet.app/pending-limit
+                                       :flow-id flow-id}))
+
+                      :duplicate
+                      (throw (ex-info "duplicate pending interaction id"
+                                      {:type :kmet.app/flow-step-busy
+                                       :flow-id flow-id}))
+
                       (do (cancel-flow! entry flow-id :detached max-records)
-                          (flow-result request-id record :detached))
-                      (throw (ex-info
-                              "too many pending interactions"
-                              {:type :kmet.app/pending-limit
-                               :flow-id flow-id}))))))))))
+                          (flow-result request-id record :detached))))))))))
 
 (defn- cancel-pending-step!
   "Cancel FLOW's pending step with REASON; if the flow is already gone, still
    release the worker parked on ANSWER."
   [entry flow-id reason max-records answer]
   (when-not (cancel-flow! entry flow-id reason max-records)
-    (deliver answer {:cancelled true :value nil})))
+    (deliver answer cancelled-interaction-answer)))
 
 (defn- await-flow-step!
   "Wait for ANSWER to settle FLOW's published step, cancelling the flow on its
@@ -585,20 +675,21 @@
 
 (defn- flow-step!
   "One one-shot interaction step in FLOW: validate REQUEST, mint a fresh
-   request id, publish its `:ui-request` record, and wait for the current
-   answer map. Returns `{:request-id :answer :value :reason}`, where REASON is
-   `:answered`, `:cancelled`, `:timeout` or `:detached`. Timeout, cancellation,
-   a dropped subscriber and flow cleanup all close the pending question and
-   leave the flow cancelled so stale or out-of-order answers cannot advance
-   it."
+   request id, publish its `:ui-request` record under the step's effective
+   delivery scope, and wait for the current answer map. Returns
+   `{:request-id :answer :value :reason}`, where REASON is `:answered`,
+   `:cancelled`, `:timeout` or `:detached`. Timeout, cancellation, a dropped
+   subscriber and flow cleanup all close the pending question and leave the
+   flow cancelled so stale or out-of-order answers cannot advance it."
   [entry flow request {:keys [max-records max-pending timeout-ms]}]
   (let [request (if (map? request) (dissoc request :id) request)
-        [request-id kind record] (interaction-request! request)
+        [request-id kind record scope origin]
+        (prepare-interaction! request (:scope flow) (:origin flow))
         answer (promise)
         deadline (+ (concurrent/monotonic-ms)
                     (long (protocol/interaction-timeout-ms request timeout-ms)))
         closed (submit-flow-step! entry flow request-id kind record answer
-                                  deadline max-records max-pending)]
+                                  deadline max-records max-pending scope origin)]
     (if closed
       closed
       (await-flow-step! entry flow request-id record answer deadline
@@ -620,15 +711,18 @@
         signal (atom false)
         reason (atom nil)
         current (atom nil)
+        origin (:origin opts)
+        scope (effective-interaction-scope {} (:scope opts) origin)
         flow {:id flow-id
               :session (:id entry)
-              :origin (:origin opts)
-              :scope (:scope opts)
+              :origin origin
+              :scope scope
               :signal signal
               :reason reason
               :current current
               :started-at (concurrent/monotonic-ms)}
-        flow-ctx (assoc (select-keys flow [:id :session :origin :signal :reason])
+        flow-ctx (assoc (select-keys flow [:id :session :origin :scope
+                                           :signal :reason])
                         :ask! (fn [request]
                                 (flow-step! entry flow request
                                             {:max-records max-records
@@ -658,6 +752,71 @@
        vals
        (sort-by :started-at)
        (mapv #(select-keys % [:id :session :origin :scope :started-at]))))
+
+(defn- request-pending!
+  "Publish a client-originated interaction REQUEST on session ID and return
+   its answer promise when delivered, else nil. OPTS may carry `:origin` (the
+   originating connection id) and `:scope`. A request with an origin defaults
+   to `:initiator`; a hub/extension request without one defaults to `:session`.
+   A secret descriptor always forces `:initiator`."
+  [entries id request opts max-records max-pending]
+  (let [entry (find-entry entries id)
+        [request-id kind record scope origin]
+        (prepare-interaction! request (:scope opts) (:origin opts))
+        answer (promise)
+        status (publish-pending! entry request-id
+                                 {:answer answer :ui? true :kind kind
+                                  :scope scope :origin origin}
+                                 record max-records max-pending)]
+    (when (= :published status)
+      answer)))
+
+(defn- respond-request!
+  "Resolve pending request ID in session SESSION-ID with RECORD's answer map
+   from ORIGIN (the answering connection id). An initiator-scoped request only
+   accepts answers from its originating connection; a session-scoped request
+   accepts the first answer from any connection. Returns true when this call
+   resolved it."
+  [entries session-id record origin max-records]
+  (let [entry (get @entries session-id)
+        id (:id record)
+        answer (protocol/respond-answer record)
+        verdict (if (map? answer)
+                  (select-keys answer [:decision :reason :scope])
+                  answer)
+        cause (:cause record)
+        reason (cond
+                 (#{:answered :cancelled :timeout :detached} cause) cause
+                 (and (map? answer) (true? (:cancelled answer))) :cancelled
+                 (true? (:cancelled record)) :cancelled
+                 :else :answered)]
+    (boolean
+     (when (and entry (some? id))
+       (locked (:lock entry)
+               (fn []
+                 (when-let [pending (get @(:pending entry) id)]
+                   (when (and (or (nil? (:origin pending))
+                                  (= origin (:origin pending)))
+                              (or (nil? (:flow-id pending))
+                                  (contains? @(:flows entry)
+                                             (:flow-id pending))))
+                     (when (:ui? pending)
+                       (when-let [error
+                                  (protocol/interaction-answer-error
+                                   {:kind (:kind pending)}
+                                   answer)]
+                         (throw (ex-info
+                                 error
+                                 {:type :kmet.app/invalid-answer
+                                  :error error
+                                  :id id}))))
+                     (resolve-pending!
+                      entry id
+                      (fn [pending]
+                        (if (:ui? pending)
+                          answer
+                          verdict))
+                      reason max-records)))))))))
 
 (defn service
   "The `:sessionRegistry` value serving SCOPE over the `:agents` registry and
@@ -992,7 +1151,7 @@
                                                      {:type :stream-gap
                                                       :reset? true}
                                                      (:id entry)))]
-                                  (broadcast! entry record)))
+                                  (broadcast! entry record nil)))
          relocate-entry! (fn [entry old-id new-id session]
                            (locked (:lock entry)
                                    (fn []
@@ -1423,10 +1582,16 @@
                         since (or since 0)]
                     (locked (:lock entry)
                             (fn []
-                              (let [records @(:records entry)
-                                    replay (filterv #(> (:seq %) since) records)
-                                    first-seq (some-> records first :seq)
-                                    pending (pending-records entry replay since)
+                              (let [ring @(:records entry)
+                                    replay (->> ring
+                                                (filter (fn [{:keys [record origin]}]
+                                                          (and (> (:seq record) since)
+                                                               (delivery-visible?
+                                                                origin subscriber-id))))
+                                                (mapv :record))
+                                    first-seq (some-> ring first :record :seq)
+                                    pending (pending-records entry replay since
+                                                             subscriber-id)
                                     snapshot (output-snapshot @(:ui-state entry)
                                                               (:id entry))]
                                 (swap! (:subscribers entry) assoc subscriber-id subscriber)
@@ -1456,7 +1621,9 @@
                                   (deny-pending! entry max-records :detached))
                                 (when subscriber-id
                                   (cancel-flows! entry :cancelled max-records
-                                                 subscriber-id)))
+                                                 subscriber-id)
+                                  (cancel-pending-by-origin!
+                                   entry subscriber-id :cancelled max-records)))
                               nil))))
        :send! (dispatch-op :send! true)
        :submit! (dispatch-op :submit! true)
@@ -1505,9 +1672,12 @@
                                 (:reason request) (assoc :reason (:reason request))
                                 (:call request) (assoc :call (:call request)))
                        signal (:signal request)
-                       asked? (publish-pending! entry id
-                                                {:answer answer :ui? false}
-                                                record max-records max-pending)]
+                       asked? (= :published
+                                 (publish-pending!
+                                  entry id
+                                  {:answer answer :ui? false
+                                   :scope :session}
+                                  record max-records max-pending))]
                    (if asked?
                      (loop []
                        (cond
@@ -1522,54 +1692,19 @@
                          :else (do (Thread/sleep 20) (recur))))
                      (permissions/no-approver ctx request)))
                  (permissions/no-approver ctx request)))
-       :request! (fn [id request]
-                   (let [entry (find-entry entries id)
-                         [request-id kind record] (interaction-request! request)
-                         answer (promise)
-                         queued? (publish-pending!
-                                  entry request-id
-                                  {:answer answer :ui? true :kind kind}
-                                  record max-records max-pending)]
-                     (when queued?
-                       answer)))
-       :respond! (fn [session-id record]
-                   (let [entry (get @entries session-id)
-                         id (:id record)
-                         answer (protocol/respond-answer record)
-                         verdict (if (map? answer)
-                                   (select-keys answer [:decision :reason :scope])
-                                   answer)
-                         cause (:cause record)
-                         reason (cond
-                                  (#{:answered :cancelled :timeout :detached} cause) cause
-                                  (and (map? answer) (true? (:cancelled answer))) :cancelled
-                                  (true? (:cancelled record)) :cancelled
-                                  :else :answered)]
-                     (boolean
-                      (when (and entry (some? id))
-                        (locked (:lock entry)
-                                (fn []
-                                  (when-let [pending (get @(:pending entry) id)]
-                                    (when (or (nil? (:flow-id pending))
-                                              (contains? @(:flows entry)
-                                                         (:flow-id pending)))
-                                      (when (:ui? pending)
-                                        (when-let [error
-                                                   (protocol/interaction-answer-error
-                                                    {:kind (:kind pending)}
-                                                    answer)]
-                                          (throw (ex-info
-                                                  error
-                                                  {:type :kmet.app/invalid-answer
-                                                   :error error
-                                                   :id id}))))
-                                      (resolve-pending!
-                                       entry id
-                                       (fn [pending]
-                                         (if (:ui? pending)
-                                           answer
-                                           verdict))
-                                       reason max-records)))))))))
+       :request! (fn
+                   ([id request]
+                    (request-pending! entries id request {} max-records
+                                      max-pending))
+                   ([id request opts]
+                    (request-pending! entries id request opts max-records
+                                      max-pending)))
+       :respond! (fn
+                   ([session-id record]
+                    (respond-request! entries session-id record nil max-records))
+                   ([session-id record origin]
+                    (respond-request! entries session-id record origin
+                                      max-records)))
        :ui! (fn [id record]
               (let [entry (find-entry entries id)]
                 (locked (:lock entry)
