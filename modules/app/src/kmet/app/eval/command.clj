@@ -27,18 +27,13 @@
    and the source-validation guard read the same row."
   (:require [clojure.edn :as edn]
             [clojure.string :as str]
+            [kmet.app.commands :as commands]
             [kmet.app.eval.command-verbs :as command-verbs]
             [kmet.app.eval.files :as eval-files]
             [kmet.app.eval.format :as eval-format]
             [kmet.app.session.runtime :as runtime]
             [kmet.app.libs.text :as text]
             [kmet.srce.core :as srce]))
-
-(defn- out
-  "Call a shared command-UI capability; an absent capability is inert."
-  [ui capability & args]
-  (when-let [f (get ui capability)]
-    (apply f args)))
 
 (defn- service [engine]
   (some-> (runtime/agent-ctx engine) (srce/get :eval)))
@@ -305,10 +300,10 @@
         live-defs (if-let [live-fn (:live svc)]
                     (live-fn {:cwd cwd :session sess})
                     [])]
-    (out ui :info "Eval"
-         (status-text live?
-                      (list-text (filter-entries (list-order entries live-defs) arg)
-                                 failures)))))
+    (commands/call-ui ui :info "Eval"
+                      (status-text live?
+                                   (list-text (filter-entries (list-order entries live-defs) arg)
+                                              failures)))))
 
 (defn- help-command
   [{:keys [svc sess cwd live? arg ui]}]
@@ -317,82 +312,82 @@
       (not (str/blank? arg))
       (cond
         (not live?)
-        (out ui :warning
-             (str "Eval inactive — sandbox help needs a live environment. "
-                  "Run an eval or `/eval reload` first."))
+        (commands/call-ui ui :warning
+                          (str "Eval inactive — sandbox help needs a live environment. "
+                               "Run an eval or `/eval reload` first."))
 
         help-fn
         (try
-          (out ui :info "Eval" (help-fn {:session sess
-                                         :what (help-arg arg)}))
+          (commands/call-ui ui :info "Eval" (help-fn {:session sess
+                                                      :what (help-arg arg)}))
           (catch Exception e
-            (out ui :warning (or (ex-message e) (str e)))))
+            (commands/call-ui ui :warning (or (ex-message e) (str e)))))
 
         :else
-        (out ui :warning "This eval service cannot show sandbox help."))
+        (commands/call-ui ui :warning "This eval service cannot show sandbox help."))
 
       (not live?)
-      (out ui :info "Eval" (inactive-text (command-help-text svc cwd)))
+      (commands/call-ui ui :info "Eval" (inactive-text (command-help-text svc cwd)))
 
       help-fn
       (try
-        (out ui :info "Eval" (str (command-help-text svc cwd)
-                                  "\n\n### Sandbox help\n\n"
-                                  (help-fn {:session sess})))
+        (commands/call-ui ui :info "Eval" (str (command-help-text svc cwd)
+                                               "\n\n### Sandbox help\n\n"
+                                               (help-fn {:session sess})))
         (catch Exception e
-          (out ui :warning (or (ex-message e) (str e)))))
+          (commands/call-ui ui :warning (or (ex-message e) (str e)))))
 
       :else
-      (out ui :warning "This eval service cannot show sandbox help."))))
+      (commands/call-ui ui :warning "This eval service cannot show sandbox help."))))
 
 (defn- index-command
   [{:keys [svc sess live? arg ui]}]
   (cond
     (str/blank? arg)
-    (out ui :warning "Usage: /eval index <text>")
+    (commands/call-ui ui :warning "Usage: /eval index <text>")
 
     (not live?)
-    (out ui :warning
-         (str "Eval inactive — `/eval index` searches the live environment. "
-              "Run an eval or `/eval reload` first."))
+    (commands/call-ui ui :warning
+                      (str "Eval inactive — `/eval index` searches the live environment. "
+                           "Run an eval or `/eval reload` first."))
 
     (nil? (:index-text svc))
-    (out ui :warning "This eval service cannot index the sandbox.")
+    (commands/call-ui ui :warning "This eval service cannot index the sandbox.")
 
     :else
     (try
-      (out ui :info "Eval" ((:index-text svc) {:session sess :text arg}))
+      (commands/call-ui ui :info "Eval" ((:index-text svc) {:session sess :text arg}))
       (catch Exception e
-        (out ui :warning (or (ex-message e) (str e)))))))
+        (commands/call-ui ui :warning (or (ex-message e) (str e)))))))
 
 (defn- describe-command
   [{:keys [svc sess cwd live? arg ui]}]
   (if (str/blank? arg)
-    (out ui :warning "Usage: /eval describe <name>")
+    (commands/call-ui ui :warning "Usage: /eval describe <name>")
     (let [{:keys [text not-found error unavailable]}
           (describe-outcome svc sess cwd arg)]
       (cond
-        text (out ui :info "Eval" (status-text live? text))
-        unavailable (out ui :warning
-                         "This eval service cannot describe definitions.")
-        error (out ui :warning error)
-        not-found (out ui :warning not-found)))))
+        text (commands/call-ui ui :info "Eval" (status-text live? text))
+        unavailable (commands/call-ui ui :warning
+                                      "This eval service cannot describe definitions.")
+        error (commands/call-ui ui :warning error)
+        not-found (commands/call-ui ui :warning not-found)))))
 
 (defn- drop-command
   [{:keys [svc sess cwd live? arg ui]}]
   (let [names (names-arg arg)]
     (cond
       (empty? names)
-      (out ui :warning "Usage: /eval drop <name>…")
+      (commands/call-ui ui :warning "Usage: /eval drop <name>…")
 
       (nil? sess)
-      (out ui :warning "No active session.")
+      (commands/call-ui ui :warning "No active session.")
 
       :else
       (let [{:keys [is-error content]} (drop! svc sess names cwd)]
         (if is-error
-          (out ui :warning content)
-          (out ui :info "Eval" (status-text live? content)))))))
+          (commands/call-ui ui :warning content)
+          (commands/call-ui ui :info "Eval" (status-text live? content)))))))
 
 (defn- move-command
   [{:keys [svc sess cwd live? arg ui]}]
@@ -400,10 +395,10 @@
     (try
       (let [result ((:move! svc) {:session sess :name name :scope scope
                                   :cwd cwd})]
-        (out ui :info "Eval" (status-text live? (:content result))))
+        (commands/call-ui ui :info "Eval" (status-text live? (:content result))))
       (catch Exception e
-        (out ui :warning (or (ex-message e) (str e)))))
-    (out ui :warning "Usage: /eval move <name> global|cwd")))
+        (commands/call-ui ui :warning (or (ex-message e) (str e)))))
+    (commands/call-ui ui :warning "Usage: /eval move <name> global|cwd")))
 
 (defn- reload-command
   [{:keys [svc sess cwd ui]}]
@@ -414,13 +409,13 @@
             (catch Exception e
               {:is-error true :content (or (ex-message e) (str e))}))]
       (if is-error
-        (out ui :warning content)
-        (out ui :info "Eval" content)))
-    (out ui :warning "This eval service cannot reload.")))
+        (commands/call-ui ui :warning content)
+        (commands/call-ui ui :info "Eval" content)))
+    (commands/call-ui ui :warning "This eval service cannot reload.")))
 
 (defn- sources-command
   [{:keys [svc sess cwd live? ui]}]
-  (out ui :info "Eval" (status-text live? (sources-text svc cwd sess))))
+  (commands/call-ui ui :info "Eval" (status-text live? (sources-text svc cwd sess))))
 
 (defn- fallback-command
   [{:keys [svc sess cwd live? verb arg ui]}]
@@ -429,21 +424,21 @@
       (try
         (let [output ((:run cmd) {:args arg :session sess :cwd cwd :service svc})]
           (when-not (str/blank? (str output))
-            (out ui :info "Eval" (str output))))
+            (commands/call-ui ui :info "Eval" (str output))))
         (catch Throwable t
-          (out ui :warning (str "eval verb failed: "
-                                (or (ex-message t) (str t))))))
+          (commands/call-ui ui :warning (str "eval verb failed: "
+                                             (or (ex-message t) (str t))))))
       (let [name (str/trim (str verb (when (seq arg) (str " " arg))))
             {:keys [text error]} (describe-outcome svc sess cwd name)
             candidates (concat command-verbs/all-names
                                (source-command-names commands))]
         (cond
-          text (out ui :info "Eval" (status-text live? text))
-          error (out ui :warning error)
-          :else (out ui :warning
-                     (str "Unknown verb: " verb "."
-                          (did-you-mean verb candidates)
-                          " Try /eval help.")))))))
+          text (commands/call-ui ui :info "Eval" (status-text live? text))
+          error (commands/call-ui ui :warning error)
+          :else (commands/call-ui ui :warning
+                                  (str "Unknown verb: " verb "."
+                                       (did-you-mean verb candidates)
+                                       " Try /eval help.")))))))
 
 (def ^:private verb-handlers
   "The handler for each primary `/eval` verb. The table in
@@ -489,16 +484,16 @@
              :ui ui}]
     (cond
       (nil? svc)
-      (out ui :warning "The eval service is not available.")
+      (commands/call-ui ui :warning "The eval service is not available.")
 
       :else
       (do
         (when ensure-error
-          (out ui :warning (str "Eval environment failed to start: " ensure-error)))
+          (commands/call-ui ui :warning (str "Eval environment failed to start: " ensure-error)))
         (if-let [entry (command-verbs/find-verb verb)]
           (if-let [handler (get verb-handlers (:name entry))]
             (handler ctx)
-            (out ui :warning (str "Unknown verb: " verb ". Try /eval help.")))
+            (commands/call-ui ui :warning (str "Unknown verb: " verb ". Try /eval help.")))
           (fallback-command ctx))))))
 
 (def command

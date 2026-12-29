@@ -101,6 +101,9 @@ recomposition (open below).
   `:sessionRegistry` owns each flow's record, per-flow cancel signal and
   one-shot pending steps; hub commands receive a small `:interaction` helper
   that runs flow work on hub worker tasks with the session context bound.
+  A flow step opened with `:open!` exposes its answer handle and can be
+  dismissed programmatically (`:request-resolved :resolved`) when hub work
+  completes, without cancelling the flow.
   Client-command flows default to `:initiator` steps and hub-run flows to
   `:session` steps, with a per-step `:scope` override and secret forcing
   `:initiator`. Clients keep only view state and may call read-only hub APIs
@@ -127,12 +130,19 @@ recomposition (open below).
   session configs for that path and broadcasts the same config field.
 - **`:auth` credentials are process-wide by decision** (phase 1 is one
   principal); multi-tenancy later is `token → principal → child ctx`, above
-  agents. `/login` and `/logout` therefore run only in the in-process TUI (a
-  socket client is refused; credentials stay hub-local), and the hub serves
-  the model catalog through `get-models` so aliases declared on the hub reach
-  clients. The other front-end-only surfaces are equally local and unavailable
-  to remote clients: interactive bash `!`/`!!`, extension CLI flags,
-  contributed themes/keybindings and the plugin/composition editor.
+  agents. `/login` and `/logout` are hub-owned one-shot interaction flows over
+  the command executor, so in-process and attached clients share them:
+  provider/method selection is a `:select`, the API key an initiator-scoped
+  secret `:input`, OAuth browser URLs and device codes cancellable `:wait`
+  descriptors, and an OAuth wait is dismissed programmatically when sign-in
+  completes. Account aliases are written to the hub `models.edn`. Every
+  credential or alias mutation reloads the hub model config and publishes
+  `:session-state-changed {:field :models}` to every session; clients
+  invalidate their cached model catalog and refresh the footer provider count.
+  The hub serves the model catalog through `get-models` so aliases declared on
+  the hub reach clients. Remaining front-end-only surfaces are interactive
+  bash `!`/`!!`, extension CLI flags, contributed themes/keybindings and the
+  plugin/composition editor.
 - **The hub serves session-time environment, resources and settings.**
   `get-state` answers `:repo-root` and `:git-branch` for the session cwd;
   `edit-preview` previews on the hub; `share-session` runs `gh` there;

@@ -538,7 +538,8 @@ Full extension API surface (pi `core/extensions/types.ts`) — gaps and partials
   features. The mermaid and fullscreen (TUI mode) rows are postponed
   indefinitely with their features (`tui.md` §15.1)
 - **Auth selector/dialog components** — pi `login-dialog.ts`, `oauth-selector.ts`,
-  `session-selector-search.ts`; kmet's terminal `/login` covers the flows
+  `session-selector-search.ts`; kmet's hub-owned `/login`/`/logout` flows render
+  through the generic one-shot interaction dialogs and cover the same flows
 - **Built-in tool packaging** — pi 1.3 ships `grep`/`find`/`ls`/`powershell` as
   built-ins and `codemode`/`tool_search` as built-in extensions; kmet keeps
   read/write/edit/bash built in, with `codemode`/`eval` built in but opt-in

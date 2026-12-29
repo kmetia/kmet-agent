@@ -10,7 +10,6 @@
    and the UI stayed on \"Working\" forever while print mode kept working."
   (:require [clojure.test :as t :refer [deftest is testing]]
             [kmet.ui.tui.interactive :as inter]
-            [kmet.ui.tui.interactive.auth :as auth]
             [kmet.ui.tui.interactive.builtins :as builtins]
             [kmet.ui.tui.interactive.dialogs :as interactive-dialogs]
             [kmet.ui.tui.interactive.layout :as layout]
@@ -515,23 +514,7 @@
         (finally
           (fs/delete-tree dir))))))
 
-(deftest remote-login-logout-and-interactive-bash-are-refused
-  (testing "/login warns when attached over a socket"
-    (let [base (hs/core-state (hs/new-handle))
-          cs (assoc base :engine
-                    (update (:engine base) :tui-client assoc :remote? true))]
-      (auth/handle-login-command! cs "anthropic")
-      (is (some #(str/includes? (str (:content %))
-                                "unavailable to an attached client")
-                @(:messages-atom (:chat-history cs))))))
-  (testing "/logout warns when attached over a socket"
-    (let [base (hs/core-state (hs/new-handle))
-          cs (assoc base :engine
-                    (update (:engine base) :tui-client assoc :remote? true))]
-      (auth/handle-logout-command! cs)
-      (is (some #(str/includes? (str (:content %))
-                                "unavailable to an attached client")
-                @(:messages-atom (:chat-history cs))))))
+(deftest remote-interactive-bash-is-refused
   (testing "interactive ! bash never runs on a socket-attached client"
     (let [base (hs/core-state (hs/new-handle))
           cs (assoc base :engine

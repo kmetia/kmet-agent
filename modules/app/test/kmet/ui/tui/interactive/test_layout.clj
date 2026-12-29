@@ -10,24 +10,24 @@
             [kmet.hikap.component :as component]
             [kmet.tui.protocols :as protocols]
             [kmet.tui.core :as tui]
-            [kmet.ui.tui.interactive.auth :as ia]
             [kmet.ui.tui.interactive.dialogs :as interactive-dialogs]
             [kmet.ui.tui.interactive.layout :as layout]
             [kmet.ui.tui.interactive.turn :as turn]
             [kmet.ui.tui.interactive.session-admin :as session-admin]
             [kmet.ui.tui.interactive.ui-registry :as ui-registry]
+            [kmet.ui.tui.interactive.state :as state]
+            [kmet.ui.tui.model-catalog :as model-catalog]
+            [kmet.ui.client :as ui-client]
             [kmet.app.commands :as commands]
             [kmet.app.extensions.core :as extensions]
             [kmet.ui.tui.status-indicator :as status-indicator]
             [kmet.ui.tui.chat-history :as chat-history]
             [kmet.ui.tui.tool-execution :as te]
             [kmet.ui.tui.dock :as dock]
-            [kmet.ai.auth :as auth]
             [kmet.ui.tui.footer-data-provider :as fdp]
             [kmet.app.config :as cfg]
             [kmet.srce.core :as srce]
-            [kmet.ui.tui.interactive.test-handle-support :as hs]
-            [kmet.ui.tui.interactive.test-support :as support]))
+            [kmet.ui.tui.interactive.test-handle-support :as hs]))
 
 ;; The interactive builtins register the app's whole slash registry; clear it
 ;; so a later namespace never sees the tree filled by this one.
@@ -83,70 +83,6 @@
              reached the component")
       (t/is (= "/project/session" (:cwd (ctx (first comps) nil true)))
             "tool components resolve paths against the session's cwd"))))
-
-(deftest test-oauth-login-dialog-covers-and-releases
-  (testing "kmetia/kmet-agent#5: the :select round trip COVERS the login
-            dialog with the method selector (dock/cover!) instead of
-            re-mounting it, so no mount handle can go stale; closing the
-            selector reveals the dialog, and the flow's release + dispose
-            leaves the dock empty with the editor holding input"
-    (support/install-app-keybindings!)
-    (let [ui (tui/create-tui nil)
-          ed (editor/make-editor)
-          cs (assoc (hs/core-state (hs/new-handle)
-                                   {:tui ui
-                                    :current-editor-atom (atom ed)
-                                    :chat-history (chat-history/make-chat-history)})
-                    :dock-stack (atom []))
-          covers (atom 0)
-          selector-p (promise)
-          released-p (promise)
-          _ (tui/tui-add-child ui ed)
-          _ (tui/tui-set-focus-home!
-             ui #(or (dock/top-focus-target (deref (:dock-stack cs)))
-                     (deref (:current-editor-atom cs))))
-          ;; 1 = the dialog, 2 = the method selector covering it; the
-          ;; cover leaves the dialog below (depth 2), the flow's final
-          ;; release empties the stack and the guard hands focus back to
-          ;; the editor — waiting on the FOCUS atom (not the stack) lands
-          ;; after the guard has run
-          _ (add-watch (:dock-stack cs) ::issue-5-covers
-                       (fn [_ _ _ new]
-                         (when (= 2 (swap! covers inc))
-                           (deliver selector-p {:selector (dock/top-component new)
-                                                :depth (count new)}))))
-          _ (add-watch (:focused-component ui) ::issue-5-released
-                       (fn [_ _ _ new]
-                         (when (and (identical? ed new)
-                                    (empty? @(:dock-stack cs)))
-                           (deliver released-p :released))))
-          provider {:id :test-provider
-                    :name "Test Provider"
-                    :oauth {:login (fn [interaction]
-                                     (let [method ((:prompt interaction)
-                                                   {:type :select
-                                                    :message "Select login method:"
-                                                    :options [{:id "browser"
-                                                               :label "Browser login"}
-                                                              {:id "device"
-                                                               :label "Device code login"}]})]
-                                       (when-not (= "browser" method)
-                                         (throw (ex-info "unexpected method"
-                                                         {:method method})))
-                                       {:type :oauth :access "a" :refresh "r"}))}}]
-      (with-redefs [auth/set-oauth-credential! (fn [_ _] nil)]
-        ((var ia/oauth-login!) cs provider)
-        (let [covered (deref selector-p 5000 :timeout)]
-          (t/is (not= :timeout covered) "the method selector mounted")
-          (t/is (= 2 (:depth covered))
-                "the selector COVERS the dialog — it stayed below instead of
-                 being replaced/re-mounted (pi showAuthSelect)")
-          (protocols/handle-input (:selector covered) "\r"))
-        (t/is (= :released (deref released-p 5000 :timeout))
-              "the flow released the dock")
-        (t/is (empty? @(:dock-stack cs)) "no dialog left on screen")
-        (t/is (identical? ed (tui/tui-focused-component ui))
-              "the editor holds input again")))))
 
 (defn- strip-ansi-lines [lines]
   (mapv strip-ansi lines))
@@ -616,6 +552,26 @@
         (t/is (= [{:type :respond :id "req-1"
                    :answer {:cancelled true :value nil}}]
                  @sent))))))
+
+(deftest test-models-state-change-invalidates-model-cache-and-footer-count
+  (testing "a :session-state-changed :models record invalidates the client
+            model cache and refreshes the footer provider count"
+    (let [invalidated (atom 0)
+          refreshed (atom 0)
+          cs {:engine {} :tui {}}
+          handler ((var layout/make-agent-event-handler) {:cs-ref (atom cs)})]
+      (with-redefs [ui-client/invalidate-models! (fn [_] (swap! invalidated inc))
+                    model-catalog/update-available-provider-count!
+                    (fn [_] (swap! refreshed inc))
+                    state/update-footer! (fn [_] nil)
+                    tui/tui-request-render (fn [_] nil)]
+        (handler {:type :session-state-changed :field :models})
+        (t/is (= 1 @invalidated))
+        (t/is (= 1 @refreshed))
+        (handler {:type :session-state-changed :field :config})
+        (t/is (= 1 @invalidated)
+              "non-model state changes leave the model cache alone")
+        (t/is (= 1 @refreshed))))))
 
 (deftest test-a-transport-closed-record-surfaces-in-the-tui
   (testing "the socket client's transport-closed record surfaces in the transcript"

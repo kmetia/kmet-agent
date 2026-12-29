@@ -43,7 +43,6 @@
             [kmet.ui.tui.tools-selector :as tools-selector]
             [kmet.tui.clipboard :as clipboard]
             [kmet.tui.terminal-escape :as lib-term]
-            [kmet.ui.tui.interactive.auth :as auth]
             [kmet.ui.tui.interactive.resources :as resources]
             [kmet.ui.tui.interactive.session-admin :as session-admin]
             [kmet.ui.tui.interactive.state :as state]
@@ -562,19 +561,7 @@
                                                                            (theme-ctrl/get-active-theme-name tc)
                                                                            "\nAvailable themes: "
                                                                            (str/join ", " (sort (keys (th/get-all-themes))))
-                                                                           "\nUsage: /theme <name>")}))))})
-   (register-builtin-command!
-    {:name "login"
-     :description "Configure provider authentication"
-     :argument-hint "<provider|provider#alias>"
-     :get-argument-completions auth/login-argument-completions
-     :handler (fn [cs args] (auth/handle-login-command! cs args))})
-   (register-builtin-command!
-   ;; pi: no argument hint and no completions — /logout always opens the
-   ;; stored-credential selector
-    {:name "logout"
-     :description "Remove provider authentication"
-     :handler (fn [cs _] (auth/handle-logout-command! cs))})))
+                                                                           "\nUsage: /theme <name>")}))))})))
 
 (defn handle-reload
   "Reload the hub's settings, extensions, resources and models.edn through the

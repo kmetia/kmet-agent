@@ -737,6 +737,9 @@
 
       :session-state-changed
       (when-let [cs @(:cs-ref deps)]
+        (when (= :models (:field evt))
+          (runtime/invalidate-models! (:engine cs))
+          (model-catalog/update-available-provider-count! cs))
         (state/update-footer! cs)
         (tui/tui-request-render (:tui cs)))
 

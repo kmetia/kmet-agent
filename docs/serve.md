@@ -145,7 +145,8 @@ writes settings through the hub (`save-setting`), reads the hub model catalog,
 project environment, resources and loaded extensions through protocol
 commands, and shares through `share-session`; its own files hold only
 front-end-local state (keybindings, theme assets, composition). Credentials
-remain the server process's, and `/login`/`/logout` are in-process TUI actions.
+remain the server process's; `/login` and `/logout` are hub-owned interaction
+flows over the command executor.
 
 `--session <id|path>` is resolved on the connection, `--continue` loads this
 cwd's newest stored session, and `--resume` lists the sessions; the picker's
@@ -214,7 +215,11 @@ The command vocabulary is `kmet.app.protocol/client-commands`; the handlers are
   command receives `:interaction` in its command context (`:start!`,
   `:cancel!`, `:cancel-all!`, `:flows`). `:start!` runs the flow's run function
   on a hub worker task with the session context bound; the run receives a
-  per-flow `:signal` atom and a one-shot `:ask!` step helper. Each `:ask!`
+  per-flow `:signal` atom, a blocking one-shot `:ask!` step helper and a
+  non-blocking `:open!` helper returning a step handle (`:await` waits for the
+  answer, `:dismiss!` closes the pending question programmatically with
+  `:request-resolved :resolved` and resolves the wait as `:reason :dismissed`
+  without cancelling the flow). Each `:ask!`/`:open!`
   mints a fresh request id, publishes one `:ui-request` and waits for the
   current step's `:respond` answer map; only the current step's pending id and,
   for an initiator-scoped step, its originating connection can answer it, so
@@ -562,10 +567,12 @@ for `:initiator`):
 
 `:reason` is `:answered`, `:cancelled` (an explicit cancel, a cancelled run,
 or the requesting client of a client-originated dialog detaching or changing
-session while other subscribers remain), `:timeout`, or `:detached` (the last
-subscriber left or the session moved); the record also enters the replay ring,
-so replay shows the question closed. Stateful output is tracked per session
-(keyed statuses and widgets, last write wins; nil clears a key) and a late
+session while other subscribers remain), `:timeout`, `:detached` (the last
+subscriber left or the session moved) or `:resolved` (a hub flow
+programmatically dismissed its own step, e.g. an OAuth wait finishing); the
+record also enters the replay ring, so replay shows the question closed.
+Stateful output is tracked per session (keyed statuses and widgets, last
+write wins; nil clears a key) and a late
 subscriber receives one snapshot after the replayed records:
 
 ```clojure
@@ -656,10 +663,16 @@ The socket carries the protocol records, but not every local-only surface:
   extension-contributed themes/keybindings/shortcuts, renderer functions, the
   local front-end extension capability map (widgets, custom components,
   editor hooks), and composition edits (`kmet plugins`, patch files,
-  restart-required). Credentials are process-wide hub
-  state: `/login` and `/logout` run in the in-process TUI and a socket-attached
-  client is refused by name; account aliases declared on the hub appear in the
-  hub model catalog. Interactive bash `!`/`!!` is unavailable to a
+  restart-required). Credentials are process-wide hub state, but `/login` and
+  `/logout` are hub-owned one-shot interaction flows available over the same
+  command executor to in-process and attached interactive clients: provider/
+  method selection, secret API-key input, OAuth URL/device-code `:wait` steps
+  and account aliases in the hub `models.edn`. Any credential or alias
+  mutation reloads the hub model config and publishes
+  `:session-state-changed {:field :models}` to every session; clients
+  invalidate their cached model catalog and refresh the footer provider count.
+  Account aliases declared on the hub appear in the hub model catalog.
+  Interactive bash `!`/`!!` is unavailable to a
   socket-attached client (refused; the hub process owns bash), while agent
   tool calls still run on the hub. The hub command catalog (`get-commands`)
   carries extension commands and portable hub builtins (filtered by

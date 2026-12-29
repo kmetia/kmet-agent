@@ -52,6 +52,7 @@
             [kmet.app.session.views :as views]
             [kmet.app.session.world :as world]
             [kmet.app.ui-port :as ui-port]
+            [kmet.ai.models :as models]
             [kmet.app.wire :as wire]
             [kmet.host.concurrent :as concurrent]
             [kmet.srce.core :as srce])
@@ -60,6 +61,11 @@
 (def ^:private cancelled-interaction-answer
   "The answer map for a cancelled or dismissed UI interaction."
   {:cancelled true :value nil})
+
+(def ^:private dismissed-interaction-answer
+  "The internal answer map for a flow step closed programmatically. It must
+   not look like a client cancellation, which cancels the whole flow."
+  {:cancelled false :value nil :dismissed true})
 
 (def default-max-records
   "How many session-stream records one session keeps for replay. A reconnect
@@ -640,7 +646,8 @@
 
 (defn- await-flow-step!
   "Wait for ANSWER to settle FLOW's published step, cancelling the flow on its
-   cancel signal or its deadline."
+   cancel signal or its deadline. A programmatically dismissed step resolves
+   the wait without cancelling the flow and returns :reason :dismissed."
   [entry flow request-id record answer deadline max-records]
   (let [flow-id (:id flow)]
     (loop []
@@ -652,15 +659,19 @@
             (recur))
 
         (realized? answer)
-        (let [reply @answer]
-          (when (and (map? reply) (true? (:cancelled reply)))
+        (let [reply @answer
+              dismissed? (and (map? reply) (true? (:dismissed reply)))]
+          (when (and (not dismissed?) (map? reply)
+                     (true? (:cancelled reply)))
             (cancel-flow! entry flow-id :cancelled max-records))
           (locked (:lock entry)
                   (fn []
                     (when (= request-id @(:current flow))
                       (reset! (:current flow) nil))
                     (flow-result request-id record reply
-                                 (or @(:reason flow) :answered)))))
+                                 (cond
+                                   dismissed? :dismissed
+                                   :else (or @(:reason flow) :answered))))))
 
         (>= (concurrent/monotonic-ms) deadline)
         (do (cancel-pending-step! entry flow-id :timeout
@@ -673,14 +684,29 @@
                (catch InterruptedException _ nil))
           (recur))))))
 
-(defn- flow-step!
-  "One one-shot interaction step in FLOW: validate REQUEST, mint a fresh
-   request id, publish its `:ui-request` record under the step's effective
-   delivery scope, and wait for the current answer map. Returns
-   `{:request-id :answer :value :reason}`, where REASON is `:answered`,
-   `:cancelled`, `:timeout` or `:detached`. Timeout, cancellation, a dropped
-   subscriber and flow cleanup all close the pending question and leave the
-   flow cancelled so stale or out-of-order answers cannot advance it."
+(defn- dismiss-flow-step!
+  "Close FLOW's pending step REQUEST-ID programmatically with REASON, emitting
+   a :request-resolved in its delivery scope and resolving the waiting step
+   without cancelling the flow. Returns true when this call closed it."
+  [entry flow request-id reason max-records]
+  (locked (:lock entry)
+          (fn []
+            (let [closed? (resolve-pending!
+                           entry request-id
+                           (constantly dismissed-interaction-answer)
+                           (or reason :resolved)
+                           max-records)]
+              (when (and closed? (= request-id @(:current flow)))
+                (reset! (:current flow) nil))
+              closed?))))
+
+(defn- open-flow-step!
+  "Publish one one-shot interaction step in FLOW without waiting for its
+   answer. Returns a handle map with `:closed? false`, `:request-id`, `:kind`,
+   `:record`, `:answer` (the answer promise), `:await` (blocks and returns the
+   flow result) and `:dismiss!` (closes the question programmatically), or a
+   closed handle carrying the `:result` closed-flow outcome when the flow could
+   not accept the step."
   [entry flow request {:keys [max-records max-pending timeout-ms]}]
   (let [request (if (map? request) (dissoc request :id) request)
         [request-id kind record scope origin]
@@ -691,17 +717,44 @@
         closed (submit-flow-step! entry flow request-id kind record answer
                                   deadline max-records max-pending scope origin)]
     (if closed
-      closed
-      (await-flow-step! entry flow request-id record answer deadline
-                        max-records))))
+      {:closed? true :result closed}
+      {:closed? false
+       :request-id request-id
+       :kind kind
+       :record record
+       :answer answer
+       :await (fn []
+                (await-flow-step! entry flow request-id record answer deadline
+                                  max-records))
+       :dismiss! (fn [& [dismiss-reason]]
+                   (dismiss-flow-step!
+                    entry flow request-id (or dismiss-reason :resolved)
+                    max-records))})))
+
+(defn- flow-step!
+  "One one-shot interaction step in FLOW: validate REQUEST, mint a fresh
+   request id, publish its `:ui-request` record under the step's effective
+   delivery scope, and wait for the current answer map. Returns
+   `{:request-id :answer :value :reason}`, where REASON is `:answered`,
+   `:cancelled`, `:timeout`, `:detached` or `:dismissed`. Timeout,
+   cancellation, a dropped subscriber and flow cleanup all close the pending
+   question and leave the flow cancelled so stale or out-of-order answers
+   cannot advance it."
+  [entry flow request opts]
+  (let [step (open-flow-step! entry flow request opts)]
+    (if (:closed? step)
+      (:result step)
+      ((:await step)))))
 
 (defn- launch-flow!
   "Run the multi-step flow RUN on a hub worker task, bound to ENTRY's session
    context. Returns the flow id. RUN receives the flow context: `:id`,
    `:session`, `:origin`, `:signal` (the per-flow cancel atom), `:reason`
-   (atom), `:ask!` (one-shot step) and `:cancel!`. The flow is
-   cleaned up when RUN exits and cancelled on timeout, origin disconnect,
-   session move or entry dispose."
+   (atom), `:ask!` (blocking one-shot step), `:open!` (publish a one-shot step
+   and return a handle whose `:await` waits for its answer and `:dismiss!`
+   closes it programmatically) and `:cancel!`. The flow is cleaned up when RUN
+   exits and cancelled on timeout, origin disconnect, session move or entry
+   dispose."
   [entry opts run {:keys [with-context max-records max-pending
                           interaction-timeout-ms]}]
   (when-not (fn? run)
@@ -713,6 +766,9 @@
         current (atom nil)
         origin (:origin opts)
         scope (effective-interaction-scope {} (:scope opts) origin)
+        step-opts {:max-records max-records
+                   :max-pending max-pending
+                   :timeout-ms interaction-timeout-ms}
         flow {:id flow-id
               :session (:id entry)
               :origin origin
@@ -724,10 +780,9 @@
         flow-ctx (assoc (select-keys flow [:id :session :origin :scope
                                            :signal :reason])
                         :ask! (fn [request]
-                                (flow-step! entry flow request
-                                            {:max-records max-records
-                                             :max-pending max-pending
-                                             :timeout-ms interaction-timeout-ms}))
+                                (flow-step! entry flow request step-opts))
+                        :open! (fn [request]
+                                 (open-flow-step! entry flow request step-opts))
                         :cancel! (fn [& [cancel-reason]]
                                    (cancel-flow! entry flow-id
                                                  (or cancel-reason :cancelled)
@@ -1280,7 +1335,12 @@
                                                   :config config
                                                   :session (views/session-info sess)
                                                   :restart-required (boolean (seq pending)))
-                                     (seq pending) (assoc :pending pending)))))))]
+                                     (seq pending) (assoc :pending pending)))))))
+         models-changed! (fn []
+                           (models/load-models-config! (cfg/get-agent-dir))
+                           (doseq [[_ entry] @entries]
+                             (emit-state-change! entry :models))
+                           nil)]
      (merge
       {:create! (fn [{:keys [dir cwd create-opts]}]
                   (let [session ((:create! sessions)
@@ -1532,7 +1592,8 @@
                                      :world world
                                      :interaction (interaction-helper
                                                    entry (:origin opts))
-                                     :reload! #(reload-session! id)}))))))
+                                     :reload! #(reload-session! id)
+                                     :models-changed! models-changed!}))))))
        :tree (fn [id]
                (views/tree-view
                 (session-of! entries sessions (find-entry entries id))))
@@ -1558,6 +1619,7 @@
                             (front-end/publish! handle (front-end-for))))
                         nil)
        :reload! reload-session!
+       :models-changed! models-changed!
        :session-start! (fn [id event]
                          (session-event!
                           (find-entry entries id) :session-start event

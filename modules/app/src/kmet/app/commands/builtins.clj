@@ -10,6 +10,7 @@
             [kmet.app.client.world :as client-world]
             [kmet.app.debug :as debug]
             [kmet.app.commands :as commands]
+            [kmet.app.commands.auth :as auth-commands]
             [kmet.app.loop.state :as loop-state]
             [kmet.app.session.core :as session]
             [kmet.app.session.export :as session-export]
@@ -17,25 +18,18 @@
             [kmet.app.libs.path :as path]
             [kmet.app.inspect :as inspect]))
 
-(defn- out
-  "Call a shared command-UI capability; an absent capability is inert (a
-   front end need not implement every output channel)."
-  [ui capability & args]
-  (when-let [f (get ui capability)]
-    (apply f args)))
-
 (defn- handle-continue
   [{:keys [ui remote] engine :runtime} _]
   (if remote
     (cond
       ((:turn-running? remote))
-      (out ui :info "Continue" "Wait for the current response to finish before continuing.")
+      (commands/call-ui ui :info "Continue" "Wait for the current response to finish before continuing.")
 
       ((:compacting? remote))
-      (out ui :info "Continue" "Wait for the in-progress compaction to finish before continuing.")
+      (commands/call-ui ui :info "Continue" "Wait for the in-progress compaction to finish before continuing.")
 
       ((:empty-context? remote))
-      (out ui :info "Continue" "No conversation to continue.")
+      (commands/call-ui ui :info "Continue" "No conversation to continue.")
 
       :else
       (do (debug/log "/continue command")
@@ -49,13 +43,13 @@
         ;; are checked.
         (or (runtime/turn-running? engine)
             (contains? #{:thinking :executing} @(:status agent-state)))
-        (out ui :info "Continue" "Wait for the current response to finish before continuing.")
+        (commands/call-ui ui :info "Continue" "Wait for the current response to finish before continuing.")
 
         @(:compacting? agent-state)
-        (out ui :info "Continue" "Wait for the in-progress compaction to finish before continuing.")
+        (commands/call-ui ui :info "Continue" "Wait for the in-progress compaction to finish before continuing.")
 
         (empty? (loop-state/get-context agent-state))
-        (out ui :info "Continue" "No conversation to continue.")
+        (commands/call-ui ui :info "Continue" "No conversation to continue.")
 
         :else
         (do (debug/log "/continue command")
@@ -64,30 +58,30 @@
             ;; without one there is no run to continue.
             (if-let [send! (:send! engine)]
               (send! nil {:target :next-turn})
-              (out ui :warning "This front end cannot continue the session.")))))))
+              (commands/call-ui ui :warning "This front end cannot continue the session.")))))))
 
 (defn- handle-name
   [{:keys [ui remote] engine :runtime} args]
   (let [sess (if remote ((:session remote)) (runtime/session engine))]
     (cond
       (nil? sess)
-      (out ui :message "No active session.")
+      (commands/call-ui ui :message "No active session.")
 
       (seq args)
       (let [sanitized (if remote
                         ((:set-session-name! remote) args)
                         (runtime/set-session-name! engine args))]
-        (out ui :set-title)
+        (commands/call-ui ui :set-title)
         (when-not (= args sanitized)
           ;; pi: warn when normalization changed the input
-          (out ui :warning (str "Session name was normalized from " (pr-str args)
-                                " to " (pr-str sanitized))))
-        (out ui :info "Name" (str "Session name set: " sanitized)))
+          (commands/call-ui ui :warning (str "Session name was normalized from " (pr-str args)
+                                             " to " (pr-str sanitized))))
+        (commands/call-ui ui :info "Name" (str "Session name set: " sanitized)))
 
       :else
       (if-let [current (session/get-session-name sess)]
-        (out ui :info "Name" (str "Session name: " current))
-        (out ui :warning "Usage: /name <name>")))))
+        (commands/call-ui ui :info "Name" (str "Session name: " current))
+        (commands/call-ui ui :warning "Usage: /name <name>")))))
 
 (defn- export-path
   "Write SESS as FORMAT. A remote front end must supply `:export!`; a
@@ -115,19 +109,19 @@
         arg-lower (str/lower-case (or arg ""))]
     (cond
       (nil? sess)
-      (out ui :info "Export" "No active session.")
+      (commands/call-ui ui :info "Export" "No active session.")
 
       (str/ends-with? arg-lower ".jsonl")
-      (out ui :info "Export" "JSONL export is not supported — kmet sessions are EDNL. Use /export <path.ednl> or /export <path.html>.")
+      (commands/call-ui ui :info "Export" "JSONL export is not supported — kmet sessions are EDNL. Use /export <path.ednl> or /export <path.html>.")
 
       :else
       (try
         (let [format (if (str/ends-with? arg-lower ".ednl") :ednl :html)
               path (export-path remote engine sess format arg world)]
-          (out ui :info "Export" (str "Session exported to: " path)))
+          (commands/call-ui ui :info "Export" (str "Session exported to: " path)))
         (catch Exception e
-          (out ui :info "Export" (str "Failed to export session: "
-                                      (or (ex-message e) (str e)))))))))
+          (commands/call-ui ui :info "Export" (str "Failed to export session: "
+                                                   (or (ex-message e) (str e)))))))))
 
 (defn- parse-compact-args
   "Parse /compact's arguments: a leading keep:N is a structured cut option;
@@ -156,7 +150,7 @@
   [{:keys [ui remote] engine :runtime} args]
   (let [{:keys [custom-instructions keep-user-turns error]} (parse-compact-args args)]
     (if error
-      (out ui :warning (str "Compact: " error))
+      (commands/call-ui ui :warning (str "Compact: " error))
       ;; A front end always hands its commands a handle; the handle owns the
       ;; deferred-compaction queue a running prompt fills.
       (if-let [request (if remote
@@ -172,26 +166,26 @@
                               ;; compaction error — compaction_end surfaces it
                               ;; (showError for manual); the completion reply
                               ;; is only for success and nothing-to-compact.
-                              (out ui :info "Compact"
-                                   (if result
-                                     "Session compacted."
-                                     "Nothing to compact (session too small)."))))})
+                              (commands/call-ui ui :info "Compact"
+                                                (if result
+                                                  "Session compacted."
+                                                  "Nothing to compact (session too small)."))))})
             ;; A run in flight defers the compaction (kmet's cancel is cooperative,
             ;; so compacting under a live run would race it — pi instead aborts the
             ;; run first).
             :scheduled
-            (out ui :info "Compact"
-                 "Compaction scheduled — it will run when the current response finishes.")
+            (commands/call-ui ui :info "Compact"
+                              "Compaction scheduled — it will run when the current response finishes.")
 
             :compacting
-            (out ui :info "Compact" "Compaction already in progress.")
+            (commands/call-ui ui :info "Compact" "Compaction already in progress.")
 
             ;; :started — the completion reply arrives through :on-complete
             nil)
           (catch Exception e
-            (out ui :warning
-                 (str "Compact: " (or (ex-message e) (str e))))))
-        (out ui :warning "This front end cannot compact the session.")))))
+            (commands/call-ui ui :warning
+                              (str "Compact: " (or (ex-message e) (str e))))))
+        (commands/call-ui ui :warning "This front end cannot compact the session.")))))
 
 (defn- handle-units
   "Show the process's unit tree: one flat line per ctx and per mounted fiber,
@@ -205,9 +199,9 @@
    what a preset composed on it. An engine with no root behind it renders its
    own agent ctx — the most specific tree a bare engine can answer."
   [root-ctx-fn {:keys [ui remote] engine :runtime} _]
-  (out ui :info "Units"
-       (inspect/units (or (root-ctx-fn)
-                          (if remote ((:agent-ctx remote)) (runtime/agent-ctx engine))))))
+  (commands/call-ui ui :info "Units"
+                    (inspect/units (or (root-ctx-fn)
+                                       (if remote ((:agent-ctx remote)) (runtime/agent-ctx engine))))))
 
 (defn register-runtime-commands!
   "Register the engine-portable, hub-owned builtins on the app root. A
@@ -250,7 +244,8 @@
     :description "Manually compact the session context"
     :argument-hint "[keep:N] [instructions]"
     :scope :hub
-    :handler handle-compact}))
+    :handler handle-compact})
+  (auth-commands/register-commands!))
 
 (defn- handle-reload
   "Reload the hub's settings, extensions, resources, catalogs and every
@@ -260,15 +255,15 @@
     (try
       (let [result (reload!)]
         (if (:restart-required result)
-          (out ui :warning
-               (str "Reloaded; restart required for pending rows: "
-                    (str/join ", " (map #(or (:name %) "unnamed")
-                                        (:pending result)))))
-          (out ui :info "Reload"
-               "Reloaded settings, extensions, resources and session prompts.")))
+          (commands/call-ui ui :warning
+                            (str "Reloaded; restart required for pending rows: "
+                                 (str/join ", " (map #(or (:name %) "unnamed")
+                                                     (:pending result)))))
+          (commands/call-ui ui :info "Reload"
+                            "Reloaded settings, extensions, resources and session prompts.")))
       (catch Exception e
-        (out ui :warning (str "Reload: " (or (ex-message e) (str e))))))
-    (out ui :warning "This front end cannot reload the process.")))
+        (commands/call-ui ui :warning (str "Reload: " (or (ex-message e) (str e))))))
+    (commands/call-ui ui :warning "This front end cannot reload the process.")))
 
 (defn register-hub-commands!
   "Register the hub-only slash commands that need the session registry

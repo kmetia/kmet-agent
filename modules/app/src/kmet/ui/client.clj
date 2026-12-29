@@ -440,8 +440,8 @@
     []))
 
 (defn invalidate-models!
-  "Drop ENGINE's cached hub model catalog (an in-process login/logout or
-   alias declaration can change the available providers)."
+  "Drop ENGINE's cached hub model catalog (a credential or account-alias
+   mutation broadcasts a models state change)."
   [engine]
   (reset-cache! engine :tui-models))
 

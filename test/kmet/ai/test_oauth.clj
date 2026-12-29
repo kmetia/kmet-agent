@@ -10,22 +10,15 @@
             [babashka.fs :as fs]
             [kmet.net.http :as http]
             [kmet.ai.auth :as auth]
-            [kmet.app.commands :as commands]
-            [kmet.ui.tui.dock :as dock]
+            [kmet.app.commands.auth :as app-auth]
             [kmet.ai.models :as models]
             [kmet.ai.oauth :as oauth]
-            [kmet.ui.tui.chat-history :as chat-history]
-            [kmet.app.config :as cfg]
-            [kmet.tui.core :as tui]
-            [kmet.tui.protocols :as protocols]
-            [kmet.ui.tui.interactive.builtins :as builtins]
-            [kmet.ui.tui.interactive.auth :as interactive-auth]
             [kmet.test-utils :as tu]
             [kmet.host.concurrent :as concurrent]
             [kmet.test-tmp :as test-tmp]))
 
-;; The /login tests install the interactive builtins on the app tree; clear
-;; the process-global registrations between tests.
+;; The OAuth tests share process-global catalogs/registrations; clear the app
+;; registries between tests.
 (t/use-fixtures :each tu/with-extension-host tu/with-clean-app-registries)
 
 ;; ─── Device-code poll state machine (pi pollOAuthDeviceCodeFlow) ───────────
@@ -640,7 +633,7 @@
 
 (t/deftest test-login-provider-options
   (models/load-catalogs! nil)
-  (let [options ((var interactive-auth/login-provider-options))]
+  (let [options ((var app-auth/login-provider-options))]
     (testing "one entry per offered auth type, sorted by display name"
       (t/is (= options (sort-by :name options))))
     (testing "github-copilot offers oauth + api-key entries"
@@ -654,7 +647,7 @@
 
 (t/deftest test-find-login-provider-options
   (models/load-catalogs! nil)
-  (let [find (var interactive-auth/find-login-provider-options)]
+  (let [find (var app-auth/find-login-provider-options)]
     (testing "exact id match"
       (t/is (= ["deepseek"] (mapv :id (find "deepseek")))))
     (testing "exact name match, case-insensitive (both auth-type entries)"
@@ -668,104 +661,7 @@
       (t/is (nil? (find "")))
       (t/is (nil? (find nil))))))
 
-(t/deftest test-login-command-auth-type-selection
-  (commands/clear-commands!)
-  (models/load-catalogs! nil)
-  ((var builtins/register-builtin-commands!) cfg/default-config)
-  (let [started (atom nil)
-        sel-ref (atom nil)
-        cs (tu/with-test-engine {:chat-history nil
-                                 :session-atom nil
-                                 :footer-comp nil
-                                 :footer-provider nil
-                                 :tui nil})]
-    (with-redefs [dock/mount! (fn [_ component & _] (reset! sel-ref component))
-                  tui/tui-request-render (fn [_] nil)
-                  interactive-auth/oauth-login! (fn [_ prov] (reset! started [:oauth prov]))
-                  interactive-auth/api-key-login! (fn [_ prov] (reset! started [:api-key prov]))]
-      (testing "bare /login opens the auth-type selector (pi)"
-        (reset! started nil)
-        ((:handler (commands/find-command "login")) cs "")
-        (t/is (some? @sel-ref) "method selector mounted")
-        (t/is (nil? @started) "no flow started yet")
-        (testing "choosing the api-key option opens the provider selector"
-          (let [on-select @(:on-select-atom @sel-ref)]
-            (on-select "Sign in with an API key"))
-          (t/is (nil? @started) "provider selector shown first")
-          (testing "then choosing a provider starts its api-key flow"
-            (let [provider-sel @sel-ref]
-              (t/is (= :login (:mode @(:state-atom provider-sel))))
-              (swap! (:state-atom provider-sel) assoc :search "deepseek")
-              (protocols/handle-input provider-sel "\r")
-              (t/is (= :api-key (first @started))))))))))
-
-(t/deftest test-login-command-reference-resolution
-  (commands/clear-commands!)
-  (models/load-catalogs! nil)
-  ((var builtins/register-builtin-commands!) cfg/default-config)
-  (let [started (atom nil)
-        sel-ref (atom nil)
-        cs (tu/with-test-engine {:chat-history nil
-                                 :session-atom nil
-                                 :footer-comp nil
-                                 :footer-provider nil
-                                 :tui nil})]
-    (with-redefs [dock/mount! (fn [_ component & _] (reset! sel-ref component))
-                  tui/tui-request-render (fn [_] nil)
-                  interactive-auth/oauth-login! (fn [_ prov] (reset! started [:oauth prov]))
-                  interactive-auth/api-key-login! (fn [_ prov] (reset! started [:api-key prov]))]
-      (testing "an exact id reference starts directly (pi findLoginProviderOptions)"
-        (reset! started nil)
-        ((:handler (commands/find-command "login")) cs "deepseek")
-        (t/is (= :api-key (first @started))))
-      (testing "a display-name reference matches case-insensitively"
-        (reset! started nil)
-        ((:handler (commands/find-command "login")) cs "DeepSeek")
-        (t/is (= :api-key (first @started))))
-      (testing "a partial reference opens the provider selector pre-filled"
-        (reset! started nil)
-        (reset! sel-ref nil)
-        ((:handler (commands/find-command "login")) cs "git")
-        (t/is (some? @sel-ref) "provider selector mounted")
-        (t/is (nil? @started) "no flow started yet")))))
-
 ;; ─── /logout credential kinds ───────────────────────────────────────────────
-
-(t/deftest test-logout-removes-oauth-credential
-  (commands/clear-commands!)
-  (models/load-catalogs! nil)
-  ((var builtins/register-builtin-commands!) cfg/default-config)
-  (with-auth-file
-    (fn [_]
-      (let [msgs (atom [])
-            sel-ref (atom nil)
-            cs (tu/with-test-engine {:chat-history nil
-                                     :session-atom nil
-                                     :footer-comp nil
-                                     :footer-provider nil
-                                     :tui nil})]
-        (with-redefs [chat-history/chat-history-add-message! (fn [_ msg] (swap! msgs conj msg))
-                      chat-history/show-warning! (fn [_ _] nil)
-                      dock/mount! (fn [_ component & _] (reset! sel-ref component))
-                      tui/tui-request-render (fn [_] nil)]
-          (auth/set-oauth-credential! :github-copilot
-                                      {:type :oauth :access "a" :refresh "r"
-                                       :expires 9999999999999})
-          ;; /logout takes no argument — it always opens the selector (pi)
-          ((:handler (commands/find-command "logout")) cs "")
-          (t/is (some? @sel-ref) "logout selector mounted")
-          (t/is (= :logout (:mode @(:state-atom @sel-ref))))
-          (let [entry (some #(when (= "github-copilot" (:id %)) %)
-                            (:entries @(:state-atom @sel-ref)))]
-            (t/is (some? entry) "stored credential listed")
-            (t/is (= :oauth (:auth-type entry)))
-            (swap! (:state-atom @sel-ref) assoc :search "github-copilot")
-            (protocols/handle-input @sel-ref "\r"))
-          (t/is (= 1 (count @msgs)))
-          (t/is (re-find #"Logged out of GitHub Copilot" (:content (first @msgs)))
-                "oauth logout names the provider")
-          (t/is (nil? (auth/stored-credential :github-copilot))
-                "credential removed"))))))
 
 ;; ─── PKCE loopback batch (anthropic + codex browser + openrouter) ──────────
 

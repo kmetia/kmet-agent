@@ -60,18 +60,22 @@
                  ((:get-argument-completions c) "")))))))
 
 (deftest test-builtin-login-logout-registered
-  (testing "login/logout are real builtins inside register-builtin-commands!
-            (not dropped or left as top-level forms)"
+  (testing "login/logout are hub-owned builtins registered by the shared
+            runtime command registration (server and in-process hub paths)"
     (commands/clear-commands!)
     ((var builtins/register-builtin-commands!) cfg/default-config)
-    (let [login (commands/find-command "login")
-          logout (commands/find-command "logout")]
+    (let [login (commands/find-command "login" :interactive)
+          logout (commands/find-command "logout" :interactive)]
       (t/is (some? login) "login registered")
       (t/is (= "Configure provider authentication" (:description login)))
+      (t/is (= :hub (:scope login)))
       (t/is (some? (:handler login)) "login has a handler")
       (t/is (some? logout) "logout registered")
       (t/is (= "Remove provider authentication" (:description logout)))
-      (t/is (some? (:handler logout)) "logout has a handler"))))
+      (t/is (= :hub (:scope logout)))
+      (t/is (some? (:handler logout)) "logout has a handler")
+      (t/is (nil? (commands/find-command "login" :rpc))
+            "RPC does not advertise interactive-only auth flows"))))
 
 (deftest test-view-builtin-through-the-command-ctx
   (testing "the registry adapter unwraps :state for a view-bound builtin:
@@ -235,29 +239,6 @@
     (t/is (= "Select tools, skills, prompts, and eval verbs for global and project scope"
              (:description (commands/find-command "config")))
           "the builtin claims the name over a stale registration")))
-
-(deftest test-login-logout-unmatched-reference
-  (testing "an unmatched /login reference opens the provider selector pre-filled;
-           /logout always opens the stored-credential selector (pi)"
-    (commands/clear-commands!)
-    ((var builtins/register-builtin-commands!) cfg/default-config)
-    (let [sel-ref (atom nil)]
-      (with-redefs [dock/mount! (fn [_ component & _] (reset! sel-ref component))
-                    tui/tui-request-render (fn [_] nil)
-                    chat-history/chat-history-add-message! (fn [_ _] nil)
-                    chat-history/show-warning! (fn [_ _] nil)
-                    auth/get-credentials (fn [] {:github-copilot {:type :oauth
-                                                                  :access "a" :refresh "r"
-                                                                  :expires 9e99}})]
-        ((:handler (commands/find-command "login")) {} "nonexistent-provider")
-        (t/is (some? @sel-ref) "provider selector mounted")
-        (t/is (= :login (:mode @(:state-atom @sel-ref))))
-        (t/is (= "nonexistent-provider" (:search @(:state-atom @sel-ref)))
-              "the typed reference pre-fills the filter")
-        (reset! sel-ref nil)
-        ((:handler (commands/find-command "logout")) {} "")
-        (t/is (some? @sel-ref) "logout selector mounted")
-        (t/is (= :logout (:mode @(:state-atom @sel-ref))))))))
 
 (deftest test-model-command-switches-model
   (testing "/model resolves provider/model patterns and switches the agent"

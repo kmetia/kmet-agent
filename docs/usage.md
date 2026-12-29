@@ -198,7 +198,7 @@ file) and it applies on the next start.
 | `/config` | Edit the persistent resource selection (tools, skills, prompts, eval verbs) — rows grouped by provider extension and labelled `type/name`, groups collapsed on open with total/enabled/project-override counts; Space/Enter on a heading expands or collapses it, a non-blank search expands matching groups, and it starts in project scope; Tab switches global/project scope, Enter/Space cycles inherit/enabled/disabled in project scope (an inherited row names the effective global state) and toggles in global scope, search filters, Esc closes; stored entries whose provider is unavailable this run appear in a dimmed `Stored, unavailable` group and Space forgets them |
 | `/eval <list\|index\|describe\|drop\|move\|reload\|sources\|help> [args]` | List, index, describe, drop, move or reload eval definitions; list sources; show help. The eval tool row mounts both the command and the tool. The handler starts the session's live environment before dispatch; disk verbs fall back with `Eval inactive` when no environment can be built. Documented definitions become verbs, undocumented ones stay session-only, and eval sources may contribute verbs |
 | `/units` | List the process's unit tree — one flat line per ctx and per mounted plugin fiber, with its state, what it injects and provides, its effect labels, and what a pending fiber waits for or why a failed one failed |
-| `/login [provider\|base#label]` | Configure provider auth — API key, or OAuth: Copilot device-code, Codex browser/device, Anthropic & OpenRouter browser PKCE. A `base#label` reference creates a second account alias when needed (see [Providers](providers.md#multiple-accounts)) |
+| `/login [provider\|base#label\|cancel]` | Configure provider auth — API key, or OAuth: Copilot device-code, Codex browser/device, Anthropic & OpenRouter browser PKCE. A `base#label` reference creates a second account alias when needed; `cancel` cancels the active login flow (see [Providers](providers.md#multiple-accounts)) |
 | `/logout [provider]` | Remove stored provider credentials |
 | `/new [folder]` | Start a new session in `folder` (resolved against the connection folder on the hub, with hub directory completion) or in the client folder when omitted |
 | `/resume` | Browse past sessions |
@@ -226,9 +226,11 @@ commands on the hub: `/settings`, `/model`, `/thinking`, `/scoped-models`,
 `/config` and `/share` read and persist hub state (`save-setting`,
 `get-models`, `get-resources`, `share-session`), and `/help`, autocomplete and
 `/model` argument completions merge the hub command/model catalogs with the
-local view commands. Local-only on a socket client: `/login` and `/logout`
-(credentials belong to the hub process), interactive `!`/`!!` bash (the hub
-process owns bash; agent tool calls still run there), CLI flags, extension
+local view commands. `/login` and `/logout` run on the hub as interaction
+flows for both in-process and attached clients (credentials belong to the hub
+process and every credential/alias change refreshes the model catalog).
+Local-only on a socket client: interactive `!`/`!!` bash (the hub process
+owns bash; agent tool calls still run there), CLI flags, extension
 themes/keybindings and `kmet plugins`/patch composition edits
 (restart-required).
 

@@ -91,11 +91,7 @@
    composition editing, client themes/keybindings, and interactive bash in the
    in-process TUI. Session-affecting and hub-owned reads go through the
    protocol; new entries must name the local-only surface."
-  '{kmet.ai.auth
-    "local credential file library for the in-process TUI's /login and /logout (remote clients are refused; credentials are hub-local)"
-    kmet.ai.model-config
-    "local models.edn account alias declaration for the in-process TUI's /login (remote clients are refused)"
-    kmet.app.commands.builtins
+  '{kmet.app.commands.builtins
     "local fallback registration of hub builtins (the hub catalog/executor is authoritative)"
     kmet.app.extensions.core
     "local in-process extension host surface for renderers and UI context; an attached client mounts no extension host"

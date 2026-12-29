@@ -16,7 +16,9 @@
    and :frontend (the front-end kind). Engine work calls the runtime; output
    and view work go through the UI value. A hub command also receives
    `:interaction`, the small flow helper (`:start!` a multi-step flow whose
-   run receives one-shot `:ask!` steps, `:cancel!`, `:cancel-all!`, `:flows`).
+   run receives one-shot `:ask!`/`:open!` steps, `:cancel!`, `:cancel-all!`,
+   `:flows`), `:reload!` and `:models-changed!` (reload models.edn and publish
+   `:session-state-changed {:field :models}` to every session).
    The shared UI capabilities are
    :message (fn [text]), :info (fn [label content]), :warning (fn [text]),
    :status (fn [text]), :notify (fn [text]) and :set-title (fn []) — an
@@ -109,6 +111,14 @@
   "Remove every command registration (mainly for tests). Returns nil."
   []
   (registry/clear! (registry/current) :kmet/command))
+
+(defn call-ui
+  "Call command-UI capability CAPABILITY on UI with ARGS when present; an
+   absent capability is inert (a front end need not implement every output
+   channel)."
+  [ui capability & args]
+  (when-let [f (get ui capability)]
+    (apply f args)))
 
 (defn command-line?
   "True when TEXT is a single-line command line: slash commands and bash

@@ -1209,10 +1209,12 @@ fallback. The remaining front-end-only surfaces are CLI flags (`--ext-*
 process argv), extension-contributed themes and keybindings/shortcuts,
 composition edits (`kmet plugins`, patch files — restart-required), the local
 front-end extension capability map (`kmet.ui.tui.interactive.ui-registry`:
-widgets, custom components and editor hooks), in-process `/login` and
-`/logout` (credentials are hub-local, a socket client is refused), and
-interactive bash `!`/`!!` (in-process TUI only; a socket
-client is refused). Hub-owned reads and writes cross the protocol instead:
+widgets, custom components and editor hooks), and interactive bash `!`/`!!`
+(in-process TUI only; a socket client is refused). `/login` and `/logout` are
+hub-owned interaction flows available to every interactive client; credential
+and alias mutations reload the hub model config and publish
+`:session-state-changed {:field :models}` to every session. Hub-owned reads
+and writes cross the protocol instead:
 `get-state` answers `:repo-root`/`:git-branch`, `edit-preview` previews on the
 hub, `share-session` runs `/share` there, `get-models` serves the hub model
 catalog (`/model` completions included), `get-resources`/`get-loaded-resources`
@@ -1345,9 +1347,11 @@ it and sees `:request-resolved`; detach or session move cancels; explicit
 subscriber dismisses), settles on its `:respond` answer map, and dismisses
 with `:request-resolved` (`:timeout` on deadline, `:cancelled` on a cancelled
 answer or a detached requester, `:detached` when the last subscriber leaves or
-the session moves); unknown kinds and malformed answers are refused. Multi-step
+the session moves, `:resolved` when a hub flow dismisses its own step);
+unknown kinds and malformed answers are refused. Multi-step
 command flows stay on the hub: the command context's `:interaction` helper
-starts a flow on a hub worker with one-shot `:ask!` steps, per-flow
+starts a flow on a hub worker with one-shot `:ask!`/`:open!` steps (an opened
+step can be awaited or dismissed programmatically), per-flow
 cancellation and session-context binding, and the client only renders each
 step and answers with `:respond`. Client-command flows default to
 `:initiator` steps and hub-run flows to `:session` steps, with per-step

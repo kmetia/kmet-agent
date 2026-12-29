@@ -81,8 +81,8 @@ Priority: interactions, auth, interactive bash, commands/fallbacks/cleanup, guar
 
 ### 2. Auth
 
-- [ ] Hub-owned auth as one-shot multi-step interactions, using hub auth command helpers over the existing `kmet.ai.auth`/`model-config`/`models` libraries (no new `:auth` service key): `/login` start/cancel, provider/method selection, API-key input (secret), OAuth URL/device-code/wait, `/logout`, and account aliases in hub `models.edn`; register the hub commands for both server and in-process hub paths.
-- [ ] After any credential/alias mutation, reload the hub model config and broadcast `:session-state-changed {:field :models}` to every session; clients invalidate their model cache and refresh footer/provider count. Drive TUI login/logout from interaction steps; remove the `local-process?` checks, local `kmet.ai.auth`/`model-config` usage and the attached-client warnings.
+- [x] Hub-owned auth as one-shot multi-step interactions, using hub auth command helpers over the existing `kmet.ai.auth`/`model-config`/`models` libraries (no new `:auth` service key): `/login` start/cancel, provider/method selection, API-key input (secret), OAuth URL/device-code/wait, `/logout`, and account aliases in hub `models.edn`; register the hub commands for both server and in-process hub paths.
+- [x] After any credential/alias mutation, reload the hub model config and broadcast `:session-state-changed {:field :models}` to every session; clients invalidate their model cache and refresh footer/provider count. Drive TUI login/logout from interaction steps; remove the `local-process?` checks, local `kmet.ai.auth`/`model-config` usage and the attached-client warnings.
 
 ### 3. Interactive bash
 
