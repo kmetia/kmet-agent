@@ -500,7 +500,7 @@
 
 (def no-listener
   "The answer a transport's `:request!` gives when no attached client can
-   answer a UI request. A caller with a local dialog surface falls back to it."
+   answer a UI request."
   ::no-listener)
 
 (defn success

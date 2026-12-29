@@ -62,12 +62,6 @@ its layers; this page is what the build ships.
 | `:agent-loop` | `kmet.app.loop.driver/plugin` | `agents`, `projections`, `sessions`, `system-prompt` |  |  | when=:local |
 | `:approvals` | `kmet.app.permissions/approvals` |  | `approvals` |  | when=:local |
 
-### `:bundle/terminal`
-
-| row | plugin | injects | provides | config | flags |
-|---|---|---|---|---|---|
-| `:ui` | `kmet.ui.tui/provider-plugin` |  | `approvals`, `ui` |  | when=:remote |
-
 ## Profiles
 
 ### `:print`
@@ -244,7 +238,6 @@ its layers; this page is what the build ships.
 | `:compaction` | `kmet.app.compaction/plugin` | `llm`, `vcc` | `compaction` |  | when=:local |
 | `:agent-loop` | `kmet.app.loop.driver/plugin` | `agents`, `projections`, `sessions`, `system-prompt` |  |  | when=:local |
 | `:approvals` | `kmet.app.hub/approvals` | `sessionRegistry` | `approvals` |  | when=:local |
-| `:ui` | `kmet.ui.tui/provider-plugin` |  | `approvals`, `ui` |  | when=:remote |
 | `:session-registry` | `kmet.app.session.registry/plugin` | `agents`, `sessions` | `sessionRegistry` |  | when=:local |
 | `:hub-ui` | `kmet.app.hub/ui` | `sessionRegistry` | `ui` | {:extension-mode :interactive} | when=:local |
 | `:client` | `kmet.app.client/plugin` | `sessionRegistry` | `client` |  | when=:local |

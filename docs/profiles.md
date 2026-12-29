@@ -38,17 +38,17 @@ log, agents, loop, compaction, and approvals — is `:when :local`; only
 rows are local-only too: an explicit `:when :remote` on one is refused, and the
 `:remote` role skips them. An attached client therefore mounts no hub runtime
 and no local extension runtime; its rows are the shared world/logger, the
-terminal provider, the deferred socket client and the mode. Front-end
+deferred socket client and the mode. Front-end
 extension reads in the TUI degrade to the empty defaults (no local markdown
 transformers, renderers or extension host registrations); session-affecting
 extensions live on the hub.
 
 The single `tui` profile uses this to run the same terminal front end and
 protocol path over either transport: no target mounts the in-process client,
-and `--port`/`--socket` mounts the socket client. The terminal `:ui`/`:approvals`
-provider row mounts only for an attached client's local surface; an in-process
-run's hub routes dialogs and approvals through the session registry, and the
-TUI answers their records with `:respond`.
+and `--port`/`--socket` mounts the socket client. An in-process run's hub
+routes dialogs and approvals through the session registry, and the TUI answers
+their records with `:respond`; an attached client mounts no local UI/approval
+provider.
 
 The built-in composition — every bundle and profile, row by row, with what each
 row injects and provides and the tools the model is offered — is the generated

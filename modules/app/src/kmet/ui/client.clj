@@ -7,18 +7,16 @@
    options, shell) uses the attached connection's `get-state` projection.
    Live state, session reads, resources, active-tool prompt data, submission,
    events, branch summaries, settings, session moves, imports, exports and
-   prompt rebuilds are protocol commands on the attached connection. Extension
-   UI dialogs use the connection's request/respond pair. There is no
-   local-engine fallback: a read without an attached connection has no answer
-   and a write is an error. The in-process extension host (its ctx and runtime
+   prompt rebuilds are protocol commands on the attached connection. There is
+   no local-engine or local-dialog fallback: a read without an attached
+   connection has no answer and a write is an error. The in-process extension host (its ctx and runtime
    capabilities) stays local-only by design, because it is not EDN.
 
    The require guard (`kmet.ui.test-client-guard`) holds the explicit
    shared/client-local allowlist and fails when a TUI namespace adds a direct
    server-runtime require or an unlisted engine namespace again."
   (:require [kmet.app.debug :as debug]
-            [kmet.app.model-resolver :as resolver]
-            [kmet.app.protocol :as protocol]))
+            [kmet.app.model-resolver :as resolver]))
 
 ;; ─── client state ─────────────────────────────────────────────────────────
 
@@ -81,22 +79,6 @@
   (or (client-conn engine)
       (throw (ex-info "engine has no attached client connection"
                       {:type ::no-client}))))
-
-(def no-client
-  "The value `request!` answers when no attached client can answer a UI
-   request; the caller's local dialog surface answers instead."
-  ::no-client)
-
-(defn request!
-  "Ask the attached client to answer a UI request (a dialog) and block for its
-   answer. `no-client` when no client is attached or no listener can answer."
-  [engine request]
-  (if-let [conn (client-conn engine)]
-    (if-let [request! (:request! conn)]
-      (let [answer (request! request)]
-        (if (= answer protocol/no-listener) no-client answer))
-      no-client)
-    no-client))
 
 (defn- command-failure [response]
   (throw (ex-info (str "client command failed: "

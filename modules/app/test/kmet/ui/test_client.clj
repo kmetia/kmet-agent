@@ -207,20 +207,6 @@
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"client command failed"
                           (ui-client/set-thinking-level! engine :low)))))
 
-(deftest test-ui-requests-use-the-client
-  (let [seen (atom nil)
-        engine {:tui-client {:request! (fn [request]
-                                         (reset! seen request)
-                                         "Yes")}}]
-    (is (= "Yes" (ui-client/request! engine {:kind :confirm :title "Proceed?"})))
-    (is (= {:kind :confirm :title "Proceed?"} @seen))
-    (is (= ui-client/no-client
-           (ui-client/request! {} {:kind :confirm}))
-        "no client means the caller's local surface answers")
-    (is (= ui-client/no-client
-           (ui-client/request! {:tui-client {}} {:kind :confirm}))
-        "a connection without a request method falls back too")))
-
 (deftest test-system-prompt-rebuilds-use-the-client
   (let [commands (atom [])
         engine (client-engine (atom {}) commands)]

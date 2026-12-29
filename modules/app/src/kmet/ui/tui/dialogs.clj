@@ -15,6 +15,7 @@
    `compile-tree` (tui.md §2.4)."
   (:require [clojure.string :as str]
             [kmet.hikap.core :as engine]
+            [kmet.tui.components.editor :as editor]
             [kmet.tui.hikap :as h]
             [kmet.tui.macros :refer [defcomponent]]
             [kmet.tui.protocols :as protocols]
@@ -138,4 +139,45 @@
     (map->InputDialog
      {:container container
       :input-comp @inp-ref
+      :focused?-atom (atom false)})))
+
+;; ─── Multi-line editor dialog ──────────────────────────────────────────────
+
+(defcomponent EditorDialog [container editor focused?-atom]
+  (render [this width] (protocols/render (:container this) width))
+  (handle-input [this data] (protocols/handle-input (:editor this) data))
+  (invalidate [this]
+    (protocols/invalidate (:container this))
+    (protocols/invalidate (:editor this)))
+  (dispose [this]
+    (protocols/dispose (:container this))
+    (protocols/dispose (:editor this))))
+
+(extend-type EditorDialog
+  protocols/IFocusable
+  (focused [this] @(:focused?-atom this))
+  (set-focused! [this val]
+    (reset! (:focused?-atom this) val)
+    (protocols/set-focused! (:editor this) val)))
+
+(defn make-editor-dialog
+  "Create a multi-line text dialog over the TUI Editor. TITLE is the frame
+   heading; CONTENT the initial text; ON-SUBMIT receives the text and
+   ON-CANCEL fires on escape/submit-nil. TH styles the frame; HEIGHT is the
+   visible editor height (default 6)."
+  [title content on-submit on-cancel th & [{:keys [height] :or {height 6}}]]
+  (let [ed (editor/make-editor :height height :padding-x 1 :border :hidden)
+        _ (editor/editor-set-text! ed (or content ""))
+        _ (editor/editor-set-on-submit!
+           ed (fn [value]
+                (if (nil? value)
+                  (on-cancel)
+                  (on-submit value))))
+        container (frame th title ed
+                         :hint-keys [["tui.input.submit" "submit"]
+                                     ["tui.input.newLine" "newline"]
+                                     ["tui.select.cancel" "cancel"]])]
+    (map->EditorDialog
+     {:container container
+      :editor ed
       :focused?-atom (atom false)})))

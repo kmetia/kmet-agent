@@ -575,12 +575,12 @@
 (deftest dump-config-prints-the-built-in-composition
   (let [{:keys [code out]} (support/run-main ["--dump-config"])]
     (is (zero? code))
-    (is (str/starts-with? out "profile :tui rows=34 patches=1")
+    (is (str/starts-with? out "profile :tui rows=33 patches=1")
         (str "the bundle: the logger, the process world, the extension host, the bus, the"
              " four registries, the resource selector, the prompt builder, the session log and its"
              " storage, the projections, the agent registry, the loop's two"
-             " stage rows, the loop driver, the seven tool rows, and the"
-             " terminal provider that replaces the approval seam"))
+             " stage rows, the loop driver, the seven tool rows, the hub UI/approval seam"
+             " and the TUI mode row"))
     (is (str/includes? out ":world")
         "the process world is a row like any other")
     (is (str/includes? out "provide=[:world]"))
@@ -601,7 +601,7 @@
     (try
       (let [{:keys [code out]} (support/run-main ["--dump-config" "--patch" path])]
         (is (zero? code))
-        (is (str/starts-with? out "profile :tui rows=35 patches=2"))
+        (is (str/starts-with? out "profile :tui rows=34 patches=2"))
         (is (str/includes? out ":app/sample"))
         (is (str/includes? out "inject={:tools nil}"))
         (is (str/includes? out "config={:a 1, :b {:c 2}}")
@@ -618,7 +618,7 @@
       (with-redefs [cfg/patch-paths (fn [] [path])]
         (let [{:keys [code out err]} (support/run-main ["--dump-config"])]
           (is (zero? code) "the stale row no longer fails the composition")
-          (is (str/starts-with? out "profile :tui rows=34 patches=1"))
+          (is (str/starts-with? out "profile :tui rows=33 patches=1"))
           (is (str/includes? err "Warning: removed :ext/tools")
               "the removal is announced on stderr")
           (is (= {:rows [] :patch []} (edn/read-string (slurp path)))
@@ -636,7 +636,7 @@
       (with-redefs [cfg/patch-paths (fn [] [path])]
         (let [{:keys [code out err]} (support/run-main ["--dump-config"])]
           (is (zero? code) "the stale patch no longer fails the composition")
-          (is (str/starts-with? out "profile :tui rows=34 patches=2"))
+          (is (str/starts-with? out "profile :tui rows=33 patches=2"))
           (is (str/includes? err "Warning: dropped {:id :tool/run_code, :remove true}")
               "the drop is announced on stderr")
           (is (str/includes? err path))
@@ -692,7 +692,7 @@
       (with-redefs [cfg/patch-paths (fn [] [global local])]
         (let [{:keys [code out]} (support/run-main ["--dump-config"])]
           (is (zero? code))
-          (is (str/starts-with? out "profile :tui rows=35 patches=2")
+          (is (str/starts-with? out "profile :tui rows=34 patches=2")
               "the global layer inserts the row; the project layer patches it")
           (is (str/includes? out "config={:a 2}")
               "the project layer applies over the global one"))
@@ -719,7 +719,7 @@
         (let [{:keys [code out]} (support/run-main ["--dump-default-config"
                                                     "--patch" path])]
           (is (zero? code) "neither the ambient layer nor --patch is read")
-          (is (str/starts-with? out "profile :tui rows=34 patches=1"))))
+          (is (str/starts-with? out "profile :tui rows=33 patches=1"))))
       (finally (io/delete-file path true)))))
 
 (deftest dump-state-prints-the-booted-tree
@@ -764,7 +764,7 @@
             "no target mounts the hub")
         (is (str/includes? out "[:app :client]")
             "and its in-process client")
-        (is (str/includes? out "skipped: :ui :client-socket")
+        (is (str/includes? out "skipped: :client-socket")
             "the remote-only rows are named as skipped"))
       (let [{:keys [code out]} (support/run-main ["--dump-state" "--port" "9"
                                                   "--patch" path])]

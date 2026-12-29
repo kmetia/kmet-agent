@@ -106,7 +106,7 @@
     kmet.app.packages
     "local package/theme/keybinding front-end resource loading (`kmet plugins`, `/reload` theme paths)"
     kmet.app.permissions
-    "terminal provider's local dialog/approval row for an in-process TUI"
+    "terminal approval dialog's verdict and cancellation mapping"
     kmet.app.root
     "local process root for the fallback `/units` command registration"
     kmet.app.session.core

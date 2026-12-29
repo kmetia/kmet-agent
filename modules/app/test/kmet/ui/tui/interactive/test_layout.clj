@@ -767,3 +767,107 @@
       (t/is (= 1 @closed) "the resolution dismisses the dialog")
       (t/is (empty? @sent)
             "dismissal sends no second response"))))
+
+(defn- with-mounted-dialog
+  "Mount REQUEST's interaction dialog through answer-client! with a stubbed
+   dock, then call F with the component and captured respond commands."
+  [request f]
+  (let [sent (atom [])
+        mounted (atom nil)
+        cs {:client-conn {:send! (fn [command] (swap! sent conj command))}
+            :tui {}}]
+    (with-redefs [dock/mount! (fn [_ dlg] (reset! mounted dlg))
+                  dock/close-atom! (fn [_ _] nil)
+                  tui/tui-request-render (fn [_] nil)]
+      (interactive-dialogs/answer-client! cs request)
+      (f @mounted sent))))
+
+(deftest test-select-interaction-uses-a-list-and-answers-its-value
+  (with-mounted-dialog
+    {:type :ui-request :id "sel-1" :kind :select :title "Pick one"
+     :items [{:id :a :label "Alpha" :value "a"}
+             {:id :b :label "Beta" :value "b" :description "second"}]
+     :default "b"}
+    (fn [dlg sent]
+      (t/is (some? dlg))
+      (protocols/handle-input dlg "\r")
+      (t/is (= [{:type :respond :id "sel-1"
+                 :answer {:value "b" :cancelled false}}]
+               @sent)))))
+
+(deftest test-input-and-editor-interactions-answer-strings
+  (with-mounted-dialog
+    {:type :ui-request :id "in-1" :kind :input :title "Name"
+     :prefill "Ada"}
+    (fn [dlg sent]
+      (protocols/handle-input dlg "\r")
+      (t/is (= [{:type :respond :id "in-1"
+                 :answer {:value "Ada" :cancelled false}}]
+               @sent))))
+  (with-mounted-dialog
+    {:type :ui-request :id "ed-1" :kind :editor :title "Notes"
+     :prefill "line one"}
+    (fn [dlg sent]
+      (t/is (some? dlg))
+      (protocols/handle-input dlg "\r")
+      (t/is (= [{:type :respond :id "ed-1"
+                 :answer {:value "line one" :cancelled false}}]
+               @sent)))))
+
+(deftest test-form-interaction-uses-a-settings-list-and-submits-actions
+  (with-mounted-dialog
+    {:type :ui-request :id "form-1" :kind :form :title "Configure"
+     :fields [{:id :name :label "Name" :default "Ada"}
+              {:id :level :kind :select :label "Level"
+               :options ["low" "high"] :default "high"}
+              {:id :enabled :kind :boolean :label "Enabled" :default true}]
+     :actions [{:id :save :label "Save"} {:id :cancel :label "Cancel"}]}
+    (fn [dlg sent]
+      (t/is (some? dlg))
+      ;; Move past the three field rows to the Save action and activate it.
+      (dotimes [_ 3]
+        (protocols/handle-input dlg "\u001b[B"))
+      (protocols/handle-input dlg "\r")
+      (t/is (= [{:type :respond :id "form-1"
+                 :answer {:values {:name "Ada" :level "high"
+                                   :enabled true}
+                          :action :save}}]
+               @sent))))
+  (with-mounted-dialog
+    {:type :ui-request :id "form-2" :kind :form :title "Cancel me"
+     :fields [{:id :name :label "Name"}]}
+    (fn [dlg sent]
+      (protocols/handle-input dlg "\u001b")
+      (t/is (= [{:type :respond :id "form-2"
+                 :answer {:cancelled true}}]
+               @sent)))))
+
+(deftest test-form-select-field-commits-the-chosen-value
+  (with-mounted-dialog
+    {:type :ui-request :id "form-3" :kind :form :title "Pick"
+     :fields [{:id :level :kind :select :label "Level"
+               :options [{:value "l" :label "Low"}
+                         {:value "h" :label "High"}]
+               :default "l"}]
+     :actions [:save]}
+    (fn [dlg sent]
+      ;; Open the select submenu, move to High, choose it, then submit Save.
+      (protocols/handle-input dlg "\r")
+      (protocols/handle-input dlg "\u001b[B")
+      (protocols/handle-input dlg "\r")
+      (protocols/handle-input dlg "\u001b[B")
+      (protocols/handle-input dlg "\r")
+      (t/is (= [{:type :respond :id "form-3"
+                 :answer {:values {:level "h"} :action :save}}]
+               @sent)))))
+
+(deftest test-wait-interaction-renders-status-and-answers-continue
+  (with-mounted-dialog
+    {:type :ui-request :id "wait-1" :kind :wait :title "Waiting"
+     :status "running" :user-code "ABCD"}
+    (fn [dlg sent]
+      (t/is (some? dlg))
+      (protocols/handle-input dlg "\r")
+      (t/is (= [{:type :respond :id "wait-1"
+                 :answer {:value true}}]
+               @sent)))))

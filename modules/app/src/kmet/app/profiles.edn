@@ -123,7 +123,7 @@
           ;; provides — a per-agent value has to be the only provider on its
           ;; chain). The default approver denies: nobody can ask yet. It mounts
           ;; only when the run is `:local`, where the hub owns approvals; an
-          ;; attached client's terminal provider supplies its own local seam.
+          ;; attached client mounts no approval seam.
           {:id :approvals :plugin kmet.app.permissions/approvals
            :when :local}]
    :patch []}
@@ -135,18 +135,6 @@
  ;; so run dialogs route to the session's socket subscribers.
   :bundle/headless
   {:rows [{:id :ui :plugin kmet.ui.headless/plugin}]
-   :patch []}
-
- ;; The terminal UI provider: a profile that draws answers dialogs through the
- ;; running TUI instead of the headless degraded answers. Its plugin supplies
- ;; `:ui` and `:approvals` together (kmet.ui.tui): the generic dialog port and
- ;; a permission `:ask` are one human at one terminal. The row mounts only for
- ;; an attached run (`:when :remote`), where the client keeps a local surface
- ;; for its in-process extensions; an in-process run's hub owns `:ui` and
- ;; `:approvals` through `kmet.app.hub`, replacing the minimal approvals row.
-  :bundle/terminal
-  {:rows [{:id :ui :plugin kmet.ui.tui/provider-plugin
-           :when :remote}]
    :patch []}
 
  ;; The gate as a bundle: one row, the policy, mounted wherever an agent's child
@@ -171,11 +159,10 @@
   ;; invocation's target. With no --port/--socket the process hosts the session
   ;; hub — the registry, its dialog routing and its approvals — and the
   ;; in-process client; with a server target every hub/extension row stays out
-  ;; and the client mounts only the shared logger/world, the terminal provider,
-  ;; the deferred socket client and this mode. The same mode and protocol path
-  ;; run in both cases; the terminal provider is the attached client's local
-  ;; surface.
-  {:bundles [[:bundle/minimal {}] [:bundle/terminal {}]]
+  ;; and the client mounts only the shared logger/world, the deferred socket
+  ;; client and this mode. The same mode and protocol path run in both cases;
+  ;; dialogs and approvals travel the hub's session records.
+  {:bundles [[:bundle/minimal {}]]
    :rows [{:id :session-registry :plugin kmet.app.session.registry/plugin
            :when :local}
           {:id :hub-ui :plugin kmet.app.hub/ui :when :local

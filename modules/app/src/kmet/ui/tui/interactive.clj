@@ -11,8 +11,6 @@
             [kmet.tui.timers :as timers]
             [kmet.app.config :as cfg]
             [kmet.app.debug :as debug]
-            [kmet.app.extensions.core :as extensions]
-            [kmet.app.permissions :as permissions]
             [kmet.app.program-resume :as program-resume]
             [kmet.ui.client :as runtime]
             [kmet.ui.tui.theme-controller :as theme-ctrl]
@@ -107,59 +105,6 @@
       (debug/log line))
     (catch Throwable _)))
 
-;; ─── The :ui port's dialogs ────────────────────────────────────────────────
-;;
-;; The attached-client terminal provider (`kmet.ui.tui`) draws a dialog on
-;; the terminal that is on screen; a hub session does not use this seam (its
-;; dialogs and approvals travel the session registry's request/respond path
-;; and the TUI event handler answers them). This local provider remains for an
-;; attached client's in-process extension surfaces. Both answers block the
-;; caller — a tool call, an extension's dialog request — until a human answers,
-;; which is what an unanswered dialog means (kmet.app.permissions: the ask owns
-;; its timeout).
-
-;; the running TUI's CoreState, or nil outside a run
-(defonce ^:private live-mode (atom nil))
-
-(defn request!
-  "Answer a UI request through the live TUI — the `:ui` provider's `:request!`.
-   Dialog kinds travel the attached client as a `:ui-request` record and block
-   until the TUI's event handler answers with `:respond`; a composition without
-   a client listener answers locally. Every other kind takes the ABI's default
-   answer. Blocks the caller, so it must not run on the TUI's own render or
-   input thread."
-  [_ctx request]
-  (if-let [cs @live-mode]
-    (interactive-dialogs/request! cs request)
-    (extensions/ui-request-default (:kind request))))
-
-(def ask-choices interactive-dialogs/ask-choices)
-
-(def ask-answer interactive-dialogs/ask-answer)
-
-(def ask-title interactive-dialogs/ask-title)
-
-(defn ask!
-  "Answer a permission `:ask` through the live TUI: a dialog naming the tool,
-   the call it will run (`ask-title`), and, when the policy gave one, its
-   reason — yes once, yes for this agent, yes for this workspace, or no. The
-   two `Always …` answers are what the permission row's memory records, so a
-   gated tool is asked once rather than per call. A deny otherwise, including
-   outside a run, because nobody being able to ask is not a yes. Blocks while
-   the dialog is up, so the caller must be a run thread (the gate's) and never
-   a TUI render/input thread; a future front-end surface answers extension
-   requests asynchronously for the same reason. A run cancelled while the
-   question waits answers it with a deny (`abandon-on-cancel!`), so the dialog
-   cannot hold a run that is already gone."
-  [ctx request]
-  (if-let [cs @live-mode]
-    (interactive-dialogs/ask-choice!
-     cs ctx request
-     {:signal (:signal request)
-      :abandon permissions/cancelled-answer
-      :listener (layout/tool-display-listener cs)})
-    {:decision :deny :reason "no terminal is running — nobody can ask"}))
-
 ;; ─── Run ───────────────────────────────────────────────────────────────────
 
 (defn- program-resume-reporter?
@@ -197,7 +142,6 @@
        (let [config (cfg/apply-cli-overrides config opts)
              cs (layout/build-layout config ctx opts)]
          (reset! cs-ref cs)
-         (reset! live-mode cs)
          (reset! tui-ref (:tui cs))
          (when (:resume opts)
            (show-resume-selector
@@ -290,7 +234,6 @@
            (try (tui/tui-stop t) (catch Exception _)))
          (throw e))
        (finally
-         (reset! live-mode nil)
         ;; an approval or dialog that is still up can never be answered once the
         ;; terminal is gone: deny it rather than park its caller forever
          (interactive-dialogs/deny-pending!)

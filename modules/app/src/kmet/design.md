@@ -91,9 +91,9 @@ recomposition (open below).
   delivery: only the requesting connection receives and replays the record,
   answers it and sees the resolution; detaching or a session move cancels it,
   and only its origin can answer. An explicit `:scope :session` broadcasts to
-  every subscriber (first answer wins, late replay, last detach dismisses), so
-  the socket client's `:request!` uses this path and falls back locally when
-  refused. Hub-run and extension prompts (`:ui-request`, approvals) default to
+  every subscriber (first answer wins, late replay, last detach dismisses);
+  the socket client's `:request!` uses this path with no local fallback.
+  Hub-run and extension prompts (`:ui-request`, approvals) default to
   `:session` broadcast; a descriptor may override scope, but an initiator-scoped
   prompt needs an originating connection. A secret descriptor (`:secret? true`,
   top-level or field) always forces `:initiator` and is never broadcast so

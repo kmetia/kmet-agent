@@ -1,31 +1,32 @@
 (ns kmet.ui.tui.interactive.dialogs
-  "Synchronous terminal dialogs shared by the local UI provider and the
-   client-request event path.
+  "Non-blocking terminal renderer for hub interaction records and approvals.
 
-   A local request (no client attached, or a client with no listener) answers
-   from this namespace directly. A request routed through an attached client
-   arrives as a `:ui-request` record or an approval `:request` record;
-   `answer-client!` and `answer-approval!` mount the same dialog and send
-   the matching `:respond` command, so the client's request call unblocks
-   with the same answer shape."
+   A `:ui-request` interaction descriptor or approval `:request` arrives on the
+   session stream; its component mounts on the dock, the client listener stays
+   free, and the user's answer returns as a `:respond` command.
+   `:request-resolved` dismisses the mounted dialog without answering. There is
+   no local blocking dialog flow or local fallback provider here: every
+   interaction is a session-stream record answered by the attached client."
   (:require [clojure.string :as str]
             [kmet.app.debug :as debug]
-            [kmet.app.extensions.core :as extensions]
             [kmet.app.libs.text :as text]
             [kmet.app.permissions :as permissions]
             [kmet.app.tools.registry :as tool-registry]
             [kmet.app.tools.util :as tool-util]
             [kmet.srce.core :as srce]
+            [kmet.tui.components.settings-list :as settings-list]
             [kmet.tui.core :as tui]
+            [kmet.tui.hikap :as hikap]
+            [kmet.tui.keybindings :as kb]
+            [kmet.tui.keys :as keys]
+            [kmet.tui.macros :refer [defcomponent]]
+            [kmet.tui.protocols :as protocols]
             [kmet.tui.timers :as timers]
             [kmet.tui.theme :as th]
             [kmet.ui.client :as runtime]
             [kmet.ui.tui.dialogs :as widgets]
-            [kmet.ui.tui.dock :as dock]))
-
-(defonce ^:private pending-answers
-  ;; Promises for dialogs currently on screen; mode teardown denies them all.
-  (atom #{}))
+            [kmet.ui.tui.dock :as dock]
+            [kmet.ui.tui.settings-submenu :as submenu]))
 
 (defonce ^:private pending-client-dialogs
   ;; Open client-routed dialogs keyed by request id: {:cs :dismiss!}. The
@@ -33,15 +34,13 @@
   (atom {}))
 
 (defn deny-pending!
-  "Answer every dialog still waiting with nil, so a stopped mode never parks a
-   caller forever. Returns nil."
+  "Dismiss every client-routed dialog still open, so a stopped mode never
+   leaves a dialog on the dock. Returns nil."
   []
   (let [pending @pending-client-dialogs]
     (reset! pending-client-dialogs {})
     (doseq [[_ {:keys [dismiss!]}] pending]
       (try (dismiss!) (catch Throwable _ nil))))
-  (doseq [p @pending-answers]
-    (deliver p nil))
   nil)
 
 (defn dismiss-all!
@@ -70,10 +69,9 @@
 (defn mount-client-dialog!
   "Mount MAKE's dialog on CS for request ID without blocking. ANSWER! delivers
    the dialog value to ON-ANSWER (which sends the protocol response), while a
-   dismissal closes the dialog without responding. Returns the handle."
+   dismissal closes the dialog without responding. Returns nil."
   [cs id make {:keys [on-answer on-close] :as opts}]
   (let [dlg-atom (atom nil)
-        result (promise)
         settled? (atom false)
         watcher (atom nil)
         cleanup! (fn []
@@ -81,18 +79,15 @@
                    (try (dock/close-atom! cs dlg-atom) (catch Throwable _ nil))
                    (when on-close
                      (try (on-close) (catch Throwable _ nil)))
-                   (swap! pending-client-dialogs dissoc id)
-                   (swap! pending-answers disj result))
+                   (swap! pending-client-dialogs dissoc id))
         finish! (fn [value send?]
                   (when (compare-and-set! settled? false true)
                     (cleanup!)
-                    (deliver result value)
                     (when (and send? on-answer)
                       (try (on-answer value)
                            (catch Throwable t
                              (debug/log "extension UI response failed: " t))))))
         answer! (fn [value] (finish! value true))]
-    (swap! pending-answers conj result)
     (swap! pending-client-dialogs assoc id
            {:cs cs
             :dismiss! (fn [] (finish! nil false))})
@@ -106,7 +101,7 @@
       (catch Throwable t
         (finish! nil false)
         (throw t)))
-    {:result result}))
+    nil))
 
 (defn- abandon-on-cancel!
   "Arm the watcher that answers an open dialog with OPTS' `:abandon` once its
@@ -118,61 +113,6 @@
     (when (and cancelled? abandon)
       (timers/every! 100 (fn [] (when (cancelled?) (answer! abandon)))))))
 
-(defn- wait-for-dialog!
-  "Mount MAKE's dialog on CS's dock and block until a callback answers.
-   Returns nil when the mode tears down first."
-  [cs make opts]
-  (let [dlg-atom (atom nil)
-        result (promise)
-        close! (fn [] (dock/close-atom! cs dlg-atom))
-        answer! (fn [value]
-                  (close!)
-                  (deliver result value))
-        dlg (make answer!)
-        watcher (atom nil)]
-    (reset! dlg-atom dlg)
-    (swap! pending-answers conj result)
-    (try
-      (dock/mount! cs dlg)
-      (tui/tui-request-render (:tui cs))
-      (reset! watcher (abandon-on-cancel! opts answer!))
-      (deref result)
-      (finally
-        (some-> @watcher timers/cancel!)
-        (swap! pending-answers disj result)))))
-
-(defn choose!
-  "Mount a selector over OPTIONS on CS's dock and return the chosen label,
-   nil when it is cancelled or the mode tears down first. OPTS as in
-   `wait-for-dialog!`."
-  ([cs title options] (choose! cs title options nil))
-  ([cs title options opts]
-   (wait-for-dialog!
-    cs (fn [answer!]
-         (widgets/make-selector-dialog title options
-                                       answer! #(answer! nil)
-                                       (th/get-current-theme)))
-    opts)))
-
-(defn- type-in!
-  "Mount a one-line input dialog on CS's dock and return the submitted text,
-   nil when it is cancelled or the mode tears down first."
-  [cs title prefill]
-  (wait-for-dialog!
-   cs (fn [answer!]
-        (widgets/make-input-dialog title answer! #(answer! nil)
-                                   (th/get-current-theme) prefill))
-   nil))
-
-(defn- selected-value
-  "The value CHOSEN names among OPTIONS: a map option's `:value`, a plain
-   option itself. nil when nothing was chosen."
-  [options chosen]
-  (when chosen
-    (if (every? map? options)
-      (:value (some #(when (= chosen (str (:label %))) %) options))
-      chosen)))
-
 (defn dialog-title
   "TITLE and MESSAGE as the selector's one title block."
   [request]
@@ -180,49 +120,385 @@
         message (str (:message request))]
     (if (str/blank? message) title (str title "\n" message))))
 
-(def ^:private dialog-kinds
-  "Request kinds the terminal can answer as a dialog. Kinds without a local
-   surface (:form, :wait) stay with the hub's pending request until a client
-   renderer handles them."
-  #{:confirm :select :input :editor})
+(defn- request-title
+  [request fallback]
+  (or (:title request) (:label request) (:prompt request) fallback))
 
-(defn- answer-dialog!
-  "Mount REQUEST's terminal dialog and return its chosen value — a label for
-   confirm/select, text for input — or nil for a kind with no terminal
-   surface."
-  [cs request]
-  (case (:kind request)
-    :confirm (choose! cs (dialog-title request) ["Yes" "No"])
-    :select (let [options (vec (:options request))]
-              (selected-value options
-                              (choose! cs (dialog-title request)
-                                       (mapv #(str (if (map? %) (:label %) %))
-                                             options))))
-    :input (type-in! cs (dialog-title request)
-                     (or (:prefill request) (:value request)))
-    nil))
+(defn- request-description
+  "The descriptor's message/description as a vector of non-blank lines."
+  [request]
+  (vec (remove str/blank?
+               (map #(some-> % str)
+                    [(:description request) (:message request)]))))
 
-(defn answer-local!
-  "Answer REQUEST through the terminal, or return the ABI default for a kind
-   with no terminal surface. Blocks on the dialog."
-  [cs request]
-  (if (dialog-kinds (:kind request))
-    (let [answer (answer-dialog! cs request)]
-      (if (= :confirm (:kind request)) (= "Yes" answer) answer))
-    (extensions/ui-request-default (:kind request))))
+(defn- answer-value!
+  [answer! value]
+  (answer! {:value value :cancelled false}))
 
-(defn request!
-  "Answer REQUEST for CS through the attached client's request/respond path;
-   when no client listener answers, fall back to the terminal dialog. Other
-   kinds take the ABI default."
-  [cs request]
-  (let [default (extensions/ui-request-default (:kind request))]
-    (if (dialog-kinds (:kind request))
-      (let [answer (runtime/request! (:engine cs) request)]
-        (if (= answer runtime/no-client)
-          (answer-local! cs request)
-          answer))
-      default)))
+(defn- answer-cancelled!
+  [answer! value]
+  (answer! {:value value :cancelled true}))
+
+(defn- option-entry
+  "ITEM normalized to the select-list map shape used by the submenu/select
+   components, preserving its answer value and description."
+  [item]
+  (if (map? item)
+    {:label (or (:label item)
+                (some-> (:value item) str)
+                (some-> (:id item) str)
+                "")
+     :value (cond
+              (contains? item :value) (:value item)
+              (contains? item :id) (:id item)
+              :else (:label item))
+     :description (:description item)
+     :default? (true? (:default? item))
+     :disabled? (true? (:disabled? item))}
+    {:label (str item) :value item}))
+
+(defn- request-options
+  [request]
+  (->> (or (:items request) (:options request))
+       (map option-entry)
+       (remove :disabled?)
+       vec))
+
+(defn- selectable-options
+  "OPTIONS projected to the submenu/select-list item shape."
+  [options]
+  (mapv #(select-keys % [:label :value :description]) options))
+
+(defn- action-options
+  "ACTIONS as submenu items keyed by their action id for selection lookup."
+  [actions]
+  (mapv (fn [{:keys [id label description]}]
+          {:label label :value id :description description})
+        actions))
+
+(defn- select-option
+  "The option value selected initially: REQUEST's explicit default when it
+   names an option, else the first default?-marked option, else the first."
+  [request options]
+  (let [default (when (contains? request :default) (:default request))]
+    (cond
+      (and (some? default)
+           (some #(= default (:value %)) options)) default
+      (some :default? options) (:value (first (filter :default? options)))
+      :else (:value (first options)))))
+
+(defn- action-keyword
+  [value fallback]
+  (cond
+    (keyword? value) value
+    (some? value) (keyword (str/trim (str value)))
+    :else fallback))
+
+(defn- action-entry
+  [index action]
+  (if (map? action)
+    (let [id (action-keyword (or (:id action) (:value action) (:label action))
+                             (keyword (str "action-" index)))]
+      {:id id
+       :label (or (:label action) (name id))
+       :description (:description action)
+       :value (when (contains? action :value) (:value action))
+       :default? (true? (:default? action))})
+    (let [id (action-keyword action (keyword (str "action-" index)))]
+      {:id id :label (if (keyword? action) (name action) (str action))})))
+
+(defn- request-actions
+  [request]
+  (vec (map-indexed action-entry (:actions request))))
+
+(defn- field-key
+  [index field]
+  (or (:id field) (:key field) (:name field) (keyword (str "field-" index))))
+
+(defn- field-kind
+  [field]
+  (let [k (or (:kind field) (:type field))]
+    (cond
+      (or (seq (:items field)) (seq (:options field))) :select
+      (#{:select :choices :choice :radio} k) :select
+      (#{:confirm :boolean :checkbox :switch :toggle} k) :boolean
+      (#{:editor :textarea :multiline} k) :editor
+      (#{:number :integer :float} k) :number
+      :else :input)))
+
+(defn- field-label
+  [key field]
+  (or (:label field) (some-> key name) (str key)))
+
+(defn- field-initial
+  [field key defaults]
+  (cond
+    (contains? field :value) (:value field)
+    (contains? field :default) (:default field)
+    (contains? defaults key) (get defaults key)
+    :else nil))
+
+(defn- form-values
+  [request fields]
+  (let [defaults (if (map? (:default request)) (:default request) {})]
+    (into {}
+          (map-indexed
+           (fn [index field]
+             (let [k (field-key index field)
+                   v (field-initial field k defaults)]
+               [k (if (= :boolean (field-kind field)) (boolean v) v)]))
+           fields))))
+
+(defn- coerce-field-value
+  [kind value]
+  (case kind
+    :boolean (= "true" (str value))
+    :number (or (parse-long (str value)) value)
+    value))
+
+(defn- field-display
+  [kind current options]
+  (case kind
+    :boolean (str (boolean current))
+    :select (or (:label (some #(when (= (:value %) current) %) options))
+                (if (nil? current) "" (str current)))
+    (if (nil? current) "" (str current))))
+
+(defn- field-submenu
+  [kind k field values-atom options theme label description]
+  (case kind
+    :select
+    (fn [_current done]
+      (submenu/make-select-submenu
+       label description (selectable-options options)
+       (select-option {:default (get @values-atom k)} options)
+       :on-select done :on-cancel #(done)))
+
+    :editor
+    (fn [current done]
+      (widgets/make-editor-dialog
+       label (str (or current ""))
+       done #(done) theme {:height (or (:rows field) 6)}))
+
+    (fn [current done]
+      (widgets/make-input-dialog
+       label done #(done) theme (str (or current ""))))))
+
+(defn- field-row
+  [index field values-atom theme]
+  (let [k (field-key index field)
+        kind (field-kind field)
+        options (when (= kind :select) (request-options field))
+        label (field-label k field)
+        description (or (:description field) (:placeholder field))
+        row {:id [:field k]
+             :label label
+             :description description
+             :value (field-display kind (get @values-atom k) options)}]
+    (cond-> row
+      (= kind :boolean)
+      (assoc :values ["false" "true"])
+
+      (not= kind :boolean)
+      (assoc :submenu
+             (field-submenu kind k field values-atom options theme
+                            label description)))))
+
+(defn- selected-settings-row
+  [sl]
+  (let [items @(:items-atom sl)
+        index @(:selected-idx-atom sl)]
+    (get (vec items) index)))
+
+(defcomponent FormDialog [root sl on-action]
+  (render [this width] (protocols/render (:root this) width))
+  (handle-input [this data]
+    (let [item (selected-settings-row (:sl this))]
+      (if (and (= :action (:form-row item))
+               (or (kb/global-match? data "tui.select.confirm")
+                   (keys/matches-key? data "space")))
+        ((:on-action this) (:form-action item))
+        (protocols/handle-input (:sl this) data))))
+  (invalidate [this]
+    (protocols/invalidate (:root this))
+    (protocols/invalidate (:sl this)))
+  (dispose [this]
+    (protocols/dispose (:root this))
+    (protocols/dispose (:sl this))))
+
+(extend-type FormDialog
+  protocols/IFocusable
+  (focused [this] (protocols/focused (:sl this)))
+  (set-focused! [this val] (protocols/set-focused! (:sl this) val)))
+
+(defn- form-action-rows
+  [request]
+  (let [actions (or (seq (request-actions request))
+                    [{:id :submit :label "Submit"}])]
+    (mapv (fn [action]
+            {:id [:action (:id action)]
+             :label (:label action)
+             :description (:description action)
+             :value ""
+             :form-row :action
+             :form-action (:id action)})
+          actions)))
+
+(defn- make-form-dialog
+  [request answer! theme]
+  (let [fields (vec (:fields request))
+        by-key (into {} (map-indexed (fn [index field]
+                                       [(field-key index field) field])
+                                     fields))
+        kinds (into {} (map (fn [[k field]] [k (field-kind field)]) by-key))
+        values-atom (atom (form-values request fields))
+        field-rows (mapv (fn [index field]
+                           (field-row index field values-atom theme))
+                         (range)
+                         fields)
+        items (into field-rows (form-action-rows request))
+        sl (settings-list/make-settings-list
+            items
+            :theme (th/get-settings-list-theme theme)
+            :max-visible (min (max 4 (+ (count items) 1)) 15)
+            :max-description-lines 4)
+        title (request-title request "Form")
+        description (request-description request)
+        root (hikap/root
+              (fn [_]
+                (into [:container {}
+                       [:spacer {:lines 1}]
+                       [:text {:padding-x 1 :padding-y 0}
+                        (th/fg theme :accent (th/bold title))]]
+                      (concat
+                       (when (seq description)
+                         [[:text {:padding-x 1 :padding-y 0}
+                           (th/fg theme :muted (str/join "\n" description))]])
+                       [[:spacer {:lines 1}]
+                        sl
+                        [:spacer {:lines 1}]
+                        [:text {:padding-x 1 :padding-y 0}
+                         (th/fg theme :dim "Enter edit/select · Esc cancel")]]))))]
+    (settings-list/settings-list-set-on-escape! sl #(answer! {:cancelled true}))
+    (settings-list/settings-list-set-on-change!
+     sl (fn [row-id value]
+          (let [field-id (when (and (vector? row-id)
+                                    (= :field (first row-id)))
+                           (second row-id))]
+            (when field-id
+              (let [kind (get kinds field-id :input)
+                    coerced (coerce-field-value kind value)]
+                (swap! values-atom assoc field-id coerced)
+                (when-let [label (when (= kind :select)
+                                   (:label (some #(when (= (:value %) coerced) %)
+                                                 (request-options
+                                                  (get by-key field-id)))))]
+                  (settings-list/settings-list-set-value! sl row-id label)))))))
+    (map->FormDialog
+     {:root root
+      :sl sl
+      :on-action (fn [action-id]
+                   (answer! {:values @values-atom :action action-id}))})))
+
+(defn- wait-dialog
+  [request answer!]
+  (let [actions (or (seq (request-actions request))
+                    [{:id :continue :label "Continue" :value true}])
+        options (action-options actions)
+        title (request-title request "Waiting")
+        lines (vec (remove str/blank?
+                           (concat (request-description request)
+                                   (keep (fn [[label value]]
+                                           (when (some? value)
+                                             (str label ": " value)))
+                                         [["Status" (:status request)]
+                                          ["Progress" (:progress request)]
+                                          ["URL" (or (:url request)
+                                                     (:verification-url request))]
+                                          ["Code" (or (:user-code request)
+                                                      (:device-code request)
+                                                      (:code request))]
+                                          ["Expires in" (:expires-in request)]]))))
+        current (or (:id (first (filter :default? actions)))
+                    (:id (first actions)))]
+    (submenu/make-select-submenu
+     title lines options current
+     :on-select (fn [action-id]
+                  (let [action (some #(when (= action-id (:id %)) %)
+                                     actions)]
+                    (answer! {:value (if (contains? action :value)
+                                       (:value action)
+                                       action-id)})))
+     :on-cancel (fn []
+                  (when-not (false? (:cancellable? request))
+                    (answer! {:cancelled true}))))))
+
+(defn- text-dialog
+  "The terminal dialog for an :input/:editor REQUEST: one-line input unless
+   the descriptor asks for an editor or multiline text."
+  [request theme]
+  (let [content (some-> (or (:prefill request) (:value request)
+                            (:default request))
+                        str)
+        single-line? (and (= :input (:kind request))
+                          (not (:multiline? request)))]
+    {:make (fn [answer!]
+             (let [value! (partial answer-value! answer!)
+                   cancelled! (partial answer-cancelled! answer! nil)]
+               (if single-line?
+                 (widgets/make-input-dialog
+                  (dialog-title request) value! cancelled! theme content)
+                 (widgets/make-editor-dialog
+                  (dialog-title request) (or content "")
+                  value! cancelled!
+                  theme {:height (or (:rows request) 6)}))))}))
+
+(defn- interaction-dialog
+  "Return `{:make (fn [answer!] component)}` for interaction descriptor
+   REQUEST, or nil for an unknown kind. The dialog answers by calling ANSWER!
+   with a valid interaction answer map."
+  [request]
+  (let [theme (th/get-current-theme)
+        kind (:kind request)]
+    (case kind
+      :confirm
+      {:make (fn [answer!]
+               (widgets/make-selector-dialog
+                (dialog-title request) ["Yes" "No"]
+                #(answer-value! answer! (= "Yes" %))
+                #(answer-cancelled! answer! false)
+                theme))}
+
+      :select
+      (let [options (request-options request)]
+        {:make (fn [answer!]
+                 (let [value! (partial answer-value! answer!)
+                       cancelled! (partial answer-cancelled! answer! nil)]
+                   (if (seq options)
+                     (submenu/make-select-submenu
+                      (request-title request "Select")
+                      (request-description request)
+                      (selectable-options options)
+                      (select-option request options)
+                      :on-select value!
+                      :on-cancel cancelled!)
+                     (widgets/make-selector-dialog
+                      (dialog-title request) []
+                      (fn [_] nil)
+                      cancelled!
+                      theme))))})
+
+      (:input :editor) (text-dialog request theme)
+
+      :form
+      {:make (fn [answer!]
+               (make-form-dialog request answer! theme))}
+
+      :wait
+      {:make (fn [answer!]
+               (wait-dialog request answer!))}
+
+      nil)))
 
 (defn- send-response!
   "Send RESPONSE through CS's attached client, if it has one."
@@ -234,65 +510,33 @@
         (debug/log "UI response failed: " t))))
   nil)
 
-(defn- client-dialog-maker
-  "The terminal dialog factory for REQUEST's kind, or nil when the kind has no
-   terminal surface (the caller answers its default immediately)."
-  [request]
-  (case (:kind request)
-    :confirm (fn [answer!]
-               (widgets/make-selector-dialog (dialog-title request)
-                                             ["Yes" "No"] answer!
-                                             #(answer! nil)
-                                             (th/get-current-theme)))
-    :select (let [options (vec (:options request))
-                  labels (mapv #(str (if (map? %) (:label %) %)) options)]
-              (fn [answer!]
-                (widgets/make-selector-dialog
-                 (dialog-title request) labels
-                 (fn [chosen] (answer! (selected-value options chosen)))
-                 #(answer! nil) (th/get-current-theme))))
-    :input (fn [answer!]
-             (widgets/make-input-dialog
-              (dialog-title request) answer! #(answer! nil)
-              (th/get-current-theme)
-              (or (:prefill request) (:value request))))
-    nil))
-
 (defn answer-client!
-  "Mount a `:ui-request` dialog record on CS's terminal and return immediately —
-   the client listener stays free for another client's answer, a timeout, a gap
-   or an output record while the dialog is open. Answering later sends the
-   `:respond` command; `resolve-client-request!` dismisses it. A non-dialog
-   output record is ignored here (the client applies it). Returns nil."
+  "Mount a `:ui-request` interaction descriptor on CS's terminal and return
+   immediately — the client listener stays free for another client's answer, a
+   timeout, a gap or an output record while the dialog is open. Answering later
+   sends the `:respond` command with the descriptor's answer map;
+   `resolve-client-request!` dismisses it. A non-interaction output record is
+   ignored here (the client applies it). Returns nil."
   [cs request]
   (let [id (:id request)
         kind (:kind request)]
-    (when (and id (contains? dialog-kinds kind)
-               (not (get @pending-client-dialogs id)))
-      (if-let [make (client-dialog-maker request)]
+    (when (and id (not (get @pending-client-dialogs id)))
+      (if-let [make (:make (interaction-dialog request))]
         (try
           (mount-client-dialog!
            cs id make
            {:on-answer (fn [answer]
-                         (send-response!
-                          cs
-                          (if (= :confirm kind)
-                            {:type :respond :id id
-                             :answer {:value (= "Yes" answer)
-                                      :cancelled (nil? answer)}}
-                            {:type :respond :id id
-                             :answer {:value answer
-                                      :cancelled (nil? answer)}})))})
-          nil
+                         (send-response! cs {:type :respond :id id
+                                             :answer (or answer
+                                                         {:cancelled true
+                                                          :value nil})}))})
           (catch Throwable t
             (debug/log "extension UI dialog failed: " t)
             (send-response! cs {:type :respond :id id
-                                :answer {:cancelled true :value nil}})
-            nil))
-        (do (send-response! cs {:type :respond :id id
-                                :answer {:cancelled true :value nil}})
-            nil)))
-    nil))
+                                :answer {:cancelled true :value nil}})))
+        (when kind
+          (send-response! cs {:type :respond :id id
+                              :answer {:cancelled true :value nil}}))))))
 
 (def ask-choices
   "What a permission `:ask` can be answered with at the terminal. The labels are
@@ -370,21 +614,6 @@
          (when call (str "\n" call))
          (when strings (str "\n" strings))
          (when-not (str/blank? reason) (str "\n" reason)))))
-
-(defn ask-choice!
-  "Mount the permission selector for REQUEST on CS and return the answer map.
-   CTX supplies the tool table for the question title. OPTS pass the dialog's
-   cancel options to `choose!` and may carry `:listener`, a terminal input
-   listener installed while the dialog is open (the transcript's tool-display
-   cycle)."
-  [cs ctx request {:keys [listener] :as opts}]
-  (let [tui (:tui cs)
-        listen? (and listener (:input-listeners tui))]
-    (when listen? (tui/tui-add-input-listener tui listener))
-    (try
-      (ask-answer (choose! cs (ask-title ctx request) ask-choices opts))
-      (finally
-        (when listen? (tui/tui-remove-input-listener tui listener))))))
 
 (defn- approval-data
   "The verdict map an approval `:respond` carries for ANSWER: a map

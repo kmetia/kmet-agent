@@ -105,14 +105,8 @@
    {'app-root
     "The one place a process names its root (docs/architecture.md: root.clj's process-root atom stays). A second root is a second app; a test that publishes its own puts the previous one back."}
 
-   "modules/app/src/kmet/ui/tui/interactive.clj"
-   {'live-mode
-    "The running terminal mode. One interactive TUI per process because the terminal is: a server's headless profiles never load this tree."}
-
    "modules/app/src/kmet/ui/tui/interactive/dialogs.clj"
-   {'pending-answers
-    "The dialogs the one terminal is waiting on. Teardown denies them, so a tool call never waits on a dialog nobody can answer."
-    'pending-client-dialogs
+   {'pending-client-dialogs
     "The client-routed dialogs open on the one terminal, keyed by request id so request-resolved can dismiss them without blocking the client listener. Teardown dismisses them too."}})
 
 (defn- source-files
@@ -147,7 +141,7 @@
 (deftest the-guard-sees-the-trees-it-guards
   (is (every? fs/directory? source-root)
       "every scanned tree exists — the guard cannot silently narrow")
-  (is (= 25 (count (mapcat (fn [[file cells]] (map (fn [n] [file n]) (keys cells)))
+  (is (= 23 (count (mapcat (fn [[file cells]] (map (fn [n] [file n]) (keys cells)))
                            process-cells)))
       "the ledger's own size; a cell added or removed updates the map")
   (testing "the scan finds the cells the ledger lists"

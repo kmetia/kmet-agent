@@ -1208,9 +1208,10 @@ to the front end that renders them, and local builtins are the explicit
 fallback. The remaining front-end-only surfaces are CLI flags (`--ext-*
 process argv), extension-contributed themes and keybindings/shortcuts,
 composition edits (`kmet plugins`, patch files — restart-required), the local
-terminal widget/dialog capability map (`kmet.ui.tui.interactive.ui-registry`),
-in-process `/login` and `/logout` (credentials are hub-local, a socket client
-is refused), and interactive bash `!`/`!!` (in-process TUI only; a socket
+front-end extension capability map (`kmet.ui.tui.interactive.ui-registry`:
+widgets, custom components and editor hooks), in-process `/login` and
+`/logout` (credentials are hub-local, a socket client is refused), and
+interactive bash `!`/`!!` (in-process TUI only; a socket
 client is refused). Hub-owned reads and writes cross the protocol instead:
 `get-state` answers `:repo-root`/`:git-branch`, `edit-preview` previews on the
 hub, `share-session` runs `/share` there, `get-models` serves the hub model
@@ -1332,8 +1333,8 @@ front-end surface, so it follows the bound `*agent-context*` session rather
 than a process-wide install. The TUI event handler mounts the terminal dialog
 for both a `:ui-request` and an approval `:request` (`:method :ask`), and
 answers with `:respond`, so the local and remote paths share one protocol flow.
-The attached client's terminal provider also exposes a local `:request` for
-terminal dialogs when no client listener answers. A client can originate the
+There is no local dialog fallback: the hub provider's request path is the only
+one. A client can originate the
 same pending-interaction path with the protocol's `:dialog` command: it
 publishes a plain-EDN descriptor as a `:ui-request` on its attached session
 (`:kind` confirm, select, input, editor, form or wait; `:source` hub or
@@ -1351,8 +1352,8 @@ cancellation and session-context binding, and the client only renders each
 step and answers with `:respond`. Client-command flows default to
 `:initiator` steps and hub-run flows to `:session` steps, with per-step
 `:scope` override and secret forcing `:initiator`. The socket client's
-`:request!` uses the dialog path and falls back locally when the transport has
-no answer. Kinds without a dedicated surface
+`:request!` uses the dialog path; a transport failure answers no-listener and
+there is no local fallback. Kinds without a dedicated surface
 auto-answer — `:select` → nil, `:confirm` → false,
 `:input`/`:editor`/`:form`/`:wait` → nil — and `dispose!` resolves any request
 still pending with the request's default. No built-in extension capability routes
@@ -1431,13 +1432,14 @@ client-originated dialog defaults to `:initiator` delivery and is visible only
 to that connection; an explicit `:scope` overrides, and `:secret? true` always
 forces initiator delivery. Approval asks travel the same
 stream as `:request` records with `:method :ask` and are answered with
-`:respond` carrying `:answer {:decision … :scope …}`. With no
-client listener the attached client's terminal provider mounts the dialog
-directly. The extension context/runtime functions themselves are the
+`:respond` carrying `:answer {:decision … :scope …}`. An in-process TUI mounts
+the same hub `:hub-ui`/`:hub-approvals` rows and answers their stream records
+like any other client; there is no local fallback provider. The extension
+context/runtime functions themselves are the
 in-process host — they carry services and callables, not EDN — so a remote
 client never receives them; its extension commands run in the engine with the
 session context bound, and their output is the data records above. An
-in-process TUI registers its local terminal capability map with the session
+in-process TUI registers its local front-end capability map with the session
 hub, so front-end-only extension behavior (`ui-custom` components, local
 widgets/editor hooks) still runs locally alongside the hub's wire output and
 dialog path; a remote client's composition carries no such map and those

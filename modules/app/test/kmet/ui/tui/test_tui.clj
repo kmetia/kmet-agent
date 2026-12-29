@@ -11,7 +11,6 @@
             [kmet.app.core :as core]
             [kmet.app.packages :as packages]
             [kmet.app.runtime :as runtime]
-            [kmet.app.ui :as ui]
             [kmet.srce.core :as srce]
             [kmet.tui.theme :as theme]
             [kmet.ui.tui :as tui]
@@ -23,31 +22,10 @@
   (is (nil? (:inject tui/plugin))
       "the mode injects no hub services: an attached client mounts none"))
 
-(deftest the-terminal-provider-answers-the-ui-contract
-  (is (= tui/provider (ui/check :ui/terminal tui/provider))
-      "the provider answers every required key")
-  (is (= :terminal (:kind tui/provider)))
-  (is (contains? (:capabilities tui/provider) :dialogs)
-      "dialogs are the optional capability a terminal declares")
-  (is (= :ui/terminal (:name tui/provider-plugin)))
-  (is (= #{:ui :approvals} (:provide tui/provider-plugin))
-      "the row provides the dialog port and the approval seam together"))
-
-(deftest a-terminal-without-a-run-answers-inertly
-  ;; The provider is mounted before the TUI runs and after it ends: its port
-  ;; must answer then too, with the ABI's defaults, and an approval must deny
-  ;; rather than park a tool call on a dialog nobody can see.
-  (is (false? (interactive/request! nil {:kind :confirm})))
-  (is (nil? (interactive/request! nil {:kind :select})))
-  (is (nil? (interactive/request! nil {:kind :input})))
-  (is (= {:decision :deny :reason "no terminal is running — nobody can ask"}
-         (interactive/ask! nil {:tool-name "bash"}))))
-
 (deftest the-tui-profile-separates-hub-and-front-end-rows
   ;; The in-process composition's hub owns `:ui` and `:approvals`: dialogs
-  ;; route through the session registry, not the terminal directly. The same
-  ;; `:tui` profile's `:remote` rows mount the terminal provider for an
-  ;; attached client's local surfaces instead.
+  ;; route through the session registry, and an attached client mounts no
+  ;; local terminal provider either.
   (let [booted (runtime/boot (core/compose-config {:profile :tui}))]
     (try
       (let [ctx (:ctx booted)
@@ -68,10 +46,8 @@
                              {:role :remote})]
     (try
       (let [ctx (:ctx booted)]
-        (is (= :terminal (:kind (srce/get ctx :ui))))
-        (is (= {:decision :deny
-                :reason "no terminal is running — nobody can ask"}
-               ((:ask! (srce/get ctx :approvals)) ctx {:tool-name "bash"})))
+        (is (nil? (srce/get ctx :ui)))
+        (is (nil? (srce/get ctx :approvals)))
         (doseq [service [:tools :events :sessions :sessionRegistry]]
           (is (nil? (srce/get ctx service))
               (str "no hub " service " mounts")))

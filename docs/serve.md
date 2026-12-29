@@ -126,8 +126,8 @@ detaches it — the session and its run stay alive for the other client or a
 later reattach.
 
 The `:tui` profile's attached client mounts only the shared `:logger` and
-deferred `:world`, the terminal provider, the deferred socket client and the
-mode: every hub runtime row and the extension host are `:when :local`, and
+deferred `:world`, the deferred socket client and the mode: every hub runtime
+row and the extension host are `:when :local`, and
 `:ext/…` rows are local-only, so the server owns every session, agent and
 session-affecting extension. It always opens its `:client` connection and
 resolves, creates or loads the session through the session protocol: with no
@@ -612,8 +612,7 @@ The socket carries the protocol records, but not every local-only surface:
   answers it; an explicit `:scope :session` broadcasts like an extension
   dialog), and replay, timeout and dismissal follow the same delivery rules.
   Unknown kinds and malformed answers are refused. A transport failure answers
-  no-listener,
-  so `kmet.ui.client/request!` falls back to the local dialog surface.
+  `no-listener`; there is no local dialog fallback.
 - The in-process extension host is local-only by design — it carries services
   and functions, not EDN. An attached client's composition mounts no
   `:extensions` row and no `:ext/…` rows; its front-end extension hooks and
@@ -652,11 +651,12 @@ The socket carries the protocol records, but not every local-only surface:
   eval-verb catalog, so `/config` reads and writes hub state; the loaded-
   resources panel gets the hub session world's context files, skills, prompts
   and loaded extensions. Local registries and the client model catalog are
-  only no-client standalone fallbacks.
+  client-side standalone fallbacks only.
 - Front-end-only surfaces remain local: CLI flags (`--ext-*` process argv),
   extension-contributed themes/keybindings/shortcuts, renderer functions, the
-  terminal widget/dialog capability map, and composition edits (`kmet
-  plugins`, patch files, restart-required). Credentials are process-wide hub
+  local front-end extension capability map (widgets, custom components,
+  editor hooks), and composition edits (`kmet plugins`, patch files,
+  restart-required). Credentials are process-wide hub
   state: `/login` and `/logout` run in the in-process TUI and a socket-attached
   client is refused by name; account aliases declared on the hub appear in the
   hub model catalog. Interactive bash `!`/`!!` is unavailable to a

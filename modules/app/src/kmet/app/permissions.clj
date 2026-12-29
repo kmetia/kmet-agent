@@ -310,7 +310,7 @@
    config (`{:id :approvals :config {:ask! …}}`), or replaces the row
    wholesale — `kmet.app.hub/approvals` does in an in-process `:tui` run and
    the server profile (the session registry's `:ask!` route), while
-   `kmet.ui.tui`'s terminal provider shows its Yes/No dialog on an attached
+   the TUI's approval dialog shows its Yes/No dialog on the session stream
    client's terminal.
    A replacement does not provide the key beside this row, which the kernel
    refuses as a duplicate."

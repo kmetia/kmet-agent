@@ -6,9 +6,8 @@
    :ask-all}` in the session world the driver reads). The plain `:tui` profile
    names no preset; `:tui-ask` is retired and ask-all is a hub/session policy.
 
-   No terminal: the composition's terminal approver is what a gated agent's tool
-   call asks, and its answer with no terminal running is the denial asserted
-   here."
+   No terminal: the hub approval row is what a gated agent's tool call asks,
+   and without an answering client it denies."
   (:require [clojure.string :as str]
             [clojure.test :refer [deftest is]]
             [kmet.app.core :as core]
@@ -19,7 +18,7 @@
             [kmet.app.runtime :as runtime]
             [kmet.srce.core :as srce]
             [kmet.ui.tui :as tui-row]
-            [kmet.ui.tui.interactive :as interactive]
+            [kmet.ui.tui.interactive.dialogs :as dialogs]
             [kmet.ui.tui.interactive.layout :as layout]
             [kmet.test-tmp :as test-tmp]))
 
@@ -38,24 +37,24 @@
 
 (deftest the-terminal-answer-names-the-scope-a-human-chose
   (is (= ["Yes" "Always for this agent" "Always for this workspace" "No"]
-         interactive/ask-choices)
+         dialogs/ask-choices)
       "the order a human reads: this call, then the remembered ones, then no")
-  (is (= :allow (interactive/ask-answer "Yes"))
+  (is (= :allow (dialogs/ask-answer "Yes"))
       "yes once carries no scope — `:once` is what an unscoped allow means")
   (is (= {:decision :allow :scope :agent}
-         (interactive/ask-answer "Always for this agent")))
+         (dialogs/ask-answer "Always for this agent")))
   (is (= {:decision :allow :scope :workspace}
-         (interactive/ask-answer "Always for this workspace")))
+         (dialogs/ask-answer "Always for this workspace")))
   (is (= {:decision :deny :reason "denied at the terminal"}
-         (interactive/ask-answer "No")))
+         (dialogs/ask-answer "No")))
   (is (= {:decision :deny :reason "denied at the terminal"}
-         (interactive/ask-answer nil))
+         (dialogs/ask-answer nil))
       "a cancelled dialog is a no, not a yes")
-  (is (= (interactive/ask-answer "No")
-         (interactive/ask-answer nil))
+  (is (= (dialogs/ask-answer "No")
+         (dialogs/ask-answer nil))
       "cancel is that same single No: this call denied, nothing remembered")
   (is (= permissions/cancelled-answer
-         (interactive/ask-answer permissions/cancelled-answer))
+         (dialogs/ask-answer permissions/cancelled-answer))
       "a ready answer — the deny a cancelled run gives — passes through"))
 
 (deftest the-plain-tui-names-no-preset-and-tui-ask-is-retired
@@ -136,39 +135,39 @@
         ctx (:ctx boot)]
     (try
       (is (= "Allow bash?\n$ echo hi"
-             (interactive/ask-title ctx {:tool-name "bash"
-                                         :args {:command "echo hi"}})))
+             (dialogs/ask-title ctx {:tool-name "bash"
+                                     :args {:command "echo hi"}})))
       (is (= "Allow bash?\n$ from the hub\nask"
-             (interactive/ask-title nil {:tool-name "bash"
-                                         :call "$ from the hub"
-                                         :reason "ask"}))
+             (dialogs/ask-title nil {:tool-name "bash"
+                                     :call "$ from the hub"
+                                     :reason "ask"}))
           "a hub-rendered call title needs no client-side tool lookup")
       (is (= "Allow bash?\n$ echo hi\nask before every call"
-             (interactive/ask-title ctx {:tool-name "bash"
-                                         :args {:command "echo hi"}
-                                         :reason "ask before every call"}))
+             (dialogs/ask-title ctx {:tool-name "bash"
+                                     :args {:command "echo hi"}
+                                     :reason "ask before every call"}))
           "the policy's reason stays under the call")
       (is (= "Allow bash?\n$ echo hi\n42"
-             (interactive/ask-title ctx {:tool-name "bash"
-                                         :args {:command "echo hi"}
-                                         :reason 42}))
+             (dialogs/ask-title ctx {:tool-name "bash"
+                                     :args {:command "echo hi"}
+                                     :reason 42}))
           "a non-string reason is stringified, not thrown")
       (is (= "Allow read?\nread README.md"
-             (interactive/ask-title ctx {:tool-name "read"
-                                         :args {:path "README.md"}}))
+             (dialogs/ask-title ctx {:tool-name "read"
+                                     :args {:path "README.md"}}))
           "a file tool shows the path its own title names")
       (is (= (str "Allow eval?\n"
                   "eval $ (bash ($ \"script\"))\n"
                   "$ \"script\":\n"
                   "printf 'a\\nb\\n'")
-             (interactive/ask-title ctx {:tool-name "eval"
-                                         :args {:code "(bash ($ \"script\"))"
-                                                :strings {:script "printf 'a\\nb\\n'"}}}))
+             (dialogs/ask-title ctx {:tool-name "eval"
+                                     :args {:code "(bash ($ \"script\"))"
+                                            :strings {:script "printf 'a\\nb\\n'"}}}))
           "a code tool's string payload is shown, not just its name")
       (let [value (str/join "\n" (mapv #(str "line-" %) (range 12)))
-            title (interactive/ask-title ctx {:tool-name "eval"
-                                              :args {:code "($ \"f\")"
-                                                     :strings {:f value}}})]
+            title (dialogs/ask-title ctx {:tool-name "eval"
+                                          :args {:code "($ \"f\")"
+                                                 :strings {:f value}}})]
         (is (str/includes? title "$ \"f\":\nline-0\n"))
         (is (str/includes? title "line-6"))
         (is (not (str/includes? title "line-7")) "only the bounded head")
@@ -178,12 +177,12 @@
                   "strings: \"a\", \"b\"\n"
                   "$ \"a\":\none\n"
                   "$ \"b\":\ntwo\nthree")
-             (interactive/ask-title ctx {:tool-name "eval"
-                                         :args {:code "1"
-                                                :strings {:b "two\nthree" :a "one"}}}))
+             (dialogs/ask-title ctx {:tool-name "eval"
+                                     :args {:code "1"
+                                            :strings {:b "two\nthree" :a "one"}}}))
           "several entries are all named, then previewed in name order")
       (is (= "Allow no-such-tool?"
-             (interactive/ask-title ctx {:tool-name "no-such-tool"}))
+             (dialogs/ask-title ctx {:tool-name "no-such-tool"}))
           "a tool outside the table still names itself, with no call line")
       (finally (srce/dispose-subtree! ctx)))))
 

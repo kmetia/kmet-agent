@@ -15,6 +15,8 @@
     (is (not (contains? (:profiles table) :tui-remote))
         "the single :tui profile replaced the remote variant")
     (is (contains? (:bundles table) :bundle/minimal))
+    (is (not (contains? (:bundles table) :bundle/terminal))
+        "the TUI mounts no local terminal UI/approval provider")
     (testing "only logger and world are shared in minimal"
       (let [rows (:rows (sklop/bundle table :bundle/minimal))]
         (is (= #{:logger :world}
@@ -25,28 +27,25 @@
              :config {:policy :ask-all}}]
            (:rows (sklop/bundle table :bundle/gated)))
         "the gate is a bundle, so a profile may stack it and a preset may mount it")
-    (testing "the TUI stack is the minimal bundle, minus the seam it replaces"
-      ;; Derived from the bundle, not a row-by-row literal: the point is the
-      ;; relationship (every minimal row survives, in order, except the one the
-      ;; terminal provider replaces), and the generated docs/composition.md is
-      ;; where the full list lives.
+    (testing "the TUI stack is the minimal bundle plus its invocation rows"
+      ;; Derived from the bundle, not a row-by-row literal: every minimal row
+      ;; survives in order, the in-process hub rows replace approvals, the two
+      ;; invocation-selected clients are added, and the TUI is the mode row.
       (let [minimal (:rows (sklop/bundle table :bundle/minimal))
             rows (:rows (sklop/compose (sklop/layers table :tui)))]
         (is (= (conj (mapv :id minimal)
-                     :ui :session-registry :hub-ui :client :client-socket
+                     :session-registry :hub-ui :client :client-socket
                      :mode-tui)
                (mapv :id rows))
-            (str "every minimal row keeps its place; the terminal provider "
-                 "adds the attached-client UI provider, the in-process hub rows "
-                 "replace approvals, its two invocation-selected clients are "
-                 "added, and the TUI is the mode row"))
+            (str "every minimal row keeps its place; the hub rows replace "
+                 "approvals, the two invocation-selected clients are added, "
+                 "and the TUI is the mode row"))
+        (is (not-any? #(= :ui (:id %)) rows)
+            "an attached client mounts no local terminal provider row")
         (is (= {:id :mode-tui :plugin 'kmet.ui.tui/plugin :mode true
                 :session-lifecycle true}
                (last rows))
             "the mode row opens its own session")
-        (is (= {:id :ui :plugin 'kmet.ui.tui/provider-plugin :when :remote}
-               (some #(when (= :ui (:id %)) %) rows))
-            "the terminal provider mounts only for an attached run")
         (is (= {:id :hub-ui :plugin 'kmet.app.hub/ui :when :local
                 :config {:extension-mode :interactive}}
                (some #(when (= :hub-ui (:id %)) %) rows))

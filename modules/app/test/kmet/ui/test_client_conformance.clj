@@ -344,8 +344,6 @@
                                                           :id "missing"
                                                           :data {}})
                                         [:data :answered])
-                request-fallback (ui-client/request!
-                                  engine {:kind :confirm :title "Proceed?"})
                 session-header (ui-client/read-session-header engine "s1.ednl")
                 rendered-html (ui-client/render-session-html engine)
                 resume-command (ui-client/resume-command engine false)
@@ -374,7 +372,6 @@
                           :ui-request-session (:session ui-request)
                           :ui-request-sequenced? (pos? (or (:seq ui-request) 0))
                           :respond-unknown respond-unknown
-                          :request-fallback request-fallback
                           :session-header session-header
                           :rendered-html rendered-html
                           :resume-command resume-command
@@ -419,7 +416,6 @@
                   :ui-request-session "s1"
                   :ui-request-sequenced? true
                   :respond-unknown false
-                  :request-fallback ui-client/no-client
                   :session-header nil
                   :rendered-html "<!DOCTYPE html>"
                   :resume-command nil

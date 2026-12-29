@@ -1735,37 +1735,10 @@
     (is (true? (:dirty? @session-cache))
         "a session-entry record marks the session cache stale")))
 
-(deftest ui-dialogs-route-through-the-attached-client
-  (testing "a dialog request uses the client when one is attached, so the
-            TUI's event handler mounts and answers it through the same path"
-    (let [seen (atom nil)
-          engine {:tui-client {:request! (fn [request]
-                                           (reset! seen request)
-                                           true)}}
-          cs {:engine engine}]
-      (reset! @(var inter/live-mode) cs)
-      (try
-        (is (true? (inter/request! nil {:kind :confirm :title "Proceed?"})))
-        (is (= {:kind :confirm :title "Proceed?"} @seen))
-        (finally (reset! @(var inter/live-mode) nil))))))
-
-(deftest extension-ui-dialog-requests-use-the-client-path
-  (testing "the TUI capability map exposes :request and routes dialogs through the client"
-    (let [seen (atom nil)
-          engine {:tui-client {:request! (fn [request]
-                                           (reset! seen request)
-                                           true)}}
-          cs {:engine engine}
-          registry ((var ui-registry/build-extension-ui-registry) {:tui {}} {} nil)]
-      (is (fn? (:request registry))
-          "the TUI extension surface exposes the dialog request capability")
-      (is (true? (interactive-dialogs/request! cs {:kind :confirm :title "Proceed?"})))
-      (is (= {:kind :confirm :title "Proceed?"} @seen))
-      (with-redefs [interactive-dialogs/answer-local!
-                    (fn [_ request] [:local (:kind request)])]
-        (is (= [:local :select]
-               (interactive-dialogs/request! {:engine {}} {:kind :select}))))
-      (is (nil? (interactive-dialogs/request! {:engine {}} {:kind :custom}))))))
+(deftest the-extension-ui-registry-has-no-local-request-fallback
+  (let [registry ((var ui-registry/build-extension-ui-registry) {:tui {}} {} nil)]
+    (is (nil? (:request registry))
+        "dialogs travel the hub front-end port and session records, not a local fallback")))
 
 (deftest a-dropped-gap-resyncs-from-the-durable-log
   (let [cwd (str (fs/normalize (fs/absolutize (fs/cwd))))

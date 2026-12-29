@@ -33,7 +33,6 @@
             [kmet.ui.tui.model-catalog :as model-catalog]
             [kmet.ui.tui.status-indicator :as status-indicator]
             [kmet.ui.tui.interactive.builtins :as builtins]
-            [kmet.ui.tui.interactive.dialogs :as dialogs]
             [kmet.ui.tui.interactive.session-admin :as session-admin]
             [kmet.ui.tui.interactive.state :as state]
             [kmet.ui.tui.interactive.status :as status]
@@ -46,9 +45,9 @@
 
 (defn- hub-argument-completions
   "Give path-taking `/new` and model-taking `/model` argument completions the
-   hub's answer when a client is attached; the local completion stays the
-   no-client fallback. The hub catalog is the session's model catalog, not a
-   client-local one."
+   hub's answer when a client is attached; the local completion remains the
+   fallback. The hub catalog is the session's model catalog, not a client-local
+   one."
   [engine cmd]
   (cond
     (and (= "new" (:name cmd))
@@ -277,11 +276,11 @@
 
 (defn build-extension-ui-registry
   "Create the local ExtensionUIContext implementation for the live layout
-   (pi: createExtensionUIContext). Returns the capability map; nothing is
-   installed process-wide — the layout registers it with the in-process
-   client (`runtime/set-local-ui!`), while a remote client has no local
-   extension surface and this map stays for local terminal features (widgets,
-   shortcuts, custom components)."
+   (pi: createExtensionUIContext). Returns the front-end-only capability map:
+   widgets, shortcuts, custom components and local editor hooks. The layout
+   registers it with the in-process client (`runtime/set-local-ui!`); dialogs,
+   approvals and wire output travel the hub's front-end surface and session
+   records."
   [{:keys [tui cs]}
    {:keys [ed ftr hdr ch sp1 fdp header-container
            widgets-above-atom widgets-below-atom]}
@@ -344,8 +343,7 @@
                                                @(:extension-statuses-atom ftr))
                      :on-branch-change (fn [_f] (fn []))}
         registry
-        {:request (fn [request] (dialogs/request! cs request))
-         :notify (fn [message _type & [{:keys [duration-ms]}]]
+        {:notify (fn [message _type & [{:keys [duration-ms]}]]
                    (tui/tui-flash! t message :duration-ms duration-ms)
                    nil)
          ;; /session-style output for extension commands: append an :info
