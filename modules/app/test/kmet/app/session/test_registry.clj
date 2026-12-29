@@ -12,6 +12,7 @@
             [kmet.app.session.core :as session]
             [kmet.app.session.registry :as registry]
             [kmet.app.session.runtime :as runtime]
+            [kmet.app.tools.bash-executor :as bash-exec]
             [kmet.app.sessions :as sessions]
             [kmet.app.test-support :as support]
             [kmet.ai.models :as models]
@@ -37,7 +38,12 @@
                             :when-idle (fn [] nil)
                             :set-model! (fn [model] (swap! sent conj [id :set-model model]) model)
                             :cycle-model! (fn [& _] "next")
-                            :new-session! (fn [& _] {:cancelled false})}]
+                            :add-bash-result! (fn [command result exclude?]
+                                                (swap! sent conj [id :add-bash-result
+                                                                  command result exclude?]))
+                            :new-session! (fn [& opts]
+                                            (swap! sent conj [id :new-session opts])
+                                            {:cancelled false})}]
                 (swap! created conj {:opts opts :handle handle})
                 handle))
    :dispose! (fn [handle] ((:dispose! handle)))
@@ -1430,3 +1436,125 @@
               ((:attach! registry) id (subscriber "c3" late) {:since 0})
               (is (not-any? #(= (:id request) (:id %)) @late)
                   "late replay hides the cancelled private interaction"))))))))
+
+(defn- bash-record
+  [seen type]
+  (first (filter #(= type (:type %)) @seen)))
+
+(defn- signalling-bash
+  "A fake executor that announces ENTERED, waits for the job's cancel signal,
+   and returns a cancelled result (with OUTPUT streamed when given)."
+  [entered output]
+  (fn [opts]
+    (deliver entered true)
+    (support/wait-until #(boolean @(:signal opts)) 5000)
+    (when output ((:on-chunk opts) output))
+    {:output (or output "") :exit-code nil :cancelled true
+     :truncated false :truncation nil :full-output-path nil}))
+
+(deftest test-interactive-bash-streams-records-and-records-the-result
+  (with-registry
+    (fn [{:keys [registry sent]}]
+      (let [cwd (str (fs/cwd))
+            s ((:create! registry) {:dir "dir" :cwd cwd})
+            id (:id s)
+            seen (atom [])
+            calls (atom [])
+            started (promise)
+            release (promise)]
+        ((:attach! registry) id (subscriber "c1" seen) {:since 0})
+        (with-redefs [events/emit! (fn [_ctx _event] nil)
+                      runtime/shell (constantly {:shell-path "/bin/zsh"
+                                                 :command-prefix "USER_SHELL=one"})
+                      bash-exec/execute-bash
+                      (fn [opts]
+                        (swap! calls conj opts)
+                        (deliver started true)
+                        (deref release 5000 :timeout)
+                        ((:on-chunk opts) "hi\n")
+                        {:output "hi\n" :exit-code 0 :cancelled false
+                         :truncated false :truncation nil :full-output-path nil})]
+          (let [res ((:start-bash! registry) id "echo hi" false)]
+            (is (true? (:started res)))
+            (is (string? (:bash-id res)))
+            (is (= {:started false :reason :busy}
+                   ((:start-bash! registry) id "echo again" false))
+                "one interactive bash command per session")
+            (is (deref started 2000 false))
+            (is (support/wait-until
+                 #(some (fn [r] (= :bash-start (:type r))) @seen)
+                 2000))
+            (deliver release true)
+            (is (support/wait-until
+                 #(some (fn [r] (= :bash-end (:type r))) @seen)
+                 5000))
+            (let [start (bash-record seen :bash-start)
+                  out (bash-record seen :bash-output)
+                  end (bash-record seen :bash-end)
+                  opts (first @calls)
+                  recorded (first (filter #(= :add-bash-result (second %)) @sent))]
+              (is (= #{(:bash-id res)}
+                     (set (map :bash-id
+                               (filter #(#{:bash-start :bash-output :bash-end}
+                                         (:type %))
+                                       @seen)))))
+              (is (= "echo hi" (:command start)))
+              (is (false? (:exclude-from-context? start)))
+              (is (= cwd (:cwd start)))
+              (is (= "hi\n" (:chunk out)))
+              (is (= 0 (get-in end [:result :exit-code])))
+              (is (= (:bash-id res) (:bash-id start) (:bash-id out) (:bash-id end)))
+              (is (= "echo hi" (:command opts)))
+              (is (= cwd (:cwd opts)))
+              (is (= "/bin/zsh" (:shell-path opts)))
+              (is (= "USER_SHELL=one" (:command-prefix opts)))
+              (is (= id (get-in opts [:env "KMET_SESSION_ID"])))
+              (is (= 300 (:timeout opts)))
+              (is (some? recorded) "the hub records the result through the agent")
+              (is (= "echo hi" (nth recorded 2)))
+              (is (= "hi\n" (get-in recorded [3 :output])))
+              (is (false? (nth recorded 4))))))))))
+
+(deftest test-abort-bash-cancels-and-records-the-cancelled-result
+  (with-registry
+    (fn [{:keys [registry sent]}]
+      (let [s ((:create! registry) {:dir "dir" :cwd "/tmp/project"})
+            id (:id s)
+            seen (atom [])
+            entered (promise)]
+        ((:attach! registry) id (subscriber "c1" seen) {:since 0})
+        (with-redefs [events/emit! (fn [_ctx _event] nil)
+                      bash-exec/execute-bash (signalling-bash entered "partial")]
+          (is (true? (:started ((:start-bash! registry) id "sleep 5" false))))
+          (is (deref entered 2000 false))
+          (is (true? ((:abort-bash! registry) id)))
+          (is (false? ((:abort-bash! registry) id))
+              "a duplicate cancel reports no new action")
+          (is (support/wait-until #(some? (bash-record seen :bash-end)) 5000))
+          (is (some? (bash-record seen :bash-cancel)))
+          (is (true? (get-in (bash-record seen :bash-end) [:result :cancelled])))
+          (is (some #(= :add-bash-result (second %)) @sent))
+          (is (false? ((:abort-bash! registry) id))
+              "an idle session has nothing to cancel"))))))
+
+(deftest test-a-session-move-settles-bash-before-moving
+  (with-registry
+    (fn [{:keys [registry sent]}]
+      (let [s ((:create! registry) {:dir "dir" :cwd "/tmp/project"})
+            id (:id s)
+            seen (atom [])
+            entered (promise)]
+        ((:attach! registry) id (subscriber "c1" seen) {:since 0})
+        (with-redefs [events/emit! (fn [_ctx _event] nil)
+                      bash-exec/execute-bash (signalling-bash entered nil)]
+          (is (true? (:started ((:start-bash! registry) id "sleep 5" false))))
+          (is (deref entered 2000 false))
+          (is (= {:cancelled false} ((:new-session! registry) id)))
+          (let [recorded (first (filter #(= :add-bash-result (second %)) @sent))
+                moved (first (filter #(= :new-session (second %)) @sent))]
+            (is (some? recorded))
+            (is (some? moved))
+            (is (< (.indexOf ^java.util.List @sent recorded)
+                   (.indexOf ^java.util.List @sent moved))
+                "the cancelled result is recorded before the session moves")
+            (is (= true (get-in recorded [3 :cancelled])))))))))

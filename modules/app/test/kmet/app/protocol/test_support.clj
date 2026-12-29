@@ -197,6 +197,8 @@
    :session-before-tree {:preparation {:target-id "e1"}}
    :user-bash {:command "ls" :cwd "/tmp/project"
                :exclude-from-context? false}
+   :bash {:command "ls" :exclude-from-context? false}
+   :abort-bash {}
    :get-state {}
    :get-live-state {}
    :get-system-prompt {}

@@ -514,17 +514,21 @@
         (finally
           (fs/delete-tree dir))))))
 
-(deftest remote-interactive-bash-is-refused
-  (testing "interactive ! bash never runs on a socket-attached client"
+(deftest remote-interactive-bash-delegates-to-the-hub
+  (testing "an attached client's ! sends the bash command through the protocol"
     (let [base (hs/core-state (hs/new-handle))
           cs (assoc base :engine
-                    (update (:engine base) :tui-client assoc :remote? true))]
-      (turn/handle-submit cs "! echo hi")
-      (is (false? @(:bash-running? cs)))
-      (is (some #(str/includes? (str (:content %))
-                                "unavailable to an attached client")
-                @(:messages-atom (:chat-history cs))))
-      (is (not-any? #(= :bash (:role %)) @(:messages-atom (:chat-history cs)))))))
+                    (update (:engine base) :tui-client assoc :remote? true))
+          calls (atom [])]
+      (with-redefs [ui-client/run-bash!
+                    (fn [engine command exclude?]
+                      (swap! calls conj [engine command exclude?])
+                      {:started true :bash-id "b1"})
+                    tui/tui-request-render (fn [_] nil)]
+        (turn/handle-submit cs "! echo hi"))
+      (is (= [[(:engine cs) "echo hi" false]] @calls))
+      (is (not-any? #(str/includes? (str (:content %)) "unavailable")
+                    @(:messages-atom (:chat-history cs)))))))
 
 (deftest program-resume-reporter-is-in-process-only
   (with-redefs [program-resume/token (constantly "token")]

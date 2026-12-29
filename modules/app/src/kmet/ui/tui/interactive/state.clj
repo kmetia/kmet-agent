@@ -58,40 +58,6 @@
   [cs]
   (runtime/turn-running? (:engine cs)))
 
-(defn cancel-bash!
-  "Ask the mode's running bash command to stop: signal it and drop the
-   running flag (the executor returns, the bash future records the result
-   and marks its component complete). True when one was running, else
-   false."
-  [cs]
-  (if @(:bash-running? cs)
-    (do (reset! (:bash-signal cs) true)
-        (reset! (:bash-running? cs) false)
-        true)
-    false))
-
-(def bash-settle-ms
-  "How long a branch move waits for a cancelled bash command to record its
-   result. On expiry the caller abandons the future; the branch guard drops
-   the late result instead of writing it to the new branch."
-  1000)
-
-(defn settle-bash!
-  "Cancel a running bash command and wait (bounded by `bash-settle-ms`) for
-   its result to be recorded. A branch move calls this before it changes the
-   leaf; on expiry the caller clears `:bash-future` and proceeds, and the
-   branch guard drops the late result."
-  [cs]
-  (cancel-bash! cs)
-  (if-let [f (some-> (:bash-future cs) deref)]
-    (try
-      (not= ::timeout (deref f bash-settle-ms ::timeout))
-      (catch InterruptedException _
-        false)
-      (catch Throwable _
-        true))
-    true))
-
 (defn format-resume-command
   "The shell-text resume command for ENGINE's session, or nil when stdout is
    not a terminal, the session has no persisted file, or the protocol read
@@ -124,8 +90,7 @@
                       ;; live; the settle handler rebuilds from the session log
                       gap-resync?
                       bash-running?
-                      bash-signal
-                      bash-future
+                      bash-components
                       pending-bash-components
                       pending-messages-container
                       dock-root

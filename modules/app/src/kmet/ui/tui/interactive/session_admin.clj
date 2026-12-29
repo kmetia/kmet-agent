@@ -304,7 +304,18 @@
             :when (not (contains? #{:session_info :label :model-change
                                     :thinking-level-change :context-edit
                                     :turn-start :tool-change} (:role e)))]
-      (replay-entry! cs e tool-call-ids tool-results-by-id))))
+      (replay-entry! cs e tool-call-ids tool-results-by-id))
+    ;; A bash command still running on the hub has no session entry yet; its
+    ;; component was created from the replayed :bash-start stream record, so
+    ;; re-attach it after the chat clear (pending ones stay in their container).
+    (when-let [components (:bash-components cs)]
+      (doseq [{:keys [component pending?]} (vals @components)
+              :when (and component (not pending?))]
+        (chat-history/chat-history-add-message!
+         (:chat-history cs)
+         {:role :bash
+          :command (get @(:state-atom component) :command "")
+          :component component})))))
 
 (defn- view-session-cwd
   "The session's working directory as the hub reported it (`:cwd` on a client
@@ -770,46 +781,39 @@
    LABEL to the summary/target entry when given, and emit :session-tree.
    SUMMARY-RESULT is nil or {:summary str :usage usage-map} (the usage of
    the summarization call, recorded on the branch-summary entry — pi:
-   BranchSummaryEntry.usage). A running bash command is cancelled and waited
-   for; if it does not settle, its future is abandoned and its late result is
-   dropped."
+   BranchSummaryEntry.usage). A running interactive bash command is
+   cancelled and awaited on the hub; its result is recorded on the outgoing
+   branch before the branch changes (or dropped if it does not settle)."
   [cs _sess old-leaf target-leaf summary-result user-msg-text from-extension? label]
-  (let [settled? (state/settle-bash! cs)]
-    (when-not settled?
-      (when-let [f (:bash-future cs)]
-        (reset! f nil))
-      (chat-history/chat-history-show-status!
-       (:chat-history cs)
-       "The bash command did not stop; its result will be dropped."))
-    (try
+  (try
       ;; the runtime owns the branch, the context rebuild, the compaction
       ;; queue drop and the :session-tree event
-      (runtime/branch-session! (:engine cs)
-                               {:old-leaf old-leaf
-                                :target-leaf target-leaf
-                                :summary-result summary-result
-                                :label label
-                                :from-extension? from-extension?})
-      (install-live-session! cs)
-      (replay-branch! cs (runtime/session (:engine cs)))
+    (runtime/branch-session! (:engine cs)
+                             {:old-leaf old-leaf
+                              :target-leaf target-leaf
+                              :summary-result summary-result
+                              :label label
+                              :from-extension? from-extension?})
+    (install-live-session! cs)
+    (replay-branch! cs (runtime/session (:engine cs)))
       ;; pi: restore the user message only when the editor is empty — a draft
       ;; the user composing is not clobbered by navigation
-      (when (and user-msg-text
-                 (str/blank? (tui/editor-get-text (:editor cs))))
-        (tui/editor-set-text! (:editor cs) user-msg-text))
-      (state/update-footer! cs)
+    (when (and user-msg-text
+               (str/blank? (tui/editor-get-text (:editor cs))))
+      (tui/editor-set-text! (:editor cs) user-msg-text))
+    (state/update-footer! cs)
+    (chat-history/chat-history-add-message! (:chat-history cs)
+                                            {:role :assistant
+                                             :content (if summary-result
+                                                        "Navigated to the selected point (branch summarized)."
+                                                        "Navigated to the selected point.")})
+    (tui/tui-request-render (:tui cs))
+    (catch Exception e
+      (debug/log "tree navigation failed: " e)
       (chat-history/chat-history-add-message! (:chat-history cs)
-                                              {:role :assistant
-                                               :content (if summary-result
-                                                          "Navigated to the selected point (branch summarized)."
-                                                          "Navigated to the selected point.")})
-      (tui/tui-request-render (:tui cs))
-      (catch Exception e
-        (debug/log "tree navigation failed: " e)
-        (chat-history/chat-history-add-message! (:chat-history cs)
-                                                {:role :info :label "Tree"
-                                                 :content (str "Navigation failed: " (ex-message e))})
-        (tui/tui-request-render (:tui cs))))))
+                                              {:role :info :label "Tree"
+                                               :content (str "Navigation failed: " (ex-message e))})
+      (tui/tui-request-render (:tui cs)))))
 
 (defn- start-branch-summary-render-driver!
   "Request a render every 100ms while the branch summarization runs and the

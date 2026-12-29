@@ -103,6 +103,9 @@
      :set-active-tools (fn [_id _names] nil)
      :add-context-message! (fn [_id message] message)
      :add-bash-result! (fn [_id command result exclude?] [command result exclude?])
+     :start-bash! (fn [_id command _exclude?]
+                    {:started true :bash-id (str "bash-" command)})
+     :abort-bash! (fn [_id] false)
      :refresh-resources! (fn [_id kinds] kinds)
      :handle (fn [_id] nil)
      :get-active-tools (fn [_id] nil)
@@ -536,6 +539,13 @@
                                 :shell-command "ls" :result "out"
                                 :exclude-from-context true})
                    [:data :value])))
+    (is (= {:started true :bash-id "bash-echo hi"}
+           (get-in ((:send! c) {:type :bash :id "s8b"
+                                :command "echo hi"
+                                :exclude-from-context? true})
+                   [:data])))
+    (is (false? (get-in ((:send! c) {:type :abort-bash :id "s8c"})
+                        [:data :value])))
     (is (= [:tool] (get-in ((:send! c) {:type :refresh-resources :id "s9"
                                         :kinds [:tool]})
                            [:data :value])))

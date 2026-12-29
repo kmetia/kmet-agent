@@ -440,7 +440,22 @@
    :ui-state
    [[#(map? (:statuses %)) ":ui-state requires map :statuses"]
     [#(map? (:widgets %)) ":ui-state requires map :widgets"]
-    [#(contains? % :title) ":ui-state requires :title"]]})
+    [#(contains? % :title) ":ui-state requires :title"]]
+
+   :bash-start
+   [[#(non-empty-string? (:bash-id %)) ":bash-start requires string :bash-id"]
+    [#(string? (:command %)) ":bash-start requires string :command"]]
+
+   :bash-output
+   [[#(non-empty-string? (:bash-id %)) ":bash-output requires string :bash-id"]
+    [#(string? (:chunk %)) ":bash-output requires string :chunk"]]
+
+   :bash-cancel
+   [[#(non-empty-string? (:bash-id %)) ":bash-cancel requires string :bash-id"]]
+
+   :bash-end
+   [[#(non-empty-string? (:bash-id %)) ":bash-end requires string :bash-id"]
+    [#(map? (:result %)) ":bash-end requires map :result"]]})
 
 (defn- record-shape-error
   "The shape error for a known protocol record, or nil. Unknown record types
@@ -478,6 +493,7 @@
     :detach :prompt :steer :follow-up :abort :continue :send
     :extension-command? :execute-extension-command
     :session-start :session-shutdown :session-before-tree :user-bash
+    :bash :abort-bash
     :get-state :get-live-state :get-ui-state :get-system-prompt
     :ui
     :get-entries :get-session :set-entry-label :get-active-tools

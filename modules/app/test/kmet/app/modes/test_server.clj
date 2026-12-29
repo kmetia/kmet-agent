@@ -2744,6 +2744,12 @@
                     (call :add-bash-result {:shell-command "ls"
                                             :result {:output "x" :exit-code 0}
                                             :exclude-from-context true})
+                    (let [bash-resp (call :bash {:command "printf conformance"
+                                                 :exclude-from-context? true})]
+                      (is (true? (get-in bash-resp [:data :started])))
+                      (is (wait-for-type c :bash-end 10000)
+                          "the hub ran the command and streamed its end"))
+                    (call :abort-bash {})
                     (call :rebuild-system-prompt
                           {:cwd (project-cwd) :custom-prompt "be brief"
                            :append-prompt "cite" :prompt-guidelines ["g"]
@@ -2938,3 +2944,76 @@
           (is (str/includes? (str (:error (first ((:of-type c) :error))))
                              "kmet"))
           (is (support/wait-until (:closed? c) 5000)))))))
+
+(defn- bash-entries-of
+  [c command]
+  (->> (get-in ((:send! c) {:type :get-entries}) [:data :entries])
+       (filter #(and (= :bash (:role %)) (= command (:command %))))))
+
+(defn- bash-record-of
+  [seen type bash-id]
+  (first (filter #(and (= type (:type %)) (= bash-id (:bash-id %)))
+                 @seen)))
+
+(defn- wait-bash-record
+  [seen type bash-id & [timeout-ms]]
+  (support/wait-until #(some? (bash-record-of seen type bash-id))
+                      (or timeout-ms 10000)))
+
+(deftest ^:slow interactive-bash-streams-cancels-and-survives-disconnect-over-socket
+  (with-server
+    (fn [server]
+      (let [c (protocol-client server)
+            seen (atom [])]
+        (try
+          (ui-client/subscribe! c "bash-test" #(swap! seen conj %))
+          (let [created (create-session! c)
+                sid (get-in created [:data :session-id])]
+            (is (true? (:success created)))
+            (let [resp ((:send! c) {:type :bash :command "printf socket"
+                                    :exclude-from-context? true})
+                  bash-id (get-in resp [:data :bash-id])]
+              (is (true? (get-in resp [:data :started])))
+              (is (wait-bash-record seen :bash-end bash-id))
+              (let [end (bash-record-of seen :bash-end bash-id)]
+                (is (= "socket" (get-in end [:result :output])))
+                (is (= 0 (get-in end [:result :exit-code]))))
+              (let [entries (bash-entries-of c "printf socket")]
+                (is (= 1 (count entries)))
+                (is (= "socket" (:output (first entries))))
+                (is (true? (:exclude-from-context? (first entries))))))
+            (let [resp ((:send! c) {:type :bash :command "sleep 5"
+                                    :exclude-from-context? false})
+                  bash-id (get-in resp [:data :bash-id])]
+              (is (true? (get-in resp [:data :started])))
+              (is (wait-bash-record seen :bash-start bash-id 5000))
+              (let [abort ((:send! c) {:type :abort-bash})]
+                (is (true? (:success abort)))
+                (is (true? (get-in abort [:data :value]))))
+              (is (wait-bash-record seen :bash-end bash-id))
+              (let [end (bash-record-of seen :bash-end bash-id)
+                    entries (bash-entries-of c "sleep 5")]
+                (is (true? (get-in end [:result :cancelled])))
+                (is (= 1 (count entries)))
+                (is (true? (:cancelled (first entries))))))
+            ;; disconnect: the hub keeps running and records the result
+            (let [resp ((:send! c) {:type :bash
+                                    :command "sleep 1; printf later"
+                                    :exclude-from-context? false})]
+              (is (true? (get-in resp [:data :started])))
+              (ui-client/close! c)
+              (let [c2 (protocol-client server)]
+                (try
+                  (let [attached ((:send! c2) {:type :attach :session sid :since 0})]
+                    (is (true? (:success attached)))
+                    (is (support/wait-until
+                         #(seq (bash-entries-of c2 "sleep 1; printf later"))
+                         10000)
+                        "the result recorded after the initiating socket closed")
+                    (let [entry (first (bash-entries-of c2 "sleep 1; printf later"))]
+                      (is (= "later" (:output entry)))
+                      (is (= 0 (:exit-code entry)))))
+                  (finally (ui-client/close! c2))))))
+          (finally
+            (try (ui-client/close! c) (catch Throwable _ nil))))))))
+

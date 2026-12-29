@@ -122,6 +122,17 @@ recomposition (open below).
   default) and takes the ABI default for its kind (`:confirm` false, the rest
   nil) on timeout or cancellation, publishing the resolution in its delivery
   scope (every attached client for a session-scoped prompt).
+- **Interactive bash is a hub operation.** `bash`/`abort-bash` run the
+  session's one `!`/`!!` command on a hub worker with the session cwd,
+  `KMET_*` env and shell settings. The run emits `:user-bash` for extensions
+  with the session context and cancel signal bound, streams `:bash-start`,
+  `:bash-output`, `:bash-cancel` and `:bash-end` session records, and records
+  the result through the agent's `add-bash-result!` path (queued while a turn
+  streams, flushed on settle or abort). Session moves and branch changes cancel
+  an active command and wait for its result before moving (late results past
+  the deadline are dropped); a disconnect leaves the hub command running and
+  recording. Front ends render the records and send `abort-bash`; they run no
+  bash process.
 - **Every cached session-state mutation broadcasts.** A hub mutation that
   changes config, scoped models, run options, queue modes, image blocking,
   HTTP timeouts, active tools, system prompt or session entries publishes
@@ -140,9 +151,8 @@ recomposition (open below).
   `:session-state-changed {:field :models}` to every session; clients
   invalidate their cached model catalog and refresh the footer provider count.
   The hub serves the model catalog through `get-models` so aliases declared on
-  the hub reach clients. Remaining front-end-only surfaces are interactive
-  bash `!`/`!!`, extension CLI flags, contributed themes/keybindings and the
-  plugin/composition editor.
+  the hub reach clients. Remaining front-end-only surfaces are extension CLI
+  flags, contributed themes/keybindings and the plugin/composition editor.
 - **The hub serves session-time environment, resources and settings.**
   `get-state` answers `:repo-root` and `:git-branch` for the session cwd;
   `edit-preview` previews on the hub; `share-session` runs `gh` there;

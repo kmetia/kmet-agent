@@ -259,7 +259,7 @@
   "Commands that cancel or answer in-flight work. They run on their own lane,
    so `:abort-branch-summary` reaches a running `:branch-summary` and a
    `:respond` is never parked behind the command it answers."
-  #{:abort :abort-branch-summary :abort-compaction :clear-queues
+  #{:abort :abort-bash :abort-branch-summary :abort-compaction :clear-queues
     :clear-compaction-queue :respond :detach})
 
 (def ^:private control-commands

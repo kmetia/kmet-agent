@@ -180,6 +180,22 @@
                    :result result :exclude-from-context exclude-from-context?})
   nil)
 
+(defn run-bash!
+  "Start the hub's interactive `!`/`!!` command for the attached session.
+   Returns `{:started true :bash-id id}` when the hub accepted it, or
+   `{:started false :reason :busy}` when another command is already running;
+   output, cancel and completion arrive as session stream records."
+  [engine command exclude-from-context?]
+  (command-data! engine {:type :bash
+                         :command command
+                         :exclude-from-context? (boolean exclude-from-context?)}))
+
+(defn abort-bash!
+  "Ask the hub to cancel the attached session's running interactive bash
+   command. Returns true when one was running."
+  [engine]
+  (boolean (:value (client-data engine {:type :abort-bash}))))
+
 (defn add-context-message! [engine message]
   (mutate-nil! engine {:type :add-context-message :message message}))
 
@@ -388,8 +404,8 @@
 (defn local-client?
   "True when CLIENT (a connection or client service) shares this process —
    the in-process transport. A socket-attached client belongs to another
-   process and has no local-only surfaces (credentials, interactive bash,
-   user-scope resource loading)."
+   process and has no local-only surfaces (credentials, user-scope resource
+   loading)."
   [client]
   (not (true? (:remote? client))))
 

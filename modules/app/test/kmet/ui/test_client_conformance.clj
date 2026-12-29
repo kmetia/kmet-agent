@@ -72,6 +72,17 @@
    :leaf-id (atom nil)
    :entries (atom [])})
 
+(defn- fake-bash-records
+  "The stream records a fake interactive bash command emits."
+  [command exclude? cwd]
+  [{:type :bash-start :bash-id "bash-1" :command command
+    :exclude-from-context? exclude? :pending? false :cwd cwd}
+   {:type :bash-output :bash-id "bash-1" :chunk "hi"}
+   {:type :bash-end :bash-id "bash-1" :command command
+    :exclude-from-context? exclude?
+    :result {:output "hi" :exit-code 0 :cancelled false :truncated false
+             :truncation nil :full-output-path nil}}])
+
 (defn- fake-registry
   "The session-registry surface the TUI flows touch. Both production clients
    run against it: the in-process client directly and the socket client through
@@ -131,7 +142,12 @@
      :respond! (fn [_id _record _origin] false)
      :ui! (fn [id record]
             (emit! id (protocol/ui-request record))
-            nil)}))
+            nil)
+     :start-bash! (fn [id command exclude?]
+                    (doseq [record (fake-bash-records command exclude? cwd)]
+                      (emit! id record))
+                    {:started true :bash-id "bash-1"})
+     :abort-bash! (fn [_id] false)}))
 
 ;; ─── a fake protocol connection ──────────────────────────────────────────
 
@@ -187,6 +203,14 @@
                                :delete-session
                                (ok {:ok true :method :unlink})
                                :prompt (ok {:disposition :started})
+                               :bash (do
+                                       (doseq [record (fake-bash-records
+                                                       (:command command)
+                                                       (:exclude-from-context? command)
+                                                       cwd)]
+                                         (emit! record))
+                                       (ok {:started true :bash-id "bash-1"}))
+                               :abort-bash (ok {:value false})
                                :ui (ok {:value nil})
                                :respond (ok {:answered false})
                                (protocol/failure type (str "fake has no " type)))]
@@ -324,6 +348,18 @@
                 seen (atom [])
                 _ (ui-client/subscribe! conn "conformance" #(swap! seen conj %))
                 replayed? (boolean (seq @seen))
+                bash-started (ui-client/run-bash! engine "echo hi" true)
+                _ (support/wait-until
+                   #(some (fn [record]
+                            (and (= :bash-end (:type record))
+                                 (= (:bash-id bash-started) (:bash-id record))))
+                          @seen)
+                   5000)
+                bash-end (first (filter
+                                 #(and (= :bash-end (:type %))
+                                       (= (:bash-id bash-started) (:bash-id %)))
+                                 @seen))
+                bash-aborted (ui-client/abort-bash! engine)
                 submit-result (ui-client/submit! engine "hello" {})
                 _ (support/wait-until
                    #(some (fn [record] (= :message-start (:type record)))
@@ -368,6 +404,14 @@
                           :deleted deleted
                           :replayed? replayed?
                           :submit-result submit-result
+                          :bash-started (boolean (:started bash-started))
+                          :bash-end-output (get-in bash-end [:result :output])
+                          :bash-end-exit (get-in bash-end [:result :exit-code])
+                          :bash-record-types (->> @seen
+                                                  (keep :type)
+                                                  (filter #(re-find #"^bash-" (name %)))
+                                                  vec)
+                          :bash-aborted bash-aborted
                           :event-types event-types
                           :ui-request-session (:session ui-request)
                           :ui-request-sequenced? (pos? (or (:seq ui-request) 0))
@@ -412,6 +456,11 @@
                   :deleted {:ok true :method :unlink}
                   :replayed? true
                   :submit-result :started
+                  :bash-started true
+                  :bash-end-output "hi"
+                  :bash-end-exit 0
+                  :bash-record-types [:bash-start :bash-output :bash-end]
+                  :bash-aborted false
                   :event-types [:message-start :ui-request]
                   :ui-request-session "s1"
                   :ui-request-sequenced? true

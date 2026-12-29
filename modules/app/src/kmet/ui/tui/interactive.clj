@@ -69,14 +69,13 @@
   "Best-effort release of everything that roots the mode after the TUI
    stopped (findings 2 and 10). Each step is isolated: a throw here must
    not mask the original exception on the finally path. Order is the
-   subscription (which detaches the client and leaves the hub run alive) →
-   the bash signal → the extension surfaces → the tree → process-global
-   roots. Idempotent, so a second call is a no-op."
+   subscription (which detaches the client and leaves the hub run and any
+   interactive bash alive) → the extension surfaces → the tree →
+   process-global roots. Idempotent, so a second call is a no-op."
   [cs]
   (try (when-let [subscription (:event-subscription cs)]
          (runtime/unsubscribe! subscription))
        (catch Throwable _))
-  (try (reset! (:bash-signal cs) true) (catch Throwable _))
   (try (dispose-mode-tree! cs) (catch Throwable _))
   (try (theme-ctrl/shutdown! (:theme-controller cs)) (catch Throwable _))
   (try (reakt/discard-queued!) (catch Throwable _))

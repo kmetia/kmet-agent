@@ -48,7 +48,7 @@
   "The run's `:shell` service value — `{:shell-path … :command-prefix …}` — or
    nil outside a run (pi: the shellPath/commandPrefix settings read at tool
    creation and in executeBash). Bound by kmet.app.loop around each agent run
-   and by the interactive ! flow, so a bash tool built once at load time (the
+   and by the hub's interactive ! worker, so a bash tool built once at load time (the
    built-in registry entry) runs with the settings of the agent that runs it:
    two agents in one process can run two shells, which the process atom this
    replaced could not say (docs/architecture.md § Service catalog)."

@@ -28,6 +28,7 @@
             [kmet.app.tools.registry :as tool-registry]
             [kmet.srce.core :as srce]
             [kmet.ui.tui.chat-history :as chat-history]
+            [kmet.ui.tui.bash-execution :as be]
             [kmet.ui.tui.dock :as dock]
             [kmet.ui.tui.external-editor :refer [handle-external-editor]]
             [kmet.ui.tui.footer :as footer]
@@ -321,6 +322,31 @@
     (session-admin/resync-session! cs))
   nil)
 
+(defn- add-bash-message!
+  "Append a bash execution component to the chat transcript."
+  [cs command comp]
+  (chat-history/chat-history-add-message!
+   (:chat-history cs)
+   {:role :bash :command command :component comp}))
+
+(defn- move-pending-bash!
+  "Move a completed pending bash component from the pending area into the
+   chat transcript."
+  [cs comp]
+  (when-let [pending (:pending-bash-components cs)]
+    (swap! pending (fn [v] (vec (remove #(identical? % comp) v)))))
+  (container/container-remove-child (:pending-messages-container cs) comp)
+  (add-bash-message! cs (get @(:state-atom comp) :command "") comp))
+
+(defn- flush-pending-bash!
+  "Move every pending bash component to the chat (pi: agent_settled flushes
+   the pending bash area)."
+  [cs]
+  (let [pending (some-> (:pending-bash-components cs) deref)]
+    (when (seq pending)
+      (doseq [comp pending] (move-pending-bash! cs comp))
+      (tui/tui-request-render (:tui cs)))))
+
 (defn- on-run-lifecycle
   "Run-level events: the spinner/animation presentation, the footer, and the
    transcript notices that belong to a whole run (the repeat-loop guard)."
@@ -391,6 +417,7 @@
     (when-let [cs @cs-ref]
       (when (#{:completed :aborted} (:outcome evt))
         (turn/on-agent-done cs))
+      (flush-pending-bash! cs)
       (resync-after-gap! cs))
 
     :status
@@ -630,6 +657,62 @@
 
 (declare tool-display-listener)
 
+(defn- bash-component
+  "Build a bash execution component for the start/end RECORD."
+  [cs evt]
+  (be/make-bash-execution
+   :command (get evt :command "")
+   :exclude-from-context? (:exclude-from-context? evt)
+   :tools-expanded-atom (:tools-expanded-atom (:chat-history cs))))
+
+(defn- start-bash-record!
+  "Mount the component for a :bash-start record."
+  [cs evt active]
+  (let [bash-id (:bash-id evt)]
+    (when (and active (not (contains? @active bash-id)))
+      (let [comp (bash-component cs evt)
+            pending? (boolean (:pending? evt))]
+        (swap! active assoc bash-id {:component comp :pending? pending?})
+        (reset! (:bash-running? cs) true)
+        (if pending?
+          (do
+            (container/container-add-child (:pending-messages-container cs) comp)
+            (swap! (:pending-bash-components cs) conj comp))
+          (add-bash-message! cs (get evt :command "") comp))
+        (tui/tui-request-render (:tui cs))))))
+
+(defn- finish-bash-record!
+  "Complete the component for a :bash-end record, creating one when the start
+   was lost to a gap or a replay."
+  [cs evt active]
+  (let [bash-id (:bash-id evt)
+        result (:result evt)
+        {:keys [component pending?]} (get @active bash-id)
+        comp (or component (bash-component cs evt))]
+    (when-not component
+      (be/bash-execution-append-output! comp (get result :output ""))
+      (add-bash-message! cs (get evt :command "") comp))
+    (be/bash-execution-set-complete!
+     comp (:exit-code result) (boolean (:cancelled result))
+     :truncation (:truncation result)
+     :full-output-path (:full-output-path result))
+    (when active (swap! active dissoc bash-id))
+    (when (and component pending?
+               (not (runtime/turn-running? (:engine cs))))
+      (move-pending-bash! cs comp))
+    (reset! (:bash-running? cs) (boolean (some-> active deref seq)))
+    (tui/tui-request-render (:tui cs))))
+
+(defn- on-bash-record
+  "Apply a hub interactive bash stream record."
+  [cs evt]
+  (let [active (:bash-components cs)]
+    (case (:type evt)
+      :bash-start (start-bash-record! cs evt active)
+      :bash-output (when-let [comp (get-in @active [(:bash-id evt) :component])]
+                     (be/bash-execution-append-output! comp (get evt :chunk "")))
+      :bash-end (finish-bash-record! cs evt active)
+      nil)))
 (defn- handle-extension-record!
   "Route extension stream records: dialogs and approvals mount on the dock,
    output records apply to the local UI registry, snapshots replace UI state,
@@ -746,6 +829,10 @@
       (:ui-request :ui-state :request-resolved :request)
       (when-let [cs @(:cs-ref deps)]
         (handle-extension-record! cs evt))
+
+      (:bash-start :bash-output :bash-cancel :bash-end)
+      (when-let [cs @(:cs-ref deps)]
+        (on-bash-record cs evt))
 
       :stream-gap
       (when-let [cs @(:cs-ref deps)]
@@ -1132,8 +1219,7 @@
                                    :pending-messages-comp pm
                                    :pending-tool-comps pending-tool-comps
                                    :bash-running? (atom false)
-                                   :bash-signal (atom false)
-                                   :bash-future (atom nil)
+                                   :bash-components (atom {})
                                    :pending-bash-components (atom [])
                                    :pending-messages-container (container/make-container [pm])
                                    :dock-stack dock-stack})]

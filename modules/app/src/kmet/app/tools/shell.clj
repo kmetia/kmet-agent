@@ -23,7 +23,7 @@
    `kmet.app.tools.registry/base-tools`), so a bash tool that closed over these
    would wear the first composition's settings. Instead a run binds
    `kmet.app.tools.bash/*shell*` from the value on its own ctx (the loop and the
-   TUI's `!` path do), and extension-built bash tools inherit it the same way an
+   hub's interactive bash worker do), and extension-built bash tools inherit it the same way an
    extension's tool inherits `*cancel-signal*`."
   (:require [kmet.app.config :as config]
             [kmet.srce.core :as srce]))

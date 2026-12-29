@@ -13,13 +13,8 @@
             [kmet.tui.keybindings :as tui-kb]
             [kmet.tui.theme :as th]
             [kmet.tui.terminal :as term]
-            [kmet.tui.components.container :as container]
             [kmet.ui.client :as runtime]
             [kmet.ui.tui.chat-history :as chat-history]
-            [kmet.ui.tui.bash-execution :as be]
-            [kmet.app.tools.bash-executor :as bash-exec]
-            [kmet.app.tools.bash :as bash-tool]
-            [kmet.app.tools.util :as tools-util]
             [kmet.app.commands :as commands]
             [kmet.app.keybindings :as app-kb]
             [kmet.ui.tui.interactive.state :as state]
@@ -147,153 +142,66 @@
 
 ;; ─── Submit handler ────────────────────────────────────────────────────────
 
-(defn- record-bash-result!
-  "Record RESULT through the session protocol: the hub owns the session log."
-  [cs command result exclude-from-context?]
-  (runtime/add-bash-result! (:engine cs) command result exclude-from-context?))
-
-(defn- bash-pending?
-  "True while the last bash future has not completed, including after a
-   cancel dropped the running flag but the executor is still unwinding."
-  [cs]
-  (when-let [f (some-> (:bash-future cs) deref)]
-    (not (realized? f))))
-
 (defn- handle-bash-command
-  "Execute a ! or !! bash command.
+  "Ask the hub to run a ! or !! bash command for this session.
    !! → exclude-from-context (output not sent to LLM)
    !  → normal execution (output goes to LLM context)
-   Pi: handleBashCommand() in interactive-mode.ts. Returns the background
-   future so the caller can settle it before a branch move."
+   Pi: handleBashCommand() in interactive-mode.ts. The hub owns the process,
+   session env, shell, recording and the streamed :bash-start/:bash-output/
+   :bash-cancel/:bash-end records; returns true when it accepted the run and
+   false after showing a warning when it refused (busy or unavailable)."
   [cs command exclude-from-context?]
   (debug/log "bash command: " command " (exclude-context: " exclude-from-context? ")")
-
-  (cond
-    (not (runtime/local-process? (:engine cs)))
-    (chat-history/show-warning! (:chat-history cs)
-                                "Interactive bash !/!! runs in the hub process and is unavailable to an attached client.")
-
-    (or @(:bash-running? cs) (bash-pending? cs))
-    (do
-      (debug/log "bash: already running, ignoring")
-      (chat-history/show-warning! (:chat-history cs)
-                                  "A bash command is already running. Press Escape to cancel it first."))
-
-    :else
-    (do
-      (reset! (:bash-signal cs) false)
-      (reset! (:bash-running? cs) true)
-
-      ;; Create the UI component
-      ;; no :theme — the component subscribes to ui.subs/theme-sub (Stage 5)
-      (let [bash-comp (be/make-bash-execution
-                       :command command
-                       :exclude-from-context? exclude-from-context?
-                       ;; link to the chat-wide expansion toggle so ctrl+o
-                       ;; reaches live bash executions too (reactive read)
-                       :tools-expanded-atom (:tools-expanded-atom (:chat-history cs)))
-            ;; ── The shell this command runs with ────────────────────────
-            ;; The agent's own :shell value (the settings it was created
-            ;; with). Passed to the executor explicitly because the command
-            ;; runs in a future, which conveys no dynamic bindings, and bound
-            ;; around the user-bash emit so an extension handler's bash sees
-            ;; the same shell (docs/architecture.md § Service catalog).
-            shell (runtime/shell (:engine cs))
-
-            ;; ── Build session env (pi: resolveSpawnContext) ─────────────
-            session-env
-            (bash-tool/session-env {:session (runtime/session (:engine cs))
-                                    :provider (runtime/provider (:engine cs))
-                                    :model (runtime/model (:engine cs))
-                                    :thinking-level (runtime/thinking-level (:engine cs))})
-
-            ;; ── Emit user-bash event for extensions (pi: emitUserBash) ──
-            ;; Bind the ! cancel signal so extension handlers reacting to
-            ;; user-bash can run cancellable bash via execute-tool, and the
-            ;; session-env thunk so their bash tools see the same KMET_*
-            ;; metadata as the ! command itself (pi: the execute ctx).
-            _ (binding [bash-tool/*cancel-signal* (:bash-signal cs)
-                        bash-tool/*shell* shell
-                        bash-tool/*session-env-fn* (constantly session-env)
-                        ;; relative paths in extension bash/tool calls resolve
-                        ;; against the runtime cwd, as in an agent run
-                        tools-util/*cwd* (state/runtime-cwd cs)]
-                (runtime/user-bash! (:engine cs)
-                                    {:command command
-                                     :exclude-from-context? exclude-from-context?
-                                     :cwd (state/runtime-cwd cs)}))
-
-            ;; ── Spawn hook (pi: BashSpawnHook) — extensions can modify command ──
-            spawn-hook nil]
-
-        ;; Add to chat (or pending container if agent is streaming)
-        ;; Pi: pendingMessagesContainer sits between chat and footer
-        (if (runtime/turn-running? (:engine cs))
-          (do
-            (container/container-add-child (:pending-messages-container cs) bash-comp)
-            (swap! (:pending-bash-components cs) conj bash-comp))
-          (chat-history/chat-history-add-message! (:chat-history cs)
-                                                  {:role :bash :command command
-                                                   :component bash-comp}))
-
-        (state/update-footer! cs)
+  (let [result (try
+                 (runtime/run-bash! (:engine cs) command exclude-from-context?)
+                 (catch Exception e
+                   (debug/log "bash start failed: " e)
+                   {:started false :reason :error
+                    :error (or (ex-message e) (str e))}))]
+    (if (:started result)
+      true
+      (do
+        (chat-history/show-warning!
+         (:chat-history cs)
+         (if (= :busy (:reason result))
+           "A bash command is already running. Press Escape to cancel it first."
+           (or (:error result) "Could not start the bash command.")))
         (tui/tui-request-render (:tui cs))
+        false))))
 
-        ;; Execute in background
-        (future
-          (try
-            (let [result (bash-exec/execute-bash
-                          {:command command
-                           :cwd (state/runtime-cwd cs)
-                           :env session-env
-                           :shell-path (:shell-path shell)
-                           :command-prefix (:command-prefix shell)
-                           :on-chunk (fn [chunk]
-                                       ;; pure data append: the component's
-                                       ;; track! watch schedules the frame
-                                       ;; (§3.4); the mount frame above has
-                                       ;; installed the watches
-                                       (be/bash-execution-append-output!
-                                        bash-comp chunk))
-                           :signal (:bash-signal cs)
-                           :spawn-hook spawn-hook
-                           :timeout 300})
-                  {:keys [exit-code cancelled truncated full-output-path]} result]
-              (debug/log "bash done: exit=" exit-code " cancelled=" cancelled " truncated=" truncated)
+(defn- submit-bash-command!
+  "Run a `!`/`!!` submit through the hub, restoring the editor when refused."
+  [cs trimmed]
+  (let [exclude-from-context? (str/starts-with? trimmed "!!")
+        command (str/trim (subs trimmed (if exclude-from-context? 2 1)))]
+    (when (seq command)
+      (cond
+        @(:bash-running? cs)
+        (do
+          (chat-history/chat-history-add-message!
+           (:chat-history cs)
+           {:role :assistant
+            :content "A bash command is already running. Cancel it first."})
+          ;; pi: keep the typed command — restore it into the editor (the submit
+          ;; wiring cleared it before dispatch) so it can be re-submitted once
+          ;; the running one is cancelled
+          (tui/editor-set-text! @(:current-editor-atom cs) trimmed))
 
-              ;; Mark complete on component (pi: truncation metadata from the executor)
-              (be/bash-execution-set-complete! bash-comp exit-code cancelled
-                                               :truncation (:truncation result)
-                                               :full-output-path full-output-path)
+        (handle-bash-command cs command exclude-from-context?)
+        (tui/editor-add-to-history! @(:current-editor-atom cs) trimmed)
 
-              ;; Record in context + session — deferred while the agent is
-              ;; streaming so tool_use/tool_result ordering is preserved
-              ;; (pi: recordBashResult queues pending bash messages, flushed
-              ;; by run-agent-turn once the run settles)
-              (record-bash-result! cs command result exclude-from-context?)
+        :else
+        (tui/editor-set-text! @(:current-editor-atom cs) trimmed)))))
 
-              ;; Move pending bash from pending container to chat (pi: pendingMessagesContainer)
-              (when (runtime/turn-running? (:engine cs))
-                (let [pending (:pending-bash-components cs)]
-                  (when (seq @pending)
-                    (doseq [comp @pending]
-                      (container/container-remove-child (:pending-messages-container cs) comp)
-                      (chat-history/chat-history-add-message! (:chat-history cs)
-                                                              {:role :bash :command command :component comp}))
-                    (reset! pending []))))
-
-              (reset! (:bash-running? cs) false)
-              (state/update-footer! cs)
-              (tui/tui-request-render (:tui cs)))
-
-            (catch Exception e
-              (let [err-msg (or (ex-message e) "Unknown error")]
-                (debug/log "bash command error: " e)
-                (be/bash-execution-set-complete! bash-comp nil false)
-                (chat-history/show-error! (:chat-history cs) err-msg)
-                (reset! (:bash-running? cs) false)
-                (state/update-footer! cs)
-                (tui/tui-request-render (:tui cs))))))))))
+(defn- abort-bash-command!
+  "Ask the hub to cancel this session's running bash command."
+  [cs]
+  (when @(:bash-running? cs)
+    (try
+      (runtime/abort-bash! (:engine cs))
+      (catch Throwable t
+        (debug/log "bash cancel failed: " t)
+        false))))
 
 ;; ─── Message submission (pi: session.prompt input event + agent run) ──────
 
@@ -501,21 +409,7 @@
         ;; Bash command (! or !!) — single-line like slash commands
         (and (str/starts-with? trimmed "!")
              (commands/command-line? trimmed))
-        (let [exclude-from-context? (str/starts-with? trimmed "!!")
-              command (str/trim (subs trimmed (if exclude-from-context? 2 1)))]
-          (when (seq command)
-            (if (or @(:bash-running? cs) (bash-pending? cs))
-              (do
-                (chat-history/chat-history-add-message! (:chat-history cs)
-                                                        {:role :assistant :content "A bash command is already running. Cancel it first."})
-                ;; pi: keep the typed command — restore it into the editor
-                ;; (the submit wiring cleared it before dispatch) so it can
-                ;; be re-submitted once the running one is cancelled
-                (tui/editor-set-text! @(:current-editor-atom cs) trimmed))
-              (do
-                (tui/editor-add-to-history! @(:current-editor-atom cs) trimmed)
-                (reset! (:bash-future cs)
-                        (handle-bash-command cs command exclude-from-context?))))))
+        (submit-bash-command! cs trimmed)
 
         ;; Regular message — agent loop handles session persistence.
         ;; Input hooks (pi: input extension event) run first: a hook can
@@ -629,7 +523,7 @@
         (debug/log "compaction cancelled by user")
         (runtime/abort-compaction! engine))
       (do
-        (when (state/cancel-bash! cs)
+        (when (abort-bash-command! cs)
           (debug/log "bash command cancelled by user")
           (state/update-footer! cs))
         (when (runtime/turn-running? (:engine cs))

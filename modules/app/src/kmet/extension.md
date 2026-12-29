@@ -1207,11 +1207,13 @@ commands for `/help` and autocomplete. Front-end-only view commands stay local
 to the front end that renders them, and local builtins are the explicit
 fallback. The remaining front-end-only surfaces are CLI flags (`--ext-*
 process argv), extension-contributed themes and keybindings/shortcuts,
-composition edits (`kmet plugins`, patch files — restart-required), the local
-front-end extension capability map (`kmet.ui.tui.interactive.ui-registry`:
-widgets, custom components and editor hooks), and interactive bash `!`/`!!`
-(in-process TUI only; a socket client is refused). `/login` and `/logout` are
-hub-owned interaction flows available to every interactive client; credential
+composition edits (`kmet plugins`, patch files — restart-required), and the
+local front-end extension capability map (`kmet.ui.tui.interactive.ui-registry`:
+widgets, custom components and editor hooks). `/login` and `/logout` are
+hub-owned interaction flows available to every interactive client; interactive
+bash `!`/`!!` is a hub operation (`bash`/`abort-bash`) streaming
+`:bash-start`/`:bash-output`/`:bash-cancel`/`:bash-end` session records and
+recording the result in the session log; credential
 and alias mutations reload the hub model config and publish
 `:session-state-changed {:field :models}` to every session. Hub-owned reads
 and writes cross the protocol instead:

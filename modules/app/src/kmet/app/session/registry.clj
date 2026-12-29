@@ -51,6 +51,9 @@
             [kmet.app.session.runtime :as runtime]
             [kmet.app.session.views :as views]
             [kmet.app.session.world :as world]
+            [kmet.app.tools.bash :as bash-tool]
+            [kmet.app.tools.bash-executor :as bash-exec]
+            [kmet.app.tools.util :as tools-util]
             [kmet.app.ui-port :as ui-port]
             [kmet.ai.models :as models]
             [kmet.app.wire :as wire]
@@ -73,6 +76,37 @@
    instead; an unbounded ring would make a long-lived server's memory grow with
    every turn."
   1024)
+
+(def ^:private interactive-bash-timeout-s
+  "The interactive `!`/`!!` command timeout in seconds (pi's TUI shell command
+   timeout)."
+  300)
+
+(def ^:private bash-settle-ms
+  "How long a session move waits for a cancelled interactive bash command to
+   record its result before dropping the late result."
+  1000)
+
+(defn- bash-failure-result
+  "The result map for a bash worker that threw before producing one."
+  [t]
+  {:output (or (ex-message t) (str t))
+   :exit-code nil
+   :cancelled false
+   :truncated false
+   :truncation nil
+   :full-output-path nil
+   :failed true})
+
+(defn- bash-session-env
+  "The KMET_* session env HANDLE runs with, when it has an agent state."
+  [handle sess]
+  (let [ag (runtime/agent-state handle)]
+    (bash-tool/session-env
+     {:session sess
+      :provider (when ag (runtime/provider handle))
+      :model (when ag (runtime/model handle))
+      :thinking-level (when ag (runtime/thinking-level handle))})))
 
 (defn- now-ms []
   (concurrent/monotonic-ms))
@@ -162,7 +196,8 @@
   "A fresh session entry. `:seqs` feeds `protocol/stamp`; `:pending` holds
    the approval questions and extension UI requests the session's subscribers
    may answer; `:flows` owns multi-step interaction flows and their cancel
-   signals; `:ui-state` is the last stateful output (statuses, widgets,
+   signals; `:bash` owns the one active interactive `!`/`!!` command;
+   `:ui-state` is the last stateful output (statuses, widgets,
    title) a late subscriber receives as a snapshot. `:ops` serializes agent
    operations, moves included, without holding the entry lock that event
    publishing, cancellation and replay need."
@@ -182,6 +217,7 @@
    :records (atom [])
    :pending (atom {})
    :flows (atom {})
+   :bash (atom nil)
    :ui-state (atom (empty-output))
    :last-active (atom (now-ms))})
 
@@ -251,6 +287,17 @@
              (when-let [record (record-stream! entry record origin max-records)]
                (broadcast! entry record origin)
                record)))))
+
+(defn- signal-bash-cancel!
+  "Request cancellation of bash JOB on ENTRY and publish one :bash-cancel
+   record. Must be called with ENTRY's lock held. Returns true only when this
+   call published the cancellation."
+  [entry job max-records]
+  (when-not @(:abandoned? job)
+    (reset! (:signal job) true)
+    (when (compare-and-set! (:cancel-announced? job) false true)
+      (emit! entry {:type :bash-cancel :bash-id (:id job)} max-records)
+      true)))
 
 (defn- publish!
   "Stamp EVENT as this session's next stream record, keep it for replay and
@@ -1040,6 +1087,7 @@
                                                                        :listener nil
                                                                        :pending (atom {})
                                                                        :flows (atom {})
+                                                                       :bash (atom nil)
                                                                        :ui-state (atom (empty-output))))))
                                                  m)
                                                m)))
@@ -1050,6 +1098,10 @@
          dispose-entry! (fn [entry]
                           (locked (:lock entry)
                                   (fn []
+                                    (when-let [job @(:bash entry)]
+                                      (reset! (:abandoned? job) true)
+                                      (reset! (:signal job) true)
+                                      (reset! (:bash entry) nil))
                                     (when-let [handle (detach-handle! entry)]
                                       (dispose-handle! handle))
                                     (cancel-flows! entry :cancelled max-records nil)
@@ -1062,6 +1114,19 @@
                          :clear-queues! :branch-summary! :when-idle}
          move-ops #{:new-session! :resume-session! :switch-session!
                     :import-session! :fork! :fork-from! :branch-session! :clone!}
+         settle-bash! (fn [entry]
+                        (when-let [job (locked (:lock entry)
+                                               (fn []
+                                                 (when-let [job @(:bash entry)]
+                                                   (signal-bash-cancel! entry job max-records)
+                                                   job)))]
+                          (when (= ::timeout
+                                   (deref (:done job) bash-settle-ms ::timeout))
+                            (reset! (:abandoned? job) true)
+                            (locked (:lock entry)
+                                    (fn []
+                                      (when (identical? job @(:bash entry))
+                                        (reset! (:bash entry) nil)))))))
          state-change-fields
          {:set-config! :config
           :set-scoped-models! :scoped-models
@@ -1099,7 +1164,9 @@
 
                                         (contains? move-ops op)
                                         (locked (:ops entry)
-                                                (fn [] (run! (handle!))))
+                                                (fn []
+                                                  (settle-bash! entry)
+                                                  (run! (handle!))))
 
                                         :else
                                         (locked (:ops entry)
@@ -1161,6 +1228,120 @@
                                (let [handle (ensure-agent! entry)]
                                  (reset! (:last-active entry) (now-ms))
                                  handle)))))
+         abort-bash! (fn [id]
+                       (let [entry (find-entry entries id)]
+                         (locked (:lock entry)
+                                 (fn []
+                                   (boolean
+                                    (when-let [job @(:bash entry)]
+                                      (signal-bash-cancel! entry job max-records)))))))
+         record-bash-result! (fn [entry job result]
+                               (try
+                                 (with-context
+                                   entry
+                                   (fn []
+                                     ((:add-bash-result! (:handle job))
+                                      (:command job) result
+                                      (:exclude-from-context? job))))
+                                 (catch Throwable t
+                                   (debug/log
+                                    "session registry: bash result record failed: "
+                                    t))))
+         finish-bash! (fn [entry job result]
+                        (let [done (:done job)]
+                          (try
+                            (locked (:lock entry)
+                                    (fn []
+                                      (when-not @(:abandoned? job)
+                                        (record-bash-result! entry job result)
+                                        (emit! entry
+                                               {:type :bash-end
+                                                :bash-id (:id job)
+                                                :command (:command job)
+                                                :exclude-from-context? (:exclude-from-context? job)
+                                                :result result}
+                                               max-records))
+                                      (when (identical? job @(:bash entry))
+                                        (reset! (:bash entry) nil))))
+                            (catch Throwable t
+                              (debug/log "session registry: bash completion failed: " t))
+                            (finally (deliver done true)))))
+         start-bash! (fn [id command exclude-from-context?]
+                       (let [entry (find-entry entries id)
+                             exclude? (boolean exclude-from-context?)]
+                         (when-not (and (string? command)
+                                        (seq (str/trim command)))
+                           (throw (ex-info "bash requires a non-empty :command"
+                                           {:type :kmet.app/bad-bash-command
+                                            :command command})))
+                         (locked (:ops entry)
+                                 (fn []
+                                   (let [handle (ensure-agent! entry)
+                                         sess (session-of! entries sessions entry)
+                                         cwd (entry-cwd entry)
+                                         shell (or (runtime/shell handle) {})
+                                         env (bash-session-env handle sess)
+                                         pending? (runtime/turn-running? handle)
+                                         bash-id (str "bash-" (random-uuid))
+                                         signal (atom false)
+                                         job {:id bash-id
+                                              :command command
+                                              :exclude-from-context? exclude?
+                                              :signal signal
+                                              :cancel-announced? (atom false)
+                                              :abandoned? (atom false)
+                                              :done (promise)
+                                              :handle handle}
+                                         started? (locked (:lock entry)
+                                                          (fn []
+                                                            (when-not @(:bash entry)
+                                                              (reset! (:bash entry) job)
+                                                              (emit! entry
+                                                                     {:type :bash-start
+                                                                      :bash-id bash-id
+                                                                      :command command
+                                                                      :exclude-from-context? exclude?
+                                                                      :pending? pending?
+                                                                      :cwd cwd}
+                                                                     max-records)
+                                                              true)))
+                                         worker (fn []
+                                                  (try
+                                                    (binding [bash-tool/*cancel-signal* signal
+                                                              bash-tool/*shell* shell
+                                                              bash-tool/*session-env-fn* (constantly env)
+                                                              tools-util/*cwd* cwd]
+                                                      (session-event! entry :user-bash
+                                                                      {:type :user-bash
+                                                                       :command command
+                                                                       :exclude-from-context? exclude?
+                                                                       :cwd cwd}
+                                                                      nil))
+                                                    (let [result (bash-exec/execute-bash
+                                                                  {:command command
+                                                                   :cwd cwd
+                                                                   :env env
+                                                                   :shell-path (:shell-path shell)
+                                                                   :command-prefix (:command-prefix shell)
+                                                                   :on-chunk (fn [chunk]
+                                                                               (when-not @(:abandoned? job)
+                                                                                 (emit! entry
+                                                                                        {:type :bash-output
+                                                                                         :bash-id bash-id
+                                                                                         :chunk chunk}
+                                                                                        max-records)))
+                                                                   :signal signal
+                                                                   :spawn-hook nil
+                                                                   :timeout interactive-bash-timeout-s})]
+                                                      (finish-bash! entry job result))
+                                                    (catch Throwable t
+                                                      (debug/log "session registry: interactive bash failed: " t)
+                                                      (finish-bash! entry job (bash-failure-result t)))))]
+                                     (if-not started?
+                                       {:started false :reason :busy}
+                                       (do
+                                         (concurrent/spawn worker)
+                                         {:started true :bash-id bash-id})))))))
          persistable-create-opts session/persistable-create-opts
          merge-create-opts (fn [session create-opts]
                              (merge (or (:create-opts (:header session)) {})
@@ -1194,6 +1375,7 @@
                                         :seqs (atom {})
                                         :pending (atom {})
                                         :flows (atom {})
+                                        :bash (atom nil)
                                         :ui-state (atom (empty-output)))
                            (some? subscribers)
                            (assoc :subscribers (atom subscribers)))))
@@ -1638,6 +1820,8 @@
        :user-bash! (fn [id event]
                      (session-event! (find-entry entries id)
                                      :user-bash event nil))
+       :start-bash! start-bash!
+       :abort-bash! abort-bash!
        :attach! (fn [id subscriber {:keys [since]}]
                   (let [entry (find-entry entries id)
                         subscriber-id (subscriber-id! subscriber)
@@ -1705,6 +1889,7 @@
                                   (locked (:lock entry)
                                           (fn []
                                             (when (and (empty? @(:subscribers entry))
+                                                       (nil? @(:bash entry))
                                                        (>= (- now @(:last-active entry))
                                                            idle-ms))
                                               (if-let [handle @(:handle entry)]

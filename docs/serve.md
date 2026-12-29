@@ -240,6 +240,22 @@ The command vocabulary is `kmet.app.protocol/client-commands`; the handlers are
   pending step with `:cancelled`/`:timeout`/`:detached`, publish
   `:request-resolved` in the step's delivery scope, and remove the flow
   record.
+- `bash` starts the session's one interactive `!`/`!!` command on a hub worker
+  with the session cwd, `KMET_*` session env and shell settings;
+  `:exclude-from-context?` selects `!!`. It answers `{:started true :bash-id ID}`
+  or `{:started false :reason :busy}` while another command runs. The run emits
+  `:user-bash` for extensions with the session context bound and streams
+  `:bash-start` (`:command`, `:exclude-from-context?`, `:pending?`, `:cwd`),
+  `:bash-output` (`:chunk`) and, on completion, `:bash-end` (`:command`,
+  `:exclude-from-context?`, `:result`) session records. `abort-bash` signals the
+  running command and publishes `:bash-cancel`; the command still completes and
+  its `:bash-end` carries `:cancelled true` (the response's `:value` reports
+  whether this call requested the cancellation). The result is recorded through
+  the agent's `add-bash-result!` path: queued while a turn streams to preserve
+  tool_use/tool_result ordering and flushed on settle or abort. A session move
+  or branch change cancels an active command and waits up to one second for its
+  result to be recorded before moving; a late result past the deadline is
+  dropped. A client disconnect leaves the hub command running and recording.
 - `extension-command?` and `execute-extension-command` are the hub command
   check/executor (the names predate hub builtins): they cover extension commands
   and hub-owned builtins, filtered by the command's `:frontend` field, and run
@@ -295,6 +311,7 @@ owns session lifecycle events as operations — `session-start` (which also runs
 resource discovery), `session-shutdown`, `session-before-tree` and `user-bash` —
 so extension handlers run with that session's context even before its agent
 exists; the old raw `emit-event`/`emit-session-start` commands are retired.
+The `bash` operation also emits the session's `user-bash` event before running.
 `list-sessions` takes a `:dir` (the hub session root; another directory is
 refused) and optional `:cwd`
 (scope the listing to that project's cwd-encoded and legacy directories); a
@@ -672,9 +689,11 @@ The socket carries the protocol records, but not every local-only surface:
   `:session-state-changed {:field :models}` to every session; clients
   invalidate their cached model catalog and refresh the footer provider count.
   Account aliases declared on the hub appear in the hub model catalog.
-  Interactive bash `!`/`!!` is unavailable to a
-  socket-attached client (refused; the hub process owns bash), while agent
-  tool calls still run on the hub. The hub command catalog (`get-commands`)
+  Interactive bash `!`/`!!` is hub-owned for every transport: the `bash`
+  command runs with the session cwd/env/shell, streams
+  `:bash-start`/`:bash-output`/`:bash-end` records, `abort-bash` cancels it and
+  the result is recorded in the session log; agent tool calls also run on the
+  hub. The hub command catalog (`get-commands`)
   carries extension commands and portable hub builtins (filtered by
   `:frontend`); front-end-only view commands stay in the client that renders
   them. Remote slash-command input checks and executes hub commands through

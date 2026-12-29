@@ -88,9 +88,9 @@
 (def ^:private ui-local-only-requires
   "Explicit client-local namespaces UI code still reaches for the surfaces
    that stay local-only by design: the in-process extension host, plugins/
-   composition editing, client themes/keybindings, and interactive bash in the
-   in-process TUI. Session-affecting and hub-owned reads go through the
-   protocol; new entries must name the local-only surface."
+   composition editing, and client themes/keybindings. Session-affecting and
+   hub-owned reads go through the protocol; new entries must name the
+   local-only surface."
   '{kmet.app.commands.builtins
     "local fallback registration of hub builtins (the hub catalog/executor is authoritative)"
     kmet.app.extensions.core
@@ -107,8 +107,6 @@
     "local process root for the fallback `/units` command registration"
     kmet.app.session.core
     "pure session projections plus the local resume-selector fallback scan; attached clients use protocol listings/headers/plans/fork-from"
-    kmet.app.tools.bash-executor
-    "in-process interactive bash !/!! (socket-attached clients are refused)"
     kmet.app.tools.registry
     "local tool table for extension renderers and the plugins UI"})
 

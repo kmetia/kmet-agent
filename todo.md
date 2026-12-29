@@ -86,8 +86,8 @@ Priority: interactions, auth, interactive bash, commands/fallbacks/cleanup, guar
 
 ### 3. Interactive bash
 
-- [ ] Hub operation for `!`/`!!` with the session cwd/env/shell, streaming chunks/status/cancel as EDN records and recording the result with pending/abort/branch ordering.
-- [ ] Replace the local `bash-executor` path in `interactive/turn.clj`; test socket/in-process parity, cancel and disconnect.
+- [x] Hub operation for `!`/`!!` with the session cwd/env/shell, streaming chunks/status/cancel as EDN records and recording the result with pending/abort/branch ordering.
+- [x] Replace the local `bash-executor` path in `interactive/turn.clj`; test socket/in-process parity, cancel and disconnect.
 
 ### 4. Commands, fallbacks and cleanup
 

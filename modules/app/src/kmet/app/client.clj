@@ -660,6 +660,26 @@
    (fn [command]
      (session-op! client registry command :user-bash!
                   [:command :exclude-from-context? :cwd]))
+
+   :bash
+   (fn [command]
+     (on-session client command
+                 (fn [id]
+                   (respond! client command
+                             (protocol/success
+                              :bash
+                              ((:start-bash! registry)
+                               id (:command command)
+                               (:exclude-from-context? command)))))))
+
+   :abort-bash
+   (fn [command]
+     (on-session client command
+                 (fn [id]
+                   (respond! client command
+                             (protocol/success
+                              :abort-bash
+                              {:value ((:abort-bash! registry) id)})))))
    :ui (fn [command]
          (on-session client command
                      (fn [id]
