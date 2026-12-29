@@ -46,6 +46,12 @@ recomposition (open below).
   process's extension registrations. Derived config is never persisted: the
   header keeps explicit creation overrides, model/thinking changes are session
   entries, and reusable settings/resources persist in hub settings files.
+- **The protocol handshake is exact-build.** `:hello`/`:ready` carry
+  `:kmet-version` (`kmet.app.version/kmet-version`) and `:auth` must repeat it;
+  a missing or mismatched version is refused and closes the connection, with no
+  cross-version compatibility shim. Interaction kinds and answer shapes match
+  that exact build: unknown kinds are refused, descriptors are plain EDN (no
+  Hiccup, functions or TUI-only keys), and `:respond` carries an EDN answer map.
 - **The hub owns the protocol trust boundary.** A socket connection may send
   run overrides and a cwd under `:allowed-roots` (default home, process cwd
   and the session root), never `:config`, `:presets`, `:session-dir` or
@@ -76,15 +82,17 @@ recomposition (open below).
   builtins as the explicit fallback). `/help` and autocomplete merge that
   catalog with local front-end view commands, and `/units` renders the hub's
   process root.
-- **Client-originated dialogs use the pending-request path.** The protocol
-  `:dialog` command publishes a `:ui-request` on the attached session, replays
-  it to late subscribers, and settles on the first `:respond` or on
-  timeout/cancel/disconnect, publishing `:request-resolved` to every client;
-  the socket client's `:request!` uses it and falls back locally when refused.
-  A requester that detaches while another subscriber remains cancels its
-  pending dialog (`:cancelled`); the last subscriber leaving or a session move
-  resolves pending questions `:detached`, and a dropped-record stream gap is
-  followed by `get-ui-state` to resync stateful output.
+- **Client-originated interactions use the pending-request path.** The
+  protocol `:dialog` command publishes a `:ui-request` interaction descriptor
+  on the attached session (`:kind` confirm, select, input, editor, form or
+  wait; `:source :hub|:extension`; optional items/fields/actions/default/
+  timeout), replays it to late subscribers, and settles on the first `:respond`
+  answer map or on timeout/cancel/disconnect, publishing `:request-resolved` to
+  every client; the socket client's `:request!` uses it and falls back locally
+  when refused. A requester that detaches while another subscriber remains
+  cancels its pending dialog (`:cancelled`); the last subscriber leaving or a
+  session move resolves pending questions `:detached`, and a dropped-record
+  stream gap is followed by `get-ui-state` to resync stateful output.
 - **Approvals wait; extension dialogs time out.** An `:ask` has no deadline by
   design: it waits for the first `:respond`, the run's cancel signal, or the
   last subscriber detaching (a deny with `:request-resolved :detached`). An

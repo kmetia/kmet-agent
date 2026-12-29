@@ -125,24 +125,26 @@
     (fail! client command (str (name (:type command)) " requires an attached session"))))
 
 (defn- request-ui!
-  "Publish REQUEST as a pending dialog on SESSION through the registry and wait
-   for its answer. Returns `{:request-id :value}`, or nil when the registry
-   cannot queue it. The request id is always server-minted so a caller cannot
-   collide with or overwrite another pending request. A timeout, connection
-   close or attachment change dismisses the pending request with the matching
-   cause and answers the dialog default."
+  "Publish REQUEST as a pending interaction on SESSION through the registry and
+   wait for its answer map. Returns `{:request-id :answer :value}`, or nil when
+   the registry cannot queue it. The request id is always server-minted so a
+   caller cannot collide with or overwrite another pending request. A timeout
+   (the request's :timeout-ms/:timeout or the client default), connection close
+   or attachment change dismisses the pending request with the matching cause
+   and answers the interaction default."
   [client session request]
   (when (and session (map? request))
     (let [registry (:registry @client)
           request-id (str "ui-" (random-uuid))
-          request (assoc request :id request-id)]
-      (when-let [answer (when-let [request! (:request! registry)]
-                          (request! session request))]
-        (let [deadline (+ (concurrent/monotonic-ms)
-                          (long ui-request-timeout-ms))
+          request (assoc request :id request-id)
+          timeout-ms (protocol/interaction-timeout-ms
+                      request ui-request-timeout-ms)]
+      (when-let [promise (when-let [request! (:request! registry)]
+                           (request! session request))]
+        (let [deadline (+ (concurrent/monotonic-ms) (long timeout-ms))
               cause (loop []
                       (cond
-                        (realized? answer) nil
+                        (realized? promise) nil
                         (:closed? @client) :cancelled
                         (not= session (:session @client)) :cancelled
                         (>= (concurrent/monotonic-ms) deadline) :timeout
@@ -151,22 +153,23 @@
                           (try (Thread/sleep 20)
                                (catch InterruptedException _ nil))
                           (recur))))]
-          (when cause
-            (when-not (realized? answer)
-              (when-let [respond! (:respond! registry)]
-                (try (respond! session {:id request-id
-                                        :cause cause
-                                        :data {:cancelled true :value nil}})
-                     (catch Throwable _ nil)))))
-          {:request-id request-id
-           :value (if (realized? answer)
-                    (protocol/ui-request-answer @answer request)
-                    (protocol/ui-request-answer {:cancelled true} request))})))))
+          (when (and cause (not (realized? promise)))
+            (when-let [respond! (:respond! registry)]
+              (try (respond! session {:id request-id
+                                      :cause cause
+                                      :answer {:cancelled true :value nil}})
+                   (catch Throwable _ nil))))
+          (let [answer (if (realized? promise)
+                         @promise
+                         {:cancelled true :value nil})]
+            {:request-id request-id
+             :answer answer
+             :value (protocol/ui-request-answer answer request)}))))))
 
 (defn- answer-dialog-command
-  "Serve a client-originated `:dialog` command: publish the dialog on the
-   attached session, wait for the first `:respond`, and answer with the scalar
-   value and the generated request id."
+  "Serve a client-originated `:dialog` command: publish the interaction
+   descriptor on the attached session, wait for the first `:respond`, and
+   answer with the answer map, its scalar value and the generated request id."
   [client command]
   (on-session
    client command
@@ -180,14 +183,18 @@
          (not (map? request))
          (fail! client command ":dialog requires a :request map")
 
-         (not (contains? protocol/dialog-kinds (:kind request)))
-         (fail! client command ":dialog :kind is not a dialog kind")
+         (not (contains? protocol/interaction-kinds (:kind request)))
+         (fail! client command
+                ":dialog :kind is not a known interaction kind")
 
          :else
-         (if-let [{:keys [request-id value]} (request-ui! client session request)]
+         (if-let [{:keys [request-id answer value]}
+                  (request-ui! client session request)]
            (respond! client command
                      (protocol/success :dialog
-                                       {:request-id request-id :value value}))
+                                       {:request-id request-id
+                                        :answer answer
+                                        :value value}))
            (fail! client command
                   "no attached client can answer this request")))))))
 
@@ -793,7 +800,8 @@
                                      (respond! client command
                                                (protocol/success :set-active-tools nil)))))
    :respond (fn [command]
-              (let [attached (:session @client)]
+              (let [attached (:session @client)
+                    answer (protocol/respond-answer command)]
                 (cond
                   (nil? attached)
                   (fail! client command "respond requires an attached session")
@@ -801,6 +809,9 @@
                   (and (:session command) (not= (:session command) attached))
                   (fail! client command
                          "respond targets a session this client is not attached to")
+
+                  (not (map? answer))
+                  (fail! client command "respond :answer must be an EDN map")
 
                   :else
                   (respond! client command

@@ -168,7 +168,9 @@ transit, hiccup, timbre, nextjournal.markdown, bencode, …) is **not** part of
 the portable surface: those are neither injected nor source-evaluable under
 SCI — Java-backed copies fail on classes the native image does not expose —
 and Jolt has no copies at all. Use `kmet.net.json`, `kmet.net.http` and
-`kmet.tui.markdown` instead; YAML is not part of the shared layer.
+`kmet.tui.markdown` instead. YAML has no shared seam: the app-internal
+`kmet.app.yaml` (a subset parser without flow collections) is reachable by
+reference like any loaded `kmet.*` namespace.
 
 Script contexts (`codemode` and `eval`) pre-bind `json`
 (`clojure.data.json`), `p` (`babashka.process`) and the Clojure vocabulary, and
@@ -1149,14 +1151,21 @@ is hub-side extension code and never crosses the wire.
   `:tool-name`, `:content`, `:is-error`, `:details` and `:truncation`. Clients
   pick the built-in renderer by tool name and fall back to the default
   renderer; `:details` carries structured facts (diffs, mutations, exit code).
-- **Dialogs and output** — a dialog request is `:ui-request {:id string :kind
-  :confirm|:select|:input|:editor|:custom …}`; the answer is the `:respond`
-  command (`:confirmed`, `:value` or `:cancelled`). An approval is `:request
-  {:method :ask :tool-name :args :call :reason}` answered by `:respond` with
-  `:data {:decision :allow|:deny :scope :once|:agent|:workspace}`. Output
-  methods (`:notify`, `:set-status`, `:set-widget`, `:set-title`, `:chat-info`,
-  `:set-editor-text`, `:paste-to-editor`) are EDN `:ui-request` records; the
-  answer shape for each kind is in [`docs/serve.md`](../../../../docs/serve.md).
+- **Dialogs and output** — a dialog request is a plain-EDN `:ui-request`
+  interaction descriptor with `:kind` one of `:confirm`, `:select`, `:input`,
+  `:editor`, `:form`, `:wait`, `:source :hub|:extension`, and optional
+  `:title`, `:message`, `:items`, `:fields`, `:actions`, `:default` and
+  `:timeout`/`:timeout-ms`; Hiccup, functions, live objects and TUI-only keys
+  never cross, and an unknown kind is refused. The answer is the `:respond`
+  command with an EDN `:answer` map: `{:value boolean}` (or
+  `{:confirmed boolean}`) for `:confirm`, `{:value chosen}` for `:select`,
+  `{:value string}` for `:input`/`:editor`, `{:values {…} :action keyword}`
+  for `:form`, any EDN map for `:wait`, or `{:cancelled true}` for any kind. An
+  approval is `:request {:method :ask :tool-name :args :call :reason}` answered
+  by `:respond` with `:answer {:decision :allow|:deny :scope :once|:agent|:workspace}`. Output methods (`:notify`, `:set-status`,
+  `:set-widget`, `:set-title`, `:chat-info`, `:set-editor-text`,
+  `:paste-to-editor`) are EDN `:ui-request` records; the answer shape for each
+  kind is in [`docs/serve.md`](../../../../docs/serve.md).
   An approval has no deadline: it waits for the first answer, the run's cancel
   signal or the last subscriber detaching (a deny). An extension dialog has a
   hub deadline (`:request-timeout-ms`) and takes the ABI default for its kind
@@ -1301,11 +1310,12 @@ a plain status line.
 #### UI requests (front-end plumbing)
 
 A front end answers host UI requests through the runtime's request/response
-pair (extension runtime UI port): the runtime delivers
-`{:type :ui-request :id ... :kind ...}` to the port's `:request` capability,
-and the front end either returns the answer in-process (blocking dialogs are
-allowed inside extension handlers) or forwards it to its client and answers
-later with a `:respond` command. The hub's `:hub-ui` row (`kmet.app.hub/ui`)
+pair (extension runtime UI port): the runtime delivers a plain-EDN
+`{:type :ui-request :id ... :kind ... :source :extension ...}` descriptor to
+the port's `:request` capability, and the front end either returns the answer
+in-process (blocking dialogs are allowed inside extension handlers) or
+forwards it to its client and answers later with a `:respond` command whose
+`:answer` is an EDN map. The hub's `:hub-ui` row (`kmet.app.hub/ui`)
 routes a session's dialog and output records through the session registry to
 its subscribers; the port is the `:ui` capability of every hub session's
 front-end surface, so it follows the bound `*agent-context*` session rather
@@ -1314,16 +1324,19 @@ for both a `:ui-request` and an approval `:request` (`:method :ask`), and
 answers with `:respond`, so the local and remote paths share one protocol flow.
 The attached client's terminal provider also exposes a local `:request` for
 terminal dialogs when no client listener answers. A client can originate the
-same pending-dialog path with the protocol's `:dialog` command: it publishes a
-`:ui-request` on its attached session, replays to late subscribers, settles on
-the first `:respond`, and dismisses with `:request-resolved` (`:timeout` on
-deadline, `:cancelled` on a cancelled response or a detached requester while
-others remain, `:detached` when the last subscriber leaves or the session
-moves); the socket client's `:request!` uses it and falls back locally when
-the transport has no answer. Kinds without a dedicated
-surface auto-answer — `:select` → nil, `:confirm` → false,
-`:input`/`:editor`/`:custom` → nil — and `dispose!` resolves any request still
-pending with the request's default. No built-in extension capability routes
+same pending-interaction path with the protocol's `:dialog` command: it
+publishes a plain-EDN descriptor as a `:ui-request` on its attached session
+(`:kind` confirm, select, input, editor, form or wait; `:source` hub or
+extension; optional items/fields/actions/default/timeout), replays to late
+subscribers, settles on the first `:respond` answer map, and dismisses with
+`:request-resolved` (`:timeout` on deadline, `:cancelled` on a cancelled
+answer or a detached requester while others remain, `:detached` when the last
+subscriber leaves or the session moves); unknown kinds and malformed answers
+are refused. The socket client's `:request!` uses it and falls back locally
+when the transport has no answer. Kinds without a dedicated surface
+auto-answer — `:select` → nil, `:confirm` → false,
+`:input`/`:editor`/`:form`/`:wait` → nil — and `dispose!` resolves any request
+still pending with the request's default. No built-in extension capability routes
 through this yet: extensions mount their own components with `ui-custom`. A
 remote mode owns its own timeout policy and answers with the default when its
 deadline elapses.
@@ -1387,12 +1400,15 @@ run without blocking the client listener, so a dialog can stay open while
 other records are processed.
 
 Dialog requests take the session stream's request/respond path: a session
-dialog is a stamped `:ui-request` carrying `:kind`, the TUI event handler (or
-another protocol client) mounts the terminal dialog, and the answer returns as
-a `:respond` command (`:confirmed` for `:confirm`, `:value` for
-`:select`/`:input`/`:editor`, `:cancelled` when the dialog closed). Approval
-asks travel the same stream as `:request` records with `:method :ask` and are
-answered with `:respond` carrying `:data {:decision … :scope …}`. With no
+dialog is a stamped `:ui-request` carrying `:kind`, `:source`
+(`:hub`/`:extension`) and its optional items/fields/actions/default/timeout
+data, the TUI event handler (or another protocol client) mounts the terminal
+dialog, and the answer returns as a `:respond` command whose `:answer` is an
+EDN map (`{:value …}` for `:confirm`/`:select`/`:input`/`:editor`,
+`{:values … :action …}` for `:form`, any EDN map for `:wait`, or
+`{:cancelled true}` when the dialog closed). Approval asks travel the same
+stream as `:request` records with `:method :ask` and are answered with
+`:respond` carrying `:answer {:decision … :scope …}`. With no
 client listener the attached client's terminal provider mounts the dialog
 directly. The extension context/runtime functions themselves are the
 in-process host — they carry services and callables, not EDN — so a remote

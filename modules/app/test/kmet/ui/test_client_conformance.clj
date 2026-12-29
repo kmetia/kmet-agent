@@ -12,6 +12,7 @@
             [kmet.app.client.socket :as socket-client]
             [kmet.app.client.stream :as stream]
             [kmet.app.protocol :as protocol]
+            [kmet.app.version :as version]
             [kmet.app.test-support :as support]
             [kmet.host.concurrent :as concurrent]
             [kmet.ui.client :as ui-client])
@@ -213,8 +214,12 @@
 ;; ─── a loopback server bridging the socket client to the fake registry ───
 
 (defn- serve-connection!
-  [socket registry & [protocol-version]]
-  (let [reader (io/reader (.getInputStream socket))
+  [socket registry & [opts]]
+  (let [protocol-version (get opts :protocol-version protocol/protocol-version)
+        kmet-version (if (contains? opts :kmet-version)
+                       (:kmet-version opts)
+                       (version/kmet-version))
+        reader (io/reader (.getInputStream socket))
         writer (io/writer (.getOutputStream socket))
         write-lock (Object.)
         write! (fn [record]
@@ -232,8 +237,8 @@
                   ((:subscribe! conn) "wire" write!)
                   (write! {:type :ready
                            :client-id (:id conn)
-                           :protocol-version (or protocol-version
-                                                 protocol/protocol-version)
+                           :protocol-version protocol-version
+                           :kmet-version kmet-version
                            :capabilities protocol/protocol-capabilities
                            :client-capabilities protocol/protocol-capabilities
                            :limits (protocol/limits {})})
@@ -250,7 +255,7 @@
     nil))
 
 (defn- start-server!
-  [registry & [protocol-version]]
+  [registry & [opts]]
   (let [listener (ServerSocket. 0)]
     (concurrent/spawn
      (fn []
@@ -258,7 +263,7 @@
          (when-let [socket (try (.accept listener)
                                 (catch Throwable _ nil))]
            (concurrent/spawn
-            (fn [] (serve-connection! socket registry protocol-version)))
+            (fn [] (serve-connection! socket registry opts)))
            (recur)))))
     {:port (.getLocalPort listener)
      :stop! (fn []
@@ -430,7 +435,8 @@
 
 (deftest ^:slow socket-client-rejects-an-incompatible-server-version
   (let [bad-version (inc protocol/protocol-version)
-        server (start-server! (fake-registry) bad-version)]
+        server (start-server! (fake-registry)
+                              {:protocol-version bad-version})]
     (try
       (let [err (try
                   (socket-client/connect!
@@ -445,3 +451,24 @@
                  (ex-message err)))
         (is (= bad-version (:server-version (ex-data err)))))
       (finally ((:stop! server))))))
+
+(deftest ^:slow socket-client-rejects-a-missing-or-mismatched-kmet-version
+  (doseq [override [:missing "not-this-build"]]
+    (let [opts (if (= :missing override)
+                 {:kmet-version nil}
+                 {:kmet-version override})
+          server (start-server! (fake-registry) opts)]
+      (try
+        (let [err (try
+                    (socket-client/connect!
+                     {:port (:port server)
+                      :token "test-token"
+                      :connect-timeout-ms 2000})
+                    nil
+                    (catch Throwable t t))]
+          (is (= :kmet.app/socket-incompatible-version
+                 (:type (ex-data err)))
+              (str "a missing/mismatched kmet version is refused: "
+                   (ex-message err)))
+          (is (= (get opts :kmet-version) (:server-version (ex-data err)))))
+        (finally ((:stop! server)))))))

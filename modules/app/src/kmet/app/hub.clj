@@ -77,9 +77,9 @@
     (:id (session-fn))))
 
 (defn- await-ui-answer
-  "Wait for ANSWER: `{:value …}` from the ABI answer, or `{:value default
-   :cause :cancelled|:timeout}` when the run is cancelled or the deadline
-   passes."
+  "Wait for ANSWER: the answer value from the interaction answer map, or a
+   default with `:cause :cancelled|:timeout` when the run is cancelled or the
+   deadline passes."
   [answer timeout-ms request]
   (let [deadline (+ (concurrent/monotonic-ms) (long timeout-ms))
         signal (:signal request)
@@ -98,26 +98,38 @@
         :else (do (Thread/sleep 20) (recur))))))
 
 (defn- ui-request!
-  "Ask the current run's session subscribers and wait for the dialog answer.
-   The wait has a deadline and watches the run's cancel signal; an unanswered
-   request takes the ABI default instead of parking the run forever and is
-   cleared from the registry's pending map with the cause so every attached
-   client dismisses its dialog."
+  "Ask the current run's session subscribers and wait for the interaction
+   answer. The descriptor is stamped `:source :extension`; the registry refuses
+   an unknown or malformed descriptor and this answers the ABI default instead
+   of publishing it. The wait has a deadline and watches the run's cancel
+   signal; an unanswered request takes the ABI default instead of parking the
+   run forever and is cleared from the registry's pending map with the cause so
+   every attached client dismisses its dialog."
   [registry timeout-ms request]
   (let [session (current-session-id)
-        request-id (or (:id request) (str "ui-" (random-uuid)))
-        request (assoc request :id request-id)
-        answer (when session ((:request! registry) session request))]
-    (if answer
-      (let [{:keys [value cause]} (await-ui-answer answer timeout-ms request)]
-        (when (and cause (not (realized? answer)))
-          (when-let [respond! (:respond! registry)]
-            (try (respond! session {:id request-id
-                                    :cause cause
-                                    :data {:cancelled true :value nil}})
-                 (catch Throwable _ nil))))
-        value)
-      (extensions/ui-request-default (:kind request)))))
+        default (extensions/ui-request-default (when (map? request)
+                                                 (:kind request)))]
+    (if (or (nil? session) (not (map? request)))
+      default
+      (let [request-id (or (:id request) (str "ui-" (random-uuid)))
+            request (assoc request :id request-id :source :extension)
+            answer (try ((:request! registry) session request)
+                        (catch Exception e
+                          (if (= :kmet.app/invalid-interaction
+                                 (:type (ex-data e)))
+                            nil
+                            (throw e))))]
+        (if answer
+          (let [timeout (protocol/interaction-timeout-ms request timeout-ms)
+                {:keys [value cause]} (await-ui-answer answer timeout request)]
+            (when (and cause (not (realized? answer)))
+              (when-let [respond! (:respond! registry)]
+                (try (respond! session {:id request-id
+                                        :cause cause
+                                        :answer {:cancelled true :value nil}})
+                     (catch Throwable _ nil))))
+            value)
+          default)))))
 
 (defn- serve-ui
   "The `:hub-ui` row: extension dialogs in a run route to that run's session

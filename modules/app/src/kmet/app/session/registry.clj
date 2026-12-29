@@ -299,16 +299,19 @@
          vec)))
 
 (defn- deny-pending!
-  "Answer every question ENTRY still holds with a deny and publish a
-   `:request-resolved` dismissal (REASON) for each, so replay and other
-   attached clients see the question closed. Used when the last subscriber
-   detaches, the session moves or its agent goes away: nobody can answer now,
-   and a run must not stay parked on a question nobody will see."
+  "Answer every question ENTRY still holds with a deny (approvals) or a
+   cancelled interaction answer and publish a `:request-resolved` dismissal
+   (REASON) for each, so replay and other attached clients see the question
+   closed. Used when the last subscriber detaches, the session moves or its
+   agent goes away: nobody can answer now, and a run must not stay parked on a
+   question nobody will see."
   [entry max-records reason]
   (let [[old _] (swap-vals! (:pending entry) (constantly {}))]
-    (doseq [[id {:keys [answer]}] old]
-      (deliver answer {:decision :deny
-                       :reason "no client is attached to this session"})
+    (doseq [[id {:keys [answer ui?]}] old]
+      (deliver answer (if ui?
+                        {:cancelled true :value nil}
+                        {:decision :deny
+                         :reason "no client is attached to this session"}))
       (emit! entry {:type :request-resolved
                     :id id
                     :reason reason}
@@ -415,6 +418,24 @@
   [ext]
   (cond-> (select-keys ext [:name :path :kind :fiber-state :waiting-for])
     (:error ext) (assoc :error (some-> (:error ext) ex-message))))
+
+(defn- interaction-request!
+  "REQUEST projected as a validated `:ui-request` record, or throw
+   `:kmet.app/invalid-interaction` for a malformed descriptor. Returns
+   `[request-id kind record]`."
+  [request]
+  (when-not (map? request)
+    (throw (ex-info "an interaction request must be an EDN map"
+                    {:type :kmet.app/invalid-interaction
+                     :request request})))
+  (let [request-id (or (:id request) (str "ui-" (random-uuid)))
+        record (protocol/ui-request request request-id)]
+    (when-let [error (protocol/shape-error record)]
+      (throw (ex-info error
+                      {:type :kmet.app/invalid-interaction
+                       :error error
+                       :request request})))
+    [request-id (:kind request) record]))
 
 (defn service
   "The `:sessionRegistry` value serving SCOPE over the `:agents` registry and
@@ -1224,33 +1245,41 @@
                  (permissions/no-approver ctx request)))
        :request! (fn [id request]
                    (let [entry (find-entry entries id)
-                         request-id (or (:id request) (str "ui-" (random-uuid)))
+                         [request-id kind record] (interaction-request! request)
                          answer (promise)
-                         record (protocol/ui-request request request-id)
                          queued? (publish-pending!
                                   entry request-id
-                                  {:answer answer
-                                   :ui? true
-                                   :kind (:kind request)}
+                                  {:answer answer :ui? true :kind kind}
                                   record max-records max-pending)]
                      (when queued?
                        answer)))
        :respond! (fn [session-id record]
                    (let [entry (get @entries session-id)
                          id (:id record)
-                         data (or (:data record) record)
-                         verdict (select-keys data [:decision :reason :scope])
-                         ui-answer (select-keys data [:value :confirmed :cancelled])
+                         answer (protocol/respond-answer record)
+                         verdict (if (map? answer)
+                                   (select-keys answer [:decision :reason :scope])
+                                   answer)
                          cause (:cause record)
                          reason (cond
                                   (#{:answered :cancelled :timeout :detached} cause) cause
-                                  (true? (:cancelled data)) :cancelled
+                                  (and (map? answer) (true? (:cancelled answer))) :cancelled
+                                  (true? (:cancelled record)) :cancelled
                                   :else :answered)]
                      (boolean
                       (when (and entry (some? id))
+                        (when-let [pending (get @(:pending entry) id)]
+                          (when (:ui? pending)
+                            (when-let [error (protocol/interaction-answer-error
+                                              {:kind (:kind pending)} answer)]
+                              (throw (ex-info error
+                                              {:type :kmet.app/invalid-answer
+                                               :error error
+                                               :id id})))))
                         (resolve-pending!
                          entry id
-                         (fn [pending] (if (:ui? pending) ui-answer verdict))
+                         (fn [pending]
+                           (if (:ui? pending) answer verdict))
                          reason max-records)))))
        :ui! (fn [id record]
               (let [entry (find-entry entries id)]

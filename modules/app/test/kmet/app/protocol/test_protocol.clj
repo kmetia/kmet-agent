@@ -109,10 +109,12 @@
                  (protocol/parse-failure "bad input")
                  {:type :hello :auth-required true :transport :tcp :port 7331
                   :protocol-version protocol/protocol-version
+                  :kmet-version "test-build"
                   :capabilities protocol/protocol-capabilities
                   :limits (protocol/limits {})}
                  {:type :ready :client-id "client-1"
                   :protocol-version protocol/protocol-version
+                  :kmet-version "test-build"
                   :capabilities protocol/protocol-capabilities
                   :client-capabilities protocol/protocol-capabilities
                   :limits (protocol/limits {})}
@@ -377,8 +379,9 @@
          {:role :tool :tool-call-id "c1" :tool-name "bash"
           :content "out" :is-error false
           :details {:exit-code 0}}
-         {:type :ui-request :id "ui-1" :kind :select
-          :title "Pick" :options ["a" "b"]}
+         {:type :ui-request :id "ui-1" :kind :select :source :hub
+          :title "Pick" :items [{:id :a :label "A"} {:id :b :label "B"}]
+          :fields [] :actions [:submit] :default "a" :timeout-ms 1000}
          {:type :ui-request :id "ui-2" :method :notify
           :message "hi" :notify-type :info}
          {:type :respond :id "ui-1" :value "a"}]]
@@ -387,13 +390,68 @@
         (is (= shape projected)
             (str "EDN-safe renderer/UI data: " (pr-str shape)))
         (is (= projected (edn/read-string (pr-str projected)))))))
-  (testing "dialog kinds are validated"
+  (testing "interaction kinds are validated"
+    (doseq [kind protocol/interaction-kinds]
+      (is (nil? (protocol/shape-error
+                 {:type :ui-request :id "ui-1" :kind kind :source :hub})))
+      (is (string? (protocol/shape-error
+                    {:type :ui-request :id "ui-1" :kind kind :source :bogus}))))
     (is (nil? (protocol/shape-error
-               {:type :ui-request :id "ui-1" :kind :confirm})))
+               {:type :ui-request :id "ui-1" :kind :confirm :source :hub})))
+    (is (string? (protocol/shape-error
+                  {:type :ui-request :id "ui-1" :kind :confirm})))
     (is (= ::protocol/invalid-record-shape
            (try (protocol/project-record
-                 {:type :ui-request :id "ui-1" :kind :future-dialog})
+                 {:type :ui-request :id "ui-1" :kind :future-dialog
+                  :source :hub})
                 (catch clojure.lang.ExceptionInfo e (:type (ex-data e)))))))
+  (testing "descriptor fields are plain EDN data"
+    (let [form {:type :ui-request :id "ui-form" :kind :form :source :hub
+                :title "Settings"
+                :fields [{:id :name :kind :input :label "Name"
+                          :default "Ada"}
+                         {:id :level :kind :select :items ["low" "high"]}]
+                :actions [{:id :submit :label "Save"}
+                          {:id :cancel :label "Cancel"}]
+                :default {:cancelled true}
+                :timeout-ms 5000}]
+      (is (nil? (protocol/shape-error form)))
+      (is (= form (protocol/project-record form))))
+    (is (string? (protocol/shape-error
+                  {:type :ui-request :id "ui-x" :kind :input :source :hub
+                   :view [:box {} "hi"]})))
+    (is (string? (protocol/shape-error
+                  {:type :ui-request :id "ui-x" :kind :select :source :hub
+                   :items [[:text "hi"]]})))
+    (is (string? (protocol/shape-error
+                  {:type :ui-request :id "ui-x" :kind :input :source :hub
+                   :timeout-ms -1})))
+    (is (string? (protocol/shape-error
+                  {:type :ui-request :id "ui-x" :kind :input :source :hub
+                   :foo [:box {} "hi"]})))
+    (is (nil? (protocol/shape-error
+               {:type :ui-request :id "ui-y" :kind :input :source :hub
+                :default {:tree [1 2]}})))
+    (is (thrown? clojure.lang.ExceptionInfo
+                 (protocol/project-record
+                  {:type :ui-request :id "ui-x" :kind :input :source :hub
+                   :handler (fn [] nil)}))))
+  (testing "answer maps are validated per kind"
+    (is (nil? (protocol/interaction-answer-error {:kind :confirm} {:value true})))
+    (is (nil? (protocol/interaction-answer-error {:kind :select} {:value "a"})))
+    (is (nil? (protocol/interaction-answer-error {:kind :input} {:value "Ada"})))
+    (is (nil? (protocol/interaction-answer-error {:kind :editor} {:value "text"})))
+    (is (nil? (protocol/interaction-answer-error
+               {:kind :form} {:values {:name "Ada"} :action :submit})))
+    (is (nil? (protocol/interaction-answer-error {:kind :wait} {:cancelled true})))
+    (is (string? (protocol/interaction-answer-error {:kind :confirm} {:value "yes"})))
+    (is (string? (protocol/interaction-answer-error {:kind :input} "not-a-map")))
+    (is (nil? (protocol/ui-request-answer
+               {:value "ignored" :cancelled true} {:kind :input})))
+    (is (false? (protocol/ui-request-answer
+                 {:value true :cancelled true} {:kind :confirm})))
+    (is (true? (protocol/ui-request-answer
+                {:confirmed true :cancelled false} {:kind :confirm}))))
   (testing "renderer code cannot cross the protocol as data"
     (is (thrown? clojure.lang.ExceptionInfo
                  (protocol/project-edn

@@ -627,7 +627,7 @@
     (with-redefs [client/ui-request-timeout-ms 20]
       (is (nil? ((:request! c) {:kind :input :title "Name?"}))
           "a listener that never answers releases the caller")
-      (is (true? (get-in @answered [:data :cancelled]))
+      (is (true? (get-in @answered [:answer :cancelled]))
           "the pending request is answered with the cancel default")
       (is (string? (:id @answered))
           "by the id the client minted"))))
@@ -794,3 +794,36 @@
       (is (every? #(= sid (nth % 1)) @calls)
           "each operation targets the attached session")
       (is (false? (:success old)) "the raw emit-event command is retired"))))
+
+(deftest test-dialog-accepts-interaction-descriptors-and-answer-maps
+  (let [pending (atom nil)
+        registry (assoc (fake-registry)
+                        :request! (fn [_request-id request]
+                                    (reset! pending request)
+                                    (doto (promise)
+                                      (deliver {:values {:name "Ada"}
+                                                :action :submit})))
+                        :respond! (fn [_session _record] true))
+        c ((:connect! (client/service registry)))]
+    ((:send! c) {:type :create-session :id "c1" :dir "dir"
+                 :cwd "/tmp/project"})
+    ((:subscribe! c) "ui" (fn [_] nil))
+    (let [response ((:send! c)
+                    {:type :dialog :id "d1"
+                     :request {:kind :form :title "Fill"
+                               :fields [{:id :name :kind :input}]
+                               :actions [:submit]
+                               :default {:cancelled true}
+                               :timeout-ms 5000}})]
+      (is (true? (:success response)))
+      (is (= {:values {:name "Ada"} :action :submit}
+             (get-in response [:data :answer])))
+      (is (= {:name "Ada"} (get-in response [:data :value]))))
+    (is (= :form (:kind @pending)))
+    (is (= 5000 (:timeout-ms @pending)))
+    (is (false? (:success ((:send! c)
+                           {:type :dialog :id "d2"
+                            :request {:kind :bogus :title "No"}}))))
+    (is (false? (:success ((:send! c)
+                           {:type :respond :id "missing"
+                            :answer "not-a-map"}))))))

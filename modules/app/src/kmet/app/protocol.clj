@@ -20,17 +20,21 @@
    and its conformance client pin the shape both consume; `docs/serve.md`
    owns the connection rules.
 
-   **Handshake and bounds.** `:hello`/`:ready` advertise `protocol-version`,
-   capabilities and `:limits`; `:auth` may offer a version and client
-   capabilities (unknown capabilities and record types are tolerated). Known
-   record shapes are validated by `project-record`, and `read-line-bounded` /
+   **Handshake and bounds.** `:hello`/`:ready` advertise `kmet-version` (the
+   exact `kmet.app.version/kmet-version` build), capabilities and `:limits`;
+   `:auth` must carry that same `:kmet-version` and may offer client
+   capabilities. A missing or mismatched build version is refused and closes
+   the connection with no cross-version compatibility shim (unknown
+   capabilities and unknown record types remain tolerated). Known record
+   shapes are validated by `project-record`, and `read-line-bounded` /
    `encoded-line-size` enforce the advertised line and record bounds."
   (:require [clojure.edn :as edn]))
 
 (def protocol-version
-  "The protocol version this build speaks. A server advertises it in `:hello`
-   and `:ready`; a client may send it in `:auth` and an incompatible value is
-   refused."
+  "The protocol schema version this build speaks. A server advertises it in
+   `:hello` and `:ready`; a client may send it in `:auth` and an incompatible
+   value is refused. The exact build gate is `:kmet-version` (see
+   `kmet.app.version/kmet-version`)."
   1)
 
 (def max-line-bytes
@@ -51,11 +55,19 @@
    or the UI default) instead of growing the pending map without bound."
   128)
 
+(def interaction-kinds
+  "The one-shot hub interaction kinds a `:ui-request` can carry: confirm,
+   select, input, editor, form and wait. Unknown kinds are refused."
+  #{:confirm :select :input :editor :form :wait})
+
 (def dialog-kinds
-  "The UI request kinds a dialog can carry: confirm, select, input, editor and
-   the ABI's custom default. Unknown kinds are invalid; every answer uses the
-   kind's default when unanswered."
-  #{:confirm :select :input :editor :custom})
+  "The interaction kinds a dialog `:ui-request` carries (the same set as
+   `interaction-kinds`)."
+  interaction-kinds)
+
+(def interaction-sources
+  "Where a one-shot interaction came from: the hub itself or an extension."
+  #{:hub :extension})
 
 (def protocol-capabilities
   "Protocol features a peer advertises. Unknown capabilities are ignored, so a
@@ -175,6 +187,186 @@
   (let [limits (:limits record)]
     (and (map? limits) (every? positive-int? (vals limits)))))
 
+(def ^:private interaction-descriptor-keys
+  "Descriptor envelope keys allowed on the wire. TUI view/render keys are
+   deliberately absent; arbitrary EDN answer data lives under :default or
+   item/field values."
+  #{:type :id :kind :source :session :seq
+    :title :message :description :label :prompt
+    :items :options :fields :actions
+    :default :timeout :timeout-ms
+    :value :prefill :placeholder :secret? :required? :multiline? :language
+    :status :progress :url :verification-url :user-code :device-code
+    :code :expires-in :cancellable?})
+
+(def ^:private interaction-item-keys
+  #{:id :value :label :description :disabled? :default? :preview})
+
+(def ^:private interaction-field-keys
+  #{:id :name :key :kind :type :label :description :default :value :prefill
+    :placeholder :secret? :required? :multiline? :language :items :options
+    :rows :min :max :step})
+
+(def ^:private interaction-action-keys
+  #{:id :label :kind :value :default? :cancel? :danger? :primary?})
+
+(defn- edn-scalar? [value]
+  (or (nil? value) (boolean? value) (string? value) (keyword? value)
+      (symbol? value) (char? value) (number? value)
+      (instance? java.util.UUID value)
+      (instance? java.util.Date value)))
+
+(defn- plain-data-error
+  "The error for the first non-EDN value in VALUE, or nil. Keys are not
+   restricted here: arbitrary answer data lives under :default or item/field
+   values."
+  [value]
+  (cond
+    (edn-scalar? value) nil
+    (map? value) (some plain-data-error (vals value))
+    (sequential? value) (some plain-data-error value)
+    (set? value) (some plain-data-error value)
+    :else "interaction data contains a value that is not plain EDN"))
+
+(defn- map-keys-error
+  [label allowed m]
+  (when-let [k (some #(when-not (contains? allowed %) %) (keys m))]
+    (str "interaction " label " contains unsupported key " (pr-str k))))
+
+(defn- sequence-error
+  [label entries entry-error]
+  (cond
+    (nil? entries) nil
+    (not (sequential? entries))
+    (str "interaction :" label " must be a sequence")
+    :else (some entry-error entries)))
+
+(defn- entry-map-error
+  [label allowed value]
+  (if (map? value)
+    (or (map-keys-error label allowed value)
+        (plain-data-error value))
+    (str "interaction " label " entries must be EDN maps")))
+
+(defn- item-error
+  [item]
+  (cond
+    (map? item) (entry-map-error "item" interaction-item-keys item)
+    (or (string? item) (keyword? item) (number? item)
+        (boolean? item) (nil? item))
+    nil
+    :else "interaction :items entries must be plain values or maps"))
+
+(defn- field-error
+  [field]
+  (or (entry-map-error "field" interaction-field-keys field)
+      (sequence-error "field items" (:items field) item-error)
+      (sequence-error "field options" (:options field) item-error)))
+
+(defn- action-error
+  [action]
+  (if (map? action)
+    (entry-map-error "action" interaction-action-keys action)
+    (when-not (or (keyword? action)
+                  (and (string? action) (seq action)))
+      ":actions entries must be keywords, strings or EDN maps")))
+
+(defn- interaction-timeout-error
+  [record]
+  (some (fn [k]
+          (when (contains? record k)
+            (let [v (get record k)]
+              (when-not (and (integer? v) (pos? v))
+                (str ":ui-request " k " must be a positive integer")))))
+        [:timeout :timeout-ms]))
+
+(defn interaction-descriptor-error
+  "The descriptor error for a `:ui-request` interaction RECORD (one carrying
+   `:kind`), or nil. Output records carrying `:method` are not descriptors.
+   Descriptors are plain EDN data with no TUI view/render keys."
+  [record]
+  (when (contains? record :kind)
+    (let [kind (:kind record)]
+      (cond
+        (not (contains? interaction-kinds kind))
+        (str ":ui-request :kind is not a known interaction kind "
+             (pr-str kind))
+
+        (not (contains? interaction-sources (:source record)))
+        ":ui-request interaction requires :source :hub or :extension"
+
+        (and (contains? record :method) (some? (:method record)))
+        ":ui-request cannot carry both :method and :kind"
+
+        :else
+        (or (map-keys-error "descriptor" interaction-descriptor-keys record)
+            (plain-data-error record)
+            (interaction-timeout-error record)
+            (sequence-error "items" (:items record) item-error)
+            (sequence-error "options" (:options record) item-error)
+            (sequence-error "fields" (:fields record) field-error)
+            (sequence-error "actions" (:actions record) action-error))))))
+
+(defn- answer-error
+  [kind answer]
+  (case kind
+    :confirm
+    (let [value (if (contains? answer :value)
+                  (:value answer)
+                  (:confirmed answer))]
+      (when-not (boolean? value)
+        ":confirm answer requires boolean :value"))
+
+    :select
+    (when-not (or (contains? answer :value)
+                  (contains? answer :item))
+      ":select answer requires :value")
+
+    (:input :editor)
+    (when-not (and (contains? answer :value)
+                   (or (nil? (:value answer))
+                       (string? (:value answer))))
+      (str ":" (name kind) " answer requires a string :value"))
+
+    :form
+    (let [values (if (contains? answer :values)
+                   (:values answer)
+                   (:value answer))]
+      (cond
+        (not (map? values)) ":form answer requires a :values map"
+        (and (contains? answer :action)
+             (not (keyword? (:action answer))))
+        ":form answer :action must be a keyword"))
+
+    :wait nil))
+
+(defn interaction-answer-error
+  "The shape error for ANSWER to interaction REQUEST, or nil. An answer is an
+   EDN map; cancelled answers carry only cancellation metadata."
+  [request answer]
+  (let [kind (:kind request)]
+    (cond
+      (not (map? answer))
+      "an interaction answer must be an EDN map"
+
+      :else
+      (or (plain-data-error answer)
+          (when (and (contains? answer :cancelled)
+                     (not (boolean? (:cancelled answer))))
+            ":cancelled must be boolean")
+          (when-not (contains? interaction-kinds kind)
+            (str "unknown interaction kind " (pr-str kind)))
+          (when-not (:cancelled answer)
+            (answer-error kind answer))))))
+
+(defn interaction-timeout-ms
+  "REQUEST's :timeout-ms (or :timeout) when positive, else DEFAULT."
+  [request default]
+  (let [t (or (:timeout-ms request) (:timeout request))]
+    (if (and (integer? t) (pos? t))
+      (long t)
+      (long default))))
+
 (def ^:private shape-rules
   "Ordered [predicate error-message] checks per known record type. Unknown
    record types have no entry and pass through (tolerance)."
@@ -186,13 +378,19 @@
 
    :hello
    [[#(boolean? (:auth-required %)) ":hello requires boolean :auth-required"]
-    [#(positive-int? (:protocol-version %)) ":hello requires :protocol-version"]
+    [#(or (nil? (:protocol-version %))
+          (positive-int? (:protocol-version %)))
+     ":hello :protocol-version must be a positive integer"]
+    [#(non-empty-string? (:kmet-version %)) ":hello requires string :kmet-version"]
     [#(set? (:capabilities %)) ":hello requires :capabilities set"]
     [valid-limits? ":hello requires positive :limits"]]
 
    :ready
    [[#(non-empty-string? (:client-id %)) ":ready requires :client-id"]
-    [#(positive-int? (:protocol-version %)) ":ready requires :protocol-version"]
+    [#(or (nil? (:protocol-version %))
+          (positive-int? (:protocol-version %)))
+     ":ready :protocol-version must be a positive integer"]
+    [#(non-empty-string? (:kmet-version %)) ":ready requires string :kmet-version"]
     [#(set? (:capabilities %)) ":ready requires :capabilities set"]
     [#(set? (:client-capabilities %)) ":ready requires :client-capabilities set"]
     [valid-limits? ":ready requires positive :limits"]]
@@ -213,9 +411,7 @@
    :ui-request
    [[#(non-empty-string? (:id %)) ":ui-request requires string :id"]
     [#(or (keyword? (:method %)) (keyword? (:kind %)))
-     ":ui-request requires keyword :method or :kind"]
-    [#(or (nil? (:kind %)) (contains? dialog-kinds (:kind %)))
-     ":ui-request :kind is not a dialog kind"]]
+     ":ui-request requires keyword :method or :kind"]]
 
    :request-resolved
    [[#(non-empty-string? (:id %)) ":request-resolved requires string :id"]
@@ -231,9 +427,11 @@
    are tolerated (nil): a newer peer may send one, and every consumer ignores
    records it does not understand."
   [record]
-  (some (fn [[valid? message]]
-          (when-not (valid? record) message))
-        (get shape-rules (:type record))))
+  (or (some (fn [[valid? message]]
+              (when-not (valid? record) message))
+            (get shape-rules (:type record)))
+      (when (= :ui-request (:type record))
+        (interaction-descriptor-error record))))
 
 (defn shape-error
   "The shape error for RECORD as a known protocol record, or nil when it is
@@ -336,12 +534,6 @@
   (if (some? session-id)
     (assoc (with-session record session-id) :seq (next-seq seqs session-id))
     record))
-
-(defn- edn-scalar? [value]
-  (or (nil? value) (boolean? value) (string? value) (keyword? value)
-      (symbol? value) (char? value) (number? value)
-      (instance? java.util.UUID value)
-      (instance? java.util.Date value)))
 
 (defn- project-edn-value
   [value path]
@@ -476,24 +668,44 @@
 (defn ui-request
   "An extension UI record for a session: the EDN shape an extension's UI call
    takes on the wire (`:notify`, `:set-status`, `:set-title`, `:chat-info`,
-   `:set-editor-text`, `:set-widget`, …). The record is projected to EDN and
-   transport-owned keys are replaced; ID correlates the record and is
-   generated when the caller has none."
+   `:set-editor-text`, `:set-widget`, …). A descriptor carrying `:kind`
+   defaults its `:source` to `:hub` when the caller named none. The record is
+   projected to EDN and transport-owned keys are replaced; ID correlates the
+   record and is generated when the caller has none."
   ([record] (ui-request record (str (random-uuid))))
   ([record id]
-   (assoc (project-ui-record record)
-          :type :ui-request
-          :id (project-edn id))))
+   (let [record (project-ui-record record)
+         record (cond-> record
+                  (and (contains? record :kind)
+                       (nil? (:source record)))
+                  (assoc :source :hub))]
+     (assoc record
+            :type :ui-request
+            :id (project-edn id)))))
 
 (defn ui-request-answer
-  "The scalar answer from a registry UI reply map for REQUEST. A cancelled or
+  "The answer value from an interaction answer map for REQUEST. A cancelled or
    missing confirm is false, matching the terminal's default."
   [reply request]
-  (let [value (cond
-                (contains? reply :confirmed) (:confirmed reply)
+  (let [reply (if (map? reply) reply {})
+        value (cond
                 (:cancelled reply) nil
-                :else (:value reply))]
+                (contains? reply :confirmed) (:confirmed reply)
+                (contains? reply :value) (:value reply)
+                (contains? reply :values) (:values reply)
+                :else nil)]
     (if (and (= :confirm (:kind request)) (nil? value)) false value)))
+
+(defn respond-answer
+  "The EDN answer map carried by a `:respond` command: its `:answer` map, or
+   the older `:data` map / flat answer fields. A non-map :answer/:data is
+   returned as-is so the caller can refuse it."
+  [command]
+  (cond
+    (contains? command :answer) (:answer command)
+    (contains? command :data) (:data command)
+    :else (select-keys command
+                       [:value :values :action :confirmed :cancelled :reason])))
 
 (defn handle-command
   "Handle one parsed command through HANDLERS, a map of command type -> (fn

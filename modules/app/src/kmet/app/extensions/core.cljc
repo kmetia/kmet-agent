@@ -647,7 +647,8 @@
    :confirm false
    :input nil
    :editor nil
-   :custom nil})
+   :form nil
+   :wait nil})
 
 (defn ui-request-default
   "The degraded default answer for request kind KIND (nil for an unknown

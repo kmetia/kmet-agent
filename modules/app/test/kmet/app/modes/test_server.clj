@@ -28,6 +28,7 @@
             [kmet.ai.models :as models]
             [kmet.app.packages :as packages]
             [kmet.app.protocol :as protocol]
+            [kmet.app.version :as version]
             [kmet.app.root :as root]
             [kmet.app.test-support :as support :refer [with-mode-run]]
             [kmet.host.concurrent :as concurrent]
@@ -159,6 +160,7 @@
         ((:send! conn) (merge {:type :auth
                                :token token
                                :protocol-version protocol/protocol-version
+                               :kmet-version (version/kmet-version)
                                :capabilities protocol/protocol-capabilities}
                               auth)))
       conn)))
@@ -273,11 +275,13 @@
   [conn! timeout-ms]
   (let [deadline (+ (concurrent/monotonic-ms) (long timeout-ms))]
     (loop []
-      (let [c (conn!)]
+      (let [c (try (conn!) (catch Throwable _ nil))]
         (cond
-          (= :ready (verdict c)) c
+          (and c (= :ready (verdict c))) c
           (< (concurrent/monotonic-ms) deadline)
-          (do ((:close! c)) (Thread/sleep 25) (recur))
+          (do (when c ((:close! c)))
+              (Thread/sleep 25)
+              (recur))
           :else nil)))))
 
 (defn- protocol-client
@@ -1068,7 +1072,8 @@
         cancelled (atom nil)
         answered {:request! (fn [session req]
                               (is (= "s1" session))
-                              (is (= request (dissoc req :id)))
+                              (is (= (assoc request :source :extension)
+                                     (dissoc req :id)))
                               (deliver answer {:confirmed true})
                               answer)}
         unanswered {:request! (fn [_session req]
@@ -1086,8 +1091,8 @@
           "an unanswered dialog takes the ABI default")
       (is (= (:id @sent) (:id @cancelled))
           "the timed-out request is cleared from the registry by its id")
-      (is (true? (get-in @cancelled [:data :cancelled])))
-      (is (nil? (get-in @cancelled [:data :value]))))
+      (is (true? (get-in @cancelled [:answer :cancelled])))
+      (is (nil? (get-in @cancelled [:answer :value]))))
     (binding [extensions/*agent-context* nil]
       (is (false? (#'hub/ui-request! unanswered 10 request))
           "outside a run there is no session to ask"))))
@@ -2511,6 +2516,7 @@
             "the server greets with :hello")
         (let [hello (first ((:of-type c) :hello))]
           (is (= protocol/protocol-version (:protocol-version hello)))
+          (is (= (version/kmet-version) (:kmet-version hello)))
           (is (= protocol/protocol-capabilities (:capabilities hello)))
           (is (= 5 (get-in hello [:limits :max-in-flight-commands])))
           (is (= protocol/max-line-bytes
@@ -2522,10 +2528,12 @@
         ((:send! c) {:type :auth
                      :token token
                      :protocol-version protocol/protocol-version
+                     :kmet-version (version/kmet-version)
                      :capabilities #{:session-stream :future-capability}})
         (is (support/wait-until #(seq ((:of-type c) :ready))))
         (let [ready (first ((:of-type c) :ready))]
           (is (= protocol/protocol-version (:protocol-version ready)))
+          (is (= (version/kmet-version) (:kmet-version ready)))
           (is (= #{:session-stream} (:client-capabilities ready))
               "unknown client capabilities are ignored")
           (is (= protocol/protocol-capabilities (:capabilities ready)))
@@ -2536,7 +2544,8 @@
     (fn [{:keys [conn! token]}]
       (let [c (conn! {:auth? false})]
         (is (support/wait-until #(seq ((:of-type c) :hello))))
-        ((:send! c) {:type :auth :token token :protocol-version 999})
+        ((:send! c) {:type :auth :token token :protocol-version 999
+                     :kmet-version (version/kmet-version)})
         (is (support/wait-until #(seq ((:of-type c) :error))))
         (is (str/includes? (str (:error (first ((:of-type c) :error))))
                            "unsupported protocol version"))
@@ -2547,7 +2556,9 @@
     (fn [{:keys [conn! token]}]
       (let [c (conn! {:auth? false})]
         (is (support/wait-until #(seq ((:of-type c) :hello))))
-        ((:send! c) {:type :auth :token token :capabilities "all"})
+        ((:send! c) {:type :auth :token token
+                     :kmet-version (version/kmet-version)
+                     :capabilities "all"})
         (is (support/wait-until #(seq ((:of-type c) :error))))
         (is (str/includes? (str (:error (first ((:of-type c) :error))))
                            ":capabilities"))))))
@@ -2880,3 +2891,17 @@
                       "get-ui-state answers the current snapshot for a transport-gap resync")))
               (finally ((:close! c)) ((:close! d)))))))
       (finally (root/restore-root! prev-root)))))
+
+(deftest ^:slow auth-requires-the-exact-kmet-version
+  (with-server
+    (fn [{:keys [conn! token]}]
+      (doseq [auth [{:type :auth :token token}
+                    {:type :auth :token token :kmet-version "not-this-build"}
+                    {:type :auth :token token :kmet-version ""}]]
+        (let [c (conn! {:auth? false})]
+          (is (support/wait-until #(seq ((:of-type c) :hello))))
+          ((:send! c) auth)
+          (is (support/wait-until #(seq ((:of-type c) :error))))
+          (is (str/includes? (str (:error (first ((:of-type c) :error))))
+                             "kmet"))
+          (is (support/wait-until (:closed? c) 5000)))))))

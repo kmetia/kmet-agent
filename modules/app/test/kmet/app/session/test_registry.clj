@@ -647,8 +647,9 @@
               request (first @seen)]
           ((:detach! registry) id "c1")
           (is (realized? answer)
-              "the detach answers the pending request with a deny")
-          (is (= :deny (:decision @answer)))
+              "the detach answers the pending request with a cancellation")
+          (is (true? (:cancelled @answer)))
+          (is (= {:cancelled true :value nil} @answer))
           (let [late (atom [])
                 attached ((:attach! registry) id (subscriber "c2" late) {:since 0})
                 resolution (first (filter (fn [record]
@@ -941,3 +942,69 @@
           (is (= {:confirmed true} (deref answer 1000 :timeout)))
           (is (some? ((:request! registry) id {:kind :confirm}))
               "the slot is free again after resolution"))))))
+
+(deftest test-interaction-descriptor-and-answer-map-round-trip
+  (with-registry
+    (fn [{:keys [registry]}]
+      (let [s ((:create! registry) {:dir "dir" :cwd "/tmp/project"})
+            id (:id s)
+            seen (atom [])
+            respond! (:respond! registry)]
+        ((:attach! registry) id (subscriber "c1" seen) {:since 0})
+        (let [descriptor {:kind :form :title "Settings" :message "Fill"
+                          :items [{:id :a :label "A"}]
+                          :fields [{:id :name :kind :input :label "Name"
+                                    :default "Ada"}]
+                          :actions [{:id :submit :label "Save"}
+                                    {:id :cancel :label "Cancel"}]
+                          :default {:cancelled true}
+                          :timeout-ms 5000}
+              answer ((:request! registry) id descriptor)
+              record (first (filter #(= :ui-request (:type %)) @seen))]
+          (is (= :hub (:source record)))
+          (is (= :form (:kind record)))
+          (is (= (:fields descriptor) (:fields record)))
+          (is (= (:actions descriptor) (:actions record)))
+          (is (= (:default descriptor) (:default record)))
+          (is (= 5000 (:timeout-ms record)))
+          (is (= record (edn/read-string (pr-str record))))
+          (is (thrown? clojure.lang.ExceptionInfo
+                       (respond! id {:id (:id record)
+                                     :answer {:values "bad"}})))
+          (is (true? (respond! id {:id (:id record)
+                                   :answer {:values {:name "Grace"}
+                                            :action :submit}})))
+          (is (= {:values {:name "Grace"} :action :submit}
+                 (deref answer 1000 :timeout))))
+        (let [before (count (filter #(= :ui-request (:type %)) @seen))]
+          (is (thrown? clojure.lang.ExceptionInfo
+                       ((:request! registry) id {:kind :bogus :title "x"})))
+          (is (= before (count (filter #(= :ui-request (:type %)) @seen)))
+              "an unknown interaction kind is refused, not broadcast"))
+        (let [answer ((:request! registry) id {:kind :wait :title "Waiting"
+                                               :source :extension
+                                               :timeout-ms 10})
+              record (last (filter #(= :ui-request (:type %)) @seen))]
+          (is (= :extension (:source record)))
+          (is (= :wait (:kind record)))
+          (is (true? (respond! id {:id (:id record)
+                                   :answer {:cancelled true}})))
+          (is (= {:cancelled true} (deref answer 1000 :timeout))))))))
+
+(deftest test-an-invalid-interaction-answer-keeps-the-pending-request-open
+  (with-registry
+    (fn [{:keys [registry]}]
+      (let [s ((:create! registry) {:dir "dir" :cwd "/tmp/project"})
+            id (:id s)
+            seen (atom [])
+            respond! (:respond! registry)]
+        ((:attach! registry) id (subscriber "c1" seen) {:since 0})
+        (let [answer ((:request! registry) id {:kind :confirm :title "Go?"})
+              record (first @seen)]
+          (is (thrown? clojure.lang.ExceptionInfo
+                       (respond! id {:id (:id record)
+                                     :answer {:value "yes"}})))
+          (is (not (realized? answer)))
+          (is (true? (respond! id {:id (:id record)
+                                   :answer {:value true}})))
+          (is (= {:value true} (deref answer 1000 :timeout))))))))

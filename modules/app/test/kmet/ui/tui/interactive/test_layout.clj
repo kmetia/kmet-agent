@@ -593,7 +593,8 @@
                     tui/tui-request-render (fn [_] nil)]
         (handler {:type :ui-request :id "req-1" :kind :confirm
                   :title "Proceed?" :message "run it"})
-        (t/is (= [{:type :respond :id "req-1" :confirmed true :cancelled false}]
+        (t/is (= [{:type :respond :id "req-1"
+                   :answer {:value true :cancelled false}}]
                  @sent)))
       (testing "output records are not requests"
         (reset! sent [])
@@ -612,7 +613,8 @@
         (t/is (nil? (interactive-dialogs/answer-client!
                      cs {:type :ui-request :id "req-1" :kind :confirm
                          :title "Proceed?"})))
-        (t/is (= [{:type :respond :id "req-1" :cancelled true :value nil}]
+        (t/is (= [{:type :respond :id "req-1"
+                   :answer {:cancelled true :value nil}}]
                  @sent))))))
 
 (deftest test-a-transport-closed-record-surfaces-in-the-tui
@@ -647,7 +649,7 @@
         (handler {:type :request :id "req-1" :method :ask
                   :tool-name "bash" :args {}})
         (t/is (= [{:type :respond :id "req-1"
-                   :data {:decision :allow}}]
+                   :answer {:decision :allow}}]
                  @sent)))
       (testing "a request that is not an approval ask is ignored"
         (reset! sent [])

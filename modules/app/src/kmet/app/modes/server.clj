@@ -19,6 +19,7 @@
             [kmet.app.modes.rpc :as rpc]
             [kmet.app.packages :as packages]
             [kmet.app.protocol :as protocol]
+            [kmet.app.version :as version]
             [kmet.host.concurrent :as concurrent]
             [kmet.srce.core :as srce]))
 
@@ -387,13 +388,24 @@
 
 (defn- handshake-error
   "The refusal message for AUTH's version or capabilities, or nil when the
-   handshake is acceptable."
-  [command]
-  (let [version (or (:protocol-version command) protocol/protocol-version)
+   handshake is acceptable. The exact build version is required on both sides:
+   a missing or mismatched `:kmet-version` is refused with no compatibility
+   shim."
+  [server command]
+  (let [protocol-version (or (:protocol-version command) protocol/protocol-version)
+        kmet-version (:kmet-version command)
+        expected (:kmet-version server)
         requested (:capabilities command)]
     (cond
-      (not= version protocol/protocol-version)
-      (str "unsupported protocol version " (pr-str version)
+      (not (and (string? kmet-version) (seq kmet-version)))
+      ":auth requires the exact string :kmet-version"
+
+      (not= kmet-version expected)
+      (str "incompatible kmet version " (pr-str kmet-version)
+           "; this build is " (pr-str expected))
+
+      (not= protocol-version protocol/protocol-version)
+      (str "unsupported protocol version " (pr-str protocol-version)
            "; this server speaks " protocol/protocol-version)
 
       (and (some? requested)
@@ -420,7 +432,7 @@
       (refuse! server conn {:type :error :error "authentication failed"}))
 
     :else
-    (if-let [error (handshake-error command)]
+    (if-let [error (handshake-error server command)]
       (refuse! server conn {:type :error :error error})
       (let [requested (:capabilities command)]
         (try
@@ -445,6 +457,7 @@
             (send! conn {:type :ready
                          :client-id (:id client)
                          :protocol-version protocol/protocol-version
+                         :kmet-version (:kmet-version server)
                          :capabilities protocol/protocol-capabilities
                          :client-capabilities accepted
                          :limits (server-limits server)})
@@ -471,6 +484,7 @@
       (send! conn (cond-> {:type :hello
                            :auth-required true
                            :protocol-version protocol/protocol-version
+                           :kmet-version (:kmet-version server)
                            :capabilities protocol/protocol-capabilities
                            :limits (server-limits server)}
                     (:transport server) (assoc :transport (:transport server))
@@ -708,6 +722,7 @@
                     :port (:port transport)
                     :socket (:socket transport)
                     :token token
+                    :kmet-version (version/kmet-version)
                     :max-sessions cap
                     :queue-depth depth
                     :idle-timeout-ms idle-ms

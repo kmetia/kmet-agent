@@ -32,6 +32,7 @@
             [kmet.app.debug :as debug]
             [kmet.app.invocation :as invocation]
             [kmet.app.protocol :as protocol]
+            [kmet.app.version :as version]
             [kmet.host.concurrent :as concurrent]
             [kmet.srce.core :as srce])
   (:import [java.net InetSocketAddress Socket]))
@@ -149,6 +150,20 @@
       (deliver (:ready @state) error))
     (fail-pending! state error)))
 
+(defn- handshake-version-error
+  "The error for a :hello or :ready whose :kmet-version is absent or does not
+   match EXPECTED, or nil. The handshake requires the exact build version on
+   both sides; there is no cross-version compatibility shim."
+  [expected record]
+  (when (contains? #{:hello :ready} (:type record))
+    (let [actual (:kmet-version record)]
+      (when (not= actual expected)
+        (ex-info (str "the server kmet version " (pr-str actual)
+                      " does not match this build " (pr-str expected))
+                 {:type :kmet.app/socket-incompatible-version
+                  :server-version actual
+                  :kmet-version expected})))))
+
 (defn- handle-record!
   [state record]
   (let [ready (:ready @state)
@@ -191,8 +206,15 @@
               (if (= ::parse-error record)
                 (throw (ex-info "the server wrote a non-EDN line"
                                 {:type :kmet.app/socket-bad-record}))
-                (handle-record! state (validate-record! record)))
-              (recur))
+                (if-let [error (handshake-version-error (:kmet-version @state) record)]
+                  (do
+                    (when-not (realized? (:ready @state))
+                      (deliver (:ready @state) error))
+                    (close-transport! state)
+                    nil)
+                  (do
+                    (handle-record! state (validate-record! record))
+                    (recur)))))
 
             :else nil))))
     (catch Throwable t
@@ -417,6 +439,7 @@
   (let [transport (open-transport {:host host :port port :socket socket
                                    :connect-timeout-ms connect-timeout-ms})
         ready (promise)
+        kmet-version (version/kmet-version)
         state (stream/state
                {:transport transport
                 :in (:in transport)
@@ -426,23 +449,29 @@
                 :pending {}
                 :attaching 0
                 :ready ready
+                :kmet-version kmet-version
                 :command-timeout-ms command-timeout-ms})]
-    (concurrent/spawn (fn [] (read-loop! state)))
     (concurrent/spawn (fn [] (stream/listen! state)))
     (try
       (write-record! state (merge {:type :auth
                                    :token token
                                    :protocol-version protocol/protocol-version
+                                   :kmet-version kmet-version
                                    :capabilities protocol/protocol-capabilities}
                                   auth))
+      (concurrent/spawn (fn [] (read-loop! state)))
       (let [answer (deref ready connect-timeout-ms ::timeout)]
         (cond
           (= ::timeout answer)
           (throw (ex-info "the server did not answer the handshake"
                           {:type :kmet.app/socket-connect-timeout}))
 
+          (instance? Throwable answer)
+          (throw answer)
+
           (= :ready (:type answer))
-          (if (= protocol/protocol-version (:protocol-version answer))
+          (if (or (nil? (:protocol-version answer))
+                  (= protocol/protocol-version (:protocol-version answer)))
             (make-connection state answer)
             (throw (ex-info (str "the server speaks protocol version "
                                  (pr-str (:protocol-version answer))

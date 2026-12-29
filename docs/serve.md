@@ -37,7 +37,7 @@ A fresh connection is greeted before it is asked anything:
 
 ```clojure
 {:type :hello :auth-required true :transport :tcp :port 44731
- :protocol-version 1
+ :protocol-version 1 :kmet-version "v0.8.0-56-g63374117"
  :capabilities #{:session-stream :ui-request :ui-output :ui-state
                  :approvals :extension-commands}
  :limits {:max-line-bytes 8388608 :max-record-bytes 8388608
@@ -49,6 +49,7 @@ version and capabilities:
 
 ```clojure
 {:type :auth :token "…" :protocol-version 1
+ :kmet-version "v0.8.0-56-g63374117"
  :capabilities #{:session-stream :ui-request :ui-output :ui-state
                  :approvals}}
 ```
@@ -58,6 +59,7 @@ capabilities and the same limits:
 
 ```clojure
 {:type :ready :client-id "client-7d9070f3-…" :protocol-version 1
+ :kmet-version "v0.8.0-56-g63374117"
  :capabilities #{:session-stream :ui-request :ui-output :ui-state
                  :approvals :extension-commands}
  :client-capabilities #{:session-stream :ui-request :ui-output :ui-state
@@ -69,9 +71,14 @@ capabilities and the same limits:
 The auth record may also carry `:interactive? true`: a human-attended client
 the idle reaper never drops (the TUI sends it). It changes no command.
 
-Protocol version 1 is the only version this server speaks. An auth record
-with another `:protocol-version` is refused with an error and the connection
-closes; an omitted version means 1. Capabilities are advisory: a client lists
+The handshake requires the **exact build version** on both sides: the server
+advertises `kmet.app.version/kmet-version` as `:kmet-version` in `:hello` and
+`:ready`, and `:auth` must carry that same string. A missing or mismatched
+`:kmet-version` is refused with an error and closes the connection; there is no
+cross-version compatibility shim and interaction kinds and answer shapes match
+that exact build. `:protocol-version` is the wire-schema number (1 is the only
+one this server speaks); an auth record with another `:protocol-version` is
+refused, and an omitted one means 1. Capabilities are advisory: a client lists
 what it understands, the server answers the known subset in
 `:client-capabilities`, and unknown capability keywords and unknown record
 types are ignored (tolerance) rather than refused. A command with a malformed
@@ -165,20 +172,34 @@ The command vocabulary is `kmet.app.protocol/client-commands`; the handlers are
   records are projected and validated the same way: a non-EDN response becomes
   a correlated failure response and a non-EDN stream record is dropped, so an
   unreadable line never reaches the wire or tears the connection down;
-- `respond` requires an attached session and is scoped to it: a pending id in
-  the attached session is answered, an id pending in another session answers
-  `:answered false`, and a command naming another `:session` is refused;
-- `dialog` is the client-originated dialog path: it requires an attached
-  session, carries `:request {:kind … :title … …}` (a dialog kind from
-  `protocol/dialog-kinds`), publishes a pending `:ui-request` record on the
-  session stream, and waits for the first `:respond`. A late subscriber sees
-  the pending request. A timeout dismisses it `:timeout`; an explicit
-  cancellation (`:cancelled true`), a cancelled run, or the requesting client
-  detaching/changing session while other subscribers remain dismisses it
-  `:cancelled`; the last subscriber leaving or a session move dismisses it
-  `:detached`. Each publishes a `:request-resolved` record and answers the
-  caller with the dialog default. The response carries
-  `{:request-id ID :value ANSWER}`;
+- `respond` requires an attached session and is scoped to it: its `:answer`
+  field is an EDN answer map (for approvals, the verdict map), a pending id in
+  the attached session is answered, an id pending in another session or one
+  already resolved answers `:answered false`, and a command naming another
+  `:session` is refused. A malformed answer — not a map, or a map that does
+  not match the pending interaction kind — is refused with a failure response
+  and leaves the pending interaction open;
+- `dialog` is the client-originated interaction path: it requires an attached
+  session, carries a `:request` descriptor with `:kind` from
+  `protocol/interaction-kinds` — `:confirm`, `:select`, `:input`, `:editor`,
+  `:form`, `:wait` — and `:source :hub|:extension` (a client-originated
+  descriptor defaults to `:hub`), publishes a pending `:ui-request` record on
+  the session stream, and waits for the first `:respond`. Descriptors carry
+  optional `:title`, `:message`, `:items`, `:fields`, `:actions`, `:default`
+  and `:timeout`/`:timeout-ms`, and are plain EDN data: no Hiccup, functions,
+  live objects or TUI-only keys. An unknown kind is refused, not tolerated. A
+  late subscriber sees the pending request. A timeout dismisses it `:timeout`;
+  an explicit cancellation (`:answer {:cancelled true}`), a cancelled run, or
+  the requesting client detaching/changing session while other subscribers
+  remain dismisses it `:cancelled`; the last subscriber leaving or a session
+  move dismisses it `:detached`. Each publishes a `:request-resolved` record
+  and answers the caller with the interaction default. The response carries
+  `{:request-id ID :answer ANSWER-MAP :value VALUE}`;
+- interaction answers are EDN maps keyed by kind: `:confirm` takes
+  `{:value boolean}` (or `{:confirmed boolean}`), `:select` takes
+  `{:value chosen}`, `:input`/`:editor` take `{:value string}`, `:form` takes
+  `{:values {field value …} :action keyword}` (or a map under `:value`), and
+  `:wait` takes any EDN map; any kind may instead carry `{:cancelled true}`.
 - `extension-command?` and `execute-extension-command` are the hub command
   check/executor (the names predate hub builtins): they cover extension commands
   and hub-owned builtins, filtered by the command's `:frontend` field, and run
@@ -418,8 +439,8 @@ answers `:ask`, the question travels the session's stream:
 {:type :request :id "req-…" :method :ask :tool-name "bash" :args {...}
  :call "$ echo hi" :session "1a178f32cc6-34fbe4c1"}
 
-;; the client answers: {:decision :allow} or {:decision :deny :reason "…"}
-{:type :respond :id "req-…" :data {:decision :allow}}
+;; the client answers with the verdict answer map
+{:type :respond :id "req-…" :answer {:decision :allow}}
 ```
 
 The question is a stamped session-stream record in the replay ring, so a late
@@ -453,11 +474,25 @@ A run's extension dialog is a `:ui-request` record on its session stream;
 the client answers with `:respond`, exactly as the in-process TUI does:
 
 ```clojure
-{:type :ui-request :id "ui-…" :kind :confirm :title "Continue?"
+{:type :ui-request :id "ui-…" :kind :confirm :source :extension
+ :title "Continue?" :default false :timeout-ms 300000
  :session "1a178f32cc6-34fbe4c1" :seq 42}
 
-{:type :respond :id "ui-…" :confirmed true :cancelled false}
+{:type :respond :id "ui-…" :answer {:value true :cancelled false}}
 ```
+
+An interaction descriptor carries a kind from `protocol/interaction-kinds`
+(`:confirm`, `:select`, `:input`, `:editor`, `:form`, `:wait`), `:source`
+(`:hub` or `:extension`), optional `:title`, `:message`, `:items`, `:fields`,
+`:actions`, `:default` and `:timeout`/`:timeout-ms`. It is plain EDN — no
+Hiccup, functions, live objects or TUI-only keys — and an unknown kind is
+refused. Answers are EDN maps under `:respond`'s `:answer`: `:confirm`
+`{:value boolean}` (or `{:confirmed boolean}`), `:select` `{:value chosen}`,
+`:input`/`:editor` `{:value string}`, `:form`
+`{:values {field value …} :action keyword}`, `:wait` an EDN map, and any kind
+may answer `{:cancelled true}`. A malformed or kind-mismatched answer is
+refused and leaves the pending request open. The hub stamps `:source :extension`
+for an extension request and `:source :hub` for a hub/client-originated one.
 
 UI records are projected to EDN too: `:type`, `:id` and the live `:signal`
 control object belong to the registry, not the client, so they are replaced
@@ -467,9 +502,9 @@ output call (`:notify`, `:set-status`, `:set-widget`, `:set-title`,
 like any other stream record.
 
 A pending dialog is replayed to a late subscriber whose cursor has not seen it,
-even when the ring evicted it. When a response, a timeout (`:cause :timeout` on `:respond`) or a
-cancellation (`:cancelled true`) settles a pending question, the registry
-publishes the resolution to every subscriber:
+even when the ring evicted it. When an `:answer` map, a timeout (`:cause :timeout`
+on `:respond`) or a cancellation (`:answer {:cancelled true}`) settles a
+pending question, the registry publishes the resolution to every subscriber:
 
 ```clojure
 {:type :request-resolved :id "ui-…" :reason :answered
@@ -521,10 +556,12 @@ records and answers with `:respond`, the same path an attached client uses.
 The socket carries the protocol records, but not every local-only surface:
 
 - `:request!` uses the protocol's client-originated `:dialog` command: the
-  requester's attached session publishes a pending dialog and waits for the
-  first `:respond` (replay, timeout and dismissal follow the same rules as an
-  extension dialog). A transport failure answers no-listener, so
-  `kmet.ui.client/request!` falls back to the local dialog surface.
+  requester's attached session publishes a plain-EDN interaction descriptor
+  (`:kind`, `:source`, items/fields/actions/default/timeout) as a pending
+  `:ui-request` and waits for the first `:respond` answer map (replay, timeout
+  and dismissal follow the same rules as an extension dialog). Unknown kinds
+  and malformed answers are refused. A transport failure answers no-listener,
+  so `kmet.ui.client/request!` falls back to the local dialog surface.
 - The in-process extension host is local-only by design — it carries services
   and functions, not EDN. An attached client's composition mounts no
   `:extensions` row and no `:ext/…` rows; its front-end extension hooks and

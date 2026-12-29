@@ -181,7 +181,9 @@
     (if (str/blank? message) title (str title "\n" message))))
 
 (def ^:private dialog-kinds
-  "Request kinds the terminal can answer as a dialog."
+  "Request kinds the terminal can answer as a dialog. Kinds without a local
+   surface (:form, :wait) stay with the hub's pending request until a client
+   renderer handles them."
   #{:confirm :select :input :editor})
 
 (defn- answer-dialog!
@@ -276,19 +278,19 @@
                           cs
                           (if (= :confirm kind)
                             {:type :respond :id id
-                             :confirmed (= "Yes" answer)
-                             :cancelled (nil? answer)}
+                             :answer {:value (= "Yes" answer)
+                                      :cancelled (nil? answer)}}
                             {:type :respond :id id
-                             :value answer
-                             :cancelled (nil? answer)})))})
+                             :answer {:value answer
+                                      :cancelled (nil? answer)}})))})
           nil
           (catch Throwable t
             (debug/log "extension UI dialog failed: " t)
             (send-response! cs {:type :respond :id id
-                                :cancelled true :value nil})
+                                :answer {:cancelled true :value nil}})
             nil))
         (do (send-response! cs {:type :respond :id id
-                                :cancelled true :value nil})
+                                :answer {:cancelled true :value nil}})
             nil)))
     nil))
 
@@ -462,12 +464,12 @@
                                  cs
                                  {:type :respond
                                   :id id
-                                  :data (approval-data (ask-answer answer))}))))
+                                  :answer (approval-data (ask-answer answer))}))))
            nil
            (catch Throwable t
              (remove-dialog-listener! cs opts listen?)
              (debug/log "approval dialog failed: " t)
              (send-response! cs {:type :respond :id id
-                                 :data permissions/cancelled-answer})
+                                 :answer permissions/cancelled-answer})
              nil)))
        nil))))
