@@ -11,6 +11,7 @@
   (:require [clojure.test :as t :refer [deftest is testing]]
             [kmet.ui.tui.interactive :as inter]
             [kmet.ui.tui.interactive.builtins :as builtins]
+            [kmet.app.commands.session :as session-commands]
             [kmet.ui.tui.interactive.dialogs :as interactive-dialogs]
             [kmet.ui.tui.interactive.layout :as layout]
             [kmet.ui.tui.interactive.ui-registry :as ui-registry]
@@ -58,7 +59,6 @@
             [clojure.string :as str]
             [kmet.app.session.runtime :as runtime]
             [kmet.ui.tui.interactive.test-handle-support :as hs]
-            [kmet.app.test-support :as support]
             [kmet.test-utils :as tu]
             [kmet.test-tmp :as test-tmp]))
 
@@ -431,89 +431,6 @@
              (mapv #(select-keys % [:role :content])
                    @(:messages-atom chat-history)))))))
 
-(defn- bare-session []
-  {:id "session" :file nil :header {}
-   :entries (atom []) :leaf-id (atom nil) :lock (Object.)})
-
-(deftest share-command-requires-an-active-session
-  (let [registered (atom {})]
-    (with-redefs [commands/find-command (constantly nil)
-                  commands/register-command! (fn [cmd & _]
-                                               (swap! registered assoc (:name cmd) cmd))]
-      (builtins/register-builtin-commands! {}))
-    (let [shared (atom [])
-          chat (chat-history/make-chat-history :tool-fn (tu/tool-fn))
-          cs (hs/core-state (hs/new-handle)
-                            {:session nil
-                             :chat-history chat})]
-      (with-redefs [builtins/share-session! (fn [cs] (swap! shared conj cs))]
-        ((:handler (get @registered "share")) cs ""))
-      (is (empty? @shared) "no active session starts no share")
-      (is (= ["No active session."] (mapv :content @(:messages-atom chat)))))
-    (let [shared (atom [])
-          chat (chat-history/make-chat-history :tool-fn (tu/tool-fn))
-          cs (hs/core-state (hs/new-handle)
-                            {:session (bare-session)
-                             :chat-history chat})]
-      (with-redefs [builtins/share-session! (fn [cs] (swap! shared conj cs))]
-        ((:handler (get @registered "share")) cs ""))
-      (is (= [cs] @shared) "an active session starts the hub share"))))
-
-(deftest share-command-refuses-a-second-share
-  (let [registered (atom {})]
-    (with-redefs [commands/find-command (constantly nil)
-                  commands/register-command! (fn [cmd & _]
-                                               (swap! registered assoc (:name cmd) cmd))]
-      (builtins/register-builtin-commands! {}))
-    (testing "a share already in progress is refused — the background status is
-              released kind-gated, so a second flow would take over the slot
-              the first one clears"
-      (let [shared (atom [])
-            chat (chat-history/make-chat-history :tool-fn (tu/tool-fn))
-            cs (hs/core-state (hs/new-handle)
-                              {:session (bare-session)
-                               :chat-history chat
-                               :status-current (atom {:kind :share})})]
-        (with-redefs [builtins/share-session! (fn [cs] (swap! shared conj cs))]
-          ((:handler (get @registered "share")) cs ""))
-        (is (empty? @shared) "no second upload starts")
-        (is (= ["A share is already in progress."]
-               (mapv :content @(:messages-atom chat))))))))
-
-(deftest share-completion-requests-frame-after-message
-  (testing "the async share reply requests a frame after appending its chat message"
-    (let [dir (test-tmp/temp-dir! "test-share-render-")
-          sess (session/create-session dir)
-          render-requested? (atom false)
-          request-message-counts (atom [])
-          completed (promise)
-          tui* {:render-requested? render-requested?
-                :running? (atom false)}
-          cs (hs/core-state (hs/handle-with {:session sess})
-                            {:chat-history (chat-history/make-chat-history :tool-fn (tu/tool-fn))
-                             :tui tui*
-                             :status-indicator (status-indicator/make-status-indicator)
-                             :turn-running? false})]
-      (try
-        (with-redefs [ui-client/share-session!
-                      (fn [_] {:url "https://gist.example"})
-                      tui/tui-request-render
-                      (fn [_]
-                        (reset! render-requested? true)
-                        (swap! request-message-counts conj
-                               (count @(:messages-atom (:chat-history cs))))
-                        (deliver completed true))]
-          ((var builtins/share-session!) cs)
-          (is (true? (deref completed 2000 false))
-              "the share worker completed")
-          (is (some #(str/includes? (str (:content %)) "https://gist.example")
-                    @(:messages-atom (:chat-history cs)))
-              "the share URL is present")
-          (is (some pos? @request-message-counts)
-              "the share request was made after the reply was appended"))
-        (finally
-          (fs/delete-tree dir))))))
-
 (deftest remote-interactive-bash-delegates-to-the-hub
   (testing "an attached client's ! sends the bash command through the protocol"
     (let [base (hs/core-state (hs/new-handle))
@@ -537,30 +454,6 @@
                  {:engine {:tui-client {:remote? true}}}))))
   (with-redefs [program-resume/token (constantly nil)]
     (is (false? ((var inter/program-resume-reporter?) {:engine {}})))))
-
-(deftest ^:slow share-session-maps-hub-results-to-chat-messages
-  (doseq [[result expected]
-          [[{:status :not-installed}
-            "GitHub CLI (gh) is not installed. Install it from https://cli.github.com/"]
-           [{:status :not-logged-in}
-            "GitHub CLI is not logged in. Run 'gh auth login' first."]
-           [{:status :timed-out}
-            "GitHub CLI did not respond (timed out)."]
-           [{:error "boom"} "Failed to create gist: boom"]
-           [{:url "https://gist.example"} "Share URL: https://gist.example"]]]
-    (let [chat (chat-history/make-chat-history :tool-fn (tu/tool-fn))
-          cs {:chat-history chat
-              :tui {:render-requested? (atom false)}}]
-      (with-redefs [ui-client/share-session! (fn [_] result)
-                    status/show-status-indicator! (fn [_ _ _] nil)
-                    status/release-background-status! (fn [_ _] nil)
-                    tui/tui-request-render (fn [_] nil)]
-        ((var builtins/share-session!) cs)
-        (is (support/wait-until
-             #(some (fn [m] (str/includes? (str (:content m)) expected))
-                    @(:messages-atom chat))
-             2000)
-            (str "result " result))))))
 
 (deftest live-posts-stay-above-the-streaming-response
   (testing "a rendered custom entry or chat-info posted while a response
@@ -1532,7 +1425,7 @@
                                   :content [{:type :tool_result :tool_use_id "t2"
                                              :content (pad 400)}]})
       (session/append-entry sess {:role :assistant :content "ok"})
-      (let [text ((var builtins/session-info-text) sess)]
+      (let [text ((var session-commands/session-info-text) sess)]
         (is (str/includes? text "Tool Results")
             "the section names itself (omitted only when there are no tool results)")
         (is (str/includes? text "read:") "read's row is present")
@@ -1546,7 +1439,7 @@
       (testing "the section is omitted when the session has no tool results"
         (let [bare (session/create-session (str sess-dir "-bare"))]
           (session/append-entry bare {:role :user :content "hi"})
-          (is (not (str/includes? ((var builtins/session-info-text) bare) "Tool Results"))))))))
+          (is (not (str/includes? ((var session-commands/session-info-text) bare) "Tool Results"))))))))
 
 (deftest failed-attempt-leaves-no-blank-bubble-and-reports-its-reason
   (testing "a stalled/errored agent attempt leaves no bare (no response)

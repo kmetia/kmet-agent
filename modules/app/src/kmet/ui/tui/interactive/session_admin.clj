@@ -21,14 +21,11 @@
             [kmet.ui.tui.tool-execution :as tool-execution]
             [kmet.app.extensions.core :as extensions]
             [kmet.ui.tui.model-selector :refer [sync-footer-model!]]
-            [kmet.ui.tui.tree-selector :refer [show-session-tree]]
             [kmet.ai.usage :as usage]
             [kmet.ui.tui.interactive.state :as state]
             [kmet.ui.tui.interactive.status :as status]))
 
 ;; Forward reference inside this namespace (the tree's custom-summary path).
-(declare ask-branch-summary)
-
 ;; ─── Resume session ────────────────────────────────────────────────────────
 
 (defn message-text
@@ -608,6 +605,32 @@
   (chat-history/show-warning! (:chat-history cs) message)
   (when-let [tui (:tui cs)] (tui/tui-request-render tui)))
 
+(defn clear-new-session-view!
+  "Clear the per-session front-end view state after a new-session move:
+   pending-message and bash widgets, editor text, footer/title, indicator and
+   screen fill. A hub-driven move runs this on the `:session-start :new`
+   event; the local flow runs it after replaying the new empty session."
+  [cs]
+  (when-let [pending-bash (:pending-bash-components cs)]
+    (be/dispose-pending-bash! @pending-bash)
+    (reset! pending-bash []))
+  (when-let [container' (:pending-messages-container cs)]
+    (container/container-clear container')
+    ;; Re-attach the PendingMessages component — container-clear removes every
+    ;; child (queued steering/follow-up display included), and the display must
+    ;; keep rendering for messages queued after /new
+    (when-let [pm (:pending-messages-comp cs)]
+      (container/container-add-child container' pm)))
+  (when-let [ed (:current-editor-atom cs)]
+    (tui/editor-set-text! @ed ""))
+  (when (:chat-history cs)
+    (state/update-footer! cs)
+    (state/update-terminal-title! cs))
+  (when-let [tui (:tui cs)]
+    (when (:full-redraw-count tui)
+      (tui/tui-reset-screen-fill! tui)))
+  nil)
+
 (defn- finish-new-session!
   "Apply the chat/editor cleanup and confirmation for a completed /new move."
   [cs result]
@@ -616,22 +639,7 @@
     (status/stop-anim-timer! cs)
     (status/clear-status-indicator! cs))
   (chat-history/chat-history-clear! (:chat-history cs))
-  (be/dispose-pending-bash! @(:pending-bash-components cs))
-  (container/container-clear (:pending-messages-container cs))
-  ;; the runtime's switch-session! already dropped the compaction queue
-  ;; (pi: compactionQueuedMessages = [])
-  ;; Re-attach the PendingMessages component — container-clear removes
-  ;; every child (queued steering/follow-up display included), and the
-  ;; display must keep rendering for messages queued after /new
-  (when-let [pm (:pending-messages-comp cs)]
-    (container/container-add-child (:pending-messages-container cs) pm))
-  (reset! (:pending-bash-components cs) [])
-  (tui/editor-set-text! @(:current-editor-atom cs) "")
-  (state/update-footer! cs)
-  (state/update-terminal-title! cs)
-  ;; the cleared transcript is a structural shrink: re-baseline the
-  ;; screen fill (see replay-session!)
-  (tui/tui-reset-screen-fill! (:tui cs))
+  (clear-new-session-view! cs)
   (chat-history/chat-history-add-message! (:chat-history cs)
                                           {:role :assistant :content "Started a new session."}))
 
@@ -663,113 +671,6 @@
                     nil))]
      (when (and result (not (:cancelled result)))
        (finish-new-session! cs result)))))
-
-;; ─── Import (/import — pi: handleImportCommand) ───────────────────────────
-
-(defn- import-error!
-  "pi: showError — the Error: line in the transcript."
-  [chat message]
-  (chat-history/chat-history-add-message! chat {:role :error :content message}))
-
-(defn- import-failed!
-  "pi: the catch in handleImportCommand — showError with pi's prefix."
-  [chat e]
-  (import-error! chat (str "Failed to import session: " (failure-message e))))
-
-(defn- show-import-confirm!
-  "pi: showExtensionConfirm — ask through a dock-mounted Yes/No selector
-   (pi: showExtensionSelector of [\"Yes\" \"No\"]): TITLE with MESSAGE as
-   its second header line. ON-CONFIRM runs on Yes; No or escape shows pi's
-   \"Import cancelled\" status."
-  [cs title message on-confirm]
-  (let [tui (:tui cs)
-        chat (:chat-history cs)
-        ;; late binding: close! disposes the dialog it was built for
-        dlg-atom (atom nil)
-        close! (fn [] (dock/close-atom! cs dlg-atom))
-        cancelled! (fn []
-                     (chat-history/chat-history-show-status! chat "Import cancelled")
-                     (tui/tui-request-render tui))
-        dlg (dialogs/make-selector-dialog
-             (str title "\n" message)
-             ["Yes" "No"]
-             (fn [choice]
-               (close!)
-               (if (= "Yes" choice) (on-confirm) (cancelled!)))
-             (fn [] (close!) (cancelled!))
-             (th/get-current-theme))]
-    (reset! dlg-atom dlg)
-    ;; pi: showSelector — the selector replaces the editor dock
-    (dock/mount! cs dlg)
-    (tui/tui-request-render tui)))
-
-(defn handle-import-command
-  "pi: handleImportCommand — copy a session file into the active session's
-   directory and resume it. The path may be quoted, trailing arguments are
-   ignored (pi: getPathCommandArgument, shared with /export). kmet sessions
-   are EDN and pi imports its JSONL, so the file must open with a :session
-   header. The hub resolves and validates the path, builds the import plan
-   (including the missing-cwd answer) and performs the copy and switch on
-   its own filesystem; the front end keeps the confirmation and replay.
-   Written against kmet's session-switch path rather than pi's
-   teardownCurrent: an in-flight turn refuses the import (like /fork and
-   /clone — the switch path does not abort) and the switch emits
-   :session-before-switch, exactly as /resume does. The session's recorded
-   cwd becomes the runtime cwd (the hub's switch applies it), so the tools,
-   the prompt's cwd line and the footer follow it, as in pi's createRuntime."
-  [cs args]
-  (let [chat (:chat-history cs)
-        path-arg (path/parse-path-argument args)]
-    (cond
-      (nil? path-arg)
-      (import-error! chat "Usage: /import <path>")
-
-      (state/turn-running? cs)
-      (chat-history/chat-history-add-message! chat
-                                              {:role :assistant
-                                               :content "Wait for the current response to finish before importing."})
-
-      :else
-      (try
-        (let [plan (runtime/plan-session-import (:engine cs) path-arg)
-              source (:source plan)]
-          (show-import-confirm!
-           cs "Import session"
-           (str "Replace current session with " source "?")
-           (fn []
-             (let [run-import!
-                   (fn []
-                     (try
-                       ;; pi: emitBeforeSwitch + copy + switch live in the
-                       ;; engine's import; the front end keeps the
-                       ;; confirmation and the replay. The command follows
-                       ;; the move when a client is attached, so the
-                       ;; caches/attachment are already refreshed.
-                       (let [result (runtime/import-session! (:engine cs) source)]
-                         (if (:cancelled result)
-                           (chat-history/chat-history-show-status! chat "Import cancelled")
-                           (do
-                             (after-session-move! cs result)
-                             (sync-footer-model! cs)
-                             (replay-session! cs (runtime/session (:engine cs)) true)
-                             (chat-history/chat-history-show-status!
-                              chat (str "Session imported from: " (:source result)))
-                             (tui/tui-request-render (:tui cs)))))
-                       (catch Exception e
-                         (import-failed! chat e))))]
-               (if-let [missing (:missing-cwd plan)]
-                 (show-missing-cwd-dialog!
-                  cs missing
-                  (fn [choice]
-                    (case choice
-                      :fork (fork-missing-cwd! cs source "Import")
-                      :continue (run-import!)
-                      (do
-                        (chat-history/chat-history-show-status! chat "Import cancelled")
-                        (tui/tui-request-render (:tui cs))))))
-                 (run-import!))))))
-        (catch Exception e
-          (import-failed! chat e))))))
 
 ;; ─── Session tree navigation (pi: TreeSelectorComponent) ──────────────────
 
@@ -950,56 +851,6 @@
                                    prep abort-atom custom-instructions
                                    replace-instructions?))))
 
-(defn- prompt-custom-summary!
-  "Ask for custom summarization instructions, then navigate with them
-   (pi: showExtensionEditor — a dock-mounted editor, not an overlay).
-   Escape loops back to the summarize choice."
-  [cs sess entry]
-  (let [sel-atom (atom nil)
-        dlg (dialogs/make-input-dialog
-             "Custom branch summarization instructions"
-             (fn [instructions]
-               (dock/close-atom! cs sel-atom)
-               (navigate-tree! cs sess entry true (str/trim instructions) false nil))
-             (fn []
-               (dock/close-atom! cs sel-atom)
-               (ask-branch-summary cs sess entry))
-             (th/get-current-theme))]
-    (dock/show-panel! cs sel-atom dlg)))
-
-(defn ask-branch-summary
-  "Ask whether to summarize the abandoned branch before branching (pi:
-   showExtensionSelector of the Summarize branch? options — mounted in the
-   editor dock like pi, not an overlay, so the framed dialog renders over
-   clean chrome). Escape re-opens the tree with the entry still selected."
-  [cs sess entry]
-  ;; pi: branchSummary.skipPrompt — skip the question and default to no
-  ;; summary
-  (if (:skip-prompt (cfg/get-branch-summary-settings-live (runtime/config (:engine cs))))
-    (navigate-tree! cs sess entry false nil false nil)
-    (let [sel-atom (atom nil)
-          on-select (fn [choice]
-                      (dock/close-atom! cs sel-atom)
-                      (case choice
-                        "No summary" (navigate-tree! cs sess entry false nil false nil)
-                        "Summarize" (navigate-tree! cs sess entry true nil false nil)
-                        "Summarize with custom prompt" (prompt-custom-summary! cs sess entry)))
-          on-escape (fn []
-                      (dock/close-atom! cs sel-atom)
-                      ;; re-open with the highlight on the entry being
-                      ;; navigated to (pi showTreeSelector initialSelectedId)
-                      (show-session-tree cs
-                                         (fn [entry]
-                                           (ask-branch-summary cs (runtime/session (:engine cs)) entry))
-                                         (:id entry)))
-          dlg (dialogs/make-selector-dialog
-               "Summarize branch?"
-               ["No summary" "Summarize" "Summarize with custom prompt"]
-               on-select
-               on-escape
-               (th/get-current-theme))]
-      (dock/show-panel! cs sel-atom dlg))))
-
 ;; ─── Fork / clone (pi: /fork, /clone) ─────────────────────────────────────
 
 (defn fork-at!
@@ -1045,48 +896,4 @@
                                                  :content (str "Fork failed: " (ex-message e))})
         (tui/tui-request-render (:tui cs))))))
 
-(defn clone-current-session!
-  "Duplicate the session at its current position (pi: /clone → fork at the
-   current leaf) and switch to the clone (the runtime owns the switch)."
-  [cs]
-  (if (state/turn-running? cs)
-    (chat-history/chat-history-add-message! (:chat-history cs)
-                                            {:role :assistant
-                                             :content "Wait for the current response to finish before cloning."})
-    (try
-      (let [result (runtime/clone! (:engine cs))]
-        (case (:error result)
-          :no-session
-          (chat-history/chat-history-add-message! (:chat-history cs)
-                                                  {:role :assistant :content "No active session."})
 
-          :no-leaf
-          (chat-history/chat-history-add-message! (:chat-history cs)
-                                                  {:role :assistant :content "Nothing to clone yet."})
-
-          :not-persisted
-          (chat-history/chat-history-add-message! (:chat-history cs)
-                                                  {:role :assistant
-                                                   :content "Wait for the first assistant response before cloning."})
-
-          :clone-failed
-          (chat-history/chat-history-add-message! (:chat-history cs)
-                                                  {:role :assistant :content "Failed to clone session."})
-
-          (if (:cancelled result)
-            (chat-history/chat-history-add-message! (:chat-history cs)
-                                                    {:role :assistant
-                                                     :content "Clone cancelled by an extension."})
-            (let [clone (:session result)]
-              (after-session-move! cs result)
-              (replay-session! cs (runtime/session (:engine cs)) false)
-              (chat-history/chat-history-add-message! (:chat-history cs)
-                                                      {:role :assistant
-                                                       :content (str "Cloned to new session " (subs (:id clone) 0 8) ".")})
-              (tui/tui-request-render (:tui cs))))))
-      (catch Exception e
-        (debug/log "clone failed: " e)
-        (chat-history/chat-history-add-message! (:chat-history cs)
-                                                {:role :info :label "Clone"
-                                                 :content (str "Clone failed: " (ex-message e))})
-        (tui/tui-request-render (:tui cs))))))

@@ -11,7 +11,10 @@
             [kmet.app.debug :as debug]
             [kmet.app.commands :as commands]
             [kmet.app.commands.auth :as auth-commands]
+            [kmet.app.commands.session :as session-commands]
+            [kmet.app.commands.settings :as settings-commands]
             [kmet.app.loop.state :as loop-state]
+            [kmet.app.root :as root]
             [kmet.app.session.core :as session]
             [kmet.app.session.export :as session-export]
             [kmet.app.session.runtime :as runtime]
@@ -266,14 +269,20 @@
     (commands/call-ui ui :warning "This front end cannot reload the process.")))
 
 (defn register-hub-commands!
-  "Register the hub-only slash commands that need the session registry
-   (currently `/reload`). The server calls this after the portable runtime
-   commands; a client-side registry does not expose it because its command
-   context carries no hub reload operation."
-  []
-  (commands/register-builtin!
-   {:name "reload"
-    :description "Reload settings, extensions, resources and every session's world"
-    :scope :hub
-    :requires-agent? false
-    :handler handle-reload}))
+  "Register every hub-owned slash command: the portable runtime builtins,
+   the session-affecting interactive commands and `/reload`. ROOT-CTX-FN
+   answers `/units`; the 1-arity reads the process root. A hub composition
+   calls this once when its session registry mounts, so the hub catalog is
+   authoritative and client-side registries hold only view commands."
+  ([] (register-hub-commands! root/ctx))
+  ([root-ctx-fn]
+   (register-runtime-commands! root-ctx-fn)
+   (session-commands/register-commands!)
+   (settings-commands/register-commands!)
+   (commands/register-builtin!
+    {:name "reload"
+     :description "Reload settings, extensions, resources and every session's world"
+     :scope :hub
+     :requires-agent? false
+     :handler handle-reload})
+   nil))

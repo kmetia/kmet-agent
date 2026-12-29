@@ -72,6 +72,10 @@
                             (record! base write :set-editor-text
                                      {:method :set-editor-text :text text}
                                      [text]))
+         :restore-editor-text (fn [text]
+                                (write-ui-record!
+                                 write
+                                 {:method :restore-editor-text :text text}))
          :paste-to-editor (fn [text]
                             (record! base write :paste-to-editor
                                      {:method :paste-to-editor :text text}
@@ -95,4 +99,6 @@
    :info (fn [label content] (port-call port :chat-info label content))
    :warning (fn [text] (port-call port :notify text :warning))
    :status (fn [text] (port-call port :set-status "status" text))
-   :notify (fn [text] (port-call port :notify text))})
+   :notify (fn [text] (port-call port :notify text))
+   :set-editor-text (fn [text] (port-call port :set-editor-text text))
+   :restore-editor-text (fn [text] (port-call port :restore-editor-text text))})

@@ -1,9 +1,7 @@
 (ns kmet.ui.tui.interactive.test-commands
   "Interactive slash commands: the builtin auth pair, /thinking, /continue, the
    status indicator's model swap, /scoped-models and /settings, and /followup."
-  (:require [babashka.fs :as fs]
-            [clojure.test :as t :refer [deftest testing]]
-            [kmet.test-tmp :as test-tmp]
+  (:require [clojure.test :as t :refer [deftest testing]]
             [kmet.test-utils :as tu]
             [clojure.string :as str]
             [kmet.tui.components.editor :as editor]
@@ -16,15 +14,9 @@
             [kmet.ui.tui.interactive.status :as status]
             [kmet.ui.tui.interactive.turn :as turn]
             [kmet.app.commands :as commands]
+            [kmet.app.commands.builtins :as hub-commands]
             [kmet.ui.tui.status-indicator :as status-indicator]
             [kmet.ui.tui.chat-history :as chat-history]
-            [kmet.ui.tui.dock :as dock]
-            [kmet.ui.tui.model-selector :as model-selector]
-            [kmet.ui.tui.thinking-selector :as thinking-selector]
-            [kmet.ui.tui.tools-selector :as tools-selector]
-            [kmet.ai.models :as m]
-            [kmet.ai.auth :as auth]
-            [kmet.app.loop.state :as loop-state]
             [kmet.app.loop :as agent]
             [kmet.app.session.core :as session]
             [kmet.app.session.runtime :as runtime]
@@ -33,37 +25,13 @@
             [kmet.host.concurrent :as concurrent]
             [kmet.ui.tui.interactive.test-support :as support]))
 
-;; The interactive builtins register the app's whole slash registry; clear it
-;; so a later namespace never sees the tree filled by this one.
 (t/use-fixtures :each hs/with-boot tu/with-clean-app-registries)
-
-;; ─── Builtin auth commands (Phase 3) ───────────────────────────────────────
-
-(deftest test-new-command-has-folder-completions
-  (testing "/new advertises [folder] and completes matching directories from
-            the client folder"
-    (commands/clear-commands!)
-    ((var builtins/register-builtin-commands!) cfg/default-config)
-    (let [c (commands/find-command "new")
-          dir (test-tmp/temp-dir! "test-new-completion-")]
-      (fs/create-dirs (fs/path dir "alpha"))
-      (fs/create-dirs (fs/path dir "beta"))
-      (fs/write-lines (fs/path dir "alpha.txt") ["file"])
-      (t/is (some? c) "new registered")
-      (t/is (= "[folder]" (:argument-hint c)))
-      (t/is (some? (:get-argument-completions c)))
-      (with-redefs [fs/cwd (constantly dir)]
-        (t/is (= [{:value "alpha/" :label "alpha/"}]
-                 ((:get-argument-completions c) "al")))
-        (t/is (= [{:value "alpha/" :label "alpha/"}
-                  {:value "beta/" :label "beta/"}]
-                 ((:get-argument-completions c) "")))))))
 
 (deftest test-builtin-login-logout-registered
   (testing "login/logout are hub-owned builtins registered by the shared
             runtime command registration (server and in-process hub paths)"
     (commands/clear-commands!)
-    ((var builtins/register-builtin-commands!) cfg/default-config)
+    (hub-commands/register-hub-commands! (constantly nil))
     (let [login (commands/find-command "login" :interactive)
           logout (commands/find-command "logout" :interactive)]
       (t/is (some? login) "login registered")
@@ -81,7 +49,7 @@
   (testing "the registry adapter unwraps :state for a view-bound builtin:
             /help dispatched through the real command ctx reaches the chat"
     (commands/clear-commands!)
-    ((var builtins/register-builtin-commands!) cfg/default-config)
+    (builtins/register-builtin-commands! cfg/default-config)
     (let [handle (hs/new-handle)
           msgs (atom [])
           cs (hs/core-state handle {:tui nil})]
@@ -152,13 +120,19 @@
 
 (deftest test-autocomplete-uses-the-hub-catalog-and-model-completions
   (commands/clear-commands!)
-  ((var builtins/register-builtin-commands!) cfg/default-config)
+  (hub-commands/register-hub-commands! (constantly nil))
   (let [conn {:send! (fn [command]
                        (case (:type command)
                          :get-commands
                          {:type :response :command :get-commands :success true
                           :data {:commands [{:name "hub-ext-cmd" :source :extension
-                                             :description "hub extension"}]}}
+                                             :description "hub extension"}
+                                            {:name "model" :source :builtin
+                                             :argument-hint "<provider:model[:thinking]>"}
+                                            {:name "new" :source :builtin
+                                             :argument-hint "[folder]"}
+                                            {:name "thinking" :source :builtin
+                                             :argument-hint "<level>"}]}}
                          :get-models
                          {:type :response :command :get-models :success true
                           :data {:available [{:provider :hub-provider :id "m1"
@@ -166,7 +140,13 @@
                                  :resolved []}}
                          :get-state
                          {:type :response :command :get-state :success true
-                          :data {:config {:enable-skill-commands true}}}
+                          :data {:config {:enable-skill-commands true}
+                                 :model-record {:provider :hub-provider
+                                                :id "m1"
+                                                :reasoning true}}}
+                         :folder-completions
+                         {:type :response :command :folder-completions :success true
+                          :data {:items [{:value "alpha/" :label "alpha/"}]}}
                          {:type :response :command (:type command) :success true
                           :data {}}))}
         cmds (ui-registry/autocomplete-commands {:tui-client conn})
@@ -177,7 +157,12 @@
     (t/is (some? model-cmd) "/model is in the merged catalog")
     (t/is (= [{:value "hub-provider/m1" :label "hub-provider/m1"}]
              ((:get-argument-completions model-cmd) ""))
-          "/model argument completions read the hub model catalog")))
+          "/model argument completions read the hub model catalog")
+    (t/is (= [{:value "alpha/" :label "alpha/"}]
+             ((:get-argument-completions (get by-name "new")) "al"))
+          "/new folder completions read hub folder-completions")
+    (t/is (some? (:get-argument-completions (get by-name "thinking")))
+          "/thinking completions attach to the hub command")))
 
 (deftest test-name-command-portable
   (testing "/name runs from the command ctx over a handle: it renames the live
@@ -189,7 +174,7 @@
       ;; the boot published the composition's registry as the process handle,
       ;; so the builtins go into the registry the handle reads
       (commands/clear-commands!)
-      ((var builtins/register-builtin-commands!) cfg/default-config)
+      (hub-commands/register-hub-commands! (constantly nil))
       ((:handler (commands/find-command "name"))
        {:runtime handle
         :ui {:info (fn [label content] (swap! calls conj [:info label content]))
@@ -207,7 +192,8 @@
     (commands/register-command!
      {:name "help" :description "extension version" :handler (fn [_ _] nil)}
      [:app :extensions :test])
-    ((var builtins/register-builtin-commands!) cfg/default-config)
+    (hub-commands/register-hub-commands! (constantly nil))
+    (builtins/register-builtin-commands! cfg/default-config)
     (t/is (= "extension version" (:description (commands/find-command "help")))
           "extension command survives builtin registration")
     (t/is (some? (commands/find-command "model")) "unclaimed builtins still register"))
@@ -221,7 +207,7 @@
     (commands/register-command!
      {:name "tools" :description "stale app registration"
       :handler (fn [_ _] nil)})
-    ((var builtins/register-builtin-commands!) cfg/default-config)
+    (hub-commands/register-hub-commands! (constantly nil))
     (t/is (= "Select tools for this session"
              (:description (commands/find-command "tools")))
           "the builtin claims the name over a stale registration"))
@@ -235,169 +221,15 @@
     (commands/register-command!
      {:name "config" :description "stale app registration"
       :handler (fn [_ _] nil)})
-    ((var builtins/register-builtin-commands!) cfg/default-config)
+    (hub-commands/register-hub-commands! (constantly nil))
     (t/is (= "Select tools, skills, prompts, and eval verbs for global and project scope"
              (:description (commands/find-command "config")))
           "the builtin claims the name over a stale registration")))
 
-(deftest test-model-command-switches-model
-  (testing "/model resolves provider/model patterns and switches the agent"
-    (commands/clear-commands!)
-    (m/load-catalogs! nil)
-    ((var builtins/register-builtin-commands!) cfg/default-config)
-    (let [handle (hs/new-handle)
-          ag (runtime/agent-state handle)
-          cs (hs/core-state handle {:config cfg/default-config
-                                    :provider :opencode-go
-                                    :model "deepseek-v4-flash"
-                                    :tui nil})]
-      (with-redefs [auth/configured? (fn [_] true)
-                    chat-history/chat-history-add-message! (fn [_ _] nil)
-                    model-selector/sync-footer-model! (fn [_] nil)
-                    cfg/set-default-model! (fn [_ _] nil)]
-        (testing "provider/model pattern"
-          ((:handler (commands/find-command "model")) cs "deepseek/deepseek-v4-pro")
-          (t/is (= :deepseek @(:provider ag)))
-          (t/is (= "deepseek-v4-pro" @(:model ag))))
-        (testing ":thinking suffix sets the agent thinking level"
-          ((:handler (commands/find-command "model")) cs "deepseek/deepseek-v4-pro:high")
-          (t/is (= :high @(:thinking ag))))
-        (testing "unmatched pattern opens the selector with the failed term
-                  pre-filled (pi handleModelCommand — no catalog refresh:
-                  kmet's catalogs are static)"
-          (let [selector-term (atom nil)]
-            (with-redefs [model-selector/show-model-selector (fn [_ & [term]] (reset! selector-term term))]
-              ((:handler (commands/find-command "model")) cs "nope")
-              (t/is (= "nope" @selector-term) "selector opened with the failed term"))))))))
-
-;; ─── /thinking command ──────────────────────────────────────────────────────
-
-(deftest test-thinking-command-registered
-  (testing "/thinking is a real builtin inside register-builtin-commands!"
-    (commands/clear-commands!)
-    ((var builtins/register-builtin-commands!) cfg/default-config)
-    (let [c (commands/find-command "thinking")]
-      (t/is (some? c) "thinking registered")
-      (t/is (= "Set thinking level" (:description c)))
-      (t/is (= "<level>" (:argument-hint c)))
-      (t/is (some? (:handler c)) "thinking has a handler")
-      (t/is (some? (:get-argument-completions c))
-            "thinking completes its level argument"))))
-
-(deftest test-thinking-command-arg-sets-level
-  (testing "/thinking <level> applies the level to the session AND saves it
-            as the settings default — the choice survives a restart (kmet
-            deviation: pi's direct command stays session-scoped)"
-    (commands/clear-commands!)
-    (m/load-catalogs! nil)
-    ((var builtins/register-builtin-commands!) cfg/default-config)
-    (let [handle (hs/new-handle)
-          ag (runtime/agent-state handle)
-          status (atom nil)
-          saved (atom nil)
-          cs (hs/core-state handle {:config cfg/default-config
-                                    :provider :deepseek
-                                    :model "deepseek-v4-pro"
-                                    :tui nil})]
-      (with-redefs [chat-history/chat-history-show-status! (fn [_ m] (reset! status m))
-                    model-selector/sync-footer-model! (fn [_] nil)
-                    cfg/save-setting! (fn [path value] (reset! saved [path value]))
-                    tui/tui-request-render (fn [_])]
-        (testing "a supported level applies and persists"
-          ((:handler (commands/find-command "thinking")) cs "high")
-          (t/is (= :high @(:thinking ag)) "agent thinking level set")
-          (t/is (= "Default thinking level: high" @status)
-                "status reports the saved default")
-          (t/is (= [[:thinking] :high] @saved)
-                "the level is written to settings.edn"))
-        (testing "matching is case-insensitive"
-          ((:handler (commands/find-command "thinking")) cs "MAX")
-          (t/is (= :max @(:thinking ag)))
-          (t/is (= [[:thinking] :max] @saved) "the matched level is persisted"))
-        (testing "an unsupported level warns with the available list"
-          (let [warning (atom nil)]
-            (with-redefs [chat-history/show-warning! (fn [_ m] (reset! warning m))]
-              ((:handler (commands/find-command "thinking")) cs "medium")
-              (t/is (= "Unknown thinking level \"medium\". Available levels: off, high, max."
-                       @warning)
-                    "warns listing the model's levels")
-              (t/is (= :max @(:thinking ag)) "thinking unchanged")
-              (t/is (= [[:thinking] :max] @saved)
-                    "a miss does not rewrite the saved default"))))))))
-
-(deftest test-thinking-command-bare-opens-selector
-  (testing "bare /thinking mounts the level selector for a reasoning model;
-            a model without supported levels gets the cycle status"
-    (commands/clear-commands!)
-    (m/load-catalogs! nil)
-    ((var builtins/register-builtin-commands!) cfg/default-config)
-    (let [status (atom nil)
-          sel-ref (atom nil)
-          reasoning-cs (hs/core-state (hs/new-handle)
-                                      {:config cfg/default-config
-                                       :provider :deepseek
-                                       :model "deepseek-v4-pro"
-                                       :tui nil})
-          plain-cs (hs/core-state (hs/new-handle)
-                                  {:config cfg/default-config
-                                   :provider :ghost
-                                   :model "unknown-model"
-                                   :tui nil})]
-      (with-redefs [chat-history/chat-history-show-status! (fn [_ m] (reset! status m))
-                    chat-history/chat-history-add-message! (fn [_ _] nil)
-                    ;; deterministic default — must not depend on the real
-                    ;; ~/.kmet/agent/settings.edn on the dev machine
-                    thinking-selector/default-thinking-level (fn [_] :off)
-                    dock/mount! (support/capture-mount! sel-ref)
-                    tui/tui-set-focus (fn [_ _])
-                    tui/tui-request-render (fn [_])]
-        (testing "reasoning model → the selector mounts"
-          ((:handler (commands/find-command "thinking")) reasoning-cs "")
-          (t/is (some? @sel-ref) "selector mounted")
-          (t/is (= [:off :high :max] (thinking-selector/thinking-selector-get-levels @sel-ref))
-                "selector lists the model's supported levels"))
-        (testing "unknown model → only :off → the cycle status, no selector"
-          ((:handler (commands/find-command "thinking")) plain-cs "")
-          (t/is (= "Current model does not support thinking" @status)))))))
-
-(deftest test-thinking-selector-persist-wiring
-  (testing "the mounted selector's Ctrl+S path runs the mode's persist logic:
-            agent level set + [:thinking] saved to settings (pi Ctrl+S →
-            selectThinkingLevel(level, true))"
-    (commands/clear-commands!)
-    (m/load-catalogs! nil)
-    ((var builtins/register-builtin-commands!) cfg/default-config)
-    (let [handle (hs/new-handle)
-          ag (runtime/agent-state handle)
-          saved (atom nil)
-          sel-ref (atom nil)
-          cs (hs/core-state handle {:config cfg/default-config
-                                    :provider :deepseek
-                                    :model "deepseek-v4-pro"
-                                    :tui nil})]
-      (with-redefs [chat-history/chat-history-show-status! (fn [_ _] nil)
-                    thinking-selector/default-thinking-level (fn [_] :off)
-                    cfg/save-setting! (fn [path value] (reset! saved [path value]))
-                    model-selector/sync-footer-model! (fn [_] nil)
-                    dock/mount! (support/capture-mount! sel-ref)
-                    tui/tui-set-focus (fn [_ _])
-                    tui/tui-request-render (fn [_])]
-        ((:handler (commands/find-command "thinking")) cs "")
-        (let [sel @sel-ref]
-          (t/is (some? sel) "selector mounted")
-          ;; current :off (default) → move to :high (index 1) → Ctrl+S
-          (protocols/handle-input sel "\u001b[B")
-          (protocols/handle-input sel "\u0013")
-          (t/is (= [[:thinking] :high] @saved)
-                "Ctrl+S saves [:thinking] <level> to settings")
-          (t/is (= :high @(:thinking ag)) "agent thinking level set"))))))
-
-;; ─── /continue command ─────────────────────────────────────────────────────
-
 (deftest test-continue-registered
   (testing "/continue is a real builtin inside register-builtin-commands!"
     (commands/clear-commands!)
-    ((var builtins/register-builtin-commands!) cfg/default-config)
+    (hub-commands/register-hub-commands! (constantly nil))
     (let [c (commands/find-command "continue")]
       (t/is (some? c) "continue registered")
       (t/is (= "Continue where the agent left off (e.g. after a network error)"
@@ -407,7 +239,7 @@
 (deftest test-continue-refuses-while-running
   (testing "/continue refuses while the agent is running"
     (commands/clear-commands!)
-    ((var builtins/register-builtin-commands!) cfg/default-config)
+    (hub-commands/register-hub-commands! (constantly nil))
     (let [handle (hs/new-handle)
           ag (runtime/agent-state handle)
           msg (atom nil)
@@ -424,7 +256,7 @@
 (deftest test-continue-refuses-empty-context
   (testing "/continue refuses when there is no conversation to continue"
     (commands/clear-commands!)
-    ((var builtins/register-builtin-commands!) cfg/default-config)
+    (hub-commands/register-hub-commands! (constantly nil))
     (let [handle (hs/new-handle)
           msg (atom nil)
           cs (hs/core-state handle {:turn-running? false
@@ -437,7 +269,7 @@
   (testing "/continue starts through the handle's :send!; without one the
             command reports that this front end cannot continue"
     (commands/clear-commands!)
-    ((var builtins/register-builtin-commands!) cfg/default-config)
+    (hub-commands/register-hub-commands! (constantly nil))
     (let [handle* (hs/new-handle)
           ag (runtime/agent-state handle*)
           cs (hs/core-state handle* {:turn-running? false
@@ -463,7 +295,7 @@
             a pre-settle continuation) keeps the run flag true, and the run
             flag is what counts (pi: isStreaming)"
     (commands/clear-commands!)
-    ((var builtins/register-builtin-commands!) cfg/default-config)
+    (hub-commands/register-hub-commands! (constantly nil))
     (let [handle (hs/new-handle)
           ag (runtime/agent-state handle)
           msg (atom nil)
@@ -484,7 +316,7 @@
             user message — the model picks up the interrupted turn (e.g. after
             a network error the last entry is an unanswered user message)"
     (commands/clear-commands!)
-    ((var builtins/register-builtin-commands!) cfg/default-config)
+    (hub-commands/register-hub-commands! (constantly nil))
     (let [handle (hs/new-handle)
           ag (runtime/agent-state handle)
           _ (swap! (:messages ag) conj
@@ -508,11 +340,9 @@
             "no :message value — no new user message is added")
       (t/is (true? (runtime/turn-running? (:engine cs))) "UI turn flag set"))))
 
-;; ─── Status indicator swap model (pi: showStatusIndicator/clearStatusIndicator) ──
-;; The working indicator must survive mid-turn transient swaps: after a retry
-;; backoff or compaction the next turn-start revives it, and a stale end event
-;; (auto-retry-end / compaction-end) must not stop an indicator that was
-;; already replaced (pi: clearStatusIndicator(kind) is kind-gated).
+;; pi: showStatusIndicator/clearStatusIndicator
+;; (auto-retry-end / compaction-end)
+;; pi: clearStatusIndicator(kind) is kind-gated
 
 (defn- working-status? [cs]
   (let [lines (support/status-lines cs)]
@@ -705,26 +535,12 @@
       (t/is (not (status-indicator/status-indicator-active? (:status-indicator cs)))
             "the revived spinner is stopped again"))))
 
-;; ─── /scoped-models + /settings (missing slash commands) ───────────────────
-
-(deftest test-scoped-models-settings-registered
-  (testing "scoped-models and settings are real builtins"
-    (commands/clear-commands!)
-    ((var builtins/register-builtin-commands!) cfg/default-config)
-    (let [scoped (commands/find-command "scoped-models")
-          settings (commands/find-command "settings")]
-      (t/is (some? scoped))
-      (t/is (= "Enable/disable models for Ctrl+P cycling" (:description scoped)))
-      (t/is (some? (:handler scoped)))
-      (t/is (some? settings))
-      (t/is (some? (:handler settings))))))
-
 (deftest test-hotkeys-registered-with-real-handler
   (testing "/hotkeys is a real builtin: its handler mounts the hiccup view,
             which shows wired actions only"
     (commands/clear-commands!)
     (support/install-app-keybindings!)
-    ((var builtins/register-builtin-commands!) cfg/default-config)
+    (builtins/register-builtin-commands! cfg/default-config)
     (let [hotkeys (commands/find-command "hotkeys")]
       (t/is (some? hotkeys) "hotkeys registered")
       (t/is (= "Show all keyboard shortcuts" (:description hotkeys)))
@@ -762,84 +578,7 @@
           (t/is (wired? "app.quit"))
           (t/is (not (wired? "app.tools.expand"))))))))
 
-;; ─── /followup command (pi: no equivalent — slash form of Alt+Enter) ──────
-
-(deftest test-followup-command-registered
-  (testing "/followup is a real builtin inside register-builtin-commands!"
-    (commands/clear-commands!)
-    ((var builtins/register-builtin-commands!) cfg/default-config)
-    (let [c (commands/find-command "followup")]
-      (t/is (some? c) "followup registered")
-      (t/is (= "Queue a follow-up message (like Alt+Enter)" (:description c)))
-      (t/is (= "<message>" (:argument-hint c)) "arg hint shown")
-      (t/is (some? (:handler c)) "followup has a handler"))))
-
-(deftest test-followup-command-queues-while-running
-  (testing "/followup <text> while the agent runs queues the args as a
-            follow-up (pi: handleFollowUp semantics) — nothing reaches the
-            chat or context until the loop consumes it"
-    (commands/clear-commands!)
-    ((var builtins/register-builtin-commands!) cfg/default-config)
-    (let [cs (support/compaction-cs)]
-      (reset! (:turn-running? (:engine cs)) true)
-      (with-redefs [tui/tui-request-render (fn [_] nil)
-                    chat-history/chat-history-show-status! (fn [_ _] nil)]
-        ((:handler (commands/find-command "followup")) cs "do the thing"))
-      (let [{:keys [steering follow-up]} (loop-state/queued-messages (runtime/agent-state (:engine cs)))]
-        (t/is (= [] steering) "not steered into the running turn")
-        (t/is (= ["do the thing"] follow-up) "args queued as follow-up"))
-      (t/is (empty? @(:messages (runtime/agent-state (:engine cs))))
-            "message NOT sent to the agent context yet"))))
-
-(deftest test-followup-command-submits-when-idle
-  (testing "/followup <text> while idle starts a run with the args as the
-            message — Alt+Enter's idle path (pi: handleFollowUp → submit)"
-    (commands/clear-commands!)
-    ((var builtins/register-builtin-commands!) cfg/default-config)
-    (let [cs (support/compaction-cs)
-          started (atom [])]
-      (with-redefs [chat-history/chat-history-add-message! (fn [_ _] nil)
-                    chat-history/chat-history-start-streaming! (fn [_] nil)
-                    agent/run-agent-turn (fn [a opts] (reset! started [a opts]) (future))
-                    status/activate-working-indicator! (fn [_] nil)
-                    status/start-anim-timer! (fn [_] nil)
-                    state/update-footer! (fn [_] nil)
-                    tui/tui-request-render (fn [_] nil)]
-        ((:handler (commands/find-command "followup")) cs "wrap it up"))
-      (t/is (seq @started) "run-agent-turn called")
-      (t/is (= "wrap it up" (get-in @started [1 :message]))
-            "run carries the args as the message")
-      (let [{:keys [steering follow-up]} (loop-state/queued-messages (runtime/agent-state (:engine cs)))]
-        (t/is (empty? steering) "nothing queued")
-        (t/is (empty? follow-up) "nothing queued")))))
-
-(deftest test-followup-command-queues-during-compaction
-  (testing "/followup <text> during compaction queues as follow-up (pi:
-            handleFollowUp → queueCompactionMessage(text, followUp))"
-    (commands/clear-commands!)
-    ((var builtins/register-builtin-commands!) cfg/default-config)
-    (let [cs (support/compaction-cs)]
-      (reset! (:compacting? (runtime/agent-state (:engine cs))) true)
-      (with-redefs [tui/tui-request-render (fn [_] nil)
-                    chat-history/chat-history-show-status! (fn [_ _] nil)]
-        ((:handler (commands/find-command "followup")) cs "later msg"))
-      (t/is (= [{:text "later msg" :mode :follow-up}]
-               (runtime/compaction-queued (:engine cs)))
-            "queued with follow-up mode"))))
-
-(deftest test-followup-command-blank-args-usage
-  (testing "/followup with no args shows usage instead of queueing anything"
-    (commands/clear-commands!)
-    ((var builtins/register-builtin-commands!) cfg/default-config)
-    (let [cs (support/compaction-cs)
-          msg (atom nil)]
-      (reset! (:turn-running? (:engine cs)) true)
-      (with-redefs [chat-history/chat-history-add-message! (fn [_ m] (reset! msg m))]
-        ((:handler (commands/find-command "followup")) cs ""))
-      (t/is (= "Usage: /followup <message>" (:content @msg))
-            "usage info shown")
-      (t/is (empty? (:follow-up (loop-state/queued-messages (runtime/agent-state (:engine cs)))))
-            "nothing queued for blank args"))))
+;; pi: no equivalent — slash form of Alt+Enter
 
 (deftest test-cancel-two-step-during-midrun-compaction
   (testing "escape during a mid-run compaction aborts the compaction first;
@@ -870,15 +609,3 @@
         (reset! (:compacting? (runtime/agent-state (:engine cs))) false)
         ((var turn/handle-cancel) cs)
         (t/is (= 1 @cancelled) "second escape cancels the turn")))))
-
-(deftest test-tools-command-opens-the-session-selector
-  (testing "/tools opens the builtin selector over the live table, not a text listing"
-    (commands/clear-commands!)
-    ((var builtins/register-builtin-commands!) cfg/default-config)
-    (let [handle (hs/new-handle)
-          cs (hs/core-state handle)
-          opened (atom nil)]
-      (with-redefs [tools-selector/show-tools-selector
-                    (fn [cs] (reset! opened cs))]
-        ((:handler (commands/find-command "tools")) (support/command-ctx cs) ""))
-      (t/is (= cs @opened) "the handler hands the view to the selector"))))

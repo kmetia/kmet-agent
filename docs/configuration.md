@@ -288,10 +288,10 @@ provider mounted and active in the current project run registers it (a tool
 row, an extension, a package or a discovery path). An eval verb is available
 when the sandbox contributes it: every built-in `core`, `clj` and `eval` verb,
 and every value a mounted eval source returns for the current cwd. A consumer uses it only
-when it is both available and selected. `/config` lists available rows, plus a
-dimmed `Stored, unavailable` group for the stored entries no mounted provider
-offers (a removed tool row, an uninstalled extension, a package-filtered
-resource, a `:sandbox` source). Such a row is inert, but Space forgets its
+when it is both available and selected. `/config` lists available rows, plus
+`Stored, unavailable` rows for the stored entries no mounted provider offers
+(a removed tool row, an uninstalled extension, a package-filtered resource, a
+`:sandbox` source). Such a row is inert, but its `forget` field removes the
 entry from the scope being edited: a forgotten global entry that empties the
 list clears the type key (defaults apply again), while a forgotten project
 entry falls back to inheriting global. A stored entry that is not forgotten
@@ -307,29 +307,22 @@ The three surfaces are:
   `:tool/<name>` rows in the global and project patch layers. It never writes
   `:resources`, never loads extension code, and its changes apply on the next
   start.
-- `/config` — live selector for the persisted `:resources` selection over the
-  providers available in the current run. Rows are grouped by provider and
-  labelled `type/name` (a `:deferred` tool source's tools sit under the
-  extension that registered the source). A verb row uses the call surface
-  under its extension group — `verb/mcp/call` under `ext/mcp-adapter`,
-  `verb/clj/edit-form` under `ext/clojure` for the `:clj` eval source, and
-  `verb/read` under `Built-in verbs` — while settings store the canonical key
-  (`ext.mcp/call`, `clj/edit-form`, `core/read`) so
-  two sources cannot collide. Provider groups start collapsed; each heading
-  shows the group's total, enabled and project-override counts, Space/Enter
-  expands or collapses it, and a non-blank search expands matching groups.
-  It starts in project scope, and Tab switches
-  between project and global. Project rows cycle
-  inherit/enabled/disabled and name the inherited global state
-  (`inherited global (enabled)` or `(disabled)`); global rows toggle
-  enabled/disabled. Stored entries whose provider is unavailable this
-  run appear dimmed in `Stored, unavailable`; Space forgets them from the
-  current scope. A tool write clears the `/tools` session override and
-  refreshes the live tool set; a skill write rebuilds the prompt;
-  prompt-template lookup reads the selection live; a verb write advances the
-  eval sandbox's selection generation, so the next eval call rebuilds its
-  environment and the new surface applies. An unchanged write is a no-op, and
-  a write does not remount providers or re-run discovery.
+- `/config` — hub interaction form for the persisted `:resources` selection
+  over the providers available in the current run. Each available row has a
+  global enabled field and a project select (`inherit`/`load`/`unload`); rows
+  are labelled `type/name` (a `:deferred` tool source's tools sit under the
+  extension that registered the source), and eval verbs are included from the
+  live sandbox using their call surface (`verb/mcp/call`, `verb/clj/edit-form`,
+  `verb/read`) while settings store the canonical key (`ext.mcp/call`,
+  `clj/edit-form`, `core/read`) so two sources cannot collide. Stored entries
+  whose provider is unavailable this run appear as `(unavailable; forget)`
+  fields that remove the entry from their scope. A tool write clears the
+  `/tools` session override and refreshes the live tool set; a skill write
+  rebuilds the prompt; prompt-template lookup reads the selection live; a verb
+  write advances the eval sandbox's selection generation, so the next eval
+  call rebuilds its environment and the new surface applies. An unchanged
+  write is a no-op, and a write does not remount providers or re-run
+  discovery.
 - `/tools` — session-only absolute tool set. It never writes settings and
   disappears with the session. `/reload` does not clear the override; a
   `/config` tool write or a session switch does.

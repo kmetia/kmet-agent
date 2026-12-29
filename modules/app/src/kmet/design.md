@@ -77,11 +77,16 @@ recomposition (open below).
   restart-required.
 - **The hub owns hub commands; front-end view commands stay local.** The
   hub command catalog (`get-commands`, filtered by `:frontend`) carries
-  extension commands and portable hub builtins; remote slash-command input
-  checks and executes them through the hub command check/executor (with local
-  builtins as the explicit fallback). `/help` and autocomplete merge that
-  catalog with local front-end view commands, and `/units` renders the hub's
-  process root.
+  extension commands, portable builtins and the session-affecting
+  interactive builtins (`/new`, `/resume`, `/fork`, `/clone`, `/tree`,
+  `/import`, `/share`, `/session`, `/settings`, `/model`, `/thinking`,
+  `/scoped-models`, `/tools`, `/config`, `/followup`, `/reload`, `/login`,
+  `/logout`), which run on the hub over the one-shot interaction flows.
+  Remote slash-command input checks and executes them through the hub command
+  check/executor. Pure view commands (`/help`, `/hotkeys`, `/quit`, `/copy`,
+  `/theme`) stay in the client that renders them; `/help` and autocomplete
+  merge the hub catalog with those local view commands, and `/units` renders
+  the hub's process root.
 - **Interactions are scope-delivered and use the pending-request path.**
   The protocol `:dialog` command publishes a `:ui-request` interaction
   descriptor on the attached session (`:kind` confirm, select, input, editor,

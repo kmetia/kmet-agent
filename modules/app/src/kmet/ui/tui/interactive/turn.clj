@@ -12,6 +12,7 @@
             [kmet.tui.core :as tui]
             [kmet.tui.keybindings :as tui-kb]
             [kmet.tui.theme :as th]
+            [kmet.tui.components.editor :as editor]
             [kmet.tui.terminal :as term]
             [kmet.ui.client :as runtime]
             [kmet.ui.tui.chat-history :as chat-history]
@@ -316,8 +317,9 @@
 (defn interactive-command-ui
   "The interactive command-UI value (ctx :ui): the shared capabilities the
    engine-portable builtins use — :message, :info (fn [label content]),
-   :warning, :status, :notify, :set-title (fn []) — plus :state, the
-   CoreState the mode's own view-bound handlers read."
+   :warning, :status, :notify, :set-title (fn []), :set-editor-text and
+   blank-safe :restore-editor-text — plus :state, the CoreState the mode's
+   own view-bound handlers read."
   [cs]
   (let [chat (:chat-history cs)
         tui (:tui cs)]
@@ -327,7 +329,12 @@
      :warning #(chat-history/show-warning! chat %)
      :status #(chat-history/chat-history-show-status! chat %)
      :notify #(tui/tui-flash! tui %)
-     :set-title #(state/update-terminal-title! cs)}))
+     :set-title #(state/update-terminal-title! cs)
+     :set-editor-text #(tui/editor-set-text! @(:current-editor-atom cs) %)
+     :restore-editor-text (fn [text]
+                            (let [ed @(:current-editor-atom cs)]
+                              (when (str/blank? (editor/editor-get-text ed))
+                                (tui/editor-set-text! ed text))))}))
 
 (defn command-context
   "The slash-command handler context: :runtime is the engine handle, :ui the

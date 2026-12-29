@@ -18,10 +18,15 @@
    `:interaction`, the small flow helper (`:start!` a multi-step flow whose
    run receives one-shot `:ask!`/`:open!` steps, `:cancel!`, `:cancel-all!`,
    `:flows`), `:reload!` and `:models-changed!` (reload models.edn and publish
-   `:session-state-changed {:field :models}` to every session).
+   `:session-state-changed {:field :models}` to every session), plus `:world`
+   (the connection's trust-boundary world). A hub builtin also receives `:hub`,
+   the hub-operation facade (`:session`, `:session-info`, `:config`,
+   `:save-setting!`, `:call`, `:move!`, `:plan-import`, `:render-html!`,
+   `:resources-view`, `:execute!`, `:session-before-tree!`, `:set-resource!`).
    The shared UI capabilities are
    :message (fn [text]), :info (fn [label content]), :warning (fn [text]),
-   :status (fn [text]), :notify (fn [text]) and :set-title (fn []) — an
+   :status (fn [text]), :notify (fn [text]), :set-title (fn []),
+   :set-editor-text (fn [text]) and :restore-editor-text (fn [text]) — an
    engine-portable command uses only those and :runtime. A front end's own
    commands may read more from its value (the interactive mode puts its
    CoreState under :state).

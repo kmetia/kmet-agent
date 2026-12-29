@@ -19,6 +19,7 @@
             [kmet.tui.components.expandable-text :as expandable-text]
             [kmet.app.project-context :as context]
             [kmet.reakt.core :as r]
+            [kmet.ai.models :as models]
             [kmet.app.session.core :as session]
             [kmet.ui.client :as runtime]
             [kmet.app.extensions.core :as extensions]
@@ -43,36 +44,54 @@
 ;; call the kmet.app.extensions.core ui-* fns, which dispatch through it. All
 ;; closures capture the layout pieces they mutate.
 
+(defn- prefix-filter
+  "Items whose :value/:label or :description contains PREFIX (case-insensitive)."
+  [items prefix]
+  (let [needle (str/lower-case (str (or prefix "")))]
+    (if (str/blank? needle)
+      items
+      (filterv (fn [it]
+                 (str/includes? (str/lower-case
+                                 (str (:value it) " " (:label it) " "
+                                      (:description it)))
+                                needle))
+               items))))
+
 (defn- hub-argument-completions
-  "Give path-taking `/new` and model-taking `/model` argument completions the
-   hub's answer when a client is attached; the local completion remains the
-   fallback. The hub catalog is the session's model catalog, not a client-local
-   one."
+  "Give the hub catalog's `/new`, `/model` and `/thinking` commands argument
+   completions from hub state: folder completions, the hub model catalog and
+   the current model's thinking levels. The hub catalog carries no completion
+   functions, so these client-side wrappers read hub APIs instead of a local
+   command registry."
   [engine cmd]
-  (cond
-    (and (= "new" (:name cmd))
-         (:get-argument-completions cmd))
+  (case (:name cmd)
+    "new"
     (assoc cmd :get-argument-completions
            (fn [prefix]
-             (if-some [items (runtime/folder-completions engine prefix)]
-               items
-               ((:get-argument-completions cmd) prefix))))
+             (or (runtime/folder-completions engine prefix) [])))
 
-    (= "model" (:name cmd))
+    "model"
     (assoc cmd :get-argument-completions
            (fn [prefix]
-             (let [items (mapv (fn [m]
-                                 (let [v (model-catalog/model-full-id m)]
-                                   {:value v :label v}))
-                               (runtime/available-models engine))
-                   needle (str/lower-case (str prefix))]
-               (if (str/blank? needle)
-                 items
-                 (filterv #(str/includes? (str/lower-case (str (:value %)))
-                                          needle)
-                          items)))))
+             (prefix-filter
+              (mapv (fn [m]
+                      (let [v (model-catalog/model-full-id m)]
+                        {:value v :label v}))
+                    (runtime/available-models engine))
+              prefix)))
 
-    :else cmd))
+    "thinking"
+    (assoc cmd :get-argument-completions
+           (fn [prefix]
+             (let [model (runtime/model-record engine)
+                   levels (if model
+                            (models/get-supported-thinking-levels model)
+                            [:off])]
+               (prefix-filter
+                (mapv (fn [l] {:value (name l) :label (name l)}) levels)
+                prefix))))
+
+    cmd))
 
 (defn autocomplete-commands
   "The input-completion commands from the TUI command catalog: the hub
@@ -811,6 +830,9 @@
                                                             (:content record))
                           :set-editor-text ((:set-editor-text registry)
                                             (:text record))
+                          :restore-editor-text
+                          (when (str/blank? (str ((:get-editor-text registry))))
+                            ((:set-editor-text registry) (:text record)))
                           :paste-to-editor ((:paste-to-editor registry)
                                             (:text record))
                           nil))

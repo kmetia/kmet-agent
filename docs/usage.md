@@ -190,21 +190,21 @@ file) and it applies on the next start.
 | `/help` | Show available commands and shortcuts |
 | `/hotkeys` | Show all keyboard shortcuts — the bindings the app actually wired, resolved live (keybindings.edn overrides and extension shortcuts included) |
 | `/quit` | Exit kmet |
-| `/model <provider:model[:thinking]>` | Switch model (Ctrl+L opens a selector; an unmatched term opens the selector pre-filled with it) |
-| `/thinking [level]` | Set thinking level — bare: selector with search, ✓ current, `· default` marker (Enter applies to this session, Ctrl+S also saves it as the default); with a level arg: apply it and save it as the default |
-| `/scoped-models` | Enable/disable/reorder the models Ctrl+P cycles through (Ctrl+S saves to settings) |
-| `/settings` | Settings menu — thinking, display, tool display, steering/follow-up mode, HTTP transport + timeouts, auto-compact, retry, repeat guard, eval-only mode, images, skill commands, terminal progress, clear on shrink, theme (single or automatic light/dark) |
-| `/tools` | Select tools for this session — Enter/Space toggles, search filters by name, Esc closes; the selection is not persisted |
-| `/config` | Edit the persistent resource selection (tools, skills, prompts, eval verbs) — rows grouped by provider extension and labelled `type/name`, groups collapsed on open with total/enabled/project-override counts; Space/Enter on a heading expands or collapses it, a non-blank search expands matching groups, and it starts in project scope; Tab switches global/project scope, Enter/Space cycles inherit/enabled/disabled in project scope (an inherited row names the effective global state) and toggles in global scope, search filters, Esc closes; stored entries whose provider is unavailable this run appear in a dimmed `Stored, unavailable` group and Space forgets them |
+| `/model <provider:model[:thinking]>` | Switch model on the hub (Ctrl+L opens the local view selector; a bare `/model` opens a hub select over the session's models) |
+| `/thinking [level]` | Set thinking level — bare: hub select for the current model (applies to this session); with a level arg: apply it and save it as the default |
+| `/scoped-models` | Enable/disable models for Ctrl+P cycling — hub form with apply-to-session and apply-and-save-default actions |
+| `/settings` | Hub settings form — thinking, display, tool display, steering/follow-up mode, HTTP transport + timeouts, auto-compact, retry, repeat guard, eval-only mode, images, skill commands, terminal progress, clear on shrink |
+| `/tools` | Select tools for this session — hub form over the live tool table; the selection is not persisted |
+| `/config` | Edit the persistent resource selection (tools, skills, prompts, eval verbs) — hub form with global/project fields; stored-unavailable rows have a forget field; writes go through the hub resources service |
 | `/eval <list\|index\|describe\|drop\|move\|reload\|sources\|help> [args]` | List, index, describe, drop, move or reload eval definitions; list sources; show help. The eval tool row mounts both the command and the tool. The handler starts the session's live environment before dispatch; disk verbs fall back with `Eval inactive` when no environment can be built. Documented definitions become verbs, undocumented ones stay session-only, and eval sources may contribute verbs |
 | `/units` | List the process's unit tree — one flat line per ctx and per mounted plugin fiber, with its state, what it injects and provides, its effect labels, and what a pending fiber waits for or why a failed one failed |
 | `/login [provider\|base#label\|cancel]` | Configure provider auth — API key, or OAuth: Copilot device-code, Codex browser/device, Anthropic & OpenRouter browser PKCE. A `base#label` reference creates a second account alias when needed; `cancel` cancels the active login flow (see [Providers](providers.md#multiple-accounts)) |
 | `/logout [provider]` | Remove stored provider credentials |
 | `/new [folder]` | Start a new session in `folder` (resolved against the connection folder on the hub, with hub directory completion) or in the client folder when omitted |
-| `/resume` | Browse past sessions |
+| `/resume` | Browse and switch to a past session on the hub |
 | `/continue` | Continue where the agent left off (e.g. after a network error) |
 | `/followup <message>` | Queue a follow-up message (like Alt+Enter) |
-| `/tree` | Navigate the session entry tree (switch branches) |
+| `/tree` | Navigate the session entry tree (switch branches; optional branch summary) |
 | `/fork` | Create a new fork from a previous user message |
 | `/clone` | Duplicate the current session at the current position |
 | `/name <name>` | Set the session display name |
@@ -215,24 +215,26 @@ file) and it applies on the next start.
 | `/copy` | Copy the last agent message to the clipboard |
 | `/compact [instructions]` | Manually compact the session context |
 | `/reload` | Reload the hub's settings/resources, extensions, `models.edn`, session world and loop stages, plus local keybindings/themes; composition edits remain restart-required |
-| `/theme <name>` | Switch color theme |
+| `/theme <name\|light-theme/dark-theme>` | Switch to a named theme, or an automatic light/dark pair |
 
 `/skill:<name>` loads a skill on demand; any other `/command args` expands a
 prompt template. kmet's sessions are EDN (`.ednl`), so `/import` takes a kmet
 session file — pi's JSONL sessions are not importable.
 
-An attached TUI client (`--port`/`--socket`) runs the session-affecting
-commands on the hub: `/settings`, `/model`, `/thinking`, `/scoped-models`,
-`/config` and `/share` read and persist hub state (`save-setting`,
-`get-models`, `get-resources`, `share-session`), and `/help`, autocomplete and
-`/model` argument completions merge the hub command/model catalogs with the
-local view commands. `/login` and `/logout` run on the hub as interaction
-flows for both in-process and attached clients (credentials belong to the hub
-process and every credential/alias change refreshes the model catalog).
-Local-only on a socket client: interactive `!`/`!!` bash (the hub process
-owns bash; agent tool calls still run there), CLI flags, extension
-themes/keybindings and `kmet plugins`/patch composition edits
-(restart-required).
+All session-affecting slash commands run on the hub for both in-process and
+attached TUI clients: `/new`, `/resume`, `/fork`, `/clone`, `/tree`, `/import`,
+`/share`, `/session`, `/settings`, `/model`, `/thinking`, `/scoped-models`,
+`/tools`, `/config`, `/followup`, `/reload`, `/login` and `/logout`. They use
+the hub's one-shot interaction flows (select, input, confirm and form
+descriptors answered with `:respond`), read and persist hub state
+(`save-setting`, `get-models`, `get-resources`), and move the shared session
+on the hub. `/help`, autocomplete and argument completions merge the hub
+command/model catalogs with the client-side view commands (`/help`,
+`/hotkeys`, `/quit`, `/copy`, `/theme`); `/new` folder, `/model` catalog and
+`/thinking` level completions read hub state. Interactive `!`/`!!` bash is
+also hub-owned. Local-only on a socket client: CLI flags,
+extension-contributed themes/keybindings and `kmet plugins`/patch composition
+edits (restart-required).
 
 Sessions record their working directory: resuming or importing a session from
 another project moves the runtime there — tools resolve relative paths in it,

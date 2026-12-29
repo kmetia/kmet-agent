@@ -8,13 +8,13 @@
             [kmet.app.debug :as debug]
             [kmet.tui.components.editor :as editor]
             [kmet.tui.core :as tui]
-            [kmet.ui.tui.interactive.builtins :as builtins]
             [kmet.ui.tui.interactive.layout :as layout]
             [kmet.ui.tui.interactive.ui-registry :as ui-registry]
             [kmet.ui.tui.interactive.state :as state]
             [kmet.ui.tui.interactive.status :as status]
             [kmet.ui.tui.interactive.turn :as turn]
             [kmet.app.commands :as commands]
+            [kmet.app.commands.builtins :as hub-commands]
             [kmet.ui.tui.chat-history :as chat-history]
             [kmet.app.compaction :as agent-compact]
             [kmet.app.loop.state :as loop-state]
@@ -292,7 +292,7 @@
     (commands/clear-commands!)
     (let [cs (support/compaction-cs)
           logged (promise)]
-      ((var builtins/register-builtin-commands!) cfg/default-config)
+      (hub-commands/register-hub-commands! (constantly nil))
       (with-redefs [agent-compact/compact-context! (fn [& _] (throw (ex-info "boom" {})))
                     debug/log-error (fn [& parts] (deliver logged (apply str parts)))]
         ((:handler (commands/find-command "compact")) (support/command-ctx cs) "")
@@ -306,7 +306,7 @@
     (let [cs (support/compaction-cs)
           ran (promise)]
       (try
-        ((var builtins/register-builtin-commands!) cfg/default-config)
+        (hub-commands/register-hub-commands! (constantly nil))
         (reset! (:turn-running? (:engine cs)) true)
         (with-redefs [agent-compact/compact-context!
                       (fn [_ag instructions reason & _]
@@ -425,7 +425,7 @@
         (state/update-footer! cs)
         (t/is (= 110 (fdp/fdp-context-tokens (:footer-provider cs))))
         (commands/clear-commands!)
-        ((var builtins/register-builtin-commands!) config)
+        (hub-commands/register-hub-commands! (constantly nil))
         (ui-client/subscribe! (:tui-client engine) "tui" handler)
         (with-redefs [agent-compact/compact-context!
                       (fn [agent _ _ _]

@@ -32,12 +32,14 @@
             [clojure.string :as str]
             [kmet.app.agents :as agent-registry]
             [kmet.app.commands :as commands]
+            [kmet.app.commands.builtins :as builtins]
             [kmet.app.config :as cfg]
             [kmet.app.debug :as debug]
             [kmet.app.events :as events]
             [kmet.app.extensions.core :as extensions]
             [kmet.app.front-end :as front-end]
             [kmet.app.permissions :as permissions]
+            [kmet.app.root :as root]
             [kmet.net.http :as net-http]
             [kmet.app.presets :as presets]
             [kmet.app.protocol :as protocol]
@@ -816,14 +818,15 @@
         step-opts {:max-records max-records
                    :max-pending max-pending
                    :timeout-ms interaction-timeout-ms}
-        flow {:id flow-id
-              :session (:id entry)
-              :origin origin
-              :scope scope
-              :signal signal
-              :reason reason
-              :current current
-              :started-at (concurrent/monotonic-ms)}
+        flow (cond-> {:id flow-id
+                      :session (:id entry)
+                      :origin origin
+                      :scope scope
+                      :signal signal
+                      :reason reason
+                      :current current
+                      :started-at (concurrent/monotonic-ms)}
+               (:kind opts) (assoc :kind (:kind opts)))
         flow-ctx (assoc (select-keys flow [:id :session :origin :scope
                                            :signal :reason])
                         :ask! (fn [request]
@@ -853,7 +856,10 @@
   (->> @(:flows entry)
        vals
        (sort-by :started-at)
-       (mapv #(select-keys % [:id :session :origin :scope :started-at]))))
+       (mapv (fn [flow]
+               (cond-> (select-keys flow [:id :session :origin :scope
+                                          :started-at])
+                 (:kind flow) (assoc :kind (:kind flow)))))))
 
 (defn- request-pending!
   "Publish a client-originated interaction REQUEST on session ID and return
@@ -948,18 +954,23 @@
          local-ui (atom nil)
          front-end-for (fn [] (session-front-end scope @local-ui))
          entry-context (fn [entry]
-                         (let [handle @(:handle entry)
-                               sess (fn [] (session-of! entries sessions entry))]
-                           (if handle
+                         (let [sess (fn [] (or (some-> @(:handle entry)
+                                                       runtime/session)
+                                               (session-of! entries sessions entry)))
+                               surface (fn [] (or (some-> @(:handle entry)
+                                                          front-end/read-surface)
+                                                  (front-end-for)))]
+                           (if-let [handle @(:handle entry)]
                              (assoc (runtime/extension-agent-context handle)
                                     :front-end (or (front-end/read-surface handle)
                                                    (front-end-for)))
                              {:session sess
                               :runtime {}
                               :context (fn []
-                                         (let [cwd (some-> (sess) session/session-cwd)]
+                                         (let [cwd (some-> (sess)
+                                                           session/session-cwd)]
                                            (cond-> {} cwd (assoc :cwd cwd))))
-                              :front-end (front-end-for)})))
+                              :front-end (surface)})))
          with-context (fn [entry f]
                         (extensions/call-in-context (entry-context entry) f))
          start-hub-flow! (fn [entry origin opts run]
@@ -1522,7 +1533,153 @@
                            (models/load-models-config! (cfg/get-agent-dir))
                            (doseq [[_ entry] @entries]
                              (emit-state-change! entry :models))
-                           nil)]
+                           nil)
+         resources-view! (fn [id]
+                           (let [entry (find-entry entries id)]
+                             (views/resources-view @(:handle entry)
+                                                   (entry-world entry))))
+         set-resource! (fn [id {:keys [kind name value] resource-scope :scope}]
+                         (let [entry (find-entry entries id)
+                               res (or (some-> @(:handle entry) runtime/resources)
+                                       (:resources (entry-world entry))
+                                       (srce/get scope :resources))]
+                           (when-not res
+                             (throw (ex-info "the composition mounted no :resources service"
+                                             {:type :kmet.app/no-resources-service})))
+                           (case resource-scope
+                             :global ((:set-global! res) kind name value)
+                             :project ((:set-project! res) kind name value)
+                             (throw (ex-info (str "unknown resource scope: "
+                                                  (pr-str resource-scope))
+                                             {:type :kmet.app/bad-resource-scope
+                                              :scope resource-scope})))
+                           ;; Global selection changes affect every session;
+                           ;; a project change affects sessions sharing this cwd.
+                           ;; Live handles refresh and publish :resources-change;
+                           ;; idle entries drop their cache and publish it directly.
+                           (let [cwd (when (= :project resource-scope)
+                                       (entry-cwd entry))]
+                             (doseq [[_ e] @entries
+                                     :when (or (= :global resource-scope)
+                                               (= cwd (entry-cwd e)))]
+                               (some-> (:world-cache e) (reset! nil))
+                               (if-let [handle @(:handle e)]
+                                 (runtime/refresh-resources! handle [kind])
+                                 (emit-session-event!
+                                  e {:type :resources-change :types [kind]}))))
+                           [kind]))
+         save-setting! (fn [path value]
+                         (cfg/save-setting! path value)
+                         (when (= path [:http-transport])
+                           (net-http/set-transport!
+                            (cfg/get-http-transport {:http-transport value})))
+                         (doseq [[_ entry] @entries]
+                           (some-> (:world-cache entry) (reset! nil))
+                           (some-> (:config-cache entry) (reset! nil))
+                           (when-let [handle @(:handle entry)]
+                             (when (instance? clojure.lang.IAtom (:config handle))
+                               (when-let [current (runtime/config handle)]
+                                 (runtime/set-config! handle (assoc-in current path value)))))
+                           (emit-state-change! entry :config))
+                         path)
+         set-active-tools! (fn [id names]
+                             (let [entry (find-entry entries id)]
+                               (runtime/set-active-tools! (ensured id) names)
+                               (emit-state-change! entry :active-tools)
+                               nil))
+         plan-session-import! (fn [id path]
+                                (let [entry (find-entry entries id)
+                                      sess (session-of! entries sessions entry)
+                                      dest-dir (or (some-> (:file sess) fs/parent str)
+                                                   (let [config (or (some-> @(:handle entry)
+                                                                            runtime/config)
+                                                                    (entry-config entry))]
+                                                     (runtime/ensure-cwd-session-dir
+                                                      (cfg/get-session-dir config)
+                                                      (entry-cwd entry))))
+                                      plan (session/plan-session-import path dest-dir)]
+                                  (-> plan
+                                      (dissoc :header)
+                                      (assoc :missing-cwd
+                                             (views/missing-cwd (:header plan))))))
+         render-html! (fn [id]
+                        (let [entry (find-entry entries id)
+                              sess (session-of! entries sessions entry)
+                              handle @(:handle entry)]
+                          (if handle
+                            (runtime/render-html handle)
+                            (session-export/render-html sess))))
+         command-ops (assoc setting-dispatch
+                            :set-active-tools set-active-tools!
+                            :send! (dispatch-op :send! true)
+                            :submit! (dispatch-op :submit! true))
+         command-move! (fn [id op & args]
+                         (let [result (apply (get setting-dispatch op) id args)]
+                           (when-let [sess (when (map? result) (:session result))]
+                             (rekey-entry! id sess))
+                           result))
+         execute-command! (fn execute-command! [id text frontend world opts]
+                            (let [entry (find-entry entries id)
+                                  parsed (commands/find-command-line text frontend)]
+                              (when-not (and parsed
+                                             (commands/hub-command? (:command parsed)))
+                                (throw (ex-info (str "Unknown hub command: "
+                                                     (pr-str text))
+                                                {:type :kmet.app/unknown-command
+                                                 :message text})))
+                              (let [c (:command parsed)
+                                    handle (if (and (:handler c)
+                                                    (not= false
+                                                          (:requires-agent? c)))
+                                             (ensured id)
+                                             @(:handle entry))
+                                    port (:ui (front-end-for))
+                                    session-fn (fn []
+                                                 (or (some-> @(:handle entry)
+                                                             runtime/session)
+                                                     (session-of! entries sessions entry)))
+                                    hub {:session session-fn
+                                         :session-info (fn []
+                                                         (views/session-info
+                                                          (session-fn)))
+                                         :config (fn []
+                                                   (or (some-> @(:handle entry)
+                                                               runtime/config)
+                                                       (entry-config entry)))
+                                         :save-setting! save-setting!
+                                         :call (fn [op & args]
+                                                 (apply (get command-ops op)
+                                                        id args))
+                                         :move! (fn [op & args]
+                                                  (apply command-move! id op args))
+                                         :plan-import (fn [path]
+                                                        (plan-session-import! id path))
+                                         :render-html! (fn [] (render-html! id))
+                                         :resources-view (fn [] (resources-view! id))
+                                         :execute! (fn [text frontend world origin]
+                                                     (execute-command!
+                                                      id text frontend world
+                                                      {:origin origin}))
+                                         :session-before-tree!
+                                         (fn [event]
+                                           (session-event!
+                                            entry :session-before-tree event nil))
+                                         :set-resource! (fn [spec]
+                                                          (set-resource! id spec))}]
+                                (with-context
+                                  entry
+                                  (fn []
+                                    (submission/execute-hub-command!
+                                     text
+                                     {:runtime handle
+                                      :ui (ui-port/command-ui port)
+                                      :frontend (or frontend :interactive)
+                                      :world world
+                                      :interaction (interaction-helper
+                                                    entry (:origin opts))
+                                      :hub hub
+                                      :reload! #(reload-session! id)
+                                      :models-changed! models-changed!}))))))]
      (merge
       {:create! (fn [{:keys [dir cwd create-opts]}]
                   (let [session ((:create! sessions)
@@ -1601,28 +1758,8 @@
                               (when (and path (fs/regular-file? path))
                                 (session-path! path base-dir)
                                 (listing/read-session-header path)))
-       :plan-session-import (fn [id path]
-                              (let [entry (find-entry entries id)
-                                    sess (session-of! entries sessions entry)
-                                    dest-dir (or (some-> (:file sess) fs/parent str)
-                                                 (let [config (or (some-> @(:handle entry)
-                                                                          runtime/config)
-                                                                  (entry-config entry))]
-                                                   (runtime/ensure-cwd-session-dir
-                                                    (cfg/get-session-dir config)
-                                                    (entry-cwd entry))))
-                                    plan (session/plan-session-import path dest-dir)]
-                                (-> plan
-                                    (dissoc :header)
-                                    (assoc :missing-cwd
-                                           (views/missing-cwd (:header plan))))))
-       :render-html! (fn [id]
-                       (let [entry (find-entry entries id)
-                             sess (session-of! entries sessions entry)
-                             handle @(:handle entry)]
-                         (if handle
-                           (runtime/render-html handle)
-                           (session-export/render-html sess))))
+       :plan-session-import plan-session-import!
+       :render-html! render-html!
        :resume-args (fn [id]
                       (let [entry (find-entry entries id)
                             sess (session-of! entries sessions entry)
@@ -1684,62 +1821,13 @@
                                                       (extensions/get-loaded-extensions)))))
        :tools (fn [id]
                 (views/tools-view @(:handle (find-entry entries id))))
-       :resources (fn [id]
-                    (let [entry (find-entry entries id)]
-                      (views/resources-view @(:handle entry)
-                                            (entry-world entry))))
+       :resources resources-view!
        :ui-state (fn [id]
                    (let [entry (find-entry entries id)]
                      (output-snapshot @(:ui-state entry) (:id entry))))
-       :set-resource! (fn [id {:keys [kind name value] resource-scope :scope}]
-                        (let [entry (find-entry entries id)
-                              res (or (some-> @(:handle entry) runtime/resources)
-                                      (:resources (entry-world entry))
-                                      (srce/get scope :resources))]
-                          (when-not res
-                            (throw (ex-info "the composition mounted no :resources service"
-                                            {:type :kmet.app/no-resources-service})))
-                          (case resource-scope
-                            :global ((:set-global! res) kind name value)
-                            :project ((:set-project! res) kind name value)
-                            (throw (ex-info (str "unknown resource scope: "
-                                                 (pr-str resource-scope))
-                                            {:type :kmet.app/bad-resource-scope
-                                             :scope resource-scope})))
-                          ;; Global selection changes affect every session;
-                          ;; a project change affects sessions sharing this cwd.
-                          ;; Live handles refresh and publish :resources-change;
-                          ;; idle entries drop their cache and publish it directly.
-                          (let [cwd (when (= :project resource-scope)
-                                      (entry-cwd entry))]
-                            (doseq [[_ e] @entries
-                                    :when (or (= :global resource-scope)
-                                              (= cwd (entry-cwd e)))]
-                              (some-> (:world-cache e) (reset! nil))
-                              (if-let [handle @(:handle e)]
-                                (runtime/refresh-resources! handle [kind])
-                                (emit-session-event!
-                                 e {:type :resources-change :types [kind]}))))
-                          [kind]))
-       :save-setting! (fn [path value]
-                        (cfg/save-setting! path value)
-                        (when (= path [:http-transport])
-                          (net-http/set-transport!
-                           (cfg/get-http-transport {:http-transport value})))
-                        (doseq [[_ entry] @entries]
-                          (some-> (:world-cache entry) (reset! nil))
-                          (some-> (:config-cache entry) (reset! nil))
-                          (when-let [handle @(:handle entry)]
-                            (when (instance? clojure.lang.IAtom (:config handle))
-                              (when-let [current (runtime/config handle)]
-                                (runtime/set-config! handle (assoc-in current path value)))))
-                          (emit-state-change! entry :config))
-                        path)
-       :set-active-tools (fn [id names]
-                           (let [entry (find-entry entries id)]
-                             (runtime/set-active-tools! (ensured id) names)
-                             (emit-state-change! entry :active-tools)
-                             nil))
+       :set-resource! set-resource!
+       :save-setting! save-setting!
+       :set-active-tools set-active-tools!
        :set-entry-label! (fn [id entry-id label]
                            (let [entry (find-entry entries id)
                                  value (session-tree/set-label!
@@ -1747,35 +1835,7 @@
                                         entry-id label)]
                              (emit-state-change! entry :session)
                              value))
-       :execute-command! (fn [id text frontend world & [opts]]
-                           (let [entry (find-entry entries id)
-                                 parsed (commands/find-command-line text frontend)]
-                             (when-not (and parsed
-                                            (commands/hub-command? (:command parsed)))
-                               (throw (ex-info (str "Unknown hub command: "
-                                                    (pr-str text))
-                                               {:type :kmet.app/unknown-command
-                                                :message text})))
-                             (let [c (:command parsed)
-                                   handle (if (and (:handler c)
-                                                   (not= false
-                                                         (:requires-agent? c)))
-                                            (ensured id)
-                                            @(:handle entry))
-                                   port (:ui (front-end-for))]
-                               (with-context
-                                 entry
-                                 (fn []
-                                   (submission/execute-hub-command!
-                                    text
-                                    {:runtime handle
-                                     :ui (ui-port/command-ui port)
-                                     :frontend (or frontend :interactive)
-                                     :world world
-                                     :interaction (interaction-helper
-                                                   entry (:origin opts))
-                                     :reload! #(reload-session! id)
-                                     :models-changed! models-changed!}))))))
+       :execute-command! execute-command!
        :tree (fn [id]
                (views/tree-view
                 (session-of! entries sessions (find-entry entries id))))
@@ -1963,14 +2023,18 @@
 
 (defn- serve
   "The `:session-registry` row: the session-keyed runtime over the injected
-   agent registry and session log, provided into the mount site's scope."
+   agent registry and session log, provided into the mount site's scope. The
+   hub owns the slash-command catalog, so mounting the registry registers the
+   hub commands once for every transport (in-process TUI and server)."
   [ctx _config]
-  (srce/provide! ctx :sessionRegistry
-                 (service (:parent ctx)
-                          (srce/get ctx :agents)
-                          (srce/get ctx :sessions)
-                          {:projections (srce/get ctx :projections)})
-                 {:in (:parent ctx)}))
+  (let [scope (:parent ctx)]
+    (builtins/register-hub-commands! (fn [] (or (root/ctx) scope)))
+    (srce/provide! ctx :sessionRegistry
+                   (service scope
+                            (srce/get ctx :agents)
+                            (srce/get ctx :sessions)
+                            {:projections (srce/get ctx :projections)})
+                   {:in scope})))
 
 (srce/defplugin plugin
   {:name :session-registry

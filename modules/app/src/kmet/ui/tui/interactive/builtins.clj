@@ -1,111 +1,35 @@
 (ns kmet.ui.tui.interactive.builtins
-  "Builtin slash commands for the interactive mode: the view-bound commands
-   (thinking handling, help, the tools and config selectors, /session, /share,
-   /reload, and the session/selector flows) and their registration. The
-   engine-portable builtins live in kmet.app.commands.builtins and are
-   registered by register-builtin-commands! first."
+  "Builtin client-side view commands for the interactive mode: `/help`,
+   `/hotkeys`, `/quit`, `/copy` and `/theme`, plus the local reload view
+   re-apply. Session-affecting commands and extension commands live on the hub
+   (`kmet.app.commands`); the TUI reads them from the hub's `get-commands`
+   catalog."
   (:require [clojure.string :as str]
-            [babashka.fs :as fs]
             [kmet.app.debug :as debug]
             [kmet.app.config :as cfg]
             [kmet.tui.core :as tui]
+            [kmet.tui.protocols :as protocols]
             [kmet.tui.theme :as th]
             [kmet.tui.terminal :as term]
             [kmet.tui.components.expandable-text :as expandable-text]
             [kmet.tui.components.editor :as editor]
-            [kmet.tui.components.spinner :as spinner]
-            [kmet.tui.fuzzy :as fuzzy]
-            [kmet.ai.models :as models]
             [kmet.app.session.core :as session]
             [kmet.ui.client :as runtime]
             [kmet.app.commands :as commands]
-            [kmet.app.commands.builtins :as runtime-commands]
             [kmet.app.keybindings :as app-kb]
-            [kmet.app.libs.path :as path]
             [kmet.app.packages :as packages]
             [kmet.app.root :as root]
             [kmet.ui.tui.theme-controller :as theme-ctrl]
             [kmet.ui.tui.chat-history :as chat-history]
-            [kmet.ui.tui.config-selector :as config-selector]
-            [kmet.ui.tui.footer :as footer]
-            [kmet.ui.tui.fork-selector :refer [show-fork-selector]]
             [kmet.ui.tui.hotkeys :as hotkeys-ui]
             [kmet.ui.tui.loaded-resources :as loaded-resources]
-            [kmet.ui.tui.model-catalog :as model-catalog]
-            [kmet.ui.tui.model-selector :refer [apply-model-switch! resolve-model-ref
-                                                show-model-selector sync-footer-model!]]
-            [kmet.ui.tui.scoped-models-selector :refer [show-scoped-models-selector]]
-            [kmet.ui.tui.session-selector :refer [show-resume-selector]]
-            [kmet.ui.tui.settings-selector :refer [show-settings]]
-            [kmet.ui.tui.tree-selector :refer [show-session-tree]]
+            [kmet.ui.tui.footer :as footer]
             [kmet.ui.tui.subs :as subs]
-            [kmet.ui.tui.thinking-selector :as thinking-selector]
-            [kmet.ui.tui.tools-selector :as tools-selector]
             [kmet.tui.clipboard :as clipboard]
             [kmet.tui.terminal-escape :as lib-term]
             [kmet.ui.tui.interactive.resources :as resources]
-            [kmet.ui.tui.interactive.session-admin :as session-admin]
-            [kmet.ui.tui.interactive.state :as state]
-            [kmet.ui.tui.interactive.status :as status]
-            [kmet.ui.tui.interactive.turn :as turn]))
-
+            [kmet.ui.tui.interactive.state :as state]))
 ;; ─── Command handling ──────────────────────────────────────────────────────
-
-(defn- apply-thinking-level!
-  "Apply a thinking level selection (pi selectThinkingLevel): set the agent's
-   level — the session records a :thinking-level-change entry (pi appends to
-   the session transcript; /resume restores it), push the level into the
-   footer and the editor border color, and report via a status line. When
-   PERSIST? the level is additionally saved as [:thinking] in settings.edn,
-   the default for future sessions (pi options.persist →
-   settingsManager.setDefaultThinkingLevel). The /thinking argument passes
-   true — an explicit command request must survive a restart (kmet
-   deviation: pi keeps the direct command session-scoped; kmet's Shift+Tab
-   cycle, /settings row and /model argument all persist too) — while the
-   selector keeps pi's split: Enter applies the level to the session only,
-   Ctrl+S also sets the default."
-  [cs level persist?]
-  (runtime/set-thinking-level! (:engine cs) level)
-  (sync-footer-model! cs)
-  (state/update-editor-border-color! cs level)
-  (chat-history/chat-history-show-status!
-   (:chat-history cs)
-   (str (if persist? "Default thinking level: " "Thinking level: ")
-        (name level)))
-  (when persist?
-    (runtime/save-setting! (:engine cs) [:thinking] level)))
-
-(defn- handle-thinking-command!
-  "pi handleThinkingCommand: a bare /thinking mounts the level selector; an
-   argument applies the matching level directly and saves it as the settings
-   default — matched case-insensitively against the current model's
-   supported levels, with a warning listing the available levels on a miss
-   (pi showError). Persisting is a kmet deviation: pi's direct command is
-   session-scoped, but every explicit kmet path (Shift+Tab, /settings,
-   /model) persists, so a level set from the command must survive a
-   restart."
-  [cs search-term]
-  (let [levels (thinking-selector/available-levels cs)]
-    (if (str/blank? search-term)
-      ;; pi opens the selector even for non-reasoning models (only :off
-      ;; listed); kmet's cycle parity — a single-level model gets the same
-      ;; status as Shift+Tab instead of a one-row selector
-      (if (<= (count levels) 1)
-        (chat-history/chat-history-show-status! (:chat-history cs)
-                                                "Current model does not support thinking")
-        (thinking-selector/show-thinking-selector
-         cs
-         :on-select (fn [level] (apply-thinking-level! cs level false))
-         :on-persist (fn [level] (apply-thinking-level! cs level true))))
-      (let [wanted (str/lower-case (str/trim search-term))
-            level (first (filter #(= (name %) wanted) levels))]
-        (if level
-          (apply-thinking-level! cs level true)
-          (chat-history/show-warning!
-           (:chat-history cs)
-           (str "Unknown thinking level \"" search-term
-                "\". Available levels: "
-                (str/join ", " (map name levels)) ".")))))))
 
 (defn command-catalog
   "The TUI's one command catalog: the hub session's command catalog when an
@@ -151,121 +75,25 @@
 
 (declare handle-reload)
 
+(defn- switch-theme!
+  "Apply NAME to CS's theme controller and persist it. Returns the transcript
+   message describing the result."
+  [cs tc name]
+  (if-let [auto (th/parse-auto-theme-setting name)]
+    (if (and (th/get-theme (:light-theme auto))
+             (th/get-theme (:dark-theme auto)))
+      (do (theme-ctrl/set-theme-setting! tc name)
+          (runtime/save-setting! (:engine cs) [:theme] name)
+          (str "Switched to automatic theme \"" name "\"."))
+      (str "Failed to load theme \"" name "\": unknown theme name"))
+    (let [result (theme-ctrl/set-theme-name! tc name)]
+      (when (:success result)
+        (runtime/save-setting! (:engine cs) [:theme] name))
+      (if (:success result)
+        (str "Switched to theme \"" name "\".")
+        (str "Failed to load theme \"" name "\": " (:error result))))))
+
 ;; ─── Session info (/session) ────────────────────────────────────────────────
-
-(defn- tool-usage-text
-  "Per-tool result-token attribution for /session: each tool's
-   call count and estimated result tokens (chars/4), highest token count
-   first, with a total line — the same numbers as session/tool-usage-report.
-   nil when the session has no tool results, so the section is omitted."
-  [sess]
-  (let [{:keys [total] :as usage} (session/tool-usage sess)]
-    (when (pos? (:calls total 0))
-      (let [rows (sort-by (comp - :tokens val) (dissoc usage :total))
-            width (apply max (map (fn [[tool _]] (count (name tool))) rows))
-            cell (fn [label]
-                   (th/dim (format (str "%-" (+ width 2) "s") (str label ":"))))
-            row (fn [label {:keys [calls tokens]}]
-                  (str "  " (cell label) calls " calls, "
-                       (footer/format-tokens tokens) " tokens"))]
-        (str (th/bold "Tool Results") " " (th/dim "(estimated)") "\n"
-             (str/join "\n" (map (fn [[tool stats]] (row tool stats)) rows))
-             "\n" (row "Total" total) "\n")))))
-
-(defn- session-info-text
-  "Pi: handleSessionCommand — stats + name + token/cost breakdown, plus
-   per-tool result-token attribution (see tool-usage-text).
-   Plain text with theme styling, rendered as an assistant message."
-  [sess]
-  (let [stats (session/get-session-stats sess)
-        name (session/get-session-name sess)
-        {:keys [input output cache-read cache-write]} (:tokens stats)
-        prompt-tokens (+ input cache-read cache-write)
-        cache-total (+ cache-read cache-write)
-        breakdown (session/usage-breakdown sess)
-        tool-usage (tool-usage-text sess)]
-    (str (th/bold "Session Info") "\n\n"
-         (when (seq name) (str (th/dim "Name:") " " name "\n"))
-         (th/dim "File:") " " (:file stats) "\n"
-         (th/dim "ID:") " " (:id stats) "\n\n"
-         (th/bold "Messages") "\n"
-         (th/dim "Total:") " " (:total-messages stats) "\n"
-         (th/dim "User:") " " (:user-messages stats) "\n"
-         (th/dim "Assistant:") " " (:assistant-messages stats) "\n"
-         (th/dim "Tools:") " " (:tool-calls stats) " calls, " (:tool-results stats) " results\n\n"
-         (th/bold "Tokens") "\n"
-         (th/dim "Input:") " " prompt-tokens "\n"
-         (when (pos? cache-total)
-           (str (th/dim "  Cached:") " " cache-read
-                " (" (format "%.1f" (* 100 (/ (double cache-read) (max 1 prompt-tokens)))) "%)\n"
-                (th/dim "  Uncached:") " " (+ input cache-write)
-                (when (pos? cache-write) (str " (" cache-write " written to cache)"))
-                "\n"))
-         (th/dim "Output:") " " output "\n"
-         (th/dim "Total:") " " (:total (:tokens stats)) "\n"
-         (when tool-usage (str "\n" tool-usage))
-         (when (pos? (:cost stats))
-           (str "\n" (th/bold "Cost") "\n"
-                (th/dim "Total:") " $" (format "%.3f" (:cost stats))
-                (when (> (count breakdown) 1)
-                  (apply str (for [b breakdown]
-                               (str "\n  " (th/dim (str (:key b) ":"))
-                                    " $" (format "%.3f" (:cost b))
-                                    " " (th/dim (str "(" (footer/format-tokens (:tokens b)) " tokens)"))))))
-                "\n")))))
-
-;; ─── Share (/share — gh gist) ───────────────────────────────────────────────
-
-(defn- share-session!
-  "Share the current session through the hub: it renders the HTML and runs gh
-   in its own environment (pi: handleShareCommand). Runs on a future with a
-   spinner status indicator; the chat reply carries the gist URL or the
-   failure reason."
-  [cs]
-  (let [chat (:chat-history cs)
-        indicator (spinner/make-spinner :text "Creating gist" :active true)
-        done (promise)]
-    (status/show-status-indicator! cs :share indicator)
-    ;; spinner animation rides the transient-indicator frame driver while
-    ;; :share is up (cleared below on completion/timeout)
-    (future
-      (deliver done
-               (try (runtime/share-session! (:engine cs))
-                    (catch Exception e
-                      {:error (or (ex-message e) (str e))}))))
-    (future
-      (let [result (deref done 90000 :timeout)]
-        (status/release-background-status! cs :share)
-        (chat-history/chat-history-add-message!
-         chat
-         (cond
-           (= result :timeout)
-           {:role :info :label "Share" :content "Gist creation timed out."}
-
-           (= :not-installed (:status result))
-           {:role :info :label "Share"
-            :content "GitHub CLI (gh) is not installed. Install it from https://cli.github.com/"}
-
-           (= :not-logged-in (:status result))
-           {:role :info :label "Share"
-            :content "GitHub CLI is not logged in. Run 'gh auth login' first."}
-
-           (= :timed-out (:status result))
-           {:role :info :label "Share"
-            :content "GitHub CLI did not respond (timed out)."}
-
-           (:error result)
-           {:role :info :label "Share"
-            :content (str "Failed to create gist: " (:error result))}
-
-           :else
-           {:role :info :label "Share" :content (str "Share URL: " (:url result))}))
-        ;; The status clear may have requested a frame before the message
-        ;; was appended; request again after the untracked chat mutation.
-        (when-let [t (:tui cs)]
-          (tui/tui-request-render t))))))
-
-;; ─── Builtin command registration ──────────────────────────────────────────
 
 (defn- register-builtin-command!
   "Register an interactive builtin slash command. A non-reserved command
@@ -308,17 +136,13 @@
           (contains? installed id)))))
 
 (defn register-builtin-commands!
-  "Register kmet's builtin slash commands. Handlers receive [cs args];
-   argument completions feed the editor autocomplete dropdown.
-
-   ROOT-CTX-FN returns the ctx `/units` renders: the process tree, because the
-   mounted units it lists hang under the root, not under the agent the command
-   runs in (an agent's ctx holds what a preset composed on it). The layout
-   passes the run's composition root; the 1-arity reads the process root, which
-   is what the legacy entry registers against (and what a bare test has)."
+  "Register the TUI's client-side view commands (`/help`,
+   `/hotkeys`, `/quit`, `/copy`, `/theme`). Session-affecting
+   commands and extension commands live on the hub and come from
+   its `get-commands` catalog; a remote client registers no hub
+   commands locally."
   ([config] (register-builtin-commands! config root/ctx))
-  ([_config root-ctx-fn]
-   (runtime-commands/register-runtime-commands! root-ctx-fn)
+  ([_config _root-ctx-fn]
    (register-builtin-command!
     {:name "quit"
      :description "Exit kmet"
@@ -341,168 +165,6 @@
                  {:component (hotkeys-ui/make-hotkeys-view
                               (make-hotkey-wired? cs))}))})
    (register-builtin-command!
-    {:name "tools"
-     :description "Select tools for this session"
-     :handler (fn [cs _] (tools-selector/show-tools-selector cs))})
-   (register-builtin-command!
-    {:name "config"
-     :description "Select tools, skills, prompts, and eval verbs for global and project scope"
-     :handler (fn [cs _] (config-selector/show-config cs))})
-   (register-builtin-command!
-    {:name "model"
-     :description "Switch model"
-     :argument-hint "<provider:model[:thinking]>"
-     :get-argument-completions
-     (fn [_]
-       (mapv (fn [m] (let [v (model-catalog/model-full-id m)]
-                       {:value v :label v}))
-             (models/get-available)))
-     :handler
-     (fn [cs args]
-       (if (seq args)
-         (let [{:keys [model thinking-level]} (resolve-model-ref cs args)]
-           (if model
-             (apply-model-switch! cs model thinking-level)
-            ;; pi: no cached match → selector with the term pre-filled (kmet
-            ;; catalogs are static — no catalog refresh on a miss)
-             (show-model-selector cs args)))
-         (show-model-selector cs)))})
-   (register-builtin-command!
-    {:name "thinking"
-     :description "Set thinking level"
-     :argument-hint "<level>"
-     :get-argument-completions
-     (fn [prefix]
-       (let [items (mapv (fn [l] {:value (name l)
-                                  :label (name l)
-                                  :description (thinking-selector/level-description l)})
-                         models/thinking-levels)]
-         (if (str/blank? prefix)
-           items
-           (fuzzy/fuzzy-filter items prefix
-                               (fn [it] (str (:value it) " " (:description it)))))))
-     :handler (fn [cs args] (handle-thinking-command! cs args))})
-   (register-builtin-command!
-    {:name "scoped-models"
-     :description "Enable/disable models for Ctrl+P cycling"
-     :handler (fn [cs _] (show-scoped-models-selector cs))})
-   (register-builtin-command!
-    {:name "settings"
-     :description "Open settings menu"
-     :handler (fn [cs _] (show-settings cs))})
-   (register-builtin-command!
-    {:name "new"
-     :description "Start a new session"
-     :argument-hint "[folder]"
-     :get-argument-completions
-     (fn [prefix]
-       (path/folder-completions (str (fs/cwd)) prefix))
-     :handler (fn [cs args] (session-admin/handle-new-session cs args))})
-   (register-builtin-command!
-    {:name "resume"
-     :description "Browse past sessions"
-     :handler (fn [cs _]
-                (debug/log "/resume command")
-               ;; mid-turn refusal like the other switch commands (pi:
-               ;; teardownCurrent aborts the run; kmet waits instead)
-                (if (state/turn-running? cs)
-                  (chat-history/chat-history-add-message! (:chat-history cs)
-                                                          {:role :assistant
-                                                           :content "Wait for the current response to finish before resuming."})
-                  (show-resume-selector cs (fn [] (state/ensure-session-dir (runtime/config (:engine cs))))
-                                        (fn [path]
-                                          (session-admin/switch-to-session! cs path)))))})
-   (register-builtin-command!
-   ;; pi: no equivalent — /followup is the slash-command form of Alt+Enter
-   ;; (app.message.followUp), letting the follow-up text ride the args
-   ;; instead of the editor
-    {:name "followup"
-     :description "Queue a follow-up message (like Alt+Enter)"
-     :argument-hint "<message>"
-     :handler (fn [cs args]
-                (let [text (str/trim args)]
-                  (if (seq text)
-                   ;; Alt+Enter semantics with the args as the text: during
-                   ;; compaction the text queues as follow-up (extension
-                   ;; commands execute immediately); while the agent runs it
-                   ;; joins the follow-up queue (processed after the run
-                   ;; settles, shown in the pending display); when idle it
-                   ;; submits like a regular message.
-                    (when (= :queued (turn/queue-follow-up-text! cs text))
-                      (chat-history/chat-history-show-status!
-                       (:chat-history cs)
-                       "Queued follow-up message")
-                      (tui/tui-request-render (:tui cs)))
-                    (chat-history/chat-history-add-message!
-                     (:chat-history cs)
-                     {:role :info :label "Follow-up"
-                      :content "Usage: /followup <message>"}))))})
-   (register-builtin-command!
-    {:name "tree"
-     :description "Navigate session tree (switch branches)"
-     :handler (fn [cs _]
-               ;; mid-turn refusal like the other switch commands — branching
-               ;; while a run streams would leave its events in the new branch
-                (if (state/turn-running? cs)
-                  (chat-history/chat-history-add-message! (:chat-history cs)
-                                                          {:role :assistant
-                                                           :content "Wait for the current response to finish before navigating the tree."})
-                  (show-session-tree cs
-                                     (fn [entry]
-                                       (session-admin/ask-branch-summary cs (runtime/session (:engine cs)) entry)))))})
-   (register-builtin-command!
-    {:name "fork"
-     :description "Create a new fork from a previous user message"
-     :handler (fn [cs _]
-                (show-fork-selector cs (fn [entry-id] (session-admin/fork-at! cs entry-id))))})
-   (register-builtin-command!
-    {:name "clone"
-     :description "Duplicate the current session at the current position"
-     :handler (fn [cs _]
-                (session-admin/clone-current-session! cs))})
-   (register-builtin-command!
-    {:name "session"
-     :description "Show session info and stats"
-     :handler (fn [cs _]
-                (let [sess (runtime/session (:engine cs))
-                      chat (:chat-history cs)]
-                  (if (nil? sess)
-                    (chat-history/chat-history-add-message! chat
-                                                            {:role :info :label "Session"
-                                                             :content "No active session."})
-                    (chat-history/chat-history-add-message! chat
-                                                            {:role :assistant
-                                                             :content (session-info-text sess)}))))})
-   (register-builtin-command!
-   ;; kmet keeps the path hint /export carries (pi hints neither; its usage
-   ;; error spells the syntax out). kmet sessions are EDN, hence "from a
-   ;; file" where pi says "from a JSONL file"
-    {:name "import"
-     :description "Import and resume a session from a file"
-     :argument-hint "<path>"
-     :handler (fn [cs args] (session-admin/handle-import-command cs args))})
-   (register-builtin-command!
-    {:name "share"
-     :description "Share session as a secret GitHub gist"
-     :handler (fn [cs _]
-                (let [chat (:chat-history cs)]
-                  (cond
-                    (nil? (runtime/session (:engine cs)))
-                    (chat-history/chat-history-add-message! chat
-                                                            {:role :info :label "Share"
-                                                             :content "No active session."})
-
-                   ;; one share at a time: the background-status release is
-                   ;; kind-gated, so a second flow would take over the slot
-                   ;; the first one clears when it finishes
-                    (= :share (:kind (some-> (:status-current cs) deref)))
-                    (chat-history/chat-history-add-message! chat
-                                                            {:role :info :label "Share"
-                                                             :content "A share is already in progress."})
-
-                    :else
-                    (share-session! cs))))})
-   (register-builtin-command!
     {:name "copy"
      :description "Copy last agent message to clipboard"
      :handler (fn [cs _]
@@ -518,8 +180,6 @@
                     (if-let [text (session/get-last-assistant-text sess)]
                       (if (clipboard/copy-text! text)
                         (tui/tui-flash! (:tui cs) "Copied!")
-                     ;; No platform tool — fall back to the OSC 52 terminal
-                     ;; protocol (pi: copyToClipboard remote fallback).
                         (if (lib-term/osc52-copy! (term/write-fn @(:terminal (:tui cs)))
                                                   text)
                           (tui/tui-flash! (:tui cs) "Copied!")
@@ -528,40 +188,87 @@
                       (chat-history/show-warning! chat
                                                   "No agent messages to copy yet.")))))})
    (register-builtin-command!
-    {:name "reload"
-     :description "Reload settings, extensions, skills, prompts, themes, and the builtin loop stages"
-     :handler handle-reload})
-   (register-builtin-command!
     {:name "theme"
      :description "Switch theme"
-     :argument-hint "<name>"
+     :argument-hint "<name|light-theme/dark-theme>"
      :get-argument-completions
      (fn [_]
        (mapv (fn [t] {:value t :label t})
              (sort (keys (th/get-all-themes)))))
      :handler (fn [cs args]
                 (let [tc (:theme-controller cs)
-                     ;; args is the trimmed argument string — take it whole
-                     ;; (a string is a seq of chars; (first args) would yield
-                     ;; the first character)
                       name (str/trim (or args ""))]
-                  (if (seq name)
-                    (let [result (theme-ctrl/set-theme-name! tc name)]
-                      (when (:success result)
-                        (runtime/save-setting! (:engine cs) [:theme] name))
-                      (chat-history/chat-history-add-message! (:chat-history cs)
-                                                              {:role :assistant
-                                                               :content (if (:success result)
-                                                                          (str "Switched to theme \"" name "\".")
-                                                                          (str "Failed to load theme \"" name "\": "
-                                                                               (:error result)))}))
-                    (chat-history/chat-history-add-message! (:chat-history cs)
-                                                            {:role :assistant
-                                                             :content (str "Current theme: "
-                                                                           (theme-ctrl/get-active-theme-name tc)
-                                                                           "\nAvailable themes: "
-                                                                           (str/join ", " (sort (keys (th/get-all-themes))))
-                                                                           "\nUsage: /theme <name>")}))))})))
+                  (chat-history/chat-history-add-message!
+                   (:chat-history cs)
+                   {:role :assistant
+                    :content (if (seq name)
+                               (switch-theme! cs tc name)
+                               (str "Current theme: "
+                                    (theme-ctrl/get-active-theme-name tc)
+                                    "\nAvailable themes: "
+                                    (str/join ", " (sort (keys (th/get-all-themes))))
+                                    "\nUsage: /theme <name|light-theme/dark-theme>"))})))})))
+
+(defn- apply-editor-config!
+  [cs config]
+  (doseq [ed (distinct (remove nil? [(:editor cs)
+                                     (some-> cs :current-editor-atom deref)]))]
+    (when (satisfies? protocols/IEditorComponent ed)
+      (protocols/editor-set-padding-x! ed (cfg/get-editor-padding-x config))
+      (protocols/editor-set-autocomplete-max-visible!
+       ed (cfg/get-autocomplete-max-visible config)))))
+
+(defn apply-config-local!
+  "Re-apply the hub config's local display settings to this TUI after a
+   `:session-state-changed {:field :config}` record: thinking/tool display
+   modes, expandable section state, image settings and terminal toggles."
+  [cs config]
+  (let [chat-history (:chat-history cs)
+        mode (cfg/get-tool-display-mode config)]
+    (when chat-history
+      (chat-history/chat-history-set-thinking-mode!
+       chat-history (cfg/get-thinking-mode config))
+      (chat-history/chat-history-set-tool-display-mode! chat-history mode)
+      (chat-history/chat-history-set-output-pad!
+       chat-history (cfg/get-output-pad config)))
+    (when-let [ftr (:footer-comp cs)]
+      (let [run-opts (or (when-let [engine (:engine cs)]
+                           (runtime/run-options engine))
+                         {})]
+        (footer/footer-set-auto-compact!
+         ftr (get run-opts :auto-compact (get config :auto-compact true)))))
+    (apply-editor-config! cs config)
+    (when-let [hdr (:header-comp cs)]
+      (expandable-text/expandable-text-set-expanded! hdr (= :expanded mode)))
+    (when-let [lr (:loaded-resources-comp cs)]
+      (loaded-resources/loaded-resources-set-expanded! lr (= :expanded mode)))
+    (reset! subs/image-settings-atom
+            {:show-images (cfg/get-show-images config)
+             :image-width-cells (cfg/get-image-width-cells config)})
+    (when-let [tui (:tui cs)]
+      (when (:clear-on-shrink? tui)
+        (tui/tui-set-clear-on-shrink! tui
+                                      (cfg/get-clear-on-shrink-snapshot config)))
+      (when (:show-hardware-cursor? tui)
+        (tui/tui-set-show-hardware-cursor! tui
+                                           (cfg/get-show-hardware-cursor config))))
+    nil))
+
+(defn apply-reload-local!
+  "Re-apply CONFIG to this TUI's local view state after a hub reload:
+   keybindings, themes, display settings, loaded resources and footer."
+  [cs config]
+  (let [engine (:engine cs)]
+    (app-kb/reload-agent-keybindings!)
+    (th/load-theme-paths! (packages/resolve-theme-paths))
+    (theme-ctrl/set-config! (:theme-controller cs) config)
+    (apply-config-local! cs config)
+    (when (:loaded-resources-comp cs)
+      (loaded-resources/loaded-resources-set-sections!
+       (:loaded-resources-comp cs)
+       (resources/build-loaded-resource-sections engine)))
+    (runtime/set-block-images! engine (cfg/get-block-images config))
+    (state/update-footer! cs)))
 
 (defn handle-reload
   "Reload the hub's settings, extensions, resources and models.edn through the
@@ -580,29 +287,7 @@
         (let [result (runtime/reload! engine)
               config (or (:config result) (runtime/config engine))
               ext-results (:extensions result)]
-          ;; front-end-local resources: keybindings and theme store
-          (app-kb/reload-agent-keybindings!)
-          (th/load-theme-paths! (packages/resolve-theme-paths))
-          (theme-ctrl/set-config! (:theme-controller cs) config)
-          (chat-history/chat-history-set-thinking-mode!
-           chat-history (cfg/get-thinking-mode config))
-          (let [mode (cfg/get-tool-display-mode config)]
-            (chat-history/chat-history-set-tool-display-mode! chat-history mode)
-            (when-let [hdr (:header-comp cs)]
-              (expandable-text/expandable-text-set-expanded! hdr (= :expanded mode)))
-            (when-let [lr (:loaded-resources-comp cs)]
-              (loaded-resources/loaded-resources-set-expanded! lr (= :expanded mode))))
-          (when (:loaded-resources-comp cs)
-            (loaded-resources/loaded-resources-set-sections!
-             (:loaded-resources-comp cs)
-             (resources/build-loaded-resource-sections engine)))
-          (reset! subs/image-settings-atom
-                  {:show-images (cfg/get-show-images config)
-                   :image-width-cells (cfg/get-image-width-cells config)})
-          (runtime/set-block-images! engine (cfg/get-block-images config))
-          (when (:tui cs)
-            (tui/tui-set-clear-on-shrink! (:tui cs) (cfg/get-clear-on-shrink-snapshot config)))
-          (state/update-footer! cs)
+          (apply-reload-local! cs config)
           (chat-history/chat-history-add-message!
            chat-history
            {:role :info :label "Reload"

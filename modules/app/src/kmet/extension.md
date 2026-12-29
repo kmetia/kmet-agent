@@ -1200,12 +1200,15 @@ read, not a client-local extension runtime and not part of the protocol.
 #### What stays front-end local
 
 Session-affecting extensions and hooks live on the hub. The hub command
-catalog (`get-commands`) carries extension commands and portable hub builtins,
-filtered by `:frontend`; remote slash-command input checks and executes those
-commands on the hub, merging the hub catalog with local front-end view
-commands for `/help` and autocomplete. Front-end-only view commands stay local
-to the front end that renders them, and local builtins are the explicit
-fallback. The remaining front-end-only surfaces are CLI flags (`--ext-*
+catalog (`get-commands`) carries extension commands, portable hub builtins and
+the session-affecting interactive builtins (`/new`, `/resume`, `/fork`,
+`/clone`, `/tree`, `/import`, `/share`, `/session`, `/settings`, `/model`,
+`/thinking`, `/scoped-models`, `/tools`, `/config`, `/followup`, `/reload`,
+`/login`, `/logout`), filtered by `:frontend`; remote slash-command input
+checks and executes those commands on the hub, merging the hub catalog with
+local front-end view commands for `/help` and autocomplete. Pure view/config
+commands (`/help`, `/hotkeys`, `/quit`, `/copy`, `/theme`) stay local to the
+front end that renders them. The remaining front-end-only surfaces are CLI flags (`--ext-*
 process argv), extension-contributed themes and keybindings/shortcuts,
 composition edits (`kmet plugins`, patch files — restart-required), and the
 local front-end extension capability map (`kmet.ui.tui.interactive.ui-registry`:

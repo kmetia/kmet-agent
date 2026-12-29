@@ -693,15 +693,20 @@ The socket carries the protocol records, but not every local-only surface:
   command runs with the session cwd/env/shell, streams
   `:bash-start`/`:bash-output`/`:bash-end` records, `abort-bash` cancels it and
   the result is recorded in the session log; agent tool calls also run on the
-  hub. The hub command catalog (`get-commands`)
-  carries extension commands and portable hub builtins (filtered by
-  `:frontend`); front-end-only view commands stay in the client that renders
-  them. Remote slash-command input checks and executes hub commands through
-  the server's command check/executor, merging the hub catalog with local view
-  commands for `/help` and autocomplete (including `/model` argument
-  completions from the hub catalog), with local builtins as the explicit
-  fallback. Session-affecting extensions, commands and hooks run on the hub
-  with the session context bound.
+  hub. The hub command catalog (`get-commands`) carries extension commands,
+  portable hub builtins and the session-affecting interactive builtins
+  (`/new`, `/resume`, `/fork`, `/clone`, `/tree`, `/import`, `/share`,
+  `/session`, `/settings`, `/model`, `/thinking`, `/scoped-models`, `/tools`,
+  `/config`, `/followup`, `/reload`), filtered by `:frontend`. Those
+  interactive commands run on the hub over one-shot interaction flows, so
+  in-process and attached clients share the same actions; pure view/config
+  commands (`/help`, `/hotkeys`, `/quit`, `/copy`, `/theme`) stay in the
+  client that renders them. Remote slash-command input checks and executes
+  hub commands through the server's command check/executor, merging the hub
+  catalog with local view commands for `/help` and autocomplete (including
+  hub-backed `/new` folder, `/model` catalog and `/thinking` level argument
+  completions). Session-affecting extensions, commands and hooks run on the
+  hub with the session context bound.
 - Session-file and path preflights run on the hub. `read-session-header`
   returns the stored header plus the hub's `:missing-cwd` answer (a recorded
   cwd the hub no longer has); `plan-session-import` resolves and validates the
@@ -728,8 +733,8 @@ The socket carries the protocol records, but not every local-only surface:
   `:session-start :reload` published to every attached client). Composition
   edits (`kmet plugins`, patch files) remain restart-required; a provider
   removal left `:pending` answers `:restart-required true` with the pending
-  rows. The client re-applies its local keybindings and theme paths on the
-  result.
+  rows. Clients re-apply their local keybindings, theme paths and display
+  settings when the published `:session-start :reload` record arrives.
 
 `kmet.app.client.socket/connect!` is the reference client for this subset.
 The receive side (`kmet.app.client.stream`) is shared with the in-process

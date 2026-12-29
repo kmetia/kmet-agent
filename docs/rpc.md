@@ -216,7 +216,9 @@ when the model offers fewer than two choices.
 
 `get-commands` lists the registry filtered to this front end — the portable
 builtins (`:source :builtin`), extension commands (`:extension`), prompt
-templates (`:prompt`), and skills (`:skill`). Interactive-only commands are
+templates (`:prompt`), and skills (`:skill`). Interactive-only commands,
+including the session-affecting builtins (`/new`, `/resume`, `/settings`,
+`/model`, `/thinking`, `/tools`, `/config` and the other TUI commands), are
 filtered out.
 
 ## Portable slash commands

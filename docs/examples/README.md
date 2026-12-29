@@ -85,7 +85,7 @@ cp docs/examples/themes/dark.edn ~/.kmet/agent/themes/my-theme.edn
 ```
 
 Then change `:name` in the copied file to `"my-theme"` and select it with
-`/theme my-theme` or the theme row in `/settings`. Keep the filename equal to
+`/theme my-theme`. Keep the filename equal to
 `:name` so the live file watcher can find it. Saving changes to the selected
 global custom theme reloads it automatically.
 

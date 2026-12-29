@@ -823,6 +823,30 @@
         (when (= :models (:field evt))
           (runtime/invalidate-models! (:engine cs))
           (model-catalog/update-available-provider-count! cs))
+        (when (= :config (:field evt))
+          (builtins/apply-config-local! cs (runtime/config (:engine cs))))
+        (state/update-footer! cs)
+        (tui/tui-request-render (:tui cs)))
+
+      :session-start
+      (when-let [cs @(:cs-ref deps)]
+        (case (:reason evt)
+          :reload
+          (do (builtins/apply-reload-local! cs (runtime/config (:engine cs)))
+              (tui/tui-request-render (:tui cs)))
+
+          :new
+          (do (when (:status-indicator cs)
+                (status/clear-status-indicator! cs))
+              (session-admin/clear-new-session-view! cs)
+              (tui/tui-request-render (:tui cs)))
+
+          nil))
+
+      :session-tree
+      (when-let [cs @(:cs-ref deps)]
+        (when-let [sess (runtime/session (:engine cs))]
+          (session-admin/replay-session! cs sess false))
         (state/update-footer! cs)
         (tui/tui-request-render (:tui cs)))
 

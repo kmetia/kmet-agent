@@ -208,6 +208,24 @@
     (allowed-file! world path what false)
     path))
 
+(defn check-session-file!
+  "Trust-boundary check for a stored session file path on behalf of a
+   client: under WORLD's session root and an existing `.ednl` file when the
+   policy is active; a trusted or policy-less world passes PATH."
+  [world path what]
+  (if (policy-active? world)
+    (session-file! world path what)
+    path))
+
+(defn check-import-path!
+  "Trust-boundary check for an import or fork source path on behalf of a
+   client: under WORLD's allowed roots and an existing `.ednl` file when the
+   policy is active; a trusted or policy-less world passes PATH."
+  [world path what]
+  (if (policy-active? world)
+    (allowed-file! world path what true)
+    path))
+
 (defn folder-completions
   "Directory argument completions for PREFIX on the hub, resolved against the
    connection's cwd. An untrusted connection may only complete directories
