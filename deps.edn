@@ -43,11 +43,13 @@
                ;; Runtime-only requires the static scan cannot see. clojure.core.async's
                ;; overlay (alts!!, mult, …) is loaded by the extension host; babashka.cli
                ;; and babashka.tasks are loaded by the eval/codemode sandbox
-               ;; (require-host-namespaces!). Without the include a built binary has
-               ;; only the runtime primitives and the first eval/codemode call fails
-               ;; with "Could not locate babashka/cli.jolt" (jolt#1628 made the
-               ;; extension host's miss fail loudly too).
-              :include [clojure.core.async babashka.cli babashka.tasks]}
+               ;; (require-host-namespaces!); jolt.deps resolves an extension's own
+               ;; deps.edn. Without them a built binary has only the runtime
+               ;; primitives: the first eval/codemode call fails with "Could not
+               ;; locate babashka/cli.jolt" (jolt#1628 made the extension host's miss
+               ;; fail loudly too), and an extension with deps.edn fails with "Could
+               ;; not locate jolt/deps.jolt".
+              :include [clojure.core.async babashka.cli babashka.tasks jolt.deps]}
 
  ;; OpenSSL stays dynamically loaded for run/repl and for the default dist mode
  ;; on Linux (including WSL), macOS, and other non-Windows platforms. Windows

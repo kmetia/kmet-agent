@@ -1,7 +1,8 @@
 (ns kmet.app.yaml
   "Minimal YAML subset parser + frontmatter extraction (pi: the yaml npm
    package + utils/frontmatter.js). Self-contained, babashka-compatible
-   (stdlib only).
+   (stdlib only). App-internal rather than a shared-layer contract; extensions
+   can still require it by reference like any loaded kmet.* namespace.
 
    Combines the former yaml-lite (parsing) and frontmatter (--- delimiter
    extraction) helpers into a single module —

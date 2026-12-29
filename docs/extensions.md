@@ -443,9 +443,9 @@ rules, the shared namespaces and the host-FFI carve-out are in the contract
 reference's
 [§ Allowed namespaces and isolation](../modules/app/src/kmet/extension.md#allowed-namespaces-and-isolation).
 
-A `jolt dist` binary cannot resolve deps today: the app image does not carry
-`jolt.deps`, so an extension with a `deps.edn` warns and skips there (dev Jolt
-and every bb mode resolve normally).
+A `jolt dist` binary carries `jolt.deps` through the root `deps.edn`
+`:jolt/build :include`, so an extension with a `deps.edn` resolves in dev Jolt,
+bb and packaged Jolt binaries alike.
 
 Dep resolution happens **in-process** (via `clojure.tools.deps`, bundled
 with babashka — no extra dependency, no JVM) — no subprocess, and nothing
@@ -472,8 +472,10 @@ in the contract reference's
 - Libraries babashka implements natively (cheshire, clj-yaml, http-kit,
   selmer, ...) usually cannot be replaced by their raw Maven versions — the
   Java classes are missing or not registered for reflection — and are not
-  in the set; kmet warns when an extension pins one. Use the `kmet.host.*` /
-  `kmet.net.*` seams instead. The `clojure.data.xml` family is not provided either: an
+  in the set; kmet warns when an extension pins one. Use `kmet.net.json`,
+  `kmet.net.http` or `kmet.tui.markdown` instead; for YAML, the app-internal
+  `kmet.app.yaml` subset parser is reachable by reference (no flow
+  collections). The `clojure.data.xml` family is not provided either: an
   extension needing it declares a Maven dep, served by Jolt's native
   loader (its Maven copy uses `definline`, which SCI rejects).
 - Single-file extensions (plain `.clj` files, no directory) cannot carry a

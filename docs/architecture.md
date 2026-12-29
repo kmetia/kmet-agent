@@ -953,7 +953,7 @@ The rank order and the module/deps rule are in § Project structure.
   helpers; `kmet.tui.*` and `kmet.tk.*` are backends over it and the engine
   never requires them.
 - `kmet.host.*` and `kmet.net.*` are generic, self-contained libraries (files,
-  processes, concurrency, HTTP, JSON/YAML, auth). They may require each other
+  processes, concurrency, HTTP, JSON, auth). They may require each other
   and standard/third-party code, never app, UI or AI.
 - `kmet.mcp.*` is the MCP client above host/net; `kmet.ai.*` is the provider and
   auth library, with `kmet.ai.llm` the transport row.

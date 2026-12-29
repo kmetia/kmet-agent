@@ -96,12 +96,13 @@
    limit. Verified on bb 1.13.222: cheshire (Jackson reflection),
    clj-commons/clj-yaml (flatland defrecord over a protocol), http-kit
    (unregistered org.httpkit classes), selmer (java.sql.Time). Extensions
-   should omit them from deps.edn and use the bundled copy — JSON, YAML and
-   HTTP have the kmet.net.json/yaml/http seams. Plain Maven libs bb happens
-   to preload whose copies run fine, and libs injected as bundled ports
-   under clojure.*/rewrite-clj/edamame (host-shared-name? handles those, see
-   bundled-artifacts for the closure exclusion), are deliberately not
-   listed."
+   should omit them from deps.edn — JSON uses kmet.net.json and HTTP uses
+   kmet.net.http; YAML has no shared seam, though the app-internal
+   kmet.app.yaml is reachable by reference like any loaded kmet.* namespace.
+   Plain Maven libs bb happens to preload whose copies run fine, and libs
+   injected as bundled ports under clojure.*/rewrite-clj/edamame
+   (host-shared-name? handles those, see bundled-artifacts for the closure
+   exclusion), are deliberately not listed."
   #{"cheshire/cheshire"
     "clj-commons/clj-yaml"
     "http-kit/http-kit"
@@ -706,15 +707,13 @@
    (defn- closure-jars
      "The dependency source ROOTS for DEPS-MAP on Jolt — the equivalent of
       bb's jar closure. jolt.deps/resolve-deps (the tools.deps expansion
-      engine, part of jolt's own core — but NOT of a `jolt build` app image,
-      so in a built binary this resolution fails with \"Could not locate
-      jolt/deps.jolt\"; the extension guide records the gap) fetches
-      Maven/git deps and returns their jars (unexpanded — jolt loads a jar
-      root through its central
-      directory) plus :local/root paths; the source provider and the loader
-      read both (see dep-source). Resolution failures throw, mirroring the
-      bb branch. A jar is read in place, so unload releases it with the
-      context like jars on bb."
+      engine, part of jolt's own core — it is in deps.edn :jolt/build :include
+      because the static require scan cannot see this runtime require)
+      fetches Maven/git deps and returns their jars (unexpanded — jolt loads
+      a jar root through its central directory) plus :local/root paths; the
+      source provider and the loader read both (see dep-source). Resolution
+      failures throw, mirroring the bb branch. A jar is read in place, so
+      unload releases it with the context like jars on bb."
      [deps-map]
      (let [resolve-deps (requiring-resolve 'jolt.deps/resolve-deps)
            base (System/getProperty "user.dir")

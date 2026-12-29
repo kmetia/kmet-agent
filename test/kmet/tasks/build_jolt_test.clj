@@ -92,6 +92,12 @@
           (name key))
       (is (seq (get-in by-name [lib-name key])) lib-name))))
 
+(deftest deps-include-runtime-only-requires
+  (let [include (get-in (edn/read-string (slurp "deps.edn"))
+                        [:jolt/build :include])]
+    (is (every? (set include)
+                '[clojure.core.async babashka.cli babashka.tasks jolt.deps]))))
+
 (deftest generated-scheme-proves-natives-were-static
   (let [dir (test-tmp/temp-dir! "test-jolt-static-natives-")
         bin (str dir "/kmet.exe")

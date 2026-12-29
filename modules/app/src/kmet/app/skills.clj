@@ -8,8 +8,8 @@
    prompt (pi: core/system-prompt.js buildSystemPrompt).
 
    Deviations from pi: no .gitignore/.ignore/.fdignore support (kmet scans only
-   its own skills dirs); frontmatter parses via kmet.app.yaml (a minimal YAML
-   subset parser — babashka has no YAML lib).
+   its own skills dirs); frontmatter parses via kmet.app.yaml (a minimal
+   self-contained YAML subset parser — flow collections are not supported).
 
    Skills live in the app root's `:skills` registry, under the `[:app
    :skills]` owner address, keyed by `[:kmet/skill <name>]`: visible to every
