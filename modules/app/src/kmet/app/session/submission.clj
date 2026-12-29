@@ -60,11 +60,11 @@
 (defn execute-hub-command!
   "Execute the hub-owned slash command TEXT as the command context CTX
    (`:runtime`, `:ui`, `:frontend`, optional `:world`, `:agent-context`,
-   `:reload!`). Extension
+   `:interaction`, `:reload!`). Extension
    commands run with the bound extension context (`:agent-context` overrides
    it) and builtins receive the shared command context. Returns the handler's
    value, or nil when TEXT names no hub command."
-  [text {:keys [runtime ui frontend world agent-context reload!]}]
+  [text {:keys [runtime ui frontend world agent-context reload! interaction]}]
   (when-let [{:keys [command args]} (commands/find-command-line text frontend)]
     (if-let [handler (:extension-handler command)]
       (extensions/call-in-context
@@ -72,7 +72,7 @@
        (fn [] (handler (extensions/build-extension-context) (or args ""))))
       (when-let [handler (:handler command)]
         (handler {:runtime runtime :ui ui :frontend frontend :world world
-                  :reload! reload!}
+                  :interaction interaction :reload! reload!}
                  (or args ""))))))
 
 (defn expand-text

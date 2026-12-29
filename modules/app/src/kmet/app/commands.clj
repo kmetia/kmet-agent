@@ -14,7 +14,10 @@
    Handlers receive the command context: :runtime (the
    kmet.app.session.runtime engine), :ui (the front end's command-UI value)
    and :frontend (the front-end kind). Engine work calls the runtime; output
-   and view work go through the UI value: the shared capabilities are
+   and view work go through the UI value. A hub command also receives
+   `:interaction`, the small flow helper (`:start!` a multi-step flow whose
+   run receives one-shot `:ask!` steps, `:cancel!`, `:cancel-all!`, `:flows`).
+   The shared UI capabilities are
    :message (fn [text]), :info (fn [label content]), :warning (fn [text]),
    :status (fn [text]), :notify (fn [text]) and :set-title (fn []) — an
    engine-portable command uses only those and :runtime. A front end's own

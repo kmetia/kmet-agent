@@ -1332,8 +1332,11 @@ subscribers, settles on the first `:respond` answer map, and dismisses with
 `:request-resolved` (`:timeout` on deadline, `:cancelled` on a cancelled
 answer or a detached requester while others remain, `:detached` when the last
 subscriber leaves or the session moves); unknown kinds and malformed answers
-are refused. The socket client's `:request!` uses it and falls back locally
-when the transport has no answer. Kinds without a dedicated surface
+are refused. Multi-step command flows stay on the hub: the command context's
+`:interaction` helper starts a flow on a hub worker with one-shot `:ask!`
+steps, per-flow cancellation and session-context binding, and the client only
+renders each step and answers with `:respond`. The socket client's `:request!`
+uses it and falls back locally when the transport has no answer. Kinds without a dedicated surface
 auto-answer — `:select` → nil, `:confirm` → false,
 `:input`/`:editor`/`:form`/`:wait` → nil — and `dispose!` resolves any request
 still pending with the request's default. No built-in extension capability routes

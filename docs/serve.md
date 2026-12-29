@@ -200,6 +200,22 @@ The command vocabulary is `kmet.app.protocol/client-commands`; the handlers are
   `{:value chosen}`, `:input`/`:editor` take `{:value string}`, `:form` takes
   `{:values {field value …} :action keyword}` (or a map under `:value`), and
   `:wait` takes any EDN map; any kind may instead carry `{:cancelled true}`.
+- multi-step hub flows live in `:sessionRegistry`, not in a client. A hub
+  command receives `:interaction` in its command context (`:start!`,
+  `:cancel!`, `:cancel-all!`, `:flows`). `:start!` runs the flow's run function
+  on a hub worker task with the session context bound; the run receives a
+  per-flow `:signal` atom and a one-shot `:ask!` step helper. Each `:ask!`
+  mints a fresh request id, publishes one `:ui-request` and waits for its
+  `:respond` answer map; only the current step's pending id can be answered,
+  so stale, duplicate or out-of-order answers return `:answered false` and
+  never advance the flow. The client keeps only view state and may call
+  read-only hub APIs while a step is open; a hub action is computed by the
+  hub flow from validated step answers, never assembled and submitted by a
+  client. Step timeout, client disconnect (the originating
+  connection's detach cancels its flows; the last detach cancels all), session
+  move and entry dispose cancel the flow's signal, resolve its pending step
+  with `:cancelled`/`:timeout`/`:detached`, publish `:request-resolved`, and
+  remove the flow record.
 - `extension-command?` and `execute-extension-command` are the hub command
   check/executor (the names predate hub builtins): they cover extension commands
   and hub-owned builtins, filtered by the command's `:frontend` field, and run

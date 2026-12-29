@@ -148,7 +148,8 @@
 (defn- entry-for
   "A fresh session entry. `:seqs` feeds `protocol/stamp`; `:pending` holds
    the approval questions and extension UI requests the session's subscribers
-   may answer; `:ui-state` is the last stateful output (statuses, widgets,
+   may answer; `:flows` owns multi-step interaction flows and their cancel
+   signals; `:ui-state` is the last stateful output (statuses, widgets,
    title) a late subscriber receives as a snapshot. `:ops` serializes agent
    operations, moves included, without holding the entry lock that event
    publishing, cancellation and replay need."
@@ -167,6 +168,7 @@
    :seqs (atom {})
    :records (atom [])
    :pending (atom {})
+   :flows (atom {})
    :ui-state (atom (empty-output))
    :last-active (atom (now-ms))})
 
@@ -437,14 +439,238 @@
                        :request request})))
     [request-id (:kind request) record]))
 
+(def default-interaction-timeout-ms
+  "How long a hub flow step waits for an answer when its descriptor names no
+   deadline and the flow has no shorter remaining lifetime."
+  300000)
+
+(defn- cancel-flow!
+  "Cancel FLOW-ID in ENTRY with REASON, publishing a `:request-resolved` for
+   its pending step and releasing that step's waiting caller. The flow record
+   is removed and its own cancel signal set before the pending promise is
+   delivered. Returns true when this call cancelled an active flow."
+  [entry flow-id reason max-records]
+  (let [reason (or reason :cancelled)]
+    (locked (:lock entry)
+            (fn []
+              (let [[old _] (swap-vals! (:flows entry) dissoc flow-id)]
+                (when-let [flow (get old flow-id)]
+                  (reset! (:reason flow) reason)
+                  (reset! (:signal flow) true)
+                  (when-let [request-id @(:current flow)]
+                    (resolve-pending!
+                     entry request-id
+                     (constantly {:cancelled true :value nil})
+                     reason max-records))
+                  true))))))
+
+(defn- cancel-flows!
+  "Cancel every active flow in ENTRY whose origin matches ORIGIN (or every
+   flow when ORIGIN is nil). Returns the cancelled flow ids."
+  [entry reason max-records origin]
+  (let [ids (->> @(:flows entry)
+                 (keep (fn [[id flow]]
+                         (when (or (nil? origin)
+                                   (= origin (:origin flow)))
+                           id)))
+                 vec)]
+    (doseq [id ids]
+      (cancel-flow! entry id reason max-records))
+    ids))
+
+(defn- finish-flow!
+  "Remove FLOW-ID after its worker exits, closing a step left pending by an
+   exceptional exit so no subscriber sees an unanswerable question."
+  [entry flow-id max-records]
+  (locked (:lock entry)
+          (fn []
+            (when-let [flow (get @(:flows entry) flow-id)]
+              (if @(:current flow)
+                (cancel-flow! entry flow-id :cancelled max-records)
+                (swap! (:flows entry) dissoc flow-id))))))
+
+(defn- flow-result
+  "The result map for a validated step ANSWER, its protocol VALUE and REASON.
+   The two-argument arity is the cancelled-answer result."
+  ([request-id record reason]
+   (flow-result request-id record {:cancelled true :value nil} reason))
+  ([request-id record answer reason]
+   {:request-id request-id
+    :answer answer
+    :value (protocol/ui-request-answer answer record)
+    :reason reason}))
+
+(defn- submit-flow-step!
+  "Register a one-shot pending interaction for FLOW under REQUEST-ID. Returns
+   nil when the question was installed and ANSWER will settle it, or a closed
+   cancellation result when the flow cannot accept the step."
+  [entry flow request-id kind record answer deadline max-records max-pending]
+  (let [flow-id (:id flow)]
+    (locked (:lock entry)
+            (fn []
+              (let [active (identical? flow (get @(:flows entry) flow-id))
+                    flow-reason (or @(:reason flow) :cancelled)]
+                (cond
+                  (or (not active) @(:signal flow))
+                  (flow-result request-id record flow-reason)
+
+                  (some? @(:current flow))
+                  (throw (ex-info
+                          "a flow step is already waiting for an answer"
+                          {:type :kmet.app/flow-step-busy
+                           :flow-id flow-id}))
+
+                  (>= (concurrent/monotonic-ms) deadline)
+                  (do (cancel-flow! entry flow-id :timeout max-records)
+                      (flow-result request-id record :timeout))
+
+                  :else
+                  (if (publish-pending! entry request-id
+                                        {:answer answer
+                                         :ui? true
+                                         :kind kind
+                                         :flow-id flow-id}
+                                        record max-records max-pending)
+                    (do (reset! (:current flow) request-id)
+                        nil)
+                    (if (empty? @(:subscribers entry))
+                      (do (cancel-flow! entry flow-id :detached max-records)
+                          (flow-result request-id record :detached))
+                      (throw (ex-info
+                              "too many pending interactions"
+                              {:type :kmet.app/pending-limit
+                               :flow-id flow-id}))))))))))
+
+(defn- cancel-pending-step!
+  "Cancel FLOW's pending step with REASON; if the flow is already gone, still
+   release the worker parked on ANSWER."
+  [entry flow-id reason max-records answer]
+  (when-not (cancel-flow! entry flow-id reason max-records)
+    (deliver answer {:cancelled true :value nil})))
+
+(defn- await-flow-step!
+  "Wait for ANSWER to settle FLOW's published step, cancelling the flow on its
+   cancel signal or its deadline."
+  [entry flow request-id record answer deadline max-records]
+  (let [flow-id (:id flow)]
+    (loop []
+      (cond
+        (and @(:signal flow) (not (realized? answer)))
+        (do (cancel-pending-step! entry flow-id
+                                  (or @(:reason flow) :cancelled)
+                                  max-records answer)
+            (recur))
+
+        (realized? answer)
+        (let [reply @answer]
+          (when (and (map? reply) (true? (:cancelled reply)))
+            (cancel-flow! entry flow-id :cancelled max-records))
+          (locked (:lock entry)
+                  (fn []
+                    (when (= request-id @(:current flow))
+                      (reset! (:current flow) nil))
+                    (flow-result request-id record reply
+                                 (or @(:reason flow) :answered)))))
+
+        (>= (concurrent/monotonic-ms) deadline)
+        (do (cancel-pending-step! entry flow-id :timeout
+                                  max-records answer)
+            (recur))
+
+        :else
+        (do
+          (try (Thread/sleep 20)
+               (catch InterruptedException _ nil))
+          (recur))))))
+
+(defn- flow-step!
+  "One one-shot interaction step in FLOW: validate REQUEST, mint a fresh
+   request id, publish its `:ui-request` record, and wait for the current
+   answer map. Returns `{:request-id :answer :value :reason}`, where REASON is
+   `:answered`, `:cancelled`, `:timeout` or `:detached`. Timeout, cancellation,
+   a dropped subscriber and flow cleanup all close the pending question and
+   leave the flow cancelled so stale or out-of-order answers cannot advance
+   it."
+  [entry flow request {:keys [max-records max-pending timeout-ms]}]
+  (let [request (if (map? request) (dissoc request :id) request)
+        [request-id kind record] (interaction-request! request)
+        answer (promise)
+        deadline (+ (concurrent/monotonic-ms)
+                    (long (protocol/interaction-timeout-ms request timeout-ms)))
+        closed (submit-flow-step! entry flow request-id kind record answer
+                                  deadline max-records max-pending)]
+    (if closed
+      closed
+      (await-flow-step! entry flow request-id record answer deadline
+                        max-records))))
+
+(defn- launch-flow!
+  "Run the multi-step flow RUN on a hub worker task, bound to ENTRY's session
+   context. Returns the flow id. RUN receives the flow context: `:id`,
+   `:session`, `:origin`, `:signal` (the per-flow cancel atom), `:reason`
+   (atom), `:ask!` (one-shot step) and `:cancel!`. The flow is
+   cleaned up when RUN exits and cancelled on timeout, origin disconnect,
+   session move or entry dispose."
+  [entry opts run {:keys [with-context max-records max-pending
+                          interaction-timeout-ms]}]
+  (when-not (fn? run)
+    (throw (ex-info "a flow needs a run function"
+                    {:type :kmet.app/invalid-flow})))
+  (let [flow-id (str "flow-" (random-uuid))
+        signal (atom false)
+        reason (atom nil)
+        current (atom nil)
+        flow {:id flow-id
+              :session (:id entry)
+              :origin (:origin opts)
+              :scope (:scope opts)
+              :signal signal
+              :reason reason
+              :current current
+              :started-at (concurrent/monotonic-ms)}
+        flow-ctx (assoc (select-keys flow [:id :session :origin :signal :reason])
+                        :ask! (fn [request]
+                                (flow-step! entry flow request
+                                            {:max-records max-records
+                                             :max-pending max-pending
+                                             :timeout-ms interaction-timeout-ms}))
+                        :cancel! (fn [& [cancel-reason]]
+                                   (cancel-flow! entry flow-id
+                                                 (or cancel-reason :cancelled)
+                                                 max-records)))]
+    (locked (:lock entry)
+            (fn [] (swap! (:flows entry) assoc flow-id flow)))
+    (concurrent/spawn
+     (fn []
+       (try
+         (when-not @signal
+           (with-context entry (fn [] (run flow-ctx))))
+         (catch Throwable t
+           (debug/log "session registry: interaction flow failed: " t))
+         (finally
+           (finish-flow! entry flow-id max-records)))))
+    flow-id))
+
+(defn- flow-summaries
+  "Active flows in ENTRY as plain EDN maps for command-context inspection."
+  [entry]
+  (->> @(:flows entry)
+       vals
+       (sort-by :started-at)
+       (mapv #(select-keys % [:id :session :origin :scope :started-at]))))
+
 (defn service
   "The `:sessionRegistry` value serving SCOPE over the `:agents` registry and
    the `:sessions` log. OPTS may carry `:max-records` (the replay ring size)
-   and `:projections` (the derived-state cache to forget on delete/rekey)."
+   `:interaction-timeout-ms` (the default flow-step deadline) and
+   `:projections` (the derived-state cache to forget on delete/rekey)."
   ([scope agents sessions] (service scope agents sessions {}))
-  ([scope agents sessions {:keys [max-records max-pending projections]
+  ([scope agents sessions {:keys [max-records max-pending projections
+                                  interaction-timeout-ms]
                            :or {max-records default-max-records
-                                max-pending protocol/max-pending-requests}}]
+                                max-pending protocol/max-pending-requests
+                                interaction-timeout-ms
+                                default-interaction-timeout-ms}}]
    (when-not (and (fn? (:create! agents)) (fn? (:dispose! agents)))
      (throw (ex-info "a session registry needs the :agents service"
                      {:type :kmet.app/incomplete-service :missing :agents})))
@@ -475,6 +701,34 @@
                               :front-end (front-end-for)})))
          with-context (fn [entry f]
                         (extensions/call-in-context (entry-context entry) f))
+         start-hub-flow! (fn [entry origin opts run]
+                           (launch-flow! entry
+                                         (cond-> opts
+                                           (nil? (:origin opts))
+                                           (assoc :origin origin))
+                                         run
+                                         {:with-context with-context
+                                          :max-records max-records
+                                          :max-pending max-pending
+                                          :interaction-timeout-ms
+                                          interaction-timeout-ms}))
+         interaction-helper (fn [entry origin]
+                              {:session (:id entry)
+                               :origin origin
+                               :start! (fn
+                                         ([run]
+                                          (start-hub-flow! entry origin {} run))
+                                         ([opts run]
+                                          (start-hub-flow! entry origin opts run)))
+                               :cancel! (fn [flow-id & [reason]]
+                                          (cancel-flow! entry flow-id
+                                                        (or reason :cancelled)
+                                                        max-records))
+                               :cancel-all! (fn [& [reason]]
+                                              (cancel-flows! entry
+                                                             (or reason :cancelled)
+                                                             max-records nil))
+                               :flows (fn [] (flow-summaries entry))})
          event-ctx (fn [entry]
                      (or (some-> @(:handle entry) :ctx) scope))
          session-event! (fn [entry type event after]
@@ -571,6 +825,7 @@
                                                                        :seqs (atom {})
                                                                        :listener nil
                                                                        :pending (atom {})
+                                                                       :flows (atom {})
                                                                        :ui-state (atom (empty-output))))))
                                                  m)
                                                m)))
@@ -583,6 +838,7 @@
                                   (fn []
                                     (when-let [handle (detach-handle! entry)]
                                       (dispose-handle! handle))
+                                    (cancel-flows! entry :cancelled max-records nil)
                                     (deny-pending! entry max-records :cancelled)
                                     (release-session! entry))))
          ;; Control ops skip the per-session locks so cancellation and replies
@@ -723,6 +979,7 @@
                                         :records (atom [])
                                         :seqs (atom {})
                                         :pending (atom {})
+                                        :flows (atom {})
                                         :ui-state (atom (empty-output)))
                            (some? subscribers)
                            (assoc :subscribers (atom subscribers)))))
@@ -739,6 +996,7 @@
          relocate-entry! (fn [entry old-id new-id session]
                            (locked (:lock entry)
                                    (fn []
+                                     (cancel-flows! entry :detached max-records nil)
                                      (deny-pending! entry max-records :detached)
                                      (let [moved (moved-entry entry new-id session nil)]
                                        ;; the listener closes over its entry map;
@@ -756,9 +1014,11 @@
                         ;; returned for disposal after that lock is released
                         (locked (:lock entry)
                                 (fn []
+                                  (cancel-flows! entry :detached max-records nil)
                                   (deny-pending! entry max-records :detached)
                                   (locked (:lock target)
                                           (fn []
+                                            (cancel-flows! target :detached max-records nil)
                                             (deny-pending! target max-records :detached)
                                             (let [source-handle @(:handle entry)
                                                   target-handle @(:handle target)
@@ -1086,7 +1346,7 @@
                                         entry-id label)]
                              (emit-state-change! entry :session)
                              value))
-       :execute-command! (fn [id text frontend world]
+       :execute-command! (fn [id text frontend world & [opts]]
                            (let [entry (find-entry entries id)
                                  parsed (commands/find-command-line text frontend)]
                              (when-not (and parsed
@@ -1111,6 +1371,8 @@
                                      :ui (ui-port/command-ui port)
                                      :frontend (or frontend :interactive)
                                      :world world
+                                     :interaction (interaction-helper
+                                                   entry (:origin opts))
                                      :reload! #(reload-session! id)}))))))
        :tree (fn [id]
                (views/tree-view
@@ -1120,6 +1382,16 @@
                     (ensure-agent! entry)))
        :with-context (fn [id f]
                        (with-context (find-entry entries id) f))
+       :start-flow! (fn
+                      ([id run]
+                       (start-hub-flow! (find-entry entries id) nil {} run))
+                      ([id opts run]
+                       (start-hub-flow! (find-entry entries id) nil opts run)))
+       :cancel-flow! (fn [id flow-id & [reason]]
+                       (cancel-flow! (find-entry entries id) flow-id
+                                     (or reason :cancelled) max-records))
+       :flows (fn [id]
+                (flow-summaries (find-entry entries id)))
        :set-local-ui! (fn [ui]
                         (reset! local-ui ui)
                         (doseq [[_ entry] @entries]
@@ -1178,8 +1450,13 @@
                     (locked (:lock entry)
                             (fn []
                               (swap! (:subscribers entry) dissoc subscriber-id)
-                              (when (empty? @(:subscribers entry))
-                                (deny-pending! entry max-records :detached))
+                              (if (empty? @(:subscribers entry))
+                                (do
+                                  (cancel-flows! entry :detached max-records nil)
+                                  (deny-pending! entry max-records :detached))
+                                (when subscriber-id
+                                  (cancel-flows! entry :cancelled max-records
+                                                 subscriber-id)))
                               nil))))
        :send! (dispatch-op :send! true)
        :submit! (dispatch-op :submit! true)
@@ -1210,6 +1487,8 @@
                                                 ;; the log has nothing to reattach to.
                                                 (let [file (entry-file entry)]
                                                   (when-not (and file (fs/exists? file))
+                                                    (cancel-flows! entry :detached
+                                                                   max-records nil)
                                                     (swap! entries dissoc id)
                                                     id))))))))
                           @entries))))
@@ -1268,19 +1547,29 @@
                                   :else :answered)]
                      (boolean
                       (when (and entry (some? id))
-                        (when-let [pending (get @(:pending entry) id)]
-                          (when (:ui? pending)
-                            (when-let [error (protocol/interaction-answer-error
-                                              {:kind (:kind pending)} answer)]
-                              (throw (ex-info error
-                                              {:type :kmet.app/invalid-answer
-                                               :error error
-                                               :id id})))))
-                        (resolve-pending!
-                         entry id
-                         (fn [pending]
-                           (if (:ui? pending) answer verdict))
-                         reason max-records)))))
+                        (locked (:lock entry)
+                                (fn []
+                                  (when-let [pending (get @(:pending entry) id)]
+                                    (when (or (nil? (:flow-id pending))
+                                              (contains? @(:flows entry)
+                                                         (:flow-id pending)))
+                                      (when (:ui? pending)
+                                        (when-let [error
+                                                   (protocol/interaction-answer-error
+                                                    {:kind (:kind pending)}
+                                                    answer)]
+                                          (throw (ex-info
+                                                  error
+                                                  {:type :kmet.app/invalid-answer
+                                                   :error error
+                                                   :id id}))))
+                                      (resolve-pending!
+                                       entry id
+                                       (fn [pending]
+                                         (if (:ui? pending)
+                                           answer
+                                           verdict))
+                                       reason max-records)))))))))
        :ui! (fn [id record]
               (let [entry (find-entry entries id)]
                 (locked (:lock entry)

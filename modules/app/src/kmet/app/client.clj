@@ -635,7 +635,8 @@
                    ((:execute-command! registry) id
                                                  (:message command)
                                                  (:frontend command)
-                                                 (:world @client))
+                                                 (:world @client)
+                                                 {:origin (:id @client)})
                    (respond! client command
                              (protocol/success
                               :execute-extension-command nil)))))

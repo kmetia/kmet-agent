@@ -5,6 +5,7 @@
   (:require [clojure.edn :as edn]
             [clojure.test :refer [deftest is]]
             [babashka.fs :as fs]
+            [kmet.app.commands :as commands]
             [kmet.app.events :as events]
             [kmet.app.extensions.core :as extensions]
             [kmet.app.session.backend :as backend]
@@ -1008,3 +1009,208 @@
           (is (true? (respond! id {:id (:id record)
                                    :answer {:value true}})))
           (is (= {:value true} (deref answer 1000 :timeout))))))))
+
+(defn- record-in
+  [seen pred]
+  (first (filter pred @seen)))
+
+(defn- wait-record
+  [seen pred]
+  (support/wait-until #(some? (record-in seen pred)) 5000))
+
+(defn- await-value
+  [a]
+  (support/wait-until #(some? @a) 5000)
+  @a)
+
+(defn- ui-request-of
+  [kind title]
+  (fn [record]
+    (and (= :ui-request (:type record))
+         (or (nil? kind) (= kind (:kind record)))
+         (or (nil? title) (= title (:title record))))))
+
+(defn- resolution-of
+  [reason]
+  (fn [record]
+    (and (= :request-resolved (:type record))
+         (= reason (:reason record)))))
+
+(defn- start-asking!
+  "Start a flow on session ID that asks DESCRIPTOR once, stores its step result
+   in RESULT and returns the flow id."
+  [registry id opts descriptor result]
+  ((:start-flow! registry) id opts
+                           (fn [flow]
+                             (reset! result ((:ask! flow) descriptor)))))
+
+(deftest test-a-hub-flow-runs-one-shot-steps-on-a-worker
+  (with-registry
+    (fn [{:keys [registry]}]
+      (let [s ((:create! registry) {:dir "dir" :cwd "/tmp/project"})
+            id (:id s)
+            seen (atom [])
+            caller (Thread/currentThread)
+            worker (atom nil)
+            bound (atom nil)
+            finished (promise)
+            start! (:start-flow! registry)]
+        ((:attach! registry) id (subscriber "c1" seen) {:since 0})
+        (let [flow-id (start! id
+                              {:origin "c1" :scope :initiator}
+                              (fn [flow]
+                                (reset! worker (Thread/currentThread))
+                                (reset! bound (:id (extensions/get-session)))
+                                (let [ask! (:ask! flow)
+                                      r1 (ask! {:kind :input :title "Name?"})
+                                      r2 (ask! {:kind :confirm :title "Proceed?"})]
+                                  (deliver finished
+                                           {:r1 r1 :r2 r2
+                                            :final {:name (:value r1)
+                                                    :confirmed (:value r2)}}))))]
+          (is (some? flow-id))
+          (is (wait-record seen (ui-request-of :input nil))
+              "the first step is published")
+          (let [flows ((:flows registry) id)]
+            (is (= [flow-id] (mapv :id flows)))
+            (is (= "c1" (:origin (first flows))))
+            (is (= :initiator (:scope (first flows)))))
+          (let [first-request (record-in seen (ui-request-of :input nil))]
+            (is (= first-request (edn/read-string (pr-str first-request))))
+            (is (true? ((:respond! registry)
+                        id {:id (:id first-request)
+                            :answer {:value "Ada"}}))))
+          (is (wait-record seen (ui-request-of :confirm nil))
+              "the second step starts only after the first answer")
+          (let [first-request (record-in seen (ui-request-of :input nil))
+                second-request (record-in seen (ui-request-of :confirm nil))]
+            (is (not= (:id first-request) (:id second-request))
+                "each step is a fresh one-shot request")
+            (is (false? ((:respond! registry)
+                         id {:id (:id first-request)
+                             :answer {:value "late"}}))
+                "a stale answer to the previous step is rejected")
+            (is (false? ((:respond! registry)
+                         id {:id "ui-future"
+                             :answer {:value true}}))
+                "an out-of-order answer is rejected")
+            (is (true? ((:respond! registry)
+                        id {:id (:id second-request)
+                            :answer {:value true}}))))
+          (let [{:keys [r1 r2 final]} (deref finished 5000 ::timeout)]
+            (is (= :answered (:reason r1)))
+            (is (= "Ada" (:value r1)))
+            (is (= :answered (:reason r2)))
+            (is (true? (:value r2)))
+            (is (= {:name "Ada" :confirmed true} final)
+                "the hub flow computes the final result from its steps"))
+          (is (support/wait-until #(empty? ((:flows registry) id)) 5000))
+          (is (not (identical? caller @worker))
+              "the flow runs on a hub worker, not the calling thread")
+          (is (= id @bound) "session context is bound inside the flow"))))))
+
+(deftest test-a-flow-cancels-on-explicit-cancel-and-timeout
+  (with-registry
+    (fn [{:keys [registry]}]
+      (let [s ((:create! registry) {:dir "dir" :cwd "/tmp/project"})
+            id (:id s)
+            seen (atom [])
+            result (atom nil)]
+        ((:attach! registry) id (subscriber "c1" seen) {:since 0})
+        (let [flow-id (start-asking! registry id
+                                     {:origin "c1" :scope :initiator}
+                                     {:kind :input :title "Cancel?"
+                                      :timeout-ms 5000}
+                                     result)]
+          (is (wait-record seen (ui-request-of nil nil)))
+          (is (true? ((:cancel-flow! registry) id flow-id :cancelled))))
+        (let [r (await-value result)]
+          (is (= :cancelled (:reason r)))
+          (is (= {:cancelled true :value nil} (:answer r))))
+        (is (empty? ((:flows registry) id)))
+        (is (wait-record seen (resolution-of :cancelled)))
+        (reset! result nil)
+        (start-asking! registry id {:origin "c1"}
+                       {:kind :input :title "Quick?" :timeout-ms 30}
+                       result)
+        (let [r (await-value result)]
+          (is (= :timeout (:reason r)))
+          (is (= {:cancelled true :value nil} (:answer r))))
+        (is (support/wait-until #(empty? ((:flows registry) id)) 5000))
+        (is (wait-record seen (resolution-of :timeout))
+            "a step timeout resolves the question and cleans up the flow")))))
+
+(deftest test-a-flow-cancels-on-disconnect-move-and-dispose
+  (with-registry
+    (fn [{:keys [registry]}]
+      (let [s ((:create! registry) {:dir "dir" :cwd "/tmp/project"})
+            id (:id s)
+            seen (atom [])
+            result (atom nil)]
+        ((:attach! registry) id (subscriber "c1" seen) {:since 0})
+        (start-asking! registry id {:origin "c1"}
+                       {:kind :confirm :title "Away?"}
+                       result)
+        (is (wait-record seen (ui-request-of :confirm "Away?")))
+        ((:detach! registry) id "c1")
+        (is (= :detached (:reason (await-value result))))
+        (is (empty? ((:flows registry) id)))
+        ((:attach! registry) id (subscriber "c2" seen) {:since 0})
+        (is (= "flow-moved" ((:rekey! registry) id (assoc s :id "flow-moved"))))
+        ((:attach! registry) "flow-moved" (subscriber "c3" seen) {:since 0})
+        (let [moved-result (atom nil)]
+          (start-asking! registry "flow-moved" {:origin "c3"}
+                         {:kind :confirm :title "Move?"}
+                         moved-result)
+          (is (wait-record seen (ui-request-of :confirm "Move?")))
+          ((:rekey! registry) "flow-moved"
+                              (assoc ((:session registry) "flow-moved")
+                                     :id "flow-moved-again"))
+          (is (= :detached (:reason (await-value moved-result))))
+          (is (empty? ((:flows registry) "flow-moved-again"))))
+        (reset! result nil)
+        ((:attach! registry) "flow-moved-again"
+                             (subscriber "c4" seen) {:since 0})
+        (start-asking! registry "flow-moved-again" {:origin "c4"}
+                       {:kind :confirm :title "Dispose?"}
+                       result)
+        (is (wait-record seen (ui-request-of :confirm "Dispose?")))
+        ((:dispose! registry) "flow-moved-again")
+        (is (= :cancelled (:reason (await-value result))))
+        (is (empty? ((:flows registry) "flow-moved-again")))))))
+
+(deftest test-the-command-context-carries-the-flow-helper
+  (with-registry
+    (fn [{:keys [registry]}]
+      (let [s ((:create! registry) {:dir "dir" :cwd "/tmp/project"})
+            id (:id s)
+            seen (atom [])
+            helper (atom nil)
+            result (atom nil)]
+        (commands/register-command!
+         {:name "flowtest"
+          :description "start a hub flow"
+          :handler (fn [{:keys [interaction]} _]
+                     (reset! helper interaction)
+                     ((:start! interaction)
+                      (fn [flow]
+                        (reset! result ((:ask! flow)
+                                        {:kind :input :title "Helper?"}))))
+                     nil)})
+        (try
+          ((:attach! registry) id (subscriber "c1" seen) {:since 0})
+          ((:attach! registry) id (subscriber "c2" seen) {:since 0})
+          ((:execute-command! registry) id "/flowtest" :interactive {}
+                                        {:origin "c1"})
+          (is (= id (:session @helper)))
+          (is (= "c1" (:origin @helper)))
+          (is (every? (fn [k] (fn? (get @helper k)))
+                      [:start! :cancel! :cancel-all!]))
+          (is (= ["c1"] (mapv :origin ((:flows @helper)))))
+          (is (wait-record seen (ui-request-of :input "Helper?")))
+          ((:detach! registry) id "c1")
+          (is (= :cancelled (:reason (await-value result)))
+              "detaching the command's client cancels its flow while another client remains")
+          (is (support/wait-until #(empty? ((:flows @helper))) 5000))
+          (finally
+            (commands/unregister-command! "flowtest")))))))

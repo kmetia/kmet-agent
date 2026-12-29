@@ -89,8 +89,16 @@ recomposition (open below).
   timeout), replays it to late subscribers, and settles on the first `:respond`
   answer map or on timeout/cancel/disconnect, publishing `:request-resolved` to
   every client; the socket client's `:request!` uses it and falls back locally
-  when refused. A requester that detaches while another subscriber remains
-  cancels its pending dialog (`:cancelled`); the last subscriber leaving or a
+  when refused. Multi-step flows are hub state too: `:sessionRegistry` owns
+  each flow's record, per-flow cancel signal and one-shot pending steps; hub
+  commands receive a small `:interaction` helper that runs flow work on hub
+  worker tasks with the session context bound. Clients keep only view state
+  and may call read-only hub APIs during an interaction; stale/out-of-order
+  answers are refused and a hub action is computed from validated steps, never
+  from a client-assembled final state. Timeout, disconnect, session move and
+  entry dispose cancel and clean up the flow. A requester that detaches while
+  another subscriber remains cancels its pending dialog (`:cancelled`); the
+  last subscriber leaving or a
   session move resolves pending questions `:detached`, and a dropped-record
   stream gap is followed by `get-ui-state` to resync stateful output.
 - **Approvals wait; extension dialogs time out.** An `:ask` has no deadline by
