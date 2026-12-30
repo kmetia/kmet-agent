@@ -9,6 +9,7 @@
             [kmet.tui.components.editor :as editor]
             [kmet.tui.core :as tui]
             [kmet.ui.tui.interactive.layout :as layout]
+            [kmet.ui.tui.interactive.session-connection :as connection]
             [kmet.ui.tui.interactive.ui-registry :as ui-registry]
             [kmet.ui.tui.interactive.state :as state]
             [kmet.ui.tui.interactive.status :as status]
@@ -398,7 +399,7 @@
     (let [boot (hs/current)
           dir (test-tmp/temp-dir! "compact-chat")
           config (assoc cfg/default-config :session-dir dir)
-          conn (layout/connect-session! (:ctx boot) config nil)
+          conn (connection/connect-session! (:ctx boot) config nil)
           engine (:engine conn)
           session-id (:id @(:session engine))
           sess ((:session (srce/get (:ctx boot) :sessionRegistry)) session-id)

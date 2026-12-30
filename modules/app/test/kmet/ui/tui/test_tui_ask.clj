@@ -19,7 +19,7 @@
             [kmet.srce.core :as srce]
             [kmet.ui.tui :as tui-row]
             [kmet.ui.tui.interactive.dialogs :as dialogs]
-            [kmet.ui.tui.interactive.layout :as layout]
+            [kmet.ui.tui.interactive.session-connection :as connection]
             [kmet.test-tmp :as test-tmp]))
 
 (def ^:private config
@@ -90,7 +90,7 @@
   ;; a vector, and an empty vector must mean "no preset", not a setup that
   ;; mounts nothing.
   (let [config {}
-        presets-of (fn [presets] (:presets (layout/create-opts config {:presets presets})))]
+        presets-of (fn [presets] (:presets (connection/create-opts config {:presets presets})))]
     (is (= [:bundle/gated] (presets-of [:bundle/gated])))
     (is (= :bundle/gated (presets-of :bundle/gated)) "one name needs no vector")
     (is (nil? (presets-of [])) "an empty list mounts nothing")
@@ -104,7 +104,7 @@
           ctx (:ctx boot)
           registry (srce/get ctx :sessionRegistry)]
       (try
-        (let [create-opts (layout/create-opts config opts)
+        (let [create-opts (connection/create-opts config opts)
               dir (cfg/get-session-dir config)
               cwd (str (fs/cwd))
               plain-session ((:create! registry) {:dir dir :cwd cwd

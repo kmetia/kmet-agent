@@ -43,8 +43,6 @@
      "kmet.app.session.store/report-wrong-shape"
      "kmet.app.tools.mutation/tails"
      "kmet.app.tools.script/bridge-queue"
-     "kmet.ui.tui.interactive/live-mode"
-     "kmet.ui.tui.interactive.dialogs/pending-answers"
      "kmet.ui.tui.interactive.dialogs/pending-client-dialogs"}
    :dynamic
    #{"kmet.app.config/*project-cwd*"

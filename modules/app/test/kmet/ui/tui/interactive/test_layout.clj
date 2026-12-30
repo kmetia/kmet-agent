@@ -12,6 +12,7 @@
             [kmet.tui.core :as tui]
             [kmet.ui.tui.interactive.dialogs :as interactive-dialogs]
             [kmet.ui.tui.interactive.layout :as layout]
+            [kmet.ui.tui.interactive.session-connection :as connection]
             [kmet.ui.tui.interactive.turn :as turn]
             [kmet.ui.tui.interactive.session-admin :as session-admin]
             [kmet.ui.tui.interactive.ui-registry :as ui-registry]
@@ -362,7 +363,7 @@
                   :session-dir "/tmp/sessions"}
           {:keys [engine client-conn session]}
           (with-redefs [srce/get (fn [c k] (get c k))]
-            (layout/connect-session! ctx config {:session-dir "/tmp/sessions"}))]
+            (connection/connect-session! ctx config {:session-dir "/tmp/sessions"}))]
       (t/is (nil? (:config @auth))
             "the connection carries no full loaded config: the hub derives it")
       (t/is (nil? (:session-dir @auth))
@@ -397,11 +398,11 @@
           ctx {:client {:connect! (fn [_] conn)}}
           config {:cwd "/p"}]
       (with-redefs [srce/get (fn [c k] (get c k))]
-        (layout/connect-session! ctx config {:session "abc"})
+        (connection/connect-session! ctx config {:session "abc"})
         (t/is (= {:type :resolve-session :path "abc"} (first @commands))))
       (reset! commands [])
       (with-redefs [srce/get (fn [c k] (get c k))]
-        (layout/connect-session! ctx config {:continue true})
+        (connection/connect-session! ctx config {:continue true})
         (t/is (= [:list-sessions :load-session :get-session]
                  (mapv :type @commands)))
         (t/is (= (str (fs/cwd)) (:cwd (first @commands)))
@@ -419,7 +420,7 @@
                                 {:success true :data {:value {}}})))
         ctx {:client {:connect! (fn [_] conn)}}]
     (with-redefs [srce/get (fn [c k] (get c k))]
-      (layout/connect-session! ctx {} {:continue true}))
+      (connection/connect-session! ctx {} {:continue true}))
     (t/is (= [:list-sessions :create-session :get-session]
              (mapv :type @commands)))))
 
@@ -433,7 +434,7 @@
                :sessionRegistry {:dispose! (fn [& _] (throw (ex-info "registry read" {})))}}]
       (with-redefs [srce/get (fn [c k] (get c k))]
         (t/is (thrown-with-msg? clojure.lang.ExceptionInfo #"session failed"
-                                (layout/connect-session! ctx {} nil))))
+                                (connection/connect-session! ctx {} nil))))
       (t/is (= 1 @closed) "the client attachment is closed"))))
 
 (deftest test-build-layout-unwinds-a-post-connect-failure
@@ -455,7 +456,7 @@
         ctx {:agents {:create! (fn [_ opts] (reset! created opts) {:id "direct"})}}]
     (with-redefs [srce/get (fn [c k] (get c k))]
       (t/is (= :kmet.app/no-client
-               (try (layout/connect-session! ctx {} nil)
+               (try (connection/connect-session! ctx {} nil)
                     (catch clojure.lang.ExceptionInfo e (:type (ex-data e)))))))
     (t/is (nil? @created) "no local agent is built")))
 

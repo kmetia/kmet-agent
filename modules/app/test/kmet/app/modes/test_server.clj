@@ -2710,6 +2710,7 @@
                         export-path (str (fs/path dir "conformance-export.html"))]
                     (call :get-live-state {})
                     (call :get-system-prompt {})
+                    (call :get-system-prompt-options {})
                     (call :get-active-tools {})
                     (call :get-commands {:frontend :interactive})
                     (call :get-loaded-resources {})
