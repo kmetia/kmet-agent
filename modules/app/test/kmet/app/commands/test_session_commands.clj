@@ -694,6 +694,193 @@
                              (str/includes? (str (:content r)) "Import cancelled")))
                       @seen))))))))
 
+(deftest tree-selecting-current-leaf-reports-already-there
+  (let [ctx (support/composition-ctx)
+        dir (test-tmp/temp-dir! "hub-cmd-tree-current-")
+        [reg s] (new-session! ctx dir true)
+        seen (atom [])
+        current (:id (last @(:entries s)))]
+    (builtins/register-hub-commands! (constantly ctx))
+    (attach! reg s seen)
+    (with-redefs [cfg/get-branch-summary-settings-live (constantly {:skip-prompt false})]
+      ((:execute-command! reg) (:id s) "/tree" :interactive {} {:origin "c1"})
+      (let [req (interaction-request! reg (:id s) seen)]
+        (respond! reg (:id s) req current)
+        (is (support/wait-until
+             #(some (fn [r]
+                      (and (= :ui-request (:type r))
+                           (= :chat-info (:method r))
+                           (str/includes? (str (:content r)) "Already at this point.")))
+                    @seen)))
+        (is (not-any? #(= "Summarize branch?" (:title %)) @seen)
+            "no summary prompt opens for the current leaf")))))
+
+(deftest tree-summary-escape-reopens-tree-with-selection
+  (let [ctx (support/composition-ctx)
+        dir (test-tmp/temp-dir! "hub-cmd-tree-back-")
+        [reg s] (new-session! ctx dir true)
+        seen (atom [])
+        user-entry (first (filter #(= :user (:role %)) @(:entries s)))
+        leaf-before @(:leaf-id s)]
+    (builtins/register-hub-commands! (constantly ctx))
+    (attach! reg s seen)
+    (with-redefs [cfg/get-branch-summary-settings-live (constantly {:skip-prompt false})]
+      ((:execute-command! reg) (:id s) "/tree" :interactive {} {:origin "c1"})
+      (let [req (interaction-request! reg (:id s) seen)]
+        (respond! reg (:id s) req (:id user-entry))
+        (let [summary-req (when (support/wait-until
+                                 (fn [] (some #(when (= "Summarize branch?" (:title %)) %)
+                                              @seen)))
+                            (some #(when (= "Summarize branch?" (:title %)) %)
+                                  @seen))]
+          (is (some? summary-req))
+          (is (= :back (:cancel-value summary-req)))
+          (respond! reg (:id s) summary-req :back)
+          (let [reopened (when (support/wait-until
+                                (fn [] (some #(when (and (= "Session Tree" (:title %))
+                                                         (:default %))
+                                                %)
+                                             @seen)))
+                           (some #(when (and (= "Session Tree" (:title %))
+                                             (:default %))
+                                    %)
+                                 @seen))]
+            (is (some? reopened) "escape returns to the tree selector")
+            (is (= :tree (:view reopened)))
+            (is (= (:id user-entry) (:default reopened))
+                "the previously selected entry stays highlighted")
+            (is (= leaf-before @(:leaf-id s)))))))))
+
+(deftest tree-empty-session-reports-empty
+  (let [ctx (support/composition-ctx)
+        dir (test-tmp/temp-dir! "hub-cmd-tree-empty-")
+        [reg s] (new-session! ctx dir false)
+        seen (atom [])]
+    (builtins/register-hub-commands! (constantly ctx))
+    (attach! reg s seen)
+    ((:execute-command! reg) (:id s) "/tree" :interactive {} {:origin "c1"})
+    (is (support/wait-until
+         #(some (fn [r]
+                  (and (= :ui-request (:type r))
+                       (= :chat-info (:method r))
+                       (str/includes? (str (:content r)) "Session is empty.")))
+                @seen)))
+    (is (not-any? #(and (= :ui-request (:type %)) (:kind %)) @seen)
+        "no selector opens for an empty session")))
+
+(deftest tree-custom-instructions-escape-returns-to-summary-and-submits
+  (let [ctx (support/composition-ctx)
+        dir (test-tmp/temp-dir! "hub-cmd-tree-custom-")
+        [reg s] (new-session! ctx dir true)
+        seen (atom [])
+        user-entry (first (filter #(= :user (:role %)) @(:entries s)))
+        captured (atom nil)]
+    (builtins/register-hub-commands! (constantly ctx))
+    (attach! reg s seen)
+    (with-redefs [cfg/get-branch-summary-settings-live (constantly {:skip-prompt false})
+                  agent-compact/generate-branch-summary
+                  (fn [_ _ custom _ _]
+                    (reset! captured custom)
+                    {:summary "custom summary" :usage {}})]
+      ((:execute-command! reg) (:id s) "/tree" :interactive {} {:origin "c1"})
+      (let [tree-req (interaction-request! reg (:id s) seen)]
+        (respond! reg (:id s) tree-req (:id user-entry)))
+      (let [summary-req (when (support/wait-until
+                               (fn [] (some #(when (= "Summarize branch?" (:title %)) %)
+                                            @seen)))
+                          (some #(when (= "Summarize branch?" (:title %)) %)
+                                @seen))]
+        (respond! reg (:id s) summary-req :custom)
+        (let [input-req (when (support/wait-until
+                               (fn [] (some #(when (and (= :input (:kind %))
+                                                        (= (:title %) "Custom branch summarization instructions"))
+                                               %)
+                                            @seen)))
+                          (some #(when (and (= :input (:kind %))
+                                            (= (:title %) "Custom branch summarization instructions"))
+                                   %)
+                                @seen))
+              sentinel (:cancel-value input-req)]
+          (is (string? sentinel))
+          (respond! reg (:id s) input-req {:value sentinel :cancelled false})
+          (is (support/wait-until
+               (fn [] (some #(when (and (= "Summarize branch?" (:title %))
+                                        (not= (:id %) (:id summary-req)))
+                               %)
+                            @seen)))
+              "escape loops back to the summary prompt")
+          (let [summary-again (some #(when (and (= "Summarize branch?" (:title %))
+                                                (not= (:id %) (:id summary-req)))
+                                       %)
+                                    @seen)]
+            (respond! reg (:id s) summary-again :custom))
+          (let [input-again (when (support/wait-until
+                                   (fn [] (> (count (filter #(and (= :input (:kind %))
+                                                                  (= (:title %) "Custom branch summarization instructions"))
+                                                            @seen))
+                                             1)))
+                              (last (filter #(and (= :input (:kind %))
+                                                  (= (:title %) "Custom branch summarization instructions"))
+                                            @seen)))]
+            (respond! reg (:id s) input-again "focus on tests"))
+          (is (support/wait-until #(= "focus on tests" @captured)))
+          (is (support/wait-until
+               #(some (fn [entry]
+                        (and (= :branch-summary (:role entry))
+                             (= "custom summary" (:summary entry))))
+                      @(:entries s)))))))))
+
+(deftest tree-branch-summary-shows-cancellable-progress
+  (let [ctx (support/composition-ctx)
+        dir (test-tmp/temp-dir! "hub-cmd-tree-progress-")
+        [reg s] (new-session! ctx dir true)
+        seen (atom [])
+        user-entry (first (filter #(= :user (:role %)) @(:entries s)))
+        leaf-before @(:leaf-id s)
+        signal-seen (promise)]
+    (builtins/register-hub-commands! (constantly ctx))
+    (attach! reg s seen)
+    (with-redefs [cfg/get-branch-summary-settings-live (constantly {:skip-prompt false})
+                  agent-compact/generate-branch-summary
+                  (fn [_ _ _ signal _]
+                    (deliver signal-seen signal)
+                    (loop []
+                      (if @signal
+                        {:aborted true}
+                        (do (Thread/sleep 10) (recur)))))]
+      ((:execute-command! reg) (:id s) "/tree" :interactive {} {:origin "c1"})
+      (respond! reg (:id s) (interaction-request! reg (:id s) seen)
+                (:id user-entry))
+      (let [summary-req (when (support/wait-until
+                               (fn [] (some #(when (= "Summarize branch?" (:title %)) %)
+                                            @seen)))
+                          (some #(when (= "Summarize branch?" (:title %)) %)
+                                @seen))]
+        (respond! reg (:id s) summary-req :summarize))
+      (let [progress (when (support/wait-until
+                            (fn [] (some #(when (and (= :ui-request (:type %))
+                                                     (= :wait (:kind %))
+                                                     (= :branch-summary (:view %)))
+                                            %)
+                                         @seen)))
+                       (some #(when (and (= :ui-request (:type %))
+                                         (= :wait (:kind %))
+                                         (= :branch-summary (:view %)))
+                                %)
+                             @seen))]
+        (is (some? progress) "the hub publishes a cancellable progress step")
+        (is (= "Summarizing branch" (:title progress)))
+        (is (some? (deref signal-seen 2000 nil)) "the summary call is running")
+        (respond! reg (:id s) progress {:cancelled true :value nil})
+        (is (support/wait-until
+             #(some (fn [r]
+                      (and (= :ui-request (:type r))
+                           (= :chat-info (:method r))
+                           (str/includes? (str (:content r))
+                                          "Branch summarization cancelled — branch unchanged.")))
+                    @seen)))
+        (is (= leaf-before @(:leaf-id s)))))))
+
 (deftest tree-default-view-keeps-non-leaf-assistant-text
   (let [ctx (support/composition-ctx)
         dir (test-tmp/temp-dir! "hub-cmd-tree-default-")
@@ -706,5 +893,6 @@
     ((:execute-command! reg) (:id s) "/tree" :interactive {} {:origin "c1"})
     (let [req (interaction-request! reg (:id s) seen)]
       (is (= :select (:kind req)))
+      (is (= :tree (:view req)) "the TUI renders the full tree selector")
       (is (= expected (mapv :value (:items req)))
           "text-bearing assistant entries stay visible when not the leaf"))))

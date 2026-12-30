@@ -14,6 +14,7 @@
             [kmet.app.tools.registry :as tool-registry]
             [kmet.app.tools.util :as tool-util]
             [kmet.srce.core :as srce]
+            [kmet.tui.components.editor :as editor]
             [kmet.tui.components.settings-list :as settings-list]
             [kmet.tui.core :as tui]
             [kmet.tui.hikap :as hikap]
@@ -26,7 +27,10 @@
             [kmet.ui.client :as runtime]
             [kmet.ui.tui.dialogs :as widgets]
             [kmet.ui.tui.dock :as dock]
-            [kmet.ui.tui.settings-submenu :as submenu]))
+            [kmet.ui.tui.settings-submenu :as submenu]
+            [kmet.ui.tui.status-indicator :as status-indicator]
+            [kmet.ui.tui.tree-selector :as tree-selector]
+            [kmet.ui.tui.interactive.status :as status]))
 
 (defonce ^:private pending-client-dialogs
   ;; Open client-routed dialogs keyed by request id: {:cs :dismiss!}. The
@@ -444,7 +448,11 @@
                           (not (:multiline? request)))]
     {:make (fn [answer!]
              (let [value! (partial answer-value! answer!)
-                   cancelled! (partial answer-cancelled! answer! nil)]
+                   cancelled! (if (contains? request :cancel-value)
+                                (fn []
+                                  (answer-value! answer!
+                                                 (:cancel-value request)))
+                                (partial answer-cancelled! answer! nil))]
                (if single-line?
                  (widgets/make-input-dialog
                   (dialog-title request) value! cancelled! theme content)
@@ -473,7 +481,11 @@
       (let [options (request-options request)]
         {:make (fn [answer!]
                  (let [value! (partial answer-value! answer!)
-                       cancelled! (partial answer-cancelled! answer! nil)]
+                       cancelled! (if (contains? request :cancel-value)
+                                    (fn []
+                                      (answer-value! answer!
+                                                     (:cancel-value request)))
+                                    (partial answer-cancelled! answer! nil))]
                    (if (seq options)
                      (submenu/make-select-submenu
                       (request-title request "Select")
@@ -510,6 +522,54 @@
         (debug/log "UI response failed: " t))))
   nil)
 
+(defn- branch-summary-progress-request?
+  [request]
+  (and (= :wait (:kind request))
+       (= :branch-summary (:view request))))
+
+(defn- branch-summary-progress!
+  "Show the branch-summary status indicator for REQUEST and wire Escape to
+   cancel the hub's summary progress step. Registers a pending handle so a
+   `:request-resolved` record clears the indicator and restores the editor
+   action."
+  [cs request]
+  (let [id (:id request)
+        ed (or (some-> (:current-editor-atom cs) deref)
+               (:editor cs))
+        previous (when ed (get @(:action-handlers ed) "app.interrupt"))
+        settled? (atom false)
+        sent? (atom false)
+        cleanup! (fn []
+                   (when (compare-and-set! settled? false true)
+                     (when ed
+                       (editor/editor-set-on-action!
+                        ed "app.interrupt" previous))
+                     (when (and (:status-current cs)
+                                (:status-indicator cs))
+                       (status/release-background-status! cs :branch-summary))
+                     (when-let [tui* (:tui cs)]
+                       (tui/tui-request-render tui*))
+                     (swap! pending-client-dialogs dissoc id)))
+        cancel! (fn []
+                  (when (compare-and-set! sent? false true)
+                    (send-response! cs {:type :respond :id id
+                                        :answer {:cancelled true
+                                                 :value nil}})))]
+    (swap! pending-client-dialogs assoc id {:cs cs :dismiss! cleanup!})
+    (when ed
+      (editor/editor-set-on-action!
+       ed "app.interrupt"
+       (fn []
+         (when-not @settled?
+           (cancel!)))))
+    (when (and (:status-current cs) (:status-indicator cs))
+      (status/show-status-indicator!
+       cs :branch-summary
+       (status-indicator/make-branch-summary-status-indicator)))
+    (when-let [tui* (:tui cs)]
+      (tui/tui-request-render tui*))
+    nil))
+
 (defn answer-client!
   "Mount a `:ui-request` interaction descriptor on CS's terminal and return
    immediately — the client listener stays free for another client's answer, a
@@ -521,22 +581,29 @@
   (let [id (:id request)
         kind (:kind request)]
     (when (and id (not (get @pending-client-dialogs id)))
-      (if-let [make (:make (interaction-dialog request))]
-        (try
-          (mount-client-dialog!
-           cs id make
-           {:on-answer (fn [answer]
-                         (send-response! cs {:type :respond :id id
-                                             :answer (or answer
-                                                         {:cancelled true
-                                                          :value nil})}))})
-          (catch Throwable t
-            (debug/log "extension UI dialog failed: " t)
+      (if (branch-summary-progress-request? request)
+        (branch-summary-progress! cs request)
+        (if-let [make (or (when (and (= :select (:kind request))
+                                     (= :tree (:view request))
+                                     (tree-selector/tree-dialog-available? cs))
+                            (fn [answer!]
+                              (tree-selector/make-tree-dialog cs request answer!)))
+                          (:make (interaction-dialog request)))]
+          (try
+            (mount-client-dialog!
+             cs id make
+             {:on-answer (fn [answer]
+                           (send-response! cs {:type :respond :id id
+                                               :answer (or answer
+                                                           {:cancelled true
+                                                            :value nil})}))})
+            (catch Throwable t
+              (debug/log "extension UI dialog failed: " t)
+              (send-response! cs {:type :respond :id id
+                                  :answer {:cancelled true :value nil}})))
+          (when kind
             (send-response! cs {:type :respond :id id
-                                :answer {:cancelled true :value nil}})))
-        (when kind
-          (send-response! cs {:type :respond :id id
-                              :answer {:cancelled true :value nil}}))))))
+                                :answer {:cancelled true :value nil}})))))))
 
 (def ask-choices
   "What a permission `:ask` can be answered with at the terminal. The labels are

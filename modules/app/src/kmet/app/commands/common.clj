@@ -77,10 +77,12 @@
 
 (defn ask-select
   "Ask FLOW for one item. Returns the selected value, or nil on cancel."
-  [flow {:keys [title message items default]}]
+  [flow {:keys [title message items default view cancel-value]}]
   (ask-value flow (cond-> {:kind :select :title title :items items}
                     message (assoc :message message)
-                    (some? default) (assoc :default default))))
+                    (some? default) (assoc :default default)
+                    (some? view) (assoc :view view)
+                    (some? cancel-value) (assoc :cancel-value cancel-value))))
 
 (defn ask-form
   "Ask FLOW for a form answer. Returns {:values ... :action ...}, or nil."

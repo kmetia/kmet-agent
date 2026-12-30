@@ -194,8 +194,10 @@ The command vocabulary is `kmet.app.protocol/client-commands`; the handlers are
   descriptor defaults to `:hub`), publishes a pending `:ui-request` record on
   the session stream, and waits for its `:respond` answer map. Descriptors
   carry optional `:title`, `:message`, `:items`, `:fields`, `:actions`,
-  `:default`, `:timeout`/`:timeout-ms` and `:scope` (`:session` or
-  `:initiator`), and are plain EDN data: no Hiccup, functions, live objects or
+  `:default`, `:cancel-value`, `:view` (`:tree`/`:branch-summary`),
+  `:timeout`/`:timeout-ms`
+  and `:scope` (`:session` or `:initiator`), and are plain EDN data: no
+  Hiccup, functions, live objects or
   TUI-only keys. An unknown kind is refused, not tolerated. A client-originated
   dialog defaults to `:initiator` delivery: only the requesting connection
   receives and replays its record, answers it and sees its
@@ -553,7 +555,8 @@ the client answers with `:respond`, exactly as the in-process TUI does:
 An interaction descriptor carries a kind from `protocol/interaction-kinds`
 (`:confirm`, `:select`, `:input`, `:editor`, `:form`, `:wait`), `:source`
 (`:hub` or `:extension`), optional `:title`, `:message`, `:items`, `:fields`,
-`:actions`, `:default` and `:timeout`/`:timeout-ms`. It is plain EDN — no
+`:actions`, `:default`, `:cancel-value`, `:view`
+(`:tree`/`:branch-summary`) and `:timeout`/`:timeout-ms`. It is plain EDN — no
 Hiccup, functions, live objects or TUI-only keys — and an unknown kind is
 refused. Answers are EDN maps under `:respond`'s `:answer`: `:confirm`
 `{:value boolean}` (or `{:confirmed boolean}`), `:select` `{:value chosen}`,

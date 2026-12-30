@@ -618,6 +618,11 @@
   #{:label :context-edit :custom :model-change :thinking-level-change
     :session_info})
 
+(def ^:private tree-back-sentinel
+  "Input value the TUI uses for escape back to the summary choice, since a
+   cancelled interaction answer ends the whole flow."
+  "\u0000kmet/tree-back")
+
 (defn- tree-has-text-content? [entry]
   (let [c (:content entry)]
     (cond
@@ -696,15 +701,85 @@
                       "Navigated to the selected point.")))
 
 (defn- ask-summary-choice
+  "Ask whether to summarize the abandoned branch. ::back returns to the tree
+   (TUI escape via :cancel-value); ::cancelled ends the flow."
   [ctx flow]
   (if (:skip-prompt (cfg/get-branch-summary-settings-live (hub-config ctx)))
     :none
-    (ask-select
-     flow
-     {:title "Summarize branch?"
-      :items [{:value :none :label "No summary"}
-              {:value :summarize :label "Summarize"}
-              {:value :custom :label "Summarize with custom prompt"}]})))
+    (let [result ((:ask! flow)
+                  {:kind :select
+                   :title "Summarize branch?"
+                   :items [{:value :none :label "No summary"}
+                           {:value :summarize :label "Summarize"}
+                           {:value :custom :label "Summarize with custom prompt"}]
+                   :cancel-value :back})
+          value (:value result)]
+      (cond
+        (not= :answered (:reason result)) ::cancelled
+        (true? (:cancelled (:answer result))) ::cancelled
+        (= :back value) ::back
+        (#{:none :summarize :custom} value) value
+        :else ::back))))
+
+(defn- ask-custom-instructions [flow]
+  (let [result ((:ask! flow)
+                {:kind :input
+                 :title "Custom branch summarization instructions"
+                 :cancel-value tree-back-sentinel})
+        value (:value result)]
+    (cond
+      (not= :answered (:reason result)) ::cancelled
+      (true? (:cancelled (:answer result))) ::cancelled
+      (= tree-back-sentinel value) ::back
+      :else value)))
+
+(defn- branch-summary-progress-cancelled?
+  "True when the progress step was answered with cancel or closed cancelled."
+  [step]
+  (let [answer (:answer step)]
+    (and (realized? answer)
+         (let [reply @answer]
+           (and (map? reply)
+                (or (true? (:cancelled reply))
+                    (= :cancel (:value reply))))))))
+
+(defn- run-branch-summary!
+  "Run the hub branch-summary operation while a cancellable progress step is
+   published to clients. Escape/cancel sets the flow signal to abort the LLM
+   call; the progress step is dismissed when the call settles."
+  [ctx flow entries custom-instructions replace?]
+  (let [step ((:open! flow)
+              {:kind :wait
+               :title "Summarizing branch"
+               :view :branch-summary
+               :actions [{:id :cancel :label "Cancel"
+                          :value :cancel :default? true}]})]
+    (if (:closed? step)
+      (hub-call ctx :branch-summary! entries custom-instructions
+                (:signal flow) replace?)
+      (let [result (promise)]
+        (future
+          (try
+            (deliver result
+                     (hub-call ctx :branch-summary! entries
+                               custom-instructions
+                               (:signal flow) replace?))
+            (catch Throwable t
+              (deliver result {:error (or (ex-message t) (str t))}))))
+        (loop []
+          (cond
+            (realized? result)
+            (do ((:dismiss! step))
+                @result)
+
+            (branch-summary-progress-cancelled? step)
+            (do (reset! (:signal flow) true)
+                ((:dismiss! step))
+                @result)
+
+            :else
+            (do (Thread/sleep 20)
+                (recur))))))))
 
 (defn- summarize-branch!
   "Generate a branch summary through the hub. Returns ::cancelled or the
@@ -716,10 +791,8 @@
       {:summary (:summary ext-result) :usage (:usage ext-result)}
 
       :else
-      (let [result (hub-call ctx :branch-summary! entries
-                             custom-instructions
-                             (:signal flow)
-                             replace?)]
+      (let [result (run-branch-summary! ctx flow entries
+                                        custom-instructions replace?)]
         (cond
           (:aborted result)
           (do (commands/call-ui ui :info "Tree"
@@ -738,55 +811,88 @@
           :else result)))))
 
 (defn- run-tree-navigation!
+  "Run the summary prompt and branch navigation for ENTRY. ::back returns to
+   the tree selector with ENTRY selected; nil completes or cancels the flow."
   [ctx flow entry]
-  (let [choice (ask-summary-choice ctx flow)
-        custom-instructions (when (= :custom choice)
-                              (ask-value flow
-                                         {:kind :input
-                                          :title "Custom branch summarization instructions"}))]
-    (when (or (#{:none :summarize} choice)
-              (and (= :custom choice) (some? custom-instructions)))
-      (let [sess (hub-session ctx)
-            old-leaf @(:leaf-id sess)
-            target-leaf (if (= :user (:role entry)) (:parent-id entry) (:id entry))
-            entries (session/branch-summary-entries sess old-leaf (:id entry))
-            user-text (when (= :user (:role entry))
-                        (session/session-entry-text entry))
-            wants-summary (not= :none choice)
-            prep {:target-id (:id entry)
-                  :old-leaf-id old-leaf
-                  :common-ancestor-id (session/common-ancestor-id
-                                       sess old-leaf (:id entry))
-                  :entries-to-summarize entries
-                  :user-wants-summary wants-summary
-                  :custom-instructions custom-instructions
-                  :replace-instructions false
-                  :label nil}
-            ext-result (or ((get-in ctx [:hub :session-before-tree!]) prep) {})
-            custom-instructions (or (:custom-instructions ext-result)
-                                    custom-instructions)
-            replace? (if (contains? ext-result :replace-instructions)
-                       (:replace-instructions ext-result)
-                       false)
-            effective-label (when (contains? ext-result :label)
-                              (:label ext-result))
-            ext-summary? (boolean (seq (:summary ext-result)))
-            summary-result
-            (cond
-              (:cancel ext-result)
-              (do (commands/call-ui (:ui ctx) :info "Tree"
-                                    "Navigation cancelled by an extension.")
-                  ::cancelled)
+  (loop []
+    (let [choice (ask-summary-choice ctx flow)
+          custom (when (= :custom choice)
+                   (ask-custom-instructions flow))]
+      (cond
+        (= ::back choice) ::back
+        (= ::cancelled choice) nil
+        (= ::back custom) (recur)
+        (= ::cancelled custom) nil
+        :else
+        (let [custom-instructions (when (= :custom choice) custom)
+              sess (hub-session ctx)
+              old-leaf @(:leaf-id sess)
+              target-leaf (if (= :user (:role entry)) (:parent-id entry) (:id entry))
+              entries (session/branch-summary-entries sess old-leaf (:id entry))
+              user-text (when (= :user (:role entry))
+                          (session/session-entry-text entry))
+              wants-summary (not= :none choice)
+              prep {:target-id (:id entry)
+                    :old-leaf-id old-leaf
+                    :common-ancestor-id (session/common-ancestor-id
+                                         sess old-leaf (:id entry))
+                    :entries-to-summarize entries
+                    :user-wants-summary wants-summary
+                    :custom-instructions custom-instructions
+                    :replace-instructions false
+                    :label nil}
+              ext-result (or ((get-in ctx [:hub :session-before-tree!]) prep) {})
+              custom-instructions (or (:custom-instructions ext-result)
+                                      custom-instructions)
+              replace? (if (contains? ext-result :replace-instructions)
+                         (:replace-instructions ext-result)
+                         false)
+              effective-label (when (contains? ext-result :label)
+                                (:label ext-result))
+              ext-summary? (boolean (seq (:summary ext-result)))
+              summary-result
+              (cond
+                (:cancel ext-result)
+                (do (commands/call-ui (:ui ctx) :info "Tree"
+                                      "Navigation cancelled by an extension.")
+                    ::cancelled)
 
-              (or (not wants-summary) (empty? entries)) nil
-              ext-summary? {:summary (:summary ext-result)
-                            :usage (:usage ext-result)}
-              :else (summarize-branch! ctx flow entries custom-instructions
-                                       replace? ext-result))]
-        (when-not (= ::cancelled summary-result)
-          (complete-tree-navigation! ctx old-leaf target-leaf summary-result
-                                     user-text effective-label
-                                     (boolean (and ext-summary? summary-result))))))))
+                (or (not wants-summary) (empty? entries)) nil
+                ext-summary? {:summary (:summary ext-result)
+                              :usage (:usage ext-result)}
+                :else (summarize-branch! ctx flow entries custom-instructions
+                                         replace? ext-result))]
+          (when-not (= ::cancelled summary-result)
+            (complete-tree-navigation! ctx old-leaf target-leaf summary-result
+                                       user-text effective-label
+                                       (boolean (and ext-summary? summary-result)))))))))
+
+(defn- open-tree-selection!
+  "Ask the tree interaction step for a visible entry id. INITIAL-SELECTED
+   restores the highlight after returning from the summary prompt."
+  [ctx flow initial-selected]
+  (let [sess (hub-session ctx)
+        current @(:leaf-id sess)
+        mode (cfg/get-tree-filter-mode (hub-config ctx))
+        entries-by-id (into {} (map (juxt :id identity)) @(:entries sess))
+        nodes (flatten-tree (session/get-tree sess) mode current
+                            entries-by-id)
+        items (mapv (fn [node]
+                      (let [item (tree-entry-item node)]
+                        (if (= (:id node) current)
+                          (assoc item :description
+                                 (str "current leaf"
+                                      (when-let [d (:description item)]
+                                        (str " · " d))))
+                          item)))
+                    nodes)]
+    (ask-select flow
+                (cond-> {:title "Session Tree"
+                         :items items
+                         :view :tree}
+                  (some? initial-selected) (assoc :default initial-selected)
+                  (not= :default mode)
+                  (assoc :message (str "Filter: " (name mode)))))))
 
 (defn- handle-tree [ctx _]
   (let [ui (:ui ctx)
@@ -800,35 +906,34 @@
       (nil? sess)
       (commands/call-ui ui :info "Tree" "No active session.")
 
+      (empty? (session/get-tree sess))
+      (commands/call-ui ui :info "Tree" "Session is empty.")
+
       :else
-      (let [mode (cfg/get-tree-filter-mode (hub-config ctx))
-            current @(:leaf-id sess)
-            entries-by-id (into {} (map (juxt :id identity)) @(:entries sess))
-            nodes (flatten-tree (session/get-tree sess) mode current
-                                entries-by-id)]
-        (if (empty? nodes)
-          (commands/call-ui ui :info "Tree" "No entries to navigate.")
-          (start-flow!
-           ctx "Tree"
-           (fn [flow]
-             (let [items (mapv (fn [node]
-                                 (let [item (tree-entry-item node)]
-                                   (if (= (:id node) current)
-                                     (assoc item :description
-                                            (str "current leaf"
-                                                 (when-let [d (:description item)]
-                                                   (str " · " d))))
-                                     item)))
-                               nodes)]
-               (when-let [target-id (ask-select flow
-                                                (cond-> {:title "Session Tree"
-                                                         :items items}
-                                                  (not= :default mode)
-                                                  (assoc :message
-                                                         (str "Filter: " (name mode)))))]
-                 (when-let [entry (some #(when (= target-id (:id %)) %) nodes)]
-                   (safe! ctx "Tree"
-                          #(run-tree-navigation! ctx flow entry))))))))))))
+      (start-flow!
+       ctx "Tree"
+       (fn [flow]
+         (loop [initial-selected nil]
+           (when-let [target-id (open-tree-selection! ctx flow initial-selected)]
+             (let [sess (hub-session ctx)
+                   entry (some #(when (= target-id (:id %)) %) @(:entries sess))
+                   current @(:leaf-id sess)]
+               (cond
+                 (nil? entry) nil
+
+                 (= target-id current)
+                 (commands/call-ui ui :info "Tree" "Already at this point.")
+
+                 (turn-running? runtime)
+                 (commands/call-ui
+                  ui :info "Tree"
+                  "Wait for the current response to finish before navigating the tree.")
+
+                 :else
+                 (let [outcome (safe! ctx "Tree"
+                                      #(run-tree-navigation! ctx flow entry))]
+                   (when (= ::back outcome)
+                     (recur target-id))))))))))))
 
 ;; ── /share ───────────────────────────────────────────────────────────────
 

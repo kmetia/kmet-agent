@@ -15,6 +15,7 @@
             [kmet.ui.tui.interactive.session-connection :as connection]
             [kmet.ui.tui.interactive.turn :as turn]
             [kmet.ui.tui.interactive.session-admin :as session-admin]
+            [kmet.ui.tui.interactive.status :as status]
             [kmet.ui.tui.interactive.ui-registry :as ui-registry]
             [kmet.ui.tui.interactive.state :as state]
             [kmet.ui.tui.model-catalog :as model-catalog]
@@ -743,6 +744,40 @@
                   tui/tui-request-render (fn [_] nil)]
       (interactive-dialogs/answer-client! cs request)
       (f @mounted sent))))
+
+(deftest test-branch-summary-progress-indicator-cancels-on-escape
+  (let [ed (editor/make-editor)
+        calls (atom [])
+        sent (atom [])
+        cs {:client-conn {:send! (fn [command] (swap! sent conj command))}
+            :tui nil
+            :editor ed
+            :current-editor-atom (atom ed)
+            :status-current (atom nil)
+            :status-indicator :indicator}
+        request {:type :ui-request :id "bs-1" :kind :wait
+                 :title "Summarizing branch"
+                 :view :branch-summary :source :hub}]
+    (with-redefs [status/show-status-indicator!
+                  (fn [_ kind _] (swap! calls conj [:show kind]))
+                  status/release-background-status!
+                  (fn [_ kind] (swap! calls conj [:release kind]))
+                  tui/tui-request-render (fn [_] nil)]
+      (interactive-dialogs/answer-client! cs request)
+      (t/is (= [[:show :branch-summary]] @calls))
+      (let [interrupt (get @(:action-handlers ed) "app.interrupt")]
+        (t/is (fn? interrupt))
+        (interrupt))
+      (t/is (= [{:type :respond :id "bs-1"
+                 :answer {:cancelled true :value nil}}]
+               @sent))
+      (t/is (true? (interactive-dialogs/resolve-client-request!
+                    cs {:type :request-resolved :id "bs-1"
+                        :reason :resolved})))
+      (t/is (= [[:show :branch-summary] [:release :branch-summary]]
+               @calls))
+      (t/is (nil? (get @(:action-handlers ed) "app.interrupt"))
+            "the previous editor interrupt action is restored"))))
 
 (deftest test-select-interaction-uses-a-list-and-answers-its-value
   (with-mounted-dialog

@@ -438,6 +438,12 @@
     (is (nil? (protocol/shape-error
                {:type :ui-request :id "ui-y" :kind :input :source :hub
                 :default {:tree [1 2]}})))
+    (is (nil? (protocol/shape-error
+               {:type :ui-request :id "ui-tree" :kind :select :source :hub
+                :view :tree :cancel-value :back :items []})))
+    (is (string? (protocol/shape-error
+                  {:type :ui-request :id "ui-tree" :kind :select :source :hub
+                   :view :bogus :items []})))
     (is (thrown? clojure.lang.ExceptionInfo
                  (protocol/project-record
                   {:type :ui-request :id "ui-x" :kind :input :source :hub

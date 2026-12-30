@@ -205,18 +205,23 @@
 
 (def ^:private interaction-descriptor-keys
   "Descriptor envelope keys allowed on the wire. TUI view/render keys are
-   deliberately absent; arbitrary EDN answer data lives under :default or
-   item/field values."
+   deliberately absent; :view is a portable presentation hint (:tree for the
+   /tree selector) and arbitrary EDN answer data lives under :default,
+   :cancel-value or item/field values."
   #{:type :id :kind :source :session :seq :scope
     :title :message :description :label :prompt
     :items :options :fields :actions
-    :default :timeout :timeout-ms
+    :default :cancel-value :view :timeout :timeout-ms
     :value :prefill :placeholder :secret? :required? :multiline? :language
     :status :progress :url :verification-url :user-code :device-code
     :code :expires-in :cancellable?})
 
 (def ^:private interaction-item-keys
   #{:id :value :label :description :disabled? :default? :preview})
+
+(def ^:private interaction-views
+  "Portable presentation hints a descriptor may name with :view."
+  #{:tree :branch-summary})
 
 (def ^:private interaction-field-keys
   #{:id :name :key :kind :type :label :description :default :value :prefill
@@ -317,6 +322,10 @@
 
         (and (contains? record :method) (some? (:method record)))
         ":ui-request cannot carry both :method and :kind"
+
+        (and (contains? record :view)
+             (not (contains? interaction-views (:view record))))
+        ":ui-request :view must be :tree or :branch-summary"
 
         :else
         (or (map-keys-error "descriptor" interaction-descriptor-keys record)
