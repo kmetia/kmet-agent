@@ -17,7 +17,8 @@
             [kmet.ai.models :as models]
             [kmet.app.commands :as commands]
             [kmet.app.config :as cfg]
-            [kmet.app.debug :as debug]))
+            [kmet.app.debug :as debug]
+            [kmet.app.protocol :as protocol]))
 
 (def ^:private oauth-login-label "Sign in with an account")
 (def ^:private api-key-login-label "Sign in with an API key")
@@ -281,13 +282,21 @@
 (defn- auth-context [ui models-changed!]
   {:ui ui :models-changed! models-changed!})
 
+(defn- oauth-progress! [flow event]
+  (when-let [message (:message event)]
+    (if (and (= :initiator (:scope flow))
+             (fn? (:emit-ui! flow)))
+      ((:emit-ui! flow)
+       (protocol/ui-request {:method :login-progress
+                             :message (str message)
+                             :login-kind (:type event)}))
+      (commands/call-ui (:ui flow) :info "Login" message))))
+
 (defn- notify-oauth! [flow provider state event]
   (case (:type event)
     :auth-url (notify-auth-url! flow provider state event)
     :device-code (notify-device-code! flow provider state event)
-    (:info :progress)
-    (when-let [message (:message event)]
-      (commands/call-ui (:ui flow) :info "Login" message))
+    (:info :progress) (oauth-progress! flow event)
     nil))
 
 (defn- prompt-oauth! [flow active-prompt provider state prompt]

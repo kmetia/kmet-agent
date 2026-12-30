@@ -504,7 +504,8 @@
    `:session`, `:origin`, `:signal` (the per-flow cancel atom), `:reason`
    (atom), `:ask!` (blocking one-shot step), `:open!` (publish a one-shot step
    and return a handle whose `:await` waits for its answer and `:dismiss!`
-   closes it programmatically) and `:cancel!`. The flow is cleaned up when RUN
+   closes it programmatically), `:emit-ui!` (emit an initiator-scoped UI
+   record) and `:cancel!`. The flow is cleaned up when RUN
    exits and cancelled on timeout, origin disconnect, session move or entry
    dispose."
   [entry opts run {:keys [with-context max-records max-pending
@@ -536,6 +537,8 @@
                                 (flow-step! entry flow request step-opts))
                         :open! (fn [request]
                                  (open-flow-step! entry flow request step-opts))
+                        :emit-ui! (fn [record]
+                                    (emit! entry record origin max-records))
                         :cancel! (fn [& [cancel-reason]]
                                    (cancel-flow! entry flow-id
                                                  (or cancel-reason :cancelled)

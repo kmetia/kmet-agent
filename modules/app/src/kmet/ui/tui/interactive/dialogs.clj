@@ -647,6 +647,12 @@
      #(answer! {:cancelled true :value nil})
      (:search request))))
 
+(defn- register-login-dialog!
+  [request dialog]
+  (when-let [handle (get @pending-client-dialogs (:id request))]
+    (swap! pending-client-dialogs assoc (:id request)
+           (assoc handle :login-dialog dialog))))
+
 (defn- login-input-dialog
   [cs request answer!]
   (let [settled? (atom false)
@@ -665,6 +671,7 @@
             (login-dialog/login-dialog-show-manual-input! d message)
             (login-dialog/login-dialog-show-prompt!
              d message (:placeholder request)))]
+    (register-login-dialog! request d)
     (future
       (let [v @p]
         (when (contains? @pending-client-dialogs (:id request))
@@ -672,6 +679,23 @@
             (answer-once! {:cancelled true :value nil})
             (answer-once! {:value v :cancelled false})))))
     d))
+
+(defn login-progress!
+  "Append an OAuth login progress/info line to the active login dialog
+   for CS. Returns true when a login dialog handled it."
+  [cs record]
+  (let [message (some-> (:message record) str)
+        dialog (some (fn [[_ handle]]
+                       (when (and (identical? cs (:cs handle))
+                                  (:login-dialog handle))
+                         (:login-dialog handle)))
+                     @pending-client-dialogs)]
+    (if (and dialog (seq message))
+      (do (case (:login-kind record)
+            :progress (login-dialog/login-dialog-show-progress! dialog message)
+            (login-dialog/login-dialog-show-info! dialog message))
+          true)
+      false)))
 
 (defn- login-wait-dialog
   [cs request answer!]
@@ -707,6 +731,7 @@
 
       :else
       (login-dialog/login-dialog-show-waiting! d status))
+    (register-login-dialog! request d)
     d))
 
 (defn- view-dialog-make

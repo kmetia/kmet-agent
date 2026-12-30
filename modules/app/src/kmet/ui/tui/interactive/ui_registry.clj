@@ -32,6 +32,7 @@
             [kmet.ui.tui.model-catalog :as model-catalog]
             [kmet.ui.tui.status-indicator :as status-indicator]
             [kmet.ui.tui.interactive.builtins :as builtins]
+            [kmet.ui.tui.interactive.dialogs :as interactive-dialogs]
             [kmet.ui.tui.interactive.session-admin :as session-admin]
             [kmet.ui.tui.interactive.state :as state]
             [kmet.ui.tui.interactive.status :as status]
@@ -824,6 +825,9 @@
                             ((:set-editor-text registry) (:text record)))
                           :paste-to-editor ((:paste-to-editor registry)
                                             (:text record))
+                          :login-progress
+                          (when-not (interactive-dialogs/login-progress! cs record)
+                            ((:chat-info registry) "Login" (:message record)))
                           nil))
         apply-state! (fn [{:keys [statuses widgets title]}]
                        (replace-statuses! registry ftr statuses)

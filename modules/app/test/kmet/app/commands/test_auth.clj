@@ -416,3 +416,44 @@
                  #(some? (resolved-record seen1 (:id wait)))))
             (is (= :cancelled
                    (:reason (resolved-record seen1 (:id wait)))))))))))
+
+(deftest oauth-progress-records-use-login-dialog-stream
+  (with-registry
+    (fn [{:keys [registry s1 seen1]}]
+      (let [provider {:id :progress-prov :name "Progress Provider"
+                      :oauth {:name "Progress Provider"
+                              :login
+                              (fn [interaction]
+                                ((:notify interaction)
+                                 {:type :info :message "Checking configuration..."})
+                                ((:notify interaction)
+                                 {:type :progress :message "Polling..."})
+                                {:type :oauth :access "a"
+                                 :refresh "r" :expires 1})}}]
+        (with-redefs [models/get-providers (constantly [provider])
+                      models/family-provider (fn [p] p)
+                      ai-auth/provider-auth-status
+                      (constantly {:configured? false})
+                      ai-auth/set-oauth-credential! (fn [_ _] {})
+                      models/load-models-config! (fn [_] nil)]
+          (execute! registry s1 "/login progress-prov" "c1")
+          (is (support/wait-until
+               #(= 2 (count (filter (fn [r]
+                                      (and (= :ui-request (:type r))
+                                           (= :login-progress (:method r))))
+                                    @seen1)))))
+          (let [records (filterv (fn [r]
+                                   (and (= :ui-request (:type r))
+                                        (= :login-progress (:method r))))
+                                 @seen1)]
+            (is (= [[:info "Checking configuration..."]
+                    [:progress "Polling..."]]
+                   (mapv (juxt :login-kind :message) records)))
+            (is (not-any? (fn [r]
+                            (and (= :ui-request (:type r))
+                                 (= :chat-info (:method r))
+                                 (contains? #{"Checking configuration..."
+                                              "Polling..."}
+                                            (:content r))))
+                          @seen1)
+                "progress lines do not fall back to chat-info records")))))))
