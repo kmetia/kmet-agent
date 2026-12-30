@@ -105,6 +105,59 @@
   (is (= {"a" "x#y"} (yaml/parse "a: x#y")))
   (is (= {"a" "quoted #"} (yaml/parse "a: \"quoted #\""))))
 
+(deftest test-escaped-quote-comments
+  (testing "escaped quotes keep # inside the quoted scalar"
+    (is (= {"description" "it's # not a comment"}
+           (yaml/parse "description: 'it''s # not a comment'")))
+    (is (= {"description" "Use when it's about issue #12 or # tags"}
+           (yaml/parse "description: 'Use when it''s about issue #12 or # tags'")))
+    (is (= {"description" "say \"hi\" # there"}
+           (yaml/parse "description: \"say \\\"hi\\\" # there\"")))
+    (is (= {"description" "Use for \"labels\" # and tags"}
+           (yaml/parse "description: \"Use for \\\"labels\\\" # and tags\"")))
+    (is (= {"a" "foo\\"}
+           (yaml/parse "a: \"foo\\\\\" # escape then close")))))
+
+(deftest test-multiline-quoted
+  (testing "quoted scalars fold continuation lines"
+    (is (= {"description" "one two", "name" "x"}
+           (yaml/parse "description: \"one\n  two\"\nname: x")))
+    (is (= {"description" "one two", "name" "x"}
+           (yaml/parse "description: 'one\n  two'\nname: x")))
+    (is (= {"a" "one two three"}
+           (yaml/parse "a: \"one\n    two\n  three\"")))
+    (is (= {"a" "one\ntwo"}
+           (yaml/parse "a: \"one\n\n  two\"")))
+    (is (= {"a" "one two # x"}
+           (yaml/parse "a: \"one\n  two # x\"")))
+    (is (= {"a" "one # x"}
+           (yaml/parse "a: \"one\n  # x\"")))
+    (is (= {"a" "one two "}
+           (yaml/parse "a: \"one\n  two\n  \"")))
+    (is (= {"a" "it's fine"}
+           (yaml/parse "a: 'it''s\n  fine'"))))
+  (testing "escaped line breaks and spaces in double quotes follow parity"
+    (is (= {"a" "onetwo"}
+           (yaml/parse "a: \"one\\\n  two\"")))
+    (is (= {"a" "one two"}
+           (yaml/parse "a: \"one \\\n  two\"")))
+    (is (= {"a" "one\\ two"}
+           (yaml/parse "a: \"one\\\\\n  two\"")))
+    (is (= {"a" "one\\two"}
+           (yaml/parse "a: \"one\\\\\\\n  two\"")))
+    (is (= {"a" "one  two"}
+           (yaml/parse "a: \"one\\ \n  two\""))))
+  (testing "multiline quoted scalars work in list items and compact maps"
+    (is (= ["one two"]
+           (yaml/parse "- \"one\n  two\"")))
+    (is (= [{"d" "one two"} {"d" "z"}]
+           (yaml/parse "- d: \"one\n    two\"\n- d: z")))
+    (is (= {"a" {"b" "one two"}}
+           (yaml/parse "a: b: \"one\n  two\""))))
+  (testing "an unclosed quote falls back to single-line parsing"
+    (is (= {"a" "\"foo", "b" "c"}
+           (yaml/parse "a: \"foo\nb: c")))))
+
 ;; ─── Block scalars ─────────────────────────────────────────────────────────
 
 (deftest test-literal-block-scalars
@@ -139,6 +192,35 @@
   (is (= {"meta" {"desc" "line1\nline2\n"}}
          (yaml/parse "meta:\n  desc: |\n    line1\n    line2\n"))))
 
+(deftest test-block-scalar-hash-lines
+  (is (= {"a" "# heading\ntext\n"}
+         (yaml/parse "a: |\n  # heading\n  text\n")))
+  (is (= {"meta" {"desc" "# heading\ntext\n"}}
+         (yaml/parse "meta:\n  desc: |\n    # heading\n    text\n")))
+  (is (= {"a" "# heading text\n"}
+         (yaml/parse "a: >\n  # heading\n  text\n")))
+  (testing "comment lines after a block scalar are not content"
+    (is (= {"a" "x\n", "b" "y"}
+           (yaml/parse "a: |+\n  x\n# c1\n# c2\nb: y\n")))))
+
+(deftest test-block-scalar-leading-blank
+  (is (= {"a" "\nx\n"}
+         (yaml/parse "a: |\n\n  x\n")))
+  (is (= {"a" "\n", "b" "y"}
+         (yaml/parse "a: |+\n\nb: y\n"))))
+
+(deftest test-block-scalar-no-final-newline
+  (is (= {"a" "x"}
+         (yaml/parse "a: |\n  x")))
+  (is (= {"a" "x"}
+         (yaml/parse "a: >\n  x"))))
+
+(deftest test-block-scalar-blank-only-clip
+  (is (= {"a" "", "b" "y"}
+         (yaml/parse "a: |\n\nb: y\n")))
+  (is (= {"a" "", "b" "y"}
+         (yaml/parse "a: |\n  \nb: y\n"))))
+
 ;; ─── Structure ─────────────────────────────────────────────────────────────
 
 (deftest test-nested-maps
@@ -164,6 +246,28 @@
   (testing "list item with nested block value"
     (is (= [{"name" "a"} {"name" "b"}]
            (yaml/parse "- name: a\n- name: b")))))
+
+(deftest test-nested-list-map-items
+  (is (= [[{"name" "a", "v" 1}]]
+         (yaml/parse "- - name: a\n    v: 1"))))
+
+(deftest test-list-quoted-scalar-trailing-space
+  (is (= ["a"] (yaml/parse "- \"a\" # comment")))
+  (is (= ["a"] (yaml/parse "- \"a\"   ")))
+  (is (= ["x\n"] (yaml/parse "- |   \n  x\n"))))
+
+(deftest test-indentless-sequences
+  (testing "list at the same indent as its key"
+    (is (= {"tags" ["a" "b"]}
+           (yaml/parse "tags:\n- a\n- b")))
+    (is (= {"items" [{"name" "a", "v" 1} {"name" "b"}]}
+           (yaml/parse "items:\n- name: a\n  v: 1\n- name: b")))
+    (is (= {"tags" ["a" "b"], "next" "x"}
+           (yaml/parse "tags:\n- a\n- b\nnext: x")))
+    (is (= {"meta" {"tags" ["a" "b"], "name" "x"}}
+           (yaml/parse "meta:\n  tags:\n  - a\n  - b\n  name: x")))
+    (is (= {"items" [{"tags" ["a" "b"]} {"tags" ["c"]}]}
+           (yaml/parse "items:\n- tags:\n  - a\n  - b\n- tags:\n  - c")))))
 
 ;; ─── Keys ──────────────────────────────────────────────────────────────────
 

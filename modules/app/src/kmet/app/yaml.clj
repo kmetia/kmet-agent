@@ -10,9 +10,10 @@
 
    Supports: top-level maps, plain scalars (strings, booleans incl. case
    variants, null, integers, floats), single/double-quoted scalars (with
-   escapes), | and > block scalars (chomping -/+, explicit indent digit),
-   # comments (outside quotes, preceded by whitespace), lists, nested
-   maps/lists via indentation, and compact mappings (a: b: c, - name: v).
+   escapes and multi-line YAML folding), | and > block scalars (chomping
+   -/+, explicit indent digit), # comments (outside quotes, preceded by
+   whitespace), lists (including at a key's own indent), nested maps/lists
+   via indentation, and compact mappings (a: b: c, - name: v).
 
    Not supported (documented): flow collections ({...}, [...]), anchors,
    aliases, tags, multi-document streams, multi-line plain scalars without
@@ -26,30 +27,66 @@
   [line]
   (count (take-while #(= \space %) line)))
 
-(defn- strip-comment
-  "Remove a trailing # comment: a # preceded by whitespace or line start
-   consumes the rest of the line. Quote chars open a quoted scalar only at
-   token start (a mid-word ' like it's is literal, so comments still strip)."
-  [line]
+(defn- scan-line
+  "Strip a trailing # comment from one physical line, respecting quoted
+   scalars. q is the quote char still open from a previous line, or nil.
+   Returns {:text cleaned-line :quote quote-still-open-or-nil}. Inside
+   single quotes '' is an escaped quote; inside double quotes a backslash
+   escapes the next character. A quote opens only at token start."
+  [line q]
   (let [n (count line)
         out (volatile! (transient []))]
     (loop [i 0
-           q nil
+           q q
            prev-space true]
       (if (>= i n)
-        (str/join (persistent! @out))
-        (let [c (nth line i)]
+        {:text (str/join (persistent! @out)) :quote q}
+        (let [c (nth line i)
+              next-c (when (< (inc i) n) (nth line (inc i)))]
           (cond
-            q (do (vswap! out conj! c)
-                  (recur (inc i) (if (= c q) nil q) false))
+            (= q \')
+            (cond
+              (and (= c \') (= next-c \'))
+              (do (vswap! out conj! c)
+                  (vswap! out conj! next-c)
+                  (recur (+ i 2) q false))
+
+              (= c \')
+              (do (vswap! out conj! c)
+                  (recur (inc i) nil false))
+
+              :else
+              (do (vswap! out conj! c)
+                  (recur (inc i) q false)))
+
+            (= q \")
+            (cond
+              (= c \\)
+              (if next-c
+                (do (vswap! out conj! c)
+                    (vswap! out conj! next-c)
+                    (recur (+ i 2) q false))
+                (do (vswap! out conj! c)
+                    (recur (inc i) q false)))
+
+              (= c \")
+              (do (vswap! out conj! c)
+                  (recur (inc i) nil false))
+
+              :else
+              (do (vswap! out conj! c)
+                  (recur (inc i) q false)))
+
             (and (or (= c \') (= c \")) prev-space)
-            (do (vswap! out conj! c) (recur (inc i) c false))
-            (= c \#) (if prev-space
-                       (str/join (persistent! @out))
-                       (do (vswap! out conj! c)
-                           (recur (inc i) nil false)))
-            :else (do (vswap! out conj! c)
-                      (recur (inc i) nil (or (= c \space) (= c \tab))))))))))
+            (do (vswap! out conj! c)
+                (recur (inc i) c false))
+
+            (and (= c \#) prev-space)
+            {:text (str/join (persistent! @out)) :quote q}
+
+            :else
+            (do (vswap! out conj! c)
+                (recur (inc i) nil (or (= c \space) (= c \tab))))))))))
 
 (defn- preprocess
   "Split into lines with indentation and blank markers. CRLF normalized.
@@ -58,7 +95,7 @@
   [s]
   (let [lines (str/split (str/replace s #"\r\n|\r" "\n") #"\n" -1)]
     (mapv (fn [line]
-            (let [cleaned (strip-comment line)
+            (let [cleaned (:text (scan-line line nil))
                   indent (indent-of cleaned)]
               {:indent indent
                :text (subs cleaned indent)
@@ -88,23 +125,25 @@
         (let [c (nth s i)]
           (if (not= c \\)
             (do (vswap! out conj! c) (recur (inc i)))
-            (let [e (nth s (inc i))]
-              (case e
-                \n (do (vswap! out conj! \newline) (recur (+ i 2)))
-                \t (do (vswap! out conj! \tab) (recur (+ i 2)))
-                \r (do (vswap! out conj! \return) (recur (+ i 2)))
-                \0 (do (vswap! out conj! \u0000) (recur (+ i 2)))
-                \a (do (vswap! out conj! \u0007) (recur (+ i 2)))
-                \b (do (vswap! out conj! \u0008) (recur (+ i 2)))
-                \f (do (vswap! out conj! \u000c) (recur (+ i 2)))
-                \v (do (vswap! out conj! \u000b) (recur (+ i 2)))
-                \e (do (vswap! out conj! \u001b) (recur (+ i 2)))
-                \" (do (vswap! out conj! \") (recur (+ i 2)))
-                \\ (do (vswap! out conj! \\) (recur (+ i 2)))
-                \/ (do (vswap! out conj! \/) (recur (+ i 2)))
-                \x (do (vswap! out conj! (hex (+ i 2) 2)) (recur (+ i 4)))
-                \u (do (vswap! out conj! (hex (+ i 2) 4)) (recur (+ i 6)))
-                (do (vswap! out conj! e) (recur (+ i 2)))))))))))
+            (if (>= (inc i) n)
+              (do (vswap! out conj! \\) (recur (inc i)))
+              (let [e (nth s (inc i))]
+                (case e
+                  \n (do (vswap! out conj! \newline) (recur (+ i 2)))
+                  \t (do (vswap! out conj! \tab) (recur (+ i 2)))
+                  \r (do (vswap! out conj! \return) (recur (+ i 2)))
+                  \0 (do (vswap! out conj! \u0000) (recur (+ i 2)))
+                  \a (do (vswap! out conj! \u0007) (recur (+ i 2)))
+                  \b (do (vswap! out conj! \u0008) (recur (+ i 2)))
+                  \f (do (vswap! out conj! \u000c) (recur (+ i 2)))
+                  \v (do (vswap! out conj! \u000b) (recur (+ i 2)))
+                  \e (do (vswap! out conj! \u001b) (recur (+ i 2)))
+                  \" (do (vswap! out conj! \") (recur (+ i 2)))
+                  \\ (do (vswap! out conj! \\) (recur (+ i 2)))
+                  \/ (do (vswap! out conj! \/) (recur (+ i 2)))
+                  \x (do (vswap! out conj! (hex (+ i 2) 2)) (recur (+ i 4)))
+                  \u (do (vswap! out conj! (hex (+ i 2) 4)) (recur (+ i 6)))
+                  (do (vswap! out conj! e) (recur (+ i 2))))))))))))
 
 (defn- parse-single-quoted
   "Single-quoted YAML scalar: '' is the escaped quote."
@@ -137,6 +176,107 @@
     (parse-single-quoted (subs v 1 (dec (count v))))
     :else (parse-plain v)))
 
+(defn- trailing-backslashes
+  "Number of consecutive backslashes at the end of s."
+  [s]
+  (loop [i (dec (count s))
+         n 0]
+    (if (and (>= i 0) (= \\ (nth s i)))
+      (recur (dec i) (inc n))
+      n)))
+
+(defn- trim-double-trailing-ws
+  "Strip trailing whitespace from a double-quoted scalar line while keeping
+   an escaped trailing whitespace char (backslash-space at line end)."
+  [s]
+  (loop [i (count s)]
+    (if (zero? i)
+      ""
+      (let [c (nth s (dec i))]
+        (if (or (= c \space) (= c \tab))
+          (let [run-start (loop [j i]
+                            (if (and (pos? j)
+                                     (let [pc (nth s (dec j))]
+                                       (or (= pc \space) (= pc \tab))))
+                              (recur (dec j))
+                              j))
+                backslashes (loop [j run-start
+                                   n 0]
+                              (if (and (pos? j) (= \\ (nth s (dec j))))
+                                (recur (dec j) (inc n))
+                                n))]
+            (if (odd? backslashes)
+              (subs s 0 (inc run-start))
+              (recur run-start)))
+          (subs s 0 i))))))
+
+(defn- fold-quoted-lines
+  "Fold physical lines of a quoted scalar per YAML flow folding: breaks
+   between content become spaces, blank lines become newlines, and an odd
+   trailing backslash in a double-quoted line escapes the break."
+  [segments quote-char]
+  (let [lines (mapv (fn [seg]
+                      (let [seg (str/triml seg)]
+                        (if (= quote-char \")
+                          (trim-double-trailing-ws seg)
+                          (str/trimr seg))))
+                    segments)]
+    (loop [rest-lines (rest lines)
+           acc (first lines)
+           blanks 0]
+      (if-let [seg (first rest-lines)]
+        (if (empty? seg)
+          (recur (rest rest-lines) acc (inc blanks))
+          (let [escaped? (and (= quote-char \")
+                              (odd? (trailing-backslashes acc)))
+                sep (cond
+                      (pos? blanks) (apply str (repeat blanks \newline))
+                      escaped? ""
+                      :else " ")
+                acc (if (and escaped? (zero? blanks))
+                      (subs acc 0 (dec (count acc)))
+                      acc)]
+            (recur (rest rest-lines) (str acc sep seg) 0)))
+        acc))))
+
+(defn- collect-quoted
+  "Read continuation lines until the open quote closes. Returns
+   [folded-scalar remaining-lines], or nil when the quote never closes."
+  [v q ls]
+  (loop [segments [v]
+         ls ls
+         q q]
+    (if-let [{:keys [raw]} (first ls)]
+      (let [{:keys [text quote]} (scan-line raw q)]
+        (if quote
+          (recur (conj segments text) (rest ls) quote)
+          [(fold-quoted-lines (conj segments text) (first v)) (rest ls)]))
+      nil)))
+
+(defn- quoted-tail
+  "If v starts a quoted scalar that remains open at the end of v, return
+   its quote char; otherwise nil."
+  [v]
+  (when (and (seq v) (or (= \" (first v)) (= \' (first v))))
+    (:quote (scan-line v nil))))
+
+(defn- trim-value
+  "Trim a scalar value; keep trailing whitespace while a quoted scalar is
+   still open so multi-line folding can inspect it."
+  [v]
+  (let [v (str/triml v)]
+    (if (quoted-tail v) v (str/trimr v))))
+
+(defn- parse-scalar-node
+  "Parse a scalar value from v, consuming continuation lines when v leaves
+   a quoted scalar open. Returns [node remaining-lines]."
+  [v ls]
+  (if-let [q (quoted-tail v)]
+    (if-let [[text rem] (collect-quoted v q ls)]
+      [(parse-scalar text) rem]
+      [(parse-scalar v) ls])
+    [(parse-scalar v) ls]))
+
 ;; ─── Key/value structure ───────────────────────────────────────────────────
 
 (defn- unquote-key
@@ -158,7 +298,7 @@
    unquoted but stay strings (pi JS object keys)."
   [text]
   (when-let [[_ k v] (re-matches #"([^:]+?):(?=\s|$)([\s\S]*)" text)]
-    [(unquote-key k) (str/trim v)]))
+    [(unquote-key k) (trim-value v)]))
 
 (defn- inline-value?
   "True when v is a compact nested mapping (a: b) rather than a quoted
@@ -169,11 +309,13 @@
        (parse-key-line v)))
 
 (defn- parse-inline
-  "Parse an inline scalar or compact nested mapping (a: b: c)."
-  [v]
+  "Parse an inline scalar or compact nested mapping (a: b: c). Returns
+   [node remaining-lines]."
+  [v ls]
   (if-let [[k v2] (inline-value? v)]
-    {k (parse-inline v2)}
-    (parse-scalar v)))
+    (let [[node rem] (parse-inline v2 ls)]
+      [{k node} rem])
+    (parse-scalar-node v ls)))
 
 ;; ─── Block scalars (| and >) ──────────────────────────────────────────────
 
@@ -203,14 +345,15 @@
         lines (mapv (fn [{:keys [blank raw]}]
                       (if blank "" (subs raw (min base (count raw)))))
                     collected)
-        lines (drop-while str/blank? lines)
         raw-content (str/join "\n" lines)
         content (if (= style \>) (fold-block lines) raw-content)
         content (case chomp
                   :strip (str/replace content #"\n+$" "")
-                  :clip (if (empty? content)
-                          ""
-                          (str (str/replace content #"\n+$" "") "\n"))
+                  :clip (let [trimmed (str/replace content #"\n+$" "")]
+                          (cond
+                            (empty? trimmed) ""
+                            (str/ends-with? content "\n") (str trimmed "\n")
+                            :else content))
                   :keep content)]
     content))
 
@@ -225,11 +368,22 @@
         explicit (when-let [d (re-find #"\d+" v)] (parse-long d))]
     (loop [ls ls
            collected []]
-      (if-let [{:keys [indent raw blank]} (first ls)]
-        (if (or blank (> indent key-indent))
-          (recur (rest ls) (conj collected {:blank blank :indent indent :raw raw}))
-          [(build-block style chomp explicit key-indent collected) ls])
+      (if-let [{:keys [indent raw]} (first ls)]
+        (let [blank (str/blank? raw)]
+          (if (or blank (> indent key-indent))
+            (recur (rest ls) (conj collected {:blank blank :indent indent :raw raw}))
+            [(build-block style chomp explicit key-indent
+                          (if (seq collected)
+                            (conj collected {:blank true :indent 0 :raw ""})
+                            collected))
+             ls]))
         [(build-block style chomp explicit key-indent collected) nil]))))
+
+(defn- list-marker?
+  "True when text begins with a block sequence entry marker (- followed by
+   whitespace or end of line)."
+  [text]
+  (boolean (re-find #"^-(?:\s|$)" (str/triml text))))
 
 ;; ─── Block parsing ─────────────────────────────────────────────────────────
 
@@ -246,11 +400,14 @@
 
     (str/blank? v)
     (let [nl (first (drop-while :blank ls))]
-      (if (and nl (> (:indent nl) indent))
+      (if (and nl
+               (or (> (:indent nl) indent)
+                   (and (= (:indent nl) indent)
+                        (list-marker? (:text nl)))))
         (parse-block ls)
         [nil ls]))
 
-    :else [(parse-scalar v) ls]))
+    :else (parse-scalar-node v ls)))
 
 (defn- parse-map
   "Parse mapping entries at the given indent. Returns [map remaining-lines]."
@@ -265,7 +422,7 @@
           :else
           (if-let [[k v] (parse-key-line text)]
             (let [[node rem] (if (inline-value? v)
-                               [(parse-inline v) (rest ls)]
+                               (parse-inline v (rest ls))
                                (parse-node v (rest ls) block-indent))]
               (recur rem (assoc! m k node)))
             ;; stray non-entry line at this depth: skip (unsupported construct)
@@ -276,15 +433,19 @@
   "Parse one list item from text (content after '- ') and remaining lines.
    Returns [node remaining-lines]."
   [text ls indent]
-  (if (inline-value? text)
+  (cond
+    (list-marker? text)
+    ;; nested list item (- - x)
+    (parse-list (cons {:indent (+ indent 2) :text text} ls) (+ indent 2))
+
+    (inline-value? text)
     ;; compact mapping item (- name: v): continues as a map at the item
     ;; content indent
     (parse-map (cons {:indent (+ indent 2) :text text} ls) (+ indent 2))
-    (if (str/starts-with? text "-")
-      ;; nested list item (- - x)
-      (parse-list (cons {:indent (+ indent 2) :text text} ls) (+ indent 2))
-      ;; scalar, block scalar, or nested block
-      (parse-node text ls indent))))
+
+    :else
+    ;; scalar, block scalar, or nested block
+    (parse-node text ls indent)))
 
 (defn- parse-list
   "Parse list items at the given indent. Returns [vector remaining-lines]."
@@ -296,8 +457,9 @@
         (cond
           blank (recur (rest ls) v)
           (< indent block-indent) [(persistent! v) ls]
-          (str/starts-with? (str/triml text) "-")
-          (let [rest-text (str/triml (subs text 1))]
+          (list-marker? text)
+          (let [trimmed (str/triml text)
+                rest-text (trim-value (subs trimmed 1))]
             (if (str/blank? rest-text)
               ;; "-" alone: nested block or nil item
               (let [nl (first (drop-while :blank (rest ls)))]
@@ -316,7 +478,7 @@
   [ls]
   (let [ls (drop-while #(or (:blank %) (= "---" (:text %))) ls)]
     (if-let [nl (first ls)]
-      (if (str/starts-with? (:text nl) "-")
+      (if (list-marker? (:text nl))
         (parse-list ls (:indent nl))
         (parse-map ls (:indent nl)))
       [nil nil])))
