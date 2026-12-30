@@ -1155,8 +1155,10 @@ is hub-side extension code and never crosses the wire.
   interaction descriptor with `:kind` one of `:confirm`, `:select`, `:input`,
   `:editor`, `:form`, `:wait`, `:source :hub|:extension`, and optional
   `:title`, `:message`, `:items`, `:fields`, `:actions`, `:default`,
-  `:cancel-value`, `:view` (`:tree` asks a TUI to render its full
-  session-tree selector; `:branch-summary` shows the summarizing indicator),
+  `:cancel-value`, `:view` (a portable selector/progress hint such as
+  `:tree`, `:model`, `:thinking`, `:fork`, `:resume`, `:tools`, `:config`,
+  `:settings`, `:scoped-models`, `:login-method`, `:login-provider`,
+  `:login-input`, `:login-wait`, `:share` or `:branch-summary`), `:search`,
   `:timeout`/`:timeout-ms` and `:scope` (`:session` or
   `:initiator`); Hiccup, functions, live objects and TUI-only keys never
   cross, and an unknown kind is refused. Hub-run and extension prompts default to

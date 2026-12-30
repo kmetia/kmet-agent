@@ -96,14 +96,20 @@
    :description description})
 
 (defn- provider-option-item [entry]
-  (auth-option-item
-   entry
-   (str (:id entry) " · " (auth-type-label (:auth-type entry)) " · "
-        (status-description (:status entry) (:auth-type entry)))))
+  (assoc (auth-option-item
+          entry
+          (str (:id entry) " · " (auth-type-label (:auth-type entry)) " · "
+               (status-description (:status entry) (:auth-type entry))))
+         :preview {:id (:id entry) :name (:name entry)
+                   :auth-type (:auth-type entry)
+                   :status (:status entry)}))
 
 (defn- logout-option-item [entry]
-  (auth-option-item entry
-                    (str (:id entry) " · " (auth-type-label (:auth-type entry)))))
+  (assoc (auth-option-item entry
+                           (str (:id entry) " · "
+                                (auth-type-label (:auth-type entry))))
+         :preview {:id (:id entry) :name (:name entry)
+                   :auth-type (:auth-type entry)}))
 
 (defn- provider-entry-by-value [entries value]
   (some #(when (= [(:id %) (:auth-type %)] value) %) entries))
@@ -171,6 +177,7 @@
 
 (defn- auth-url-descriptor [provider event]
   (cond-> {:kind :wait
+           :view :login-wait
            :title (str "Login to " (provider-name provider))
            :description (:instructions event)
            :url (:url event)
@@ -190,6 +197,7 @@
                   (+ (* 1000 (long expires)) 30000)
                   device-wait-timeout-ms)]
     (cond-> {:kind :wait
+             :view :login-wait
              :title (str "Login to " (provider-name provider))
              :message "Waiting for authentication..."
              :verification-url (:verification-uri event)
@@ -209,6 +217,7 @@
     (case (:type prompt)
       :select
       {:kind :select
+       :view :login-method
        :title title
        :message (:message prompt)
        :items (mapv (fn [opt]
@@ -219,6 +228,7 @@
 
       :manual-code
       (cond-> {:kind :input
+               :view :login-input
                :title title
                :message (str/join "\n"
                                   (remove str/blank?
@@ -229,6 +239,7 @@
         (seq (:url auth-info)) (assoc :url (:url auth-info)))
 
       {:kind :input
+       :view :login-input
        :title title
        :message (:message prompt)
        :placeholder (:placeholder prompt)})))
@@ -335,6 +346,7 @@
         answer (ask-value! flow
                            {:kind :input
                             :secret? true
+                            :view :login-input
                             :title (str "Login to " pname)
                             :message (str "Enter " pname " API key")})
         key (str/trim (str answer))]
@@ -372,6 +384,7 @@
                     (:auth-type (first options))
                     (ask-value! flow
                                 {:kind :select
+                                 :view :login-method
                                  :title (str "Select authentication method for "
                                              pname ":")
                                  :items (mapv (fn [{:keys [auth-type label]}]
@@ -397,11 +410,13 @@
                           :api-key "No API key providers available."
                           "No login providers available."))
       (let [descriptor (cond-> {:kind :select
+                                :view :login-provider
                                 :title title
                                 :items (mapv provider-option-item entries)}
                          (not (str/blank? search))
                          (assoc :message
-                                (str "No provider matched " (pr-str search) ".")))
+                                (str "No provider matched " (pr-str search) ".")
+                                :search search))
             chosen (ask-value! flow descriptor)
             entry (provider-entry-by-value entries chosen)]
         (when entry
@@ -412,6 +427,7 @@
    flow
    (ask-value! flow
                {:kind :select
+                :view :login-method
                 :title "Select authentication method:"
                 :items [{:value :oauth :label oauth-login-label}
                         {:value :api-key :label api-key-login-label}]})
@@ -513,19 +529,19 @@
   [interaction ctx label run]
   (let [start! (:start! interaction)
         ui (:ui ctx)]
-    (if-not (fn? start!)
-      (commands/call-ui ui :warning
-                        (str label " is unavailable: this front end has no interaction flow support."))
-      (do
-        (start! (fn [flow]
-                  (try
-                    (run (merge flow ctx))
-                    (catch Throwable t
-                      (when-not (login-cancelled? t)
-                        (commands/call-ui ui :warning
-                                          (str label " failed: "
-                                               (or (ex-message t) (str t)))))))))
-        nil))))
+    (when-not (fn? start!)
+      (throw (ex-info (str "/" label " requires an interaction flow")
+                      {:type :kmet.app/no-interaction-flow
+                       :command label})))
+    (start! (fn [flow]
+              (try
+                (run (merge flow ctx))
+                (catch Throwable t
+                  (when-not (login-cancelled? t)
+                    (commands/call-ui ui :warning
+                                      (str label " failed: "
+                                           (or (ex-message t) (str t)))))))))
+    nil))
 
 (defn- handle-login-command
   [{:keys [ui interaction models-changed!]} args]
@@ -563,6 +579,7 @@
                         "No stored credentials to remove. /logout only removes credentials saved by /login; environment variables are unchanged.")
       (let [chosen (ask-value! flow
                                {:kind :select
+                                :view :login-provider
                                 :title "Select provider to logout:"
                                 :items (mapv logout-option-item entries)})
             entry (provider-entry-by-value entries chosen)]

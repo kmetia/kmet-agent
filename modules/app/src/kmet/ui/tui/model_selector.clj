@@ -194,6 +194,25 @@
    term
    (model-catalog/scoped-or-available-models (:engine cs))))
 
+(defn make-model-dialog
+  "Build the /model interaction dialog over the old model selector.
+   Selecting a model answers its full id; escape cancels."
+  [cs request answer!]
+  (let [engine (:engine cs)
+        available (runtime/available-models engine)
+        scoped (runtime/resolve-models engine (runtime/scoped-models engine))
+        current (runtime/model-record engine)]
+    (if (empty? available)
+      (throw (ex-info "No models available"
+                      {:type :kmet.ui.tui/no-model-models}))
+      (make-model-selector
+       available scoped current
+       :search (:search request)
+       :on-select (fn [m]
+                    (answer! {:value (model-catalog/model-full-id m)
+                              :cancelled false}))
+       :on-cancel #(answer! {:cancelled true :value nil})))))
+
 (defn show-model-selector
   "Model selector (pi ModelSelectorComponent, mounted via showSelector —
    replaces the editor dock): a visible search filter, wrap-around arrow

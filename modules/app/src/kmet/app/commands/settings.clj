@@ -26,7 +26,6 @@
   (let [ui (:ui ctx)
         runtime (:runtime ctx)
         table (or (when runtime (runtime/tool-table runtime)) {})
-        enabled (or (when runtime (runtime/enabled-tool-names runtime)) #{})
         tools (->> (vals table)
                    (sort-by :name)
                    vec)]
@@ -35,20 +34,15 @@
       (start-flow!
        ctx "Tools"
        (fn [flow]
-         (let [fields (mapv (fn [{:keys [name description]}]
-                              (boolean-field name (str name) description
-                                             (contains? enabled name)))
-                            tools)]
-           (when-let [{:keys [values]} (ask-form flow
-                                                 {:title "Tools"
-                                                  :message "session selection"
-                                                  :fields fields
-                                                  :actions [{:id :apply :label "Apply"}]})]
-             (let [names (vec (sort (keep (fn [[k on?]]
-                                            (when on? (name k)))
-                                          values)))]
-               (safe! ctx "Tools"
-                      #(hub-call ctx :set-active-tools names))))))))))
+         (when-let [{:keys [values]} (ask-form flow
+                                               {:title "Tools"
+                                                :message "session selection"
+                                                :view :tools})]
+           (let [names (vec (sort (keep (fn [[k on?]]
+                                          (when on? (name k)))
+                                        values)))]
+             (safe! ctx "Tools"
+                    #(hub-call ctx :set-active-tools names)))))))))
 
 ;; /scoped-models
 
@@ -64,18 +58,12 @@
 
 (defn- handle-scoped-models [ctx _]
   (let [ui (:ui ctx)
-        runtime (:runtime ctx)
         config (hub-config ctx)
         available (vec (models/get-available))
         available-ids (set (map model-full-id available))
-        session-scoped (when runtime (runtime/scoped-models runtime))
         patterns (cfg/get-enabled-models config)
         configured (when (seq patterns)
-                     (resolve-enabled-patterns patterns available))
-        initial (cond
-                  (seq session-scoped) (vec session-scoped)
-                  (seq patterns) (:ids configured)
-                  :else nil)]
+                     (resolve-enabled-patterns patterns available))]
     (if (empty? available)
       (commands/call-ui ui :info "Scoped Models" "No models available.")
       (start-flow!
@@ -83,41 +71,31 @@
        (fn [flow]
          (doseq [w (:warnings configured)]
            (commands/call-ui ui :warning w))
-         (let [fields (mapv (fn [m]
-                              (let [id (model-full-id m)]
-                                (boolean-field id id
-                                               (str (:name m))
-                                               (if (nil? initial)
-                                                 true
-                                                 (contains? (set initial) id)))))
-                            available)]
-           (when-let [{:keys [values action]}
-                      (ask-form flow
-                                {:title "Scoped Models"
-                                 :message "Enable/disable models for Ctrl+P cycling"
-                                 :fields fields
-                                 :actions [{:id :apply :label "Apply to session"}
-                                           {:id :save :label "Apply and save default"}]})]
-             (let [enabled-ids (vec (sort (keep (fn [[k on?]]
-                                                  (when on? (name k)))
-                                                values)))
-                   some-enabled? (some available-ids enabled-ids)
-                   all-enabled? (and (seq available)
-                                     (every? (set enabled-ids) available-ids))
-                   session-models (if (and some-enabled? (not all-enabled?))
-                                    enabled-ids
-                                    [])]
-               (safe! ctx "Scoped Models"
-                      #(hub-call ctx :set-scoped-models! session-models))
-               (when (= :save action)
-                 (let [save-ids (filterv available-ids enabled-ids)
-                       all? (or (nil? enabled-ids)
-                                (= available-ids (set save-ids)))]
-                   (safe! ctx "Scoped Models"
-                          #(hub-save ctx [:enabled-models]
-                                     (when-not all? save-ids)))
-                   (commands/call-ui ui :info "Scoped Models"
-                                     "Model selection saved to settings.")))))))))))
+         (when-let [{:keys [values action]}
+                    (ask-form flow
+                              {:title "Scoped Models"
+                               :message "Enable/disable models for Ctrl+P cycling"
+                               :view :scoped-models})]
+           (let [enabled-ids (vec (sort (keep (fn [[k on?]]
+                                                (when on? (name k)))
+                                              values)))
+                 some-enabled? (some available-ids enabled-ids)
+                 all-enabled? (and (seq available)
+                                   (every? (set enabled-ids) available-ids))
+                 session-models (if (and some-enabled? (not all-enabled?))
+                                  enabled-ids
+                                  [])]
+             (safe! ctx "Scoped Models"
+                    #(hub-call ctx :set-scoped-models! session-models))
+             (when (= :save action)
+               (let [save-ids (filterv available-ids enabled-ids)
+                     all? (or (nil? enabled-ids)
+                              (= available-ids (set save-ids)))]
+                 (safe! ctx "Scoped Models"
+                        #(hub-save ctx [:enabled-models]
+                                   (when-not all? save-ids)))
+                 (commands/call-ui ui :info "Scoped Models"
+                                   "Model selection saved to settings."))))))))))
 
 ;; /config
 
@@ -185,8 +163,7 @@
                         (ask-form flow
                                   {:title "Resources"
                                    :message "Global and project resource selection"
-                                   :fields fields
-                                   :actions [{:id :submit :label "Apply"}]})]
+                                   :view :config})]
                (safe!
                 ctx "Config"
                 (fn []
@@ -427,8 +404,7 @@
      (fn [flow]
        (when-let [{:keys [values]} (ask-form flow
                                              {:title "Settings"
-                                              :fields (:fields spec)
-                                              :actions [{:id :submit :label "Apply"}]})]
+                                              :view :settings})]
          (safe! ctx "Settings"
                 (fn []
                   (apply-settings! ctx spec values)

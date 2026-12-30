@@ -211,7 +211,7 @@
   #{:type :id :kind :source :session :seq :scope
     :title :message :description :label :prompt
     :items :options :fields :actions
-    :default :cancel-value :view :timeout :timeout-ms
+    :default :cancel-value :view :search :timeout :timeout-ms
     :value :prefill :placeholder :secret? :required? :multiline? :language
     :status :progress :url :verification-url :user-code :device-code
     :code :expires-in :cancellable?})
@@ -221,7 +221,9 @@
 
 (def ^:private interaction-views
   "Portable presentation hints a descriptor may name with :view."
-  #{:tree :branch-summary})
+  #{:tree :branch-summary :model :thinking :fork :resume :tools :config
+    :settings :scoped-models :login-method :login-provider :login-input
+    :login-wait :share})
 
 (def ^:private interaction-field-keys
   #{:id :name :key :kind :type :label :description :default :value :prefill
@@ -325,7 +327,7 @@
 
         (and (contains? record :view)
              (not (contains? interaction-views (:view record))))
-        ":ui-request :view must be :tree or :branch-summary"
+        ":ui-request :view is not a supported view"
 
         :else
         (or (map-keys-error "descriptor" interaction-descriptor-keys record)

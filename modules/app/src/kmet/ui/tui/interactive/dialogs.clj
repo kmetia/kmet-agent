@@ -16,6 +16,7 @@
             [kmet.srce.core :as srce]
             [kmet.tui.components.editor :as editor]
             [kmet.tui.components.settings-list :as settings-list]
+            [kmet.tui.components.spinner :as spinner]
             [kmet.tui.core :as tui]
             [kmet.tui.hikap :as hikap]
             [kmet.tui.keybindings :as kb]
@@ -26,9 +27,19 @@
             [kmet.tui.theme :as th]
             [kmet.ui.client :as runtime]
             [kmet.ui.tui.dialogs :as widgets]
+            [kmet.ui.tui.auth-selector :as auth-selector]
+            [kmet.ui.tui.config-selector :as config-selector]
             [kmet.ui.tui.dock :as dock]
+            [kmet.ui.tui.fork-selector :as fork-selector]
+            [kmet.ui.tui.login-dialog :as login-dialog]
+            [kmet.ui.tui.model-selector :as model-selector]
+            [kmet.ui.tui.scoped-models-selector :as scoped-models-selector]
+            [kmet.ui.tui.session-selector :as session-selector]
+            [kmet.ui.tui.settings-selector :as settings-selector]
             [kmet.ui.tui.settings-submenu :as submenu]
             [kmet.ui.tui.status-indicator :as status-indicator]
+            [kmet.ui.tui.thinking-selector :as thinking-selector]
+            [kmet.ui.tui.tools-selector :as tools-selector]
             [kmet.ui.tui.tree-selector :as tree-selector]
             [kmet.ui.tui.interactive.status :as status]))
 
@@ -527,6 +538,31 @@
   (and (= :wait (:kind request))
        (= :branch-summary (:view request))))
 
+(defn- share-progress-request?
+  [request]
+  (and (= :wait (:kind request))
+       (= :share (:view request))))
+
+(defn- share-progress!
+  [cs request]
+  (let [id (:id request)
+        settled? (atom false)
+        cleanup! (fn []
+                   (when (compare-and-set! settled? false true)
+                     (when (and (:status-current cs) (:status-indicator cs))
+                       (status/release-background-status! cs :share))
+                     (when-let [tui* (:tui cs)]
+                       (tui/tui-request-render tui*))
+                     (swap! pending-client-dialogs dissoc id)))]
+    (swap! pending-client-dialogs assoc id {:cs cs :dismiss! cleanup!})
+    (when (and (:status-current cs) (:status-indicator cs))
+      (status/show-status-indicator!
+       cs :share
+       (spinner/make-spinner :text "Creating gist" :active true)))
+    (when-let [tui* (:tui cs)]
+      (tui/tui-request-render tui*))
+    nil))
+
 (defn- branch-summary-progress!
   "Show the branch-summary status indicator for REQUEST and wire Escape to
    cancel the hub's summary progress step. Registers a pending handle so a
@@ -570,6 +606,129 @@
       (tui/tui-request-render tui*))
     nil))
 
+(defn- auth-method-dialog
+  [request answer!]
+  (let [items (vec (:items request))
+        options (mapv #(or (:label %) (str (:value %))) items)]
+    (auth-selector/make-auth-method-selector
+     (or (:title request) "Select authentication method")
+     options
+     (fn [label]
+       (if-let [item (some #(when (= label (or (:label %) (str (:value %)))) %)
+                           items)]
+         (answer! {:value (:value item) :cancelled false})
+         (answer! {:cancelled true :value nil})))
+     #(answer! {:cancelled true :value nil}))))
+
+(defn- auth-provider-dialog
+  [request answer!]
+  (let [items (vec (:items request))
+        mode (if (str/includes? (str (:title request)) "logout")
+               :logout
+               :login)
+        entries (mapv (fn [item]
+                        (let [v (:value item)
+                              [vid vtype] (if (sequential? v)
+                                            [(first v) (second v)]
+                                            [v nil])
+                              preview (or (:preview item) {})
+                              id (or (:id preview) vid (str (:label item)))]
+                          {:id (str id)
+                           :name (or (:name preview)
+                                     (:label item) (str id))
+                           :auth-type (or (:auth-type preview)
+                                          vtype :api-key)
+                           :status (:status preview)}))
+                      items)]
+    (auth-selector/make-auth-selector
+     mode entries
+     (fn [id auth-type]
+       (answer! {:value [id auth-type] :cancelled false}))
+     #(answer! {:cancelled true :value nil})
+     (:search request))))
+
+(defn- login-input-dialog
+  [cs request answer!]
+  (let [settled? (atom false)
+        answer-once! (fn [answer]
+                       (when (compare-and-set! settled? false true)
+                         (answer! answer)))
+        d (login-dialog/make-login-dialog
+           (:tui cs)
+           (str/replace (str (or (:title request) "Login"))
+                        #"^Login to " "")
+           (fn [_ _]
+             (when (contains? @pending-client-dialogs (:id request))
+               (answer-once! {:cancelled true :value nil}))))
+        message (str (:message request))
+        p (if (seq (str (:url request)))
+            (login-dialog/login-dialog-show-manual-input! d message)
+            (login-dialog/login-dialog-show-prompt!
+             d message (:placeholder request)))]
+    (future
+      (let [v @p]
+        (when (contains? @pending-client-dialogs (:id request))
+          (if (instance? Throwable v)
+            (answer-once! {:cancelled true :value nil})
+            (answer-once! {:value v :cancelled false})))))
+    d))
+
+(defn- login-wait-dialog
+  [cs request answer!]
+  (let [settled? (atom false)
+        answer-once! (fn [answer]
+                       (when (compare-and-set! settled? false true)
+                         (answer! answer)))
+        d (login-dialog/make-login-dialog
+           (:tui cs)
+           (str/replace (str (or (:title request) "Login"))
+                        #"^Login to " "")
+           (fn [_ _]
+             (when (contains? @pending-client-dialogs (:id request))
+               (answer-once! {:cancelled true :value nil}))))
+        status (or (:status request) (:message request)
+                   "Waiting for authentication...")
+        paste-code? (some #(= :paste-code (:value %)) (:actions request))]
+    (cond
+      (:verification-url request)
+      (do (login-dialog/login-dialog-show-device-code!
+           d (:verification-url request) (:user-code request))
+          (login-dialog/login-dialog-show-waiting! d status))
+
+      (:url request)
+      (do (login-dialog/login-dialog-show-auth!
+           d (:url request) (:description request))
+          (when paste-code?
+            (reset! (:on-paste-code-atom d)
+                    (fn [] (answer-once! {:value :paste-code
+                                          :cancelled false})))
+            (login-dialog/login-dialog-show-info!
+             d "Press Enter to paste the authorization code.")))
+
+      :else
+      (login-dialog/login-dialog-show-waiting! d status))
+    d))
+
+(defn- view-dialog-make
+  [cs request]
+  (case (:view request)
+    :tree (fn [answer!] (tree-selector/make-tree-dialog cs request answer!))
+    :model (fn [answer!] (model-selector/make-model-dialog cs request answer!))
+    :thinking (fn [answer!] (thinking-selector/make-thinking-dialog cs answer!))
+    :fork (fn [answer!] (fork-selector/make-fork-dialog cs answer!))
+    :resume (fn [answer!] (session-selector/make-resume-dialog cs answer!))
+    :tools (fn [answer!] (tools-selector/make-tools-dialog cs answer!))
+    :config (fn [answer!] (config-selector/make-config-dialog cs answer!))
+    :settings (fn [answer!] (settings-selector/make-settings-dialog cs answer!))
+    :scoped-models (fn [answer!]
+                     (scoped-models-selector/make-scoped-models-dialog
+                      cs answer!))
+    :login-method (fn [answer!] (auth-method-dialog request answer!))
+    :login-provider (fn [answer!] (auth-provider-dialog request answer!))
+    :login-input (fn [answer!] (login-input-dialog cs request answer!))
+    :login-wait (fn [answer!] (login-wait-dialog cs request answer!))
+    nil))
+
 (defn answer-client!
   "Mount a `:ui-request` interaction descriptor on CS's terminal and return
    immediately — the client listener stays free for another client's answer, a
@@ -581,14 +740,17 @@
   (let [id (:id request)
         kind (:kind request)]
     (when (and id (not (get @pending-client-dialogs id)))
-      (if (branch-summary-progress-request? request)
+      (cond
+        (branch-summary-progress-request? request)
         (branch-summary-progress! cs request)
-        (if-let [make (or (when (and (= :select (:kind request))
-                                     (= :tree (:view request))
-                                     (tree-selector/tree-dialog-available? cs))
-                            (fn [answer!]
-                              (tree-selector/make-tree-dialog cs request answer!)))
-                          (:make (interaction-dialog request)))]
+
+        (share-progress-request? request)
+        (share-progress! cs request)
+
+        :else
+        (if-let [make (if (contains? request :view)
+                        (view-dialog-make cs request)
+                        (:make (interaction-dialog request)))]
           (try
             (mount-client-dialog!
              cs id make

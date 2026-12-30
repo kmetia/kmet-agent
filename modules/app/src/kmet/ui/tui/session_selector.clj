@@ -1014,6 +1014,28 @@
      (load-scope! sel :current :initial)
      sel)))
 
+(defn make-resume-dialog
+  "Build the /resume interaction dialog over the old session selector.
+   Selecting a session answers its path; escape cancels."
+  [cs answer!]
+  (let [engine (:engine cs)
+        loaders (client/session-loaders engine (client/cwd engine))
+        current-file (:file (client/session engine))
+        sel (make-session-selector
+             :loaders loaders
+             :current-session-file current-file
+             :rename-session (:rename loaders)
+             :delete-session (:delete loaders)
+             :on-select (fn [path]
+                          (answer! {:value path :cancelled false}))
+             :on-cancel (fn []
+                          (answer! {:cancelled true :value nil}))
+             :request-render (fn []
+                               (when-let [tui* (:tui cs)]
+                                 (tui/tui-request-render tui*))))]
+    (load-scope! sel :current :initial)
+    sel))
+
 (defn show-resume-selector
   "Open the resume selector over the attached hub's session listings and
    operations."

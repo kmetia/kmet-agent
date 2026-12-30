@@ -274,17 +274,19 @@
   (let [ctx (support/composition-ctx)
         dir (test-tmp/temp-dir! "hub-cmd-fork-")
         [reg s] (new-session! ctx dir true)
-        seen (atom [])]
+        seen (atom [])
+        user-entry (first (filter #(= :user (:role %)) @(:entries s)))]
     (builtins/register-hub-commands! (constantly ctx))
     (attach! reg s seen)
     ((:execute-command! reg) (:id s) "/fork" :interactive {} {:origin "c1"})
     (let [req (interaction-request! reg (:id s) seen)]
       (is (= :select (:kind req)))
-      (let [value (-> req :items first :value)]
-        (respond! reg (:id s) req value)
-        (is (support/wait-until
-             (fn [] (some (fn [r] (and (= :stream-gap (:type r)) (:reset? r)))
-                          @seen))))))))
+      (is (= :fork (:view req)))
+      (is (not (contains? req :items)))
+      (respond! reg (:id s) req (:id user-entry))
+      (is (support/wait-until
+           (fn [] (some (fn [r] (and (= :stream-gap (:type r)) (:reset? r)))
+                        @seen)))))))
 
 (deftest tree-flow-branches-the-session
   (let [ctx (support/composition-ctx)
@@ -640,21 +642,19 @@
                    (chat-info-content seen)))
         "no success message follows the refused folder")))
 
-(deftest tree-filter-mode-filters-hub-select-items
+(deftest tree-descriptor-is-a-client-rendered-view
   (let [ctx (support/composition-ctx)
-        dir (test-tmp/temp-dir! "hub-cmd-tree-filter-")
+        dir (test-tmp/temp-dir! "hub-cmd-tree-view-")
         [reg s] (new-session! ctx dir true)
-        seen (atom [])
-        user-entry (first (filter #(= :user (:role %)) @(:entries s)))]
+        seen (atom [])]
     (builtins/register-hub-commands! (constantly ctx))
     (attach! reg s seen)
-    (with-redefs [cfg/get-tree-filter-mode (constantly :user-only)]
-      ((:execute-command! reg) (:id s) "/tree" :interactive {} {:origin "c1"})
-      (let [req (interaction-request! reg (:id s) seen)]
-        (is (= :select (:kind req)))
-        (is (= [(:id user-entry)] (mapv :value (:items req)))
-            "user-only hides the assistant and bookkeeping rows")))))
-
+    ((:execute-command! reg) (:id s) "/tree" :interactive {} {:origin "c1"})
+    (let [req (interaction-request! reg (:id s) seen)]
+      (is (= :select (:kind req)))
+      (is (= :tree (:view req)) "the initiator renders the tree view")
+      (is (not (contains? req :items))
+          "no generic select fallback items are sent"))))
 (deftest import-with-missing-cwd-confirms-then-prompts
   (let [ctx (support/composition-ctx)
         dir (test-tmp/temp-dir! "hub-cmd-import-missing-")
@@ -880,19 +880,3 @@
                                           "Branch summarization cancelled — branch unchanged.")))
                     @seen)))
         (is (= leaf-before @(:leaf-id s)))))))
-
-(deftest tree-default-view-keeps-non-leaf-assistant-text
-  (let [ctx (support/composition-ctx)
-        dir (test-tmp/temp-dir! "hub-cmd-tree-default-")
-        [reg s] (new-session! ctx dir true)
-        _ (session/append-entry s {:role :user :content "again"})
-        seen (atom [])
-        expected (mapv :id @(:entries s))]
-    (builtins/register-hub-commands! (constantly ctx))
-    (attach! reg s seen)
-    ((:execute-command! reg) (:id s) "/tree" :interactive {} {:origin "c1"})
-    (let [req (interaction-request! reg (:id s) seen)]
-      (is (= :select (:kind req)))
-      (is (= :tree (:view req)) "the TUI renders the full tree selector")
-      (is (= expected (mapv :value (:items req)))
-          "text-bearing assistant entries stay visible when not the leaf"))))

@@ -194,8 +194,8 @@ The command vocabulary is `kmet.app.protocol/client-commands`; the handlers are
   descriptor defaults to `:hub`), publishes a pending `:ui-request` record on
   the session stream, and waits for its `:respond` answer map. Descriptors
   carry optional `:title`, `:message`, `:items`, `:fields`, `:actions`,
-  `:default`, `:cancel-value`, `:view` (`:tree`/`:branch-summary`),
-  `:timeout`/`:timeout-ms`
+  `:default`, `:cancel-value`, `:view` (a selector/progress view hint),
+  `:search`, `:timeout`/`:timeout-ms`
   and `:scope` (`:session` or `:initiator`), and are plain EDN data: no
   Hiccup, functions, live objects or
   TUI-only keys. An unknown kind is refused, not tolerated. A client-originated

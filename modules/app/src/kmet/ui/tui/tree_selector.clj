@@ -1284,25 +1284,16 @@
          (dock/show-panel! cs panel-atom (:panel view)
                            {:focus-target (:area view)}))))))
 
-(defn tree-dialog-available?
-  "True when CS has an attached session snapshot the tree dialog can show."
-  [cs]
-  (boolean
-   (try (some? (runtime/session (:engine cs)))
-        (catch Throwable _ false))))
-
 (defn make-tree-dialog
   "Build the dock-mounted /tree interaction dialog for CS. Selecting an entry
-   calls ANSWER! with its id; escape calls ANSWER! with a cancelled answer.
-   Returns a component, or nil when CS has no session."
+   calls ANSWER! with its id; escape calls ANSWER! with a cancelled answer."
   [cs request answer!]
-  (when (tree-dialog-available? cs)
-    (let [view (make-tree-panel
-                cs {:initial-selected-id (:default request)
-                    :on-select (fn [entry]
-                                 (answer! {:value (:id entry)
-                                           :cancelled false}))
-                    :on-cancel (fn []
-                                 (answer! {:cancelled true
-                                           :value nil}))})]
-      (:component view))))
+  (let [view (make-tree-panel
+              cs {:initial-selected-id (:default request)
+                  :on-select (fn [entry]
+                               (answer! {:value (:id entry)
+                                         :cancelled false}))
+                  :on-cancel (fn []
+                               (answer! {:cancelled true
+                                         :value nil}))})]
+    (:component view)))

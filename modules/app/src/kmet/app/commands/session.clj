@@ -144,35 +144,18 @@
                            (when (and level (not= :off level))
                              (str " (thinking " (name level) ")"))))))
 
-(defn- model-items [models current]
-  (let [current-id (when current (model-full-id current))
-        sorted (sort-by (juxt #(if (= (model-full-id %) current-id) 0 1)
-                              (comp str :provider)
-                              :id)
-                        models)]
-    (mapv (fn [m]
-            (let [id (model-full-id m)]
-              (cond-> {:value id :label id}
-                (:name m) (assoc :description
-                                 (str (:name m)
-                                      (when (= id current-id) " · current")))
-                (= id current-id) (assoc :default? true))))
-          sorted)))
-
-(defn- show-model-selector! [ctx flow models current search-note]
-  (let [items (model-items models current)]
-    (if (empty? items)
-      (commands/call-ui (:ui ctx) :info "Model"
-                        "No models available. Configure a provider first (/login).")
-      (when-let [chosen (ask-select flow
-                                    (cond-> {:title "Select model"
-                                             :items items}
-                                      current
-                                      (assoc :default (model-full-id current))
-                                      search-note
-                                      (assoc :message search-note)))]
-        (when-let [m (some #(when (= chosen (model-full-id %)) %) models)]
-          (apply-model! ctx m nil))))))
+(defn- show-model-selector! [ctx flow models _current search-note search]
+  (if (empty? models)
+    (commands/call-ui (:ui ctx) :info "Model"
+                      "No models available. Configure a provider first (/login).")
+    (when-let [chosen (ask-select flow
+                                  (cond-> {:title "Select model"
+                                           :view :model}
+                                    search (assoc :search search)
+                                    search-note
+                                    (assoc :message search-note)))]
+      (when-let [m (some #(when (= chosen (model-full-id %)) %) models)]
+        (apply-model! ctx m nil)))))
 
 (defn- handle-model [{:keys [ui] :as ctx} args]
   (let [runtime (:runtime ctx)
@@ -190,31 +173,16 @@
           (safe! ctx "Model" #(apply-model! ctx model thinking-level))
           (start-flow! ctx "Model"
                        (fn [flow]
-                         (let [needle (str/lower-case arg)
-                               supported (filterv (fn [m]
-                                                    (or (str/includes? (str/lower-case (model-full-id m)) needle)
-                                                        (str/includes? (str/lower-case (str (:name m))) needle)))
-                                                  models)
-                               picks (if (seq supported) supported models)]
-                           (show-model-selector!
-                            ctx flow picks current
-                            (str "No model matched " (pr-str arg) ".")))))))
+                         (show-model-selector!
+                          ctx flow models current
+                          (str "No model matched " (pr-str arg) ".") arg)))))
 
       :else
       (start-flow! ctx "Model"
                    (fn [flow]
-                     (show-model-selector! ctx flow models current nil))))))
+                     (show-model-selector! ctx flow models current nil nil))))))
 
 ;; ── /thinking ────────────────────────────────────────────────────────────
-
-(def ^:private level-descriptions
-  {:off "No reasoning"
-   :minimal "Very brief reasoning (~1k tokens)"
-   :low "Light reasoning (~2k tokens)"
-   :medium "Moderate reasoning (~8k tokens)"
-   :high "Deep reasoning (~16k tokens)"
-   :xhigh "Extra-high reasoning (~32k tokens)"
-   :max "Maximum reasoning"})
 
 (defn- available-levels [runtime]
   (if-let [model (when runtime (runtime/model-record runtime))]
@@ -233,9 +201,6 @@
   (let [runtime (:runtime ctx)
         ui (:ui ctx)
         levels (available-levels runtime)
-        current (when runtime (runtime/thinking-level runtime))
-        default (let [v (cfg/get-config-setting (hub-config ctx) :thinking :off)]
-                  (if (keyword? v) v :off))
         arg (str/trim (str (or args "")))]
     (if (seq arg)
       (let [wanted (str/lower-case arg)
@@ -252,19 +217,18 @@
         (start-flow!
          ctx "Thinking"
          (fn [flow]
-           (when-let [level (ask-select
-                             flow
-                             {:title "Thinking Level"
-                              :items (mapv (fn [l]
-                                             (cond-> {:value l
-                                                      :label (name l)
-                                                      :description (str (get level-descriptions l "")
-                                                                        (when (= l default)
-                                                                          " · default"))}
-                                               (= l current) (assoc :default? true)))
-                                           levels)
-                              :default current})]
-             (safe! ctx "Thinking" #(apply-thinking! ctx level false)))))))))
+           (let [result ((:ask! flow)
+                         {:kind :select
+                          :title "Thinking Level"
+                          :view :thinking})
+                 level (:value result)]
+             (when (and (= :answered (:reason result))
+                        (not (true? (:cancelled (:answer result))))
+                        (some? level))
+               (safe! ctx "Thinking"
+                      #(apply-thinking!
+                        ctx level
+                        (= :persist (get-in result [:answer :action]))))))))))))
 
 ;; ── /followup ────────────────────────────────────────────────────────────
 
@@ -404,39 +368,32 @@
       (start-flow!
        ctx "Fork"
        (fn [flow]
-         (let [n (count messages)
-               items (mapv (fn [i {:keys [id text]}]
-                             {:value id
-                              :label (str/trim (str/replace (str text) #"\n" " "))
-                              :description (str "Message " (inc i) " of " n)})
-                           (range) messages)]
-           (when-let [entry-id (ask-select flow {:title "Fork from Message"
-                                                 :message "Select a user message to copy the active path up to that point into a new session"
-                                                 :items items})]
-             (safe!
-              ctx "Fork"
-              (fn []
-                (let [result (hub-move ctx :fork! entry-id)
-                      entry (some #(when (= entry-id (:id %)) %) messages)]
-                  (cond
-                    (= :unknown-entry (:error result))
-                    (commands/call-ui ui :info "Fork" "Invalid entry for forking.")
+         (when-let [entry-id (ask-select flow {:title "Fork from Message"
+                                               :view :fork})]
+           (safe!
+            ctx "Fork"
+            (fn []
+              (let [result (hub-move ctx :fork! entry-id)
+                    entry (some #(when (= entry-id (:id %)) %) messages)]
+                (cond
+                  (= :unknown-entry (:error result))
+                  (commands/call-ui ui :info "Fork" "Invalid entry for forking.")
 
-                    (= :fork-failed (:error result))
-                    (commands/call-ui ui :info "Fork" "Failed to create forked session.")
+                  (= :fork-failed (:error result))
+                  (commands/call-ui ui :info "Fork" "Failed to create forked session.")
 
-                    (:cancelled result)
-                    (commands/call-ui ui :info "Fork"
-                                      "Fork cancelled by an extension.")
+                  (:cancelled result)
+                  (commands/call-ui ui :info "Fork"
+                                    "Fork cancelled by an extension.")
 
-                    :else
-                    (do
-                      (when entry
-                        (commands/call-ui ui :set-editor-text (:text entry)))
-                      (let [id (get-in result [:session :id])]
-                        (commands/call-ui ui :info "Fork"
-                                          (str "Forked to new session "
-                                               (short-id id) ".")))))))))))))))
+                  :else
+                  (do
+                    (when entry
+                      (commands/call-ui ui :set-editor-text (:text entry)))
+                    (let [id (get-in result [:session :id])]
+                      (commands/call-ui ui :info "Fork"
+                                        (str "Forked to new session "
+                                             (short-id id) "."))))))))))))))
 
 (defn- cwd-key [path]
   (when (some? path)
@@ -519,15 +476,6 @@
       scoped
       (vec (session/list-sessions-info sessions-dir)))))
 
-(defn- resume-session-item [current s]
-  (cond-> {:value (:path s)
-           :label (or (:name s) (:first-message s) "Session")
-           :description (str (short-id (:id s))
-                             " · " (:message-count s)
-                             " messages"
-                             (when (= (:path s) current) " · current"))}
-    (= (:path s) current) (assoc :default? true)))
-
 (defn- handle-resume [ctx _]
   (let [ui (:ui ctx)
         runtime (:runtime ctx)
@@ -542,15 +490,11 @@
       (start-flow!
        ctx "Resume"
        (fn [flow]
-         (let [sessions (resume-sessions base-dir cwd)
-               current (:file (hub-session ctx))]
+         (let [sessions (resume-sessions base-dir cwd)]
            (if (empty? sessions)
              (commands/call-ui ui :info "Resume" "No sessions found.")
-             (when-let [chosen (ask-select
-                                flow
-                                {:title "Resume Session"
-                                 :items (mapv #(resume-session-item current %)
-                                              sessions)})]
+             (when-let [chosen (ask-select flow {:title "Resume Session"
+                                                 :view :resume})]
                (let [{:keys [path missing-cwd]}
                      (stored-session-info! ctx chosen
                                            client-world/check-session-file!
@@ -613,74 +557,10 @@
 
 ;; ── /tree ────────────────────────────────────────────────────────────────
 
-(def ^:private tree-settings-roles
-  "Entry roles hidden in the default /tree view (pi: isSettingsEntry)."
-  #{:label :context-edit :custom :model-change :thinking-level-change
-    :session_info})
-
 (def ^:private tree-back-sentinel
   "Input value the TUI uses for escape back to the summary choice, since a
    cancelled interaction answer ends the whole flow."
   "\u0000kmet/tree-back")
-
-(defn- tree-has-text-content? [entry]
-  (let [c (:content entry)]
-    (cond
-      (string? c) (not (str/blank? c))
-      (sequential? c) (boolean (some #(and (= :text (:type %))
-                                           (not (str/blank? (str (:text %)))))
-                                     c))
-      :else false)))
-
-(defn- tree-error-or-aborted? [entry]
-  (let [sr (:stop-reason entry)]
-    (and (some? sr) (not= :stop sr) (not= :end-turn sr) (not= :tool-use sr))))
-
-(defn- tree-node-visible?
-  "pi applyFilter mode predicate for /tree: default hides bookkeeping
-   entries; no-tools also hides tool results; user-only/labeled-only narrow;
-   all shows everything except assistant tool-call-only noise. NODE is the
-   tree node, ENTRY the original session entry (content/stop-reason)."
-  [node entry mode leaf-id]
-  (let [role (:role node)
-        label (or (:label node) (:label entry))]
-    (and (not (and (= :assistant role)
-                   (not= (:id node) leaf-id)
-                   (not (tree-has-text-content? entry))
-                   (not (tree-error-or-aborted? entry))))
-         (case mode
-           :user-only (= :user role)
-           :no-tools (and (not (contains? tree-settings-roles role))
-                          (not= :tool role))
-           :labeled-only (some? label)
-           :all true
-           (not (contains? tree-settings-roles role))))))
-
-(defn- flatten-tree
-  ([nodes mode leaf-id entries-by-id]
-   (flatten-tree nodes 0 [] mode leaf-id entries-by-id))
-  ([nodes depth acc mode leaf-id entries-by-id]
-   (reduce (fn [acc node]
-             (let [entry (get entries-by-id (:id node) node)
-                   visible? (tree-node-visible? node entry mode leaf-id)
-                   node (cond-> node
-                          (and (nil? (:label node)) (:label entry))
-                          (assoc :label (:label entry)))
-                   acc (if visible?
-                         (conj acc (assoc node :depth depth))
-                         acc)]
-               (flatten-tree (:children node) (if visible? (inc depth) depth)
-                             acc mode leaf-id entries-by-id)))
-           acc nodes)))
-
-(defn- tree-entry-item [{:keys [id role label summary depth]}]
-  (let [preview (str (when (seq summary) (str " — " summary)))]
-    {:value id
-     :label (str (apply str (repeat depth "  "))
-                 (if (keyword? role) (name role) (str role))
-                 (when (seq label) (str " [" label "]"))
-                 " " (short-id id))
-     :description (when (seq preview) (str/trim preview))}))
 
 (declare run-tree-navigation!)
 
@@ -751,9 +631,7 @@
   (let [step ((:open! flow)
               {:kind :wait
                :title "Summarizing branch"
-               :view :branch-summary
-               :actions [{:id :cancel :label "Cancel"
-                          :value :cancel :default? true}]})]
+               :view :branch-summary})]
     (if (:closed? step)
       (hub-call ctx :branch-summary! entries custom-instructions
                 (:signal flow) replace?)
@@ -868,31 +746,14 @@
                                        (boolean (and ext-summary? summary-result)))))))))
 
 (defn- open-tree-selection!
-  "Ask the tree interaction step for a visible entry id. INITIAL-SELECTED
-   restores the highlight after returning from the summary prompt."
-  [ctx flow initial-selected]
-  (let [sess (hub-session ctx)
-        current @(:leaf-id sess)
-        mode (cfg/get-tree-filter-mode (hub-config ctx))
-        entries-by-id (into {} (map (juxt :id identity)) @(:entries sess))
-        nodes (flatten-tree (session/get-tree sess) mode current
-                            entries-by-id)
-        items (mapv (fn [node]
-                      (let [item (tree-entry-item node)]
-                        (if (= (:id node) current)
-                          (assoc item :description
-                                 (str "current leaf"
-                                      (when-let [d (:description item)]
-                                        (str " · " d))))
-                          item)))
-                    nodes)]
-    (ask-select flow
-                (cond-> {:title "Session Tree"
-                         :items items
-                         :view :tree}
-                  (some? initial-selected) (assoc :default initial-selected)
-                  (not= :default mode)
-                  (assoc :message (str "Filter: " (name mode)))))))
+  "Ask the tree interaction step for an entry id. INITIAL-SELECTED restores
+   the highlight after returning from the summary prompt. The tree UI is
+   command-specific: no generic select items are sent."
+  [_ctx flow initial-selected]
+  (ask-select flow
+              (cond-> {:title "Session Tree"
+                       :view :tree}
+                (some? initial-selected) (assoc :default initial-selected))))
 
 (defn- handle-tree [ctx _]
   (let [ui (:ui ctx)
@@ -971,15 +832,22 @@
       :else
       (start-flow!
        ctx "Share" {:kind :share}
-       (fn [_flow]
-         (safe! ctx "Share"
-                (fn []
-                  (let [result (try
-                                 (share/share-html! (html-fn))
-                                 (catch Throwable e
-                                   {:error (or (ex-message e) (str e))}))
-                        {:keys [label content]} (share-reply result)]
-                    (commands/call-ui ui :info label content)))))))))
+       (fn [flow]
+         (let [step (when-let [open! (:open! flow)]
+                      (open! {:kind :wait :view :share
+                              :title "Creating gist"}))]
+           (try
+             (safe! ctx "Share"
+                    (fn []
+                      (let [result (try
+                                     (share/share-html! (html-fn))
+                                     (catch Throwable e
+                                       {:error (or (ex-message e) (str e))}))
+                            {:keys [label content]} (share-reply result)]
+                        (commands/call-ui ui :info label content))))
+             (finally
+               (when (and step (not (:closed? step)))
+                 ((:dismiss! step)))))))))))
 
 ;; ── registration ─────────────────────────────────────────────────────────
 

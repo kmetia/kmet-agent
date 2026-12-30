@@ -38,21 +38,19 @@
         nil))))
 
 (defn start-flow!
-  "Start RUN as a hub interaction flow; report when the front end has no flow
-   support. Returns nil. OPTS are the flow options (e.g. `:kind`)."
+  "Start RUN as a hub interaction flow. Returns nil. OPTS are the flow options
+   (e.g. `:kind`)."
   ([ctx label run] (start-flow! ctx label nil run))
   ([ctx label opts run]
-   (if-let [start! (get-in ctx [:interaction :start!])]
-     (do
-       (if opts
-         (start! opts (flow-runner ctx label run))
-         (start! (flow-runner ctx label run)))
-       nil)
-     (do
-       (commands/call-ui (:ui ctx) :warning
-                         (str "/" label
-                              " is unavailable: this front end has no interaction flow support."))
-       nil))))
+   (let [start! (get-in ctx [:interaction :start!])]
+     (when-not (fn? start!)
+       (throw (ex-info (str "/" label " requires an interaction flow")
+                       {:type :kmet.app/no-interaction-flow
+                        :command label})))
+     (if opts
+       (start! opts (flow-runner ctx label run))
+       (start! (flow-runner ctx label run)))
+     nil)))
 
 (defn safe!
   "Run F, reporting a thrown error through the command UI as LABEL's failure."
@@ -77,11 +75,13 @@
 
 (defn ask-select
   "Ask FLOW for one item. Returns the selected value, or nil on cancel."
-  [flow {:keys [title message items default view cancel-value]}]
-  (ask-value flow (cond-> {:kind :select :title title :items items}
+  [flow {:keys [title message items default view search cancel-value]}]
+  (ask-value flow (cond-> {:kind :select :title title}
+                    (some? items) (assoc :items items)
                     message (assoc :message message)
                     (some? default) (assoc :default default)
                     (some? view) (assoc :view view)
+                    (some? search) (assoc :search search)
                     (some? cancel-value) (assoc :cancel-value cancel-value))))
 
 (defn ask-form
