@@ -42,6 +42,7 @@
    ;; generated providers at startup), then the models.edn user config layer
    ;; (custom providers + overrides; errors surface as warnings). The agent
    ;; dir is the host's: kmet.ai takes it as an argument.
+   (cfg/set-session-dir-override! (:session-dir opts))
    (let [agent-dir (cfg/get-agent-dir)]
      (models/load-catalogs! agent-dir)
      (image-models/load-image-catalogs! agent-dir)

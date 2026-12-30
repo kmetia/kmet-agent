@@ -49,5 +49,7 @@ define `shutdown`.
 names as `:ext/<id>` rows; `kmet plugins` edits those rows in the global or
 project patch layer ([Profiles and composition](profiles.md)). `/reload`
 reloads mounted rows; unloading runs `shutdown` and disposes what the extension
-registered. See the [authoring guide](extensions.md) and the
+registered. User-scope skills and prompt templates load once at hub startup
+through `:bundle/minimal`'s `:global-resources` row; each session's world
+layers its cwd's project resources over them, and `/reload` reloads both. See the [authoring guide](extensions.md) and the
 [`kmet.extension` contract](../modules/app/src/kmet/extension.md).

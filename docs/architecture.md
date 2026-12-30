@@ -253,7 +253,12 @@ must appear here.
 | `:ui` | the capability service (`kmet.app.ui`) | `kmet.ui.headless/plugin`; `kmet.app.hub/ui` routes dialogs and extension output through the session registry and supplies each hub session's extension front-end port; an attached client mounts no local UI provider |
 | `:extensions` | no service: the row binds the host's services (registry handle, ctx, resource ops, owner sweep) and publishes `process-handle`; `:when :local` (an attached client mounts no extension host) | `kmet.app.extensions/plugin` |
 
-The `:llm` value stays one operation: `kmet.app.llm/send-message` attaches the
+The `:global-resources` row is a hub-local `:when :local` row in
+`:bundle/minimal` (deferred like `:world`): its plugin calls
+`packages/load-global-resources!` once at hub startup, so the print/rpc/server
+modes and the TUI layout start no user-scope resource load of their own, and
+`/reload` keeps the reload path. The `:llm` value stays one operation:
+`kmet.app.llm/send-message` attaches the
 app's convertToLlm (`kmet.app.loop.message/to-llm-messages`) to each request as
 `:convert-to-llm`, so the conversion is the app's, `kmet.ai` is handed
 provider-neutral messages after the context hook (pi's emitContext →
@@ -303,9 +308,9 @@ The **server** is this runtime over a socket (`kmet.app.modes.server`): a connec
 
 The **session-keyed runtime** (`:sessionRegistry`) lets a session own its live agent, `:seq` stream, replay ring, pending questions, multi-step interaction flows, its one active interactive bash command and UI output state. Creating or loading a session does not create an agent; the first send/submit/steer does, `attach` subscribes and replays the stream plus pending questions visible to that subscriber (initiator-scoped ones only to their origin) and a stateful UI snapshot, `detach` leaves the run alive, and the reaper disposes an idle unattached agent without touching the log; a persisted session released from memory is reloaded on the next access, and its projection cache is dropped. A move onto an already-registered id merges entries and disposes the previous agent, so one session keeps at most one live agent; an in-process `:tui` run and the server profile mount this runtime.
 
-Each session's world is hub-derived (`kmet.app.session.world`): config from defaults < global settings < the session cwd's `.kmet/settings.edn`, project skills/prompt templates/context files and resource selection from that cwd, layered over the process's extension and programmatic registrations. The connection brings `:cwd`, explicit run overrides and `:create-opts`, not a loaded config (`:auth :config` is refused). Agents keep the world on the handle (`:session-world`), `switch-session!` re-derives it, and the system prompt, input expansion, `get-commands` and `get-resources` read it; the server loads only user-scope resources at startup. The header persists explicit creation overrides only; model/thinking changes are session entries and hub settings own reusable settings/resources. The hub also serves the session-time reads a front end used to compute locally: `get-state` carries `:repo-root` and `:git-branch`, `edit-preview` computes the edit diff on the hub filesystem, `get-models` returns the hub catalog (plus resolved scoped ids), `get-resources` carries stored selection/paths/eval verbs, and `get-loaded-resources` includes the loaded hub extension list. `save-setting` persists an allowlisted hub setting, updates live session configs and publishes the config state change; a client writes no settings.edn.
+Each session's world is hub-derived (`kmet.app.session.world`): config from defaults < global settings < the session cwd's `.kmet/settings.edn`, project skills/prompt templates/context files and resource selection from that cwd, layered over the process's extension and programmatic registrations. The connection brings `:cwd`, explicit run overrides and `:create-opts`, not a loaded config (`:auth :config` is refused); `--session-dir` is a hub process setting resolved at startup on the `:world`/hub defaults, so the in-process and server transports share one root and no connection can send it. Agents keep the world on the handle (`:session-world`), `switch-session!` re-derives it, and the system prompt, input expansion, `get-commands` and `get-resources` read it; the hub's `:global-resources` row loads user-scope resources once at startup. The header persists explicit creation overrides only; model/thinking changes are session entries and hub settings own reusable settings/resources. The hub also serves the session-time reads a front end used to compute locally: `get-state` carries `:repo-root` and `:git-branch`, `edit-preview` computes the edit diff on the hub filesystem, `get-models` returns the hub catalog (plus resolved scoped ids), `get-resources` carries stored selection/paths/eval verbs, `get-loaded-resources` includes the loaded hub extension list, `get-system-prompt-options` resolves the prompt inputs and project context files on the hub, and `resume-command` returns the complete resume identity (`:session-id`, `:session-file`, `:session-dir`, `:argv`, `:cwd`) plus TTY shell text. `save-setting` persists an allowlisted hub setting, updates live session configs and publishes the config state change; a client writes no settings.edn.
 
-The hub owns the protocol trust boundary (`kmet.app.client.world`): an untrusted socket connection can send run overrides and a cwd under the hub's `:allowed-roots` (default home, process cwd and the session root), but cannot send `:config`, `:presets` or `:session-dir`, cannot replace hub-owned keys through `set-config`, and every session-file command stays under the hub session root (load/switch/resolve paths and base dirs, list dir, session-admin base dir, and create/new cwd), while `fork-from` sources, plan/import sources and export targets stay under the allowed roots; folder completion (`folder-completions`) only reads directories under the allowed roots; `edit-preview` reads only under the allowed roots, and `save-setting` accepts only the client-writable settings allowlist (hub-owned keys are refused). A relative folder command resolves against the connection cwd on the hub, and `list-sessions` filters a `:cwd` scope canonically there. The unix socket is chmod'd owner-only. Ask-all is a hub/session policy too: `:permissions {:policy :ask-all}` in settings mounts the policy on each agent's child ctx when no composition row or preset provides one. `/reload` is a hub command that re-derives every session's world/prompt, publishes `:session-start :reload` to attached clients, and reports `:restart-required true` with the pending rows when a removed provider leaves a dependent `:pending`; composition edits remain restart-required.
+The hub owns the protocol trust boundary (`kmet.app.client.world`): an untrusted socket connection can send run overrides and a cwd under the hub's `:allowed-roots` (default home, process cwd and the session root), but cannot send `:config` or `:presets`; no connection (trusted or untrusted) can send `:session-dir` in auth or creation options or set it through `set-config`; hub-owned policy keys stay refused through `set-config`, and every session-file command stays under the hub session root (load/switch/resolve paths and base dirs, list dir, session-admin base dir, and create/new cwd), while `fork-from` sources, plan/import sources and export targets stay under the allowed roots; folder completion (`folder-completions`) only reads directories under the allowed roots; `edit-preview` reads only under the allowed roots, and `save-setting` accepts only the client-writable settings allowlist (hub-owned keys are refused). A relative folder command resolves against the connection cwd on the hub, and `list-sessions` filters a `:cwd` scope canonically there; the resume selector uses the hub listing/rename/delete operations with no local scan and creates no local session directory. The unix socket is chmod'd owner-only. Ask-all is a hub/session policy too: `:permissions {:policy :ask-all}` in settings mounts the policy on each agent's child ctx when no composition row or preset provides one. `/reload` is a hub command that re-derives every session's world/prompt, publishes `:session-start :reload` to attached clients, and reports `:restart-required true` with the pending rows when a removed provider leaves a dependent `:pending`; composition edits remain restart-required.
 
 The TUI's client carries the session-state projection (`get-state`) and
 settings commands; `kmet.ui.client` is protocol-only and keeps no local-engine
@@ -328,9 +333,10 @@ exports, prompt rebuilds, session-file preflights (`read-session-header`
 with its `:missing-cwd` answer, `plan-session-import`, `fork-from`, folder
 completions), and live reads/mutations are protocol commands whether the
 transport is in-process or a socket; the session view carries the hub's
-`:persisted?` flag, the resume selector scopes `list-sessions` on the hub and
-does not create a local session directory for an attached client, and
-transcript/tree/exports read protocol entries rather than local files. The
+`:persisted?` flag, the resume selector scopes `list-sessions` on the hub
+with the hub's rename/delete operations, has no local scan and creates no
+local session directory, and transcript/tree/exports read protocol entries
+rather than local files. The
 two transports share the connection-world defaults (`kmet.app.client.world`)
 and the receive-side contract (records, listeners, replay-on-subscribe, reset
 gaps), so session creation and auth options take the same flow and either
@@ -348,10 +354,13 @@ only accepts its originating connection; an attachment change or reset gap
 clears the receive ring for the next replay.
 `kmet.ui.test-client-guard` holds an explicit allowlist of shared namespaces
 plus the documented local-only surfaces UI code may require (in-process
-extension host, plugins/composition editor and local themes/keybindings) and keeps server-runtime, hub and
+extension host for renderers and local UI capabilities, plugins/composition
+editor and local themes/keybindings) and keeps server-runtime, hub and
 concrete socket-transport namespaces out; session lists, headers, resume
-commands, exports, settings, model catalogs, environment and resource reads
-cross the client seam. `kmet.ui.test-client-conformance` runs the same
+commands, exports, settings, model catalogs, environment, prompt-option and
+resource reads cross the client seam. The client seam requires an attached
+connection for every read and mutation: no local engine, session-file,
+model-catalog or command-registry fallback remains. `kmet.ui.test-client-conformance` runs the same
 TUI flow over a fake, in-process and socket connection. The in-process
 extension host stays local-only (services and callables, not EDN); attached
 clients mount no host and read no process-wide extension surface. Extension
@@ -842,11 +851,16 @@ every hub session's front-end surface (`kmet.app.front-end/surface`, published
 on the session handle); there is no process-wide install, so two sessions in
 one process keep their own mode, port and sinks. An in-process TUI registers
 its front-end-only capability map with the session hub (`:set-local-ui!`), so
-extension capabilities such as `ui-custom`, local widgets and editor hooks stay
-available locally while the hub provider's wire output, dialog requests and
-approval asks stay authoritative and travel the session records. Attached
-clients mount no UI or approval provider and answer records through `:respond`.
-A `ui-tk` provider and a web provider are separate development.
+extension capabilities such as `ui-custom`, local widgets, custom
+editor/header/footer and shortcuts stay available locally while the hub
+provider's wire output, dialog requests and approval asks stay authoritative
+and travel the session records. Attached clients mount no UI, approval provider
+or local extension host: they answer records through `:respond` and render EDN
+entry/tool/dialog data with built-in defaults. Renderer functions and
+`ui-custom` factories are not protocol data; custom interactive extension
+widgets are a documented web parity gap, so a web client never needs the TUI or
+Clojure extension host. A `ui-tk` provider and a web provider are separate
+development.
 
 A consumer declares `{:ui :optional}` so an absent provider does not hold its
 fiber pending, and upgrades itself when a richer UI attaches. The upgrade is a
@@ -1025,10 +1039,12 @@ a listener hears only its own subtree, and `emit!` dispatches by the mode the
 event declares. `kmet.app.wire` is the projection a headless consumer reads. A
 front end that needs data not on the stream extends the event, not the reader.
 
-Extension UI and runtime capabilities travel with each session's
-`*agent-context*`: the handle publishes its front-end surface (`:mode`,
-`:has-ui`, the UI `:port`, optional output sinks) and its runtime capability
-map. A run binds the same context, and the session registry binds the entry's
+The hub loads the user-scope skills and prompt templates once through
+`:bundle/minimal`'s `:global-resources` row, before any session is created;
+no mode or front end starts that load itself. Extension UI and runtime
+capabilities travel with each session's `*agent-context*`: the handle
+publishes its front-end surface (`:mode`, `:has-ui`, the UI `:port`, optional
+output sinks) and its runtime capability map. A run binds the same context, and the session registry binds the entry's
 context around extension commands, event hooks and session lifecycle
 operations, so handlers see their session even before an agent exists. There is
 no process-wide front-end install; an unattached extension fiber reads the

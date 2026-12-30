@@ -495,6 +495,7 @@
     :session-start :session-shutdown :session-before-tree :user-bash
     :bash :abort-bash
     :get-state :get-live-state :get-ui-state :get-system-prompt
+    :get-system-prompt-options
     :ui
     :get-entries :get-session :set-entry-label :get-active-tools
     :get-commands :get-loaded-resources :get-tools :get-models

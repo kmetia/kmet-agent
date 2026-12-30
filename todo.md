@@ -92,19 +92,19 @@ Priority: interactions, auth, interactive bash, commands/fallbacks/cleanup, guar
 ### 4. Commands, fallbacks and cleanup
 
 - [x] Make the hub command catalog authoritative: move session-affecting frontend builtins to `:scope :hub` (audit `/new`, `/resume`, `/fork`, `/clone`, `/tree`, `/import`, `/share`, `/session`, `/settings`, `/model`, `/thinking`, `/scoped-models`, `/tools`, `/config`, `/followup`, `/reload`, `/login`, `/logout`); keep pure view/config commands (`/help`, `/hotkeys`, `/quit`, `/copy`, `/theme`) client-side; update `/help` and autocomplete.
-- [ ] Delete local command-registry merge, local `/new` folder and `/model` catalog completions, resume scan, fork fs check and `client.clj` no-client branches; require an attached connection. Hub supplies the complete resume identity/argv/cwd/session-dir for OSC 7577 (remove the local reporter gate).
-- [ ] Make `--session-dir` a hub process setting resolved at startup on the `:world`/hub defaults (no new service key): the in-process client and server use the same hub root; remove the `layout/connection-auth` local branch, exclude `:session-dir` from client-sent auth/create-opts, refuse it from every connection, remove TUI-side `ensure-session-dir`, and test both transports plus refusal.
-- [ ] Add one hub-local `:global-resources` row to `:bundle/minimal` (`:when :local`, after the registry/extension rows) that calls `packages/load-global-resources!`; remove the call from print/rpc/server modes and the TUI layout, keep the `/reload` reload path, and update `test/kmet/test_front_end_policy.clj`.
+- [x] Delete local command-registry merge, local `/new` folder and `/model` catalog completions, resume scan, fork fs check and `client.clj` no-client branches; require an attached connection. Hub supplies the complete resume identity/argv/cwd/session-dir for OSC 7577 (remove the local reporter gate).
+- [x] Make `--session-dir` a hub process setting resolved at startup on the `:world`/hub defaults (no new service key): the in-process client and server use the same hub root; remove the `layout/connection-auth` local branch, exclude `:session-dir` from client-sent auth/create-opts, refuse it from every connection, remove TUI-side `ensure-session-dir`, and test both transports plus refusal.
+- [x] Add one hub-local `:global-resources` row to `:bundle/minimal` (`:when :local`, after the registry/extension rows) that calls `packages/load-global-resources!`; remove the call from print/rpc/server modes and the TUI layout, keep the `/reload` reload path, and update `test/kmet/test_front_end_policy.clj`.
 
 ### 5. Guards, tests and docs
 
-- [ ] Update `docs/serve.md`, `extension.md`, `architecture.md`, user guides and tests for the final split; remove local-only warnings; shrink `ui-local-only-requires` and delete `local-process?`/`local-client?` when unused.
-- [ ] Conformance coverage for interactions, auth, bash, resume, dialogs/approvals, shape/EDN/secret checks and multi-client replay/first-answer/initiator rules over fake, in-process and socket transports, including a minimal non-TUI protocol client (web stand-in). Verify in-process/socket TUI parity.
+- [x] Update `docs/serve.md`, `extension.md`, `architecture.md`, user guides and tests for the final split; remove local-only warnings; shrink `ui-local-only-requires` and delete `local-process?`/`local-client?` when unused.
+- [x] Conformance coverage for interactions, auth, bash, resume, dialogs/approvals, shape/EDN/secret checks and multi-client replay/first-answer/initiator rules over fake, in-process and socket transports, including a minimal non-TUI protocol client (web stand-in). Verify in-process/socket TUI parity.
 
 ## Phase 4 — extension host and UI boundary
 
-- [ ] Decide the renderer/widget boundary with web parity in mind: hub sends EDN descriptors or hub-rendered HTML, or renderer functions stay TUI/front-end code with a documented web parity gap; web must not require the TUI/Clojure extension host.
-- [ ] Move local extension-context filesystem reads to hub state/commands; replace or document local `set-local-ui!` capabilities, widgets, custom editor/header/footer and shortcuts; remove local renderer lookups/fallbacks where the hub supplies data; keep built-in default renderers.
+- [x] Decide the renderer/widget boundary with web parity in mind: hub sends EDN descriptors or hub-rendered HTML, or renderer functions stay TUI/front-end code with a documented web parity gap; web must not require the TUI/Clojure extension host.
+- [x] Move local extension-context filesystem reads to hub state/commands; replace or document local `set-local-ui!` capabilities, widgets, custom editor/header/footer and shortcuts; remove local renderer lookups/fallbacks where the hub supplies data; keep built-in default renderers.
 
 ## Phase 5 — full web UI client (TUI feature parity) — ON HOLD
 

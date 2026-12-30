@@ -96,24 +96,26 @@
       (command-failure response))))
 
 (defn- client-data
-  "COMMAND's :data through the attached client; nil when no client is
-   attached and a failure throws."
+  "COMMAND's :data through the attached client; a missing connection or a
+   failed response throws."
   [engine command]
-  (when-let [conn (client-conn engine)]
-    (response-data! conn command)))
+  (response-data! (attached-conn engine) command))
+
+(defn- cached-value
+  "CACHE's value when present, else LOAD!'s value stored in CACHE."
+  [cache load!]
+  (or (when cache @cache)
+      (let [value (load!)]
+        (when cache (reset! cache value))
+        value)))
 
 (defn- state-view
   "The attached client's EDN session state, refreshing it when the cache was
-   invalidated. Nil without an attached connection."
+   invalidated."
   [engine]
-  (when (client-conn engine)
-    (let [load! (fn [] (client-data engine {:type :get-state}))]
-      (if-let [cache (:tui-state engine)]
-        (or @cache
-            (let [data (load!)]
-              (reset! cache data)
-              data))
-        (load!)))))
+  (let [conn (attached-conn engine)]
+    (cached-value (:tui-state engine)
+                  #(response-data! conn {:type :get-state}))))
 
 (defn- view-read
   "KEY from the client state view."
@@ -252,10 +254,9 @@
    client, not the cached state: an extension can change the session selection
    without a state-affecting event."
   [engine]
-  (if-let [{:keys [tools enabled]} (client-data engine {:type :get-tools})]
+  (let [{:keys [tools enabled]} (client-data engine {:type :get-tools})]
     {:table (into {} (map (juxt :name identity)) tools)
-     :enabled (set enabled)}
-    {:table {} :enabled #{}}))
+     :enabled (set enabled)}))
 
 (defn extension-context
   "The extension context over the attached client's state projection. The
@@ -390,29 +391,15 @@
   (filterv #(= kind (:type %)) (:available data)))
 
 (defn commands
-  "The hub session's command catalog for FRONTEND, or nil when no attached
-   client answers."
+  "The hub session's command catalog for FRONTEND."
   [engine frontend]
   (:commands (client-data engine {:type :get-commands :frontend frontend})))
 
 (defn loaded-resources
   "The hub session's loaded-resource panel data (context paths, skills, prompt
-   templates), or nil when no attached client answers."
+   templates)."
   [engine]
   (client-data engine {:type :get-loaded-resources}))
-
-(defn local-client?
-  "True when CLIENT (a connection or client service) shares this process —
-   the in-process transport. A socket-attached client belongs to another
-   process and has no local-only surfaces (credentials, user-scope resource
-   loading)."
-  [client]
-  (not (true? (:remote? client))))
-
-(defn local-process?
-  "True when ENGINE's client shares this process; see `local-client?`."
-  [engine]
-  (local-client? (client-conn engine)))
 
 (defn repo-root
   "The hub's package root (the nearest README.md directory) for the session
@@ -438,12 +425,10 @@
   "The hub's available Model records as plain maps, cached until reload or an
    in-process auth change."
   [engine]
-  (let [cache (:tui-models engine)]
-    (if (and cache @cache)
-      @cache
-      (let [models (or (:available (client-data engine {:type :get-models})) [])]
-        (when cache (reset! cache models))
-        models))))
+  (let [conn (attached-conn engine)]
+    (cached-value (:tui-models engine)
+                  #(vec (or (:available (response-data! conn {:type :get-models}))
+                            [])))))
 
 (defn resolve-models
   "The hub catalog's Model records for the scoped IDS (full \"provider/id\"),
@@ -505,40 +490,40 @@
    config/autocomplete selectors use the same reads and writes in every
    transport."
   [engine]
-  (when-let [_ (client-conn engine)]
-    (let [cache (:tui-resources engine)
-          load! (fn []
-                  (let [data (client-data engine {:type :get-resources})]
-                    (when cache (reset! cache data))
-                    data))
-          data (fn [] (if cache (or @cache (load!)) (load!)))
-          row (fn [kind name]
-                (some #(when (= name (:name %)) %) (resource-rows (data) kind)))
-          write! (fn [command] (command-data! engine command) (load!))]
-      {:catalog (fn [kind] (resource-rows (data) kind))
-       :unavailable (fn [kind scope]
-                      (filterv #(= kind (:type %))
-                               (get-in (data) [:unavailable scope])))
-       :available? (fn [kind name] (some? (row kind name)))
-       :global-selected? (fn [kind name] (boolean (:global? (row kind name))))
-       :project-state (fn [kind name]
-                        (or (:project-state (row kind name)) :inherit))
-       :selected? (fn [kind name] (boolean (:selected? (row kind name))))
-       :selected-names (fn [kind names]
-                         (into #{} (filter #(:selected? (row kind %))) names))
-       :enabled? (fn [kind name] (boolean (:enabled? (row kind name))))
-       :enabled-names (fn [kind]
-                        (into #{} (map :name)
-                              (filter :enabled? (resource-rows (data) kind))))
-       :stored (fn [scope kind]
-                 (get-in (data) [:stored scope kind]))
-       :settings-paths (fn [] (:paths (data)))
-       :set-global! (fn [kind name value]
-                      (write! {:type :set-resource :kind kind :name name
-                               :scope :global :value value}))
-       :set-project! (fn [kind name value]
-                       (write! {:type :set-resource :kind kind :name name
-                                :scope :project :value value}))})))
+  (let [conn (attached-conn engine)
+        cache (:tui-resources engine)
+        load! (fn []
+                (let [data (response-data! conn {:type :get-resources})]
+                  (when cache (reset! cache data))
+                  data))
+        data (fn [] (if cache (or @cache (load!)) (load!)))
+        row (fn [kind name]
+              (some #(when (= name (:name %)) %) (resource-rows (data) kind)))
+        write! (fn [command] (response-data! conn command) (load!))]
+    {:catalog (fn [kind] (resource-rows (data) kind))
+     :unavailable (fn [kind scope]
+                    (filterv #(= kind (:type %))
+                             (get-in (data) [:unavailable scope])))
+     :available? (fn [kind name] (some? (row kind name)))
+     :global-selected? (fn [kind name] (boolean (:global? (row kind name))))
+     :project-state (fn [kind name]
+                      (or (:project-state (row kind name)) :inherit))
+     :selected? (fn [kind name] (boolean (:selected? (row kind name))))
+     :selected-names (fn [kind names]
+                       (into #{} (filter #(:selected? (row kind %))) names))
+     :enabled? (fn [kind name] (boolean (:enabled? (row kind name))))
+     :enabled-names (fn [kind]
+                      (into #{} (map :name)
+                            (filter :enabled? (resource-rows (data) kind))))
+     :stored (fn [scope kind]
+               (get-in (data) [:stored scope kind]))
+     :settings-paths (fn [] (:paths (data)))
+     :set-global! (fn [kind name value]
+                    (write! {:type :set-resource :kind kind :name name
+                             :scope :global :value value}))
+     :set-project! (fn [kind name value]
+                     (write! {:type :set-resource :kind kind :name name
+                              :scope :project :value value}))}))
 
 (defn run-options [engine]
   (view-read engine :run-options))
@@ -588,12 +573,12 @@
             record))))))
 
 (defn- client-session [engine]
-  (when (client-conn engine)
-    (when-let [cache (:tui-session engine)]
-      (let [current @cache]
-        (if (and current (not (:dirty? current)))
-          (:record current)
-          (fetch-session! engine current))))))
+  (attached-conn engine)
+  (when-let [cache (:tui-session engine)]
+    (let [current @cache]
+      (if (and current (not (:dirty? current)))
+        (:record current)
+        (fetch-session! engine current)))))
 
 (defn session [engine]
   (or (client-session engine)
@@ -747,6 +732,12 @@
 
 (defn system-prompt [engine]
   (:system-prompt (client-data engine {:type :get-system-prompt})))
+
+(defn system-prompt-options
+  "The hub-resolved system prompt inputs: custom/append prompt, runtime cwd
+   and project context files."
+  [engine]
+  (client-data engine {:type :get-system-prompt-options}))
 
 (defn thinking-level [engine]
   (view-read engine :thinking-level))
@@ -903,22 +894,33 @@
   (:missing-cwd (read-session-header-info engine path)))
 
 (defn folder-completions
-  "Directory argument completions for PREFIX from the hub's filesystem, or nil
-   when no client is attached."
+  "Directory argument completions for PREFIX from the hub's filesystem. A
+   refused prefix answers no completions; a missing connection throws."
   [engine prefix]
-  (when-let [conn (client-conn engine)]
+  (let [conn (attached-conn engine)]
     (try
       (vec (or (:items (response-data! conn {:type :folder-completions
                                              :prefix prefix}))
                []))
       (catch Throwable _ []))))
 
+(defn- resume-payload
+  "The hub's `:resume-command` response data for ENGINE."
+  [engine tty?]
+  (command-data! engine {:type :resume-command :tty? (boolean tty?)}))
+
+(defn resume-info
+  "The hub's complete resume identity for the attached session:
+   `{:session-id :session-file :session-dir :argv :cwd}`, or nil when the
+   session has no persisted file. TTY? also asks the hub for the shell text."
+  [engine tty?]
+  (:resume (resume-payload engine tty?)))
+
 (defn resume-command
   "The shell text that resumes the attached session when TTY? is true; nil
    otherwise or when the session has no persisted file."
   [engine tty?]
-  (:value (command-data! engine {:type :resume-command
-                                 :tty? (boolean tty?)})))
+  (:value (resume-payload engine tty?)))
 
 (defn list-sessions
   "The attached client's stored sessions, newest first, or an empty list when
@@ -934,12 +936,11 @@
       [])))
 
 (defn session-loaders
-  "The resume selector's loaders over the attached client, or nil without a
-   connection. CWD is the project the current scope lists. The map also
-   carries the rename and delete operations so the selector edits the session
-   log through the client."
+  "The resume selector's loaders over the attached client. CWD is the project
+   the current scope lists. The map also carries the rename and delete
+   operations so the selector edits the session log through the client."
   [engine cwd]
-  (when-let [conn (client-conn engine)]
+  (let [conn (attached-conn engine)]
     {:current (fn [_ _] (list-sessions conn cwd))
      :all (fn [_ _] (list-sessions conn nil))
      :rename (fn [path name]

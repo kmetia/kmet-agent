@@ -447,11 +447,12 @@
       (is (not-any? #(str/includes? (str (:content %)) "unavailable")
                     @(:messages-atom (:chat-history cs)))))))
 
-(deftest program-resume-reporter-is-in-process-only
+(deftest program-resume-reporter-follows-the-terminal-token
   (with-redefs [program-resume/token (constantly "token")]
     (is (true? ((var inter/program-resume-reporter?) {:engine {}})))
-    (is (false? ((var inter/program-resume-reporter?)
-                 {:engine {:tui-client {:remote? true}}}))))
+    (is (true? ((var inter/program-resume-reporter?)
+                {:engine {:tui-client {:remote? true}}}))
+        "an attached TUI reports the hub-supplied OSC 7577 command too"))
   (with-redefs [program-resume/token (constantly nil)]
     (is (false? ((var inter/program-resume-reporter?) {:engine {}})))))
 
@@ -791,7 +792,8 @@
           (let [loaded (session/load-session (:file sess))
                 ch (chat-history/make-chat-history :tool-fn (tu/tool-fn))
                 cs (inter/map->CoreState {:chat-history ch})]
-            ((var session-admin/replay-branch!) cs loaded)
+            (with-redefs [ui-client/config (constantly {})]
+              ((var session-admin/replay-branch!) cs loaded))
             (is (= [:compaction :user :user :assistant]
                    (mapv :role @(:messages-atom ch)))
                 "only the compaction + kept tail replay")
@@ -946,7 +948,8 @@
         (let [loaded (session/load-session (:file sess))
               ch (chat-history/make-chat-history :tool-fn (tu/tool-fn))
               cs (inter/map->CoreState {:chat-history ch})]
-          ((var session-admin/replay-branch!) cs loaded)
+          (with-redefs [ui-client/config (constantly {})]
+            ((var session-admin/replay-branch!) cs loaded))
           (is (= [:user :branch-summary :assistant] (mapv :role @(:messages-atom ch))))
           (let [comp (:component (second @(:messages-atom ch)))
                 collapsed (str/join "\n" (protocols/render comp 100))]
@@ -1307,7 +1310,7 @@
                       state/format-resume-command (fn [_] nil)
                       process/kill-tracked-children! (fn [] nil)
                       session-selector/show-resume-selector
-                      (fn [cs _ on-select]
+                      (fn [cs on-select]
                         (swap! seen assoc :cs cs
                                :landing (ui-client/session (:engine cs)))
                         (on-select (:file stored)))]
@@ -1330,6 +1333,7 @@
           sess {}]
       (with-redefs [session/resolve-session-path (fn [_ _] "target/fake-session.jsonl")
                     state/format-resume-command (fn [_] nil)
+                    ui-client/session (fn [_] sess)
                     session/load-session (fn [_] sess)
                     layout/build-layout (fn [_ _ctx _opts]
                                           {:tui tui-stub

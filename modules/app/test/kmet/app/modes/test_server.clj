@@ -732,6 +732,22 @@
           (is (str/includes? (str (:error (first ((:of-type bad) :error))))
                              "authentication failed")))))))
 
+(deftest ^:slow server-session-dir-is-the-hub-process-root
+  (let [dir (test-tmp/temp-dir! "server-session-dir-")]
+    (with-server
+      {:args ["--session-dir" dir]}
+      (fn [server]
+        (let [c (protocol-client server)]
+          (try
+            (let [created ((:send! c) {:type :create-session :id "c1"
+                                       :cwd (project-cwd)})
+                  file (get-in created [:data :session-file])]
+              (is (true? (:success created)))
+              (is (str/starts-with? (str (fs/absolutize file))
+                                    (str (fs/absolutize dir)))
+                  "the server's --session-dir is the hub root for socket sessions"))
+            (finally ((:close! c)))))))))
+
 (deftest server-mode-is-inert-under-a-diagnostic-mount
   (let [loaded (atom false)]
     (with-redefs [packages/load-global-resources! (fn [] (reset! loaded true))]

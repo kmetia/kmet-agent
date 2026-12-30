@@ -367,9 +367,11 @@
 (defn- dispatch-slash-command!
   "Handle TRIMMED, parsed as COMMAND (:name/:args), returning true when it was
    a slash command and false when it falls through to prompt expansion. A
-   front-end-only view command stays local; extension commands and hub builtins
-   route through the protocol's hub command check/executor, with a local
-   handler as the explicit fallback when the hub does not know the command."
+   front-end-only view command stays local; every hub command (extension
+   command, portable builtin or interactive builtin) routes through the
+   attached connection's hub command check/executor. There is no local
+   hub-command fallback: without an attached connection a slash command is not
+   dispatched locally."
   [cs {:keys [name args]} trimmed]
   (let [c (commands/find-command name :interactive)
         engine (:engine cs)]
@@ -377,14 +379,8 @@
       (and c (commands/frontend-only? c))
       (do (run-local-command! cs c args) true)
 
-      (and c (:extension-handler c))
-      (do (runtime/execute-extension-command! engine trimmed) true)
-
       (runtime/extension-command? engine trimmed)
       (do (runtime/execute-extension-command! engine trimmed) true)
-
-      (and c (:handler c))
-      (do (run-local-command! cs c args) true)
 
       :else false)))
 

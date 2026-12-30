@@ -3,8 +3,7 @@
    core/footer-data-provider.ts). Pure data, no TUI deps: cwd, git branch
    (cached, resolved lazily), session (usage totals + context estimates),
    configured provider count, and the model context window."
-  (:require [kmet.app.project-context :as project-context]
-            [kmet.app.session.core :as session]
+  (:require [kmet.app.session.core :as session]
             [kmet.ai.usage :as usage]
             [kmet.app.compaction.core :as core]))
 
@@ -12,14 +11,6 @@
                                git-branch-fn
                                session-atom provider-count-atom context-window-atom
                                model-atom provider-atom thinking-atom reasoning-atom])
-
-(defn- resolve-git-branch
-  "Local filesystem fallback for the git branch at CWD: reads the repository's
-   HEAD through the pure project helper (no subprocess). The TUI injects the
-   hub-backed resolver with :git-branch-fn so an attached client reads the
-   hub's answer, never its own filesystem."
-  [cwd]
-  (project-context/git-branch cwd))
 
 (defn make-footer-data-provider
   "Create a FooterDataProvider.
@@ -38,8 +29,8 @@
                        state.model.reasoning — gates the footer's thinking
                        suffix)
      :git-branch-fn  — 1-arg fn (cwd -> branch) resolving the branch; the TUI
-                       passes the hub-backed resolver, default is the local
-                       pure fallback"
+                       passes the hub-backed resolver. Without one the branch
+                       is nil — no client-side filesystem read."
   [& {:keys [cwd cwd-atom session provider-count context-window model provider thinking reasoning git-branch-fn]
       :or {cwd (System/getProperty "user.dir")
            provider-count 1}}]
@@ -70,14 +61,14 @@
 (defn fdp-get-git-branch
   "Resolve the git branch once per cwd, then return the cached value (pi:
    FooterDataProvider.getGitBranch). fdp-set-cwd! clears the cache because
-   the branch depends on the cwd. Uses the injected hub-backed resolver when
-   present, else the local pure fallback."
+   the branch depends on the cwd. Only the injected hub-backed resolver answers;
+   no branch resolver means nil, never a client filesystem read."
   [provider]
   (when-not @(:git-branch-resolved?-atom provider)
     (reset! (:git-branch-resolved?-atom provider) true)
     (reset! (:git-branch-atom provider)
-            ((or (:git-branch-fn provider) resolve-git-branch)
-             (fdp-get-cwd provider))))
+            (when-let [resolve-branch (:git-branch-fn provider)]
+              (resolve-branch (fdp-get-cwd provider)))))
   @(:git-branch-atom provider))
 
 (defn fdp-get-session [provider] @(:session-atom provider))

@@ -1760,13 +1760,20 @@
                                 (listing/read-session-header path)))
        :plan-session-import plan-session-import!
        :render-html! render-html!
-       :resume-args (fn [id]
+       :resume-info (fn [id]
                       (let [entry (find-entry entries id)
                             sess (session-of! entries sessions entry)
                             handle @(:handle entry)
                             config (or (some-> handle runtime/config)
                                        (:config (:create-opts entry)))]
-                        (session-resume/resume-args sess config)))
+                        (when-let [argv (session-resume/resume-args sess config)]
+                          {:session-id (:id sess)
+                           :session-file (:file sess)
+                           :session-dir (cfg/get-session-dir config)
+                           :argv argv
+                           :cwd (str (fs/absolutize
+                                      (or (get-in sess [:header :cwd])
+                                          (str (fs/cwd)))))})))
        :export! (fn [id {:keys [format path]}]
                   (let [entry (find-entry entries id)
                         sess (session-of! entries sessions entry)
@@ -1819,6 +1826,15 @@
                                                                  (entry-world entry))
                                     :extensions (mapv extension-summary
                                                       (extensions/get-loaded-extensions)))))
+       :system-prompt-options (fn [id]
+                                (let [entry (find-entry entries id)
+                                      handle @(:handle entry)]
+                                  (views/system-prompt-options
+                                   handle
+                                   (entry-world entry)
+                                   (if handle
+                                     (runtime/config handle)
+                                     (entry-config entry)))))
        :tools (fn [id]
                 (views/tools-view @(:handle (find-entry entries id))))
        :resources resources-view!

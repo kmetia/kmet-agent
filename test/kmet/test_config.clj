@@ -82,6 +82,16 @@
     (t/is (nil? (cfg/get-model c)))))
 
 (t/deftest test-get-session-dir
+  (t/testing "the process --session-dir override is a hub setting"
+    (try
+      (cfg/set-session-dir-override! "/tmp/hub-root")
+      (t/is (= "/tmp/hub-root" (cfg/get-session-dir {})))
+      (t/is (= "/tmp/hub-root"
+               (:session-dir (cfg/load-config :no-settings? true
+                                              :side-effects? false
+                                              :no-env? true)))
+            "every config load sees the hub's process session root")
+      (finally (cfg/set-session-dir-override! nil))))
   (let [c (assoc cfg/default-config :session-dir "/tmp/kmet-sessions")]
     (t/is (= "/tmp/kmet-sessions" (cfg/get-session-dir c)))))
 

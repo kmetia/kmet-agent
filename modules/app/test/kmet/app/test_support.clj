@@ -130,7 +130,9 @@
    (let [dir (test-tmp/temp-dir! "mode-run-")
          settings (settings dir)]
      (binding [*sessions-dir* dir]
-       (with-redefs [cfg/load-config (fn [& _] settings)
+       (with-redefs [cfg/load-config (fn [& _]
+                                       (assoc settings :session-dir
+                                              (cfg/get-session-dir settings)))
                      cfg/get-api-key (fn [_] "test-key")
                      cfg/patch-paths (fn [] [])
                      cfg/read-resource-settings (fn [] {:global nil :project nil})

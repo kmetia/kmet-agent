@@ -5,7 +5,6 @@
    mounting) called from every interactive section."
   (:require [clojure.string :as str]
             [babashka.fs :as fs]
-            [kmet.app.config :as cfg]
             [kmet.app.debug :as debug]
             [kmet.app.session.core :as session]
             [kmet.ui.client :as runtime]
@@ -17,16 +16,6 @@
             [kmet.app.libs.host :as host]))
 
 ;; ─── Session helpers ───────────────────────────────────────────────────────
-
-(defn ensure-session-dir
-  "The base sessions dir (created). Listings (resume-session) walk it plus
-   its cwd-encoded subdirectories (pi: listAll — G2), so legacy flat session
-   files remain visible alongside per-project ones. CONFIG is the loaded
-   config map."
-  [config]
-  (let [d (cfg/get-session-dir config)]
-    (fs/create-dirs d)
-    d))
 
 (defn runtime-cwd
   "The working directory of CS's runtime (pi: AgentSession._cwd, seeded from

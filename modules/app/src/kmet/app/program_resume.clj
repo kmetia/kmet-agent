@@ -5,9 +5,7 @@
    only the live-terminal write."
   (:require [babashka.fs :as fs]
             [clojure.string :as str]
-            [kmet.app.child-env :as child-env]
-            [kmet.app.session.lifecycle :as lifecycle]
-            [kmet.app.session.resume :as session-resume]))
+            [kmet.app.child-env :as child-env]))
 
 (def ^:private max-sequence-bytes 2048)
 (def ^:private max-argv-elements 64)
@@ -146,41 +144,38 @@
   (child-env/token))
 
 (defn resume-command
-  "The {:argv [...] :cwd ...} the terminal runs to bring SESS back, or nil
-   when there is no persisted file. RESTRICTION-FLAGS are the raw restriction
-   and resource flags typed at startup (pi: resumeFlags): they are appended so
-   a resumed session does not come back with more access. A relative flag
-   would point elsewhere after a session switch, so flags are only reported
-   when the session's cwd is the process cwd (pi's rule)."
-  [sess config restriction-flags]
-  (when-let [argv (session-resume/resume-args sess config)]
-    (let [cwd (str (fs/absolutize (or (get-in sess [:header :cwd]) (fs/cwd))))]
+  "The {:argv [...] :cwd ...} the terminal runs to bring the session back,
+   from the hub's resume INFO ({:argv :cwd}), or nil when the hub has no
+   persisted session. RESTRICTION-FLAGS are the raw restriction and resource
+   flags typed at startup (pi: resumeFlags): they are appended so a resumed
+   session does not come back with more access. A relative flag would point
+   elsewhere after a session switch, so flags are only reported when the
+   session's cwd is the client process cwd (pi's rule)."
+  [info restriction-flags]
+  (when-let [argv (:argv info)]
+    (let [cwd (str (fs/absolutize (or (:cwd info) (fs/cwd))))]
       (when (or (empty? restriction-flags)
                 (= cwd (str (fs/absolutize (fs/cwd)))))
         {:argv (into argv restriction-flags)
          :cwd cwd}))))
 
 (defn stop-reporter!
-  "Remove the active reporter and its session-change hook."
+  "Remove the active reporter."
   []
-  (when-let [r @active]
-    (when-let [dispose (:dispose r)] (dispose))
-    (reset! active nil))
-  nil)
+  (reset! active nil))
 
 (defn start-reporter!
   "Install the active reporter over WRITE! (one protocol sequence) and
-   SESS-FN (the live session), and follow session swaps. The TUI also reports
-   on the first persisted entry. Replaces an existing reporter."
-  [{:keys [write! config restriction-flags sess-fn]}]
+   INFO-FN (the hub's resume info for the live session). Callers re-report on
+   session changes and on the first persisted entry. Replaces an existing
+   reporter."
+  [{:keys [write! info-fn restriction-flags]}]
   (stop-reporter!)
-  (let [r (reporter
-           {:token (token)
-            :write! write!
-            :command-fn #(resume-command (sess-fn) config restriction-flags)})
-        dispose (lifecycle/on-session-change! (fn [_] ((:report! r))))]
-    (reset! active (assoc r :dispose dispose))
-    r))
+  (reset! active
+          (reporter {:token (token)
+                     :write! write!
+                     :command-fn #(resume-command (when info-fn (info-fn))
+                                                  restriction-flags)})))
 
 (defn- call! [k]
   (when-let [reporter @active]

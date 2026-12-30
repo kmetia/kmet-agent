@@ -92,18 +92,31 @@
              (select-keys (:create-opts w) [:model :thinking]))
           "run overrides still ride the connection world"))))
 
-(deftest a-trusted-connection-may-supply-its-session-root-and-presets
+(deftest a-trusted-connection-may-supply-presets-but-not-the-session-root
   (let [root (str (fs/create-dirs (fs/path (test-tmp/temp-dir! "world-trusted-")
                                            "sessions")))
         cwd (str (fs/cwd))
-        w (world/auth-world {:trusted? true}
-                            {:cwd cwd
-                             :session-dir root
-                             :create-opts {:presets [:bundle/gated]}})]
-    (is (= root (:dir w)))
-    (is (= [:bundle/gated] (get-in w [:create-opts :presets])))
-    (is (= "dir" (:dir (world/apply-world w {:type :create-session :dir "dir"})))
-        "an in-process trusted connection keeps the explicit directory it sent")))
+        settings {:session-dir root}]
+    (doseq [auth [{:cwd cwd :session-dir "/tmp/other"}
+                  {:cwd cwd :create-opts {:session-dir "/tmp/other"}}]]
+      (is (= :kmet.app/forbidden-create-option
+             (type-of #(world/auth-world {:trusted? true :settings settings}
+                                         auth)))
+          "every connection, trusted included, refuses a client-supplied session root"))
+    (let [w (world/auth-world {:trusted? true :settings settings}
+                              {:cwd cwd
+                               :create-opts {:presets [:bundle/gated]}})]
+      (is (= root (:dir w)) "the hub's settings own the session root")
+      (is (= [:bundle/gated] (get-in w [:create-opts :presets])))
+      (is (= root (:dir (world/apply-world w {:type :create-session}))))
+      (is (= :kmet.app/forbidden-create-option
+             (type-of #(world/apply-world
+                        w {:type :create-session
+                           :create-opts {:session-dir "/tmp/other"}})))
+          "a trusted command cannot override the session root either")
+      (is (= :kmet.app/forbidden-config
+             (type-of #(world/check-config! w {:session-dir "/tmp/x"})))
+          "set-config refuses :session-dir on every connection"))))
 
 (deftest every-session-file-command-stays-under-the-hub-root
   (let [{:keys [root project outside world]} (setup)
@@ -189,11 +202,12 @@
       (is (= :kmet.app/bad-config
              (type-of #(world/check-config! world [[:session-dir "/tmp/x"]])))
           "a non-map payload cannot merge hub-owned keys through core/merge")
-      (is (= {:session-dir "/tmp/x"}
-             (world/check-config! (world/auth-world {:trusted? true}
-                                                    {:cwd (str (fs/cwd))})
-                                  {:session-dir "/tmp/x"}))
-          "a trusted connection is not refused by the set-config policy"))))
+      (is (= :kmet.app/forbidden-config
+             (type-of #(world/check-config!
+                        (world/auth-world {:trusted? true}
+                                          {:cwd (str (fs/cwd))})
+                        {:session-dir "/tmp/x"})))
+          "a trusted connection cannot set :session-dir either"))))
 
 (deftest folder-completions-stay-under-the-allowed-roots
   (let [{:keys [root project outside world]} (setup)

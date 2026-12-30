@@ -135,7 +135,11 @@
      :export! (fn [_id {:keys [format path]}]
                 (str "exported-" (name format) "-" path))
      :render-html! (fn [_id] "<!DOCTYPE html>")
-     :resume-args (fn [_id] ["kmet" "--session" "s1"])
+     :resume-info (fn [_id] {:session-id "s1"
+                             :session-file "s1.ednl"
+                             :session-dir "/tmp/sessions"
+                             :argv ["kmet" "--session" "s1"]
+                             :cwd "/tmp/project"})
      :read-session-header (fn [_path _base-dir] nil)
      :rebuild-system-prompt! (fn [_id opts] (str "prompt:" (:cwd opts)))
      :rekey! (fn [old-id session]
@@ -209,17 +213,18 @@
 (deftest test-in-process-connection-applies-the-auth-world
   (let [registry (fake-registry)
         cwd (str (fs/cwd))
-        c ((:connect! (client/service registry))
+        service (client/service registry {:settings {:session-dir "/tmp/sessions"}})
+        c ((:connect! service)
            {:cwd cwd
             :model "m"
-            :session-dir "/tmp/sessions"
             :create-opts {:presets [:bundle/gated]}})
         response ((:send! c) {:type :create-session :id "c1"})]
     (is (true? (:success response)))
     (let [opts @(:last-create registry)]
       (is (= cwd (:cwd opts)))
-      (is (= (session/session-dir-for-cwd "/tmp/sessions" cwd) (:dir opts)))
-      (is (= {:model "m" :session-dir "/tmp/sessions"}
+      (is (= (session/session-dir-for-cwd "/tmp/sessions" cwd) (:dir opts))
+          "the in-process client shares the hub's process session root")
+      (is (= {:model "m"}
              (select-keys (:create-opts opts) [:model :session-dir]))
           "the connection's run overrides ride the creation options")
       (is (= [:bundle/gated] (get-in opts [:create-opts :presets]))))
@@ -227,9 +232,14 @@
           call @(:last-resolve registry)]
       (is (true? (:success resolved)))
       (is (= "/tmp/sessions" (:base-dir call)))
-      (is (= {:model "m" :session-dir "/tmp/sessions"}
+      (is (= {:model "m"}
              (select-keys (:create-opts call) [:model :session-dir])))
-      (is (= [:bundle/gated] (get-in call [:create-opts :presets]))))))
+      (is (= [:bundle/gated] (get-in call [:create-opts :presets]))))
+    (is (= :kmet.app/forbidden-create-option
+           (try ((:connect! service) {:cwd cwd :session-dir "/tmp/other"})
+                nil
+                (catch Exception e (:type (ex-data e)))))
+        "even an in-process connection cannot send :session-dir")))
 
 (deftest test-auth-config-is-retired
   (is (thrown-with-msg? clojure.lang.ExceptionInfo #"\:config is retired"
@@ -673,9 +683,15 @@
            (get-in ((:send! c) {:type :resume-command :id "r1" :tty? true})
                    [:data :value]))
         "a TTY client gets the formatted shell command")
-    (is (nil? (get-in ((:send! c) {:type :resume-command :id "r2" :tty? false})
+    (is (= {:session-id "s1" :session-file "s1.ednl"
+            :session-dir "/tmp/sessions"
+            :argv ["kmet" "--session" "s1"] :cwd "/tmp/project"}
+           (get-in ((:send! c) {:type :resume-command :id "r2" :tty? false})
+                   [:data :resume]))
+        "the hub also supplies the complete resume identity/argv/cwd/session-dir")
+    (is (nil? (get-in ((:send! c) {:type :resume-command :id "r3" :tty? false})
                       [:data :value]))
-        "a non-TTY client gets no hint")
+        "a non-TTY client gets no shell hint")
     (is (nil? (get-in ((:send! c) {:type :read-session-header :id "s1"
                                    :path "one.ednl" :base-dir "/tmp"})
                       [:data :header]))

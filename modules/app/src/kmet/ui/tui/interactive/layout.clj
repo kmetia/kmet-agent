@@ -23,7 +23,6 @@
             [kmet.app.session.core :as session]
             [kmet.ui.client :as runtime]
             [kmet.app.keybindings :as app-kb]
-            [kmet.app.packages :as packages]
             [kmet.ui.tui.theme-controller :as theme-ctrl]
             [kmet.app.tools.registry :as tool-registry]
             [kmet.srce.core :as srce]
@@ -841,7 +840,10 @@
               (session-admin/clear-new-session-view! cs)
               (tui/tui-request-render (:tui cs)))
 
-          nil))
+          nil)
+        ;; a session move/switch publishes :session-start: re-report the
+        ;; hub-supplied OSC 7577 resume command when it changed
+        (program-resume/report!))
 
       :session-tree
       (when-let [cs @(:cs-ref deps)]
@@ -1062,22 +1064,14 @@
   "The auth record every TUI connection sends: its cwd, the run's explicit
    overrides (--model and friends, applied to the hub-derived session world),
    its creation options (presets) and the interactive marker that keeps the
-   server's idle reaper from dropping a human-attended client. The in-process
-   client also carries the hub's session root from the run config; an
-   attached socket client never sends `:session-dir` (the hub owns it). The
-   hub derives the rest of the session world from the session cwd; no full
-   config crosses the connection. The socket handshake and the in-process
-   client consume the same fields through the connection world."
-  [_config opts client]
-  (cond-> (merge (select-keys opts invocation/run-override-keys)
-                 {:cwd (str (fs/cwd))
-                  :interactive? true
-                  :create-opts (create-opts _config opts)})
-    (and (runtime/local-client? client)
-         (or (contains? _config :session-dir)
-             (contains? opts :session-dir)))
-    (assoc :session-dir (cfg/get-session-dir
-                         (cfg/apply-cli-overrides _config opts)))))
+   server's idle reaper from dropping a human-attended client. The hub owns
+   `:session-dir` as a process setting, so no connection sends it and both
+   transports carry the same fields through the connection world."
+  [_config opts]
+  (merge (select-keys opts invocation/run-override-keys)
+         {:cwd (str (fs/cwd))
+          :interactive? true
+          :create-opts (create-opts _config opts)}))
 
 (defn connect-session!
   "Open the composition's `:client` connection, register the run's session
@@ -1091,7 +1085,7 @@
                    (throw (ex-info "the TUI needs a :client service on its ctx"
                                    {:type :kmet.app/no-client
                                     :ctx (:name ctx)})))
-        conn (runtime/connect! client (connection-auth config opts client))]
+        conn (runtime/connect! client (connection-auth config opts))]
     (try
       (let [session (runtime/session-for-command! conn (session-command conn opts))]
         {:engine (client-engine ctx config session conn)
@@ -1118,11 +1112,8 @@
    (let [;; The client is the only access to the session: the hub owns the
         ;; live agent and the TUI renders the records it is sent. The hub
         ;; derives the session's skills, prompts and project settings from its
-        ;; cwd; a local in-process run loads the process's user-scope resources,
-        ;; while an attached socket client loads no local client resources.
-         client-service (srce/get ctx :client)
-         _ (when (runtime/local-client? client-service)
-             (packages/load-global-resources!))
+        ;; cwd; the hub's `:global-resources` row loaded the process's
+        ;; user-scope resources at startup.
          connection (connect-session! ctx config opts)
          session (:session connection)
          {:keys [engine client-conn]} connection
@@ -1270,7 +1261,7 @@
      (tui/tui-set-clear-on-shrink! t (cfg/get-clear-on-shrink-snapshot config))
 
     ;; Register builtin slash commands (autocomplete dropdown + dispatch)
-     (builtins/register-builtin-commands! config (constantly ctx))
+     (builtins/register-builtin-commands! config)
 
     ;; Autocomplete provider: slash commands + prompt templates + skill
     ;; commands + file paths

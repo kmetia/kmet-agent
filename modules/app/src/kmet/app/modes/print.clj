@@ -135,7 +135,6 @@
    event: a consumer reads the header to learn the id the events belong to."
   [scope agents {:keys [prompt format] :as config} settled error listener]
   (try
-    (packages/load-global-resources!)
     (let [target (session-target config)
           opts (invocation/create-opts config)
           handle (if target

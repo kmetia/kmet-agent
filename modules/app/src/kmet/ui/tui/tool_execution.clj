@@ -102,9 +102,9 @@
   "Build a ToolRenderContext map for the given component and last-component.
    SHOW-IMAGES is whether images render (the :show-images setting AND
    terminal support — pi: ToolRenderContext showImages, made effective).
-   :repo-root is present only when the caller supplied a hub/filesystem
-   answer (a nil answer means none, not a local walk); :edit-preview-fn is the
-   hub-backed edit preview callback when one is installed.
+   :repo-root is the caller's hub answer (nil means none — the renderers
+   never walk the client filesystem); :edit-preview-fn is the hub-backed edit
+   preview callback when one is installed.
 
    :last-component is the previous pass's renderer output. A renderer that
    keeps its own instance returns it back to REUSE it (the identical
@@ -124,6 +124,7 @@
            :set-state! (fn [new-state]
                          (reset! (:renderer-state-atom comp) new-state))
            :cwd @(:cwd-atom comp)
+           :repo-root (:repo-root comp)
            :execution-started (some? @(:started-at-atom comp))
            :args-complete @(:args-complete-atom comp)
            :details @(:details-atom comp)
@@ -135,7 +136,6 @@
                                   (= :expanded (some-> (:tools-expanded-atom comp) deref))))
            :show-images show-images
            :is-error @(:is-error-atom comp)}
-    (:repo-root-provided? comp) (assoc :repo-root (:repo-root comp))
     (:edit-preview-fn comp) (assoc :edit-preview-fn (:edit-preview-fn comp))))
 
 ;; ─── Record ────────────────────────────────────────────────────────────────
@@ -415,15 +415,13 @@
    state line (pending/success/error + Elapsed/Took), nil renders none —
    except when both the call and result renderers produce nothing, where
    the tail line renders regardless so the block keeps a presence.
-   :repo-root is the caller's package-root answer (README.md directory);
-   :repo-root-provided? marks a nil answer as known (nil means none) rather
-   than an absent fallback. :edit-preview-fn is the hub-backed preview
-   callback (raw path, cwd, edits)."
+   :repo-root is the caller's package-root answer (README.md directory;
+   nil means none). :edit-preview-fn is the hub-backed preview callback
+   (raw path, cwd, edits)."
   [& {:keys [name args content is-error output-pad output-pad-atom expanded? tools-expanded-atom render-call-fn render-result-fn title-fn truncation details cwd repo-root edit-preview-fn render-shell status]
       :or {name "" args {} content "" is-error false
            output-pad 1 expanded? false truncation nil details nil
-           cwd (or (System/getProperty "user.dir") ".")}
-      :as opts}]
+           cwd (or (System/getProperty "user.dir") ".")}}]
   (let [inner-container (container/make-container)
         ;; Option 1 (state on the tail): the box body background is constant
         ;; for the block's whole life — the state rides the tail line
@@ -460,9 +458,6 @@
                                   :renderer-state-atom (atom {})
                                   :cwd-atom (atom cwd)
                                   :repo-root repo-root
-                                  :repo-root-provided? (if (contains? opts :repo-root-provided?)
-                                                         (boolean (:repo-root-provided? opts))
-                                                         (contains? opts :repo-root))
                                   :edit-preview-fn edit-preview-fn
                                   :box (atom b)
                                   :inner-container (atom inner-container)

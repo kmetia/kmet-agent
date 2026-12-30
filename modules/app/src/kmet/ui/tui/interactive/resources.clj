@@ -38,8 +38,8 @@
   "Pi: showLoadedResources — one section per loaded resource group (Context,
    Skills, Prompts, Extensions), read from the hub session world through
    ENGINE's attached client. Sections carry raw items; styling happens in the
-   LoadedResources component render. Without an attached client there is no
-   session world and the sections are empty."
+   LoadedResources component render. A nil engine yields empty sections; an
+   engine without an attached client fails the read."
   ([] (build-loaded-resource-sections nil))
   ([engine]
    (let [hub (when engine (runtime/loaded-resources engine))

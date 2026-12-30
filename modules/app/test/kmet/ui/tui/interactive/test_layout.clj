@@ -358,12 +358,16 @@
                :agents {:create! (fn [& _] (throw (ex-info "direct create used" {})))}
                :sessionRegistry {:adopt! (fn [& _] (throw (ex-info "registry read" {})))
                                  :ensure! (fn [& _] (throw (ex-info "registry read" {})))}}
-          config {:provider :test :model "m" :cwd "/p"}
+          config {:provider :test :model "m" :cwd "/p"
+                  :session-dir "/tmp/sessions"}
           {:keys [engine client-conn session]}
           (with-redefs [srce/get (fn [c k] (get c k))]
-            (layout/connect-session! ctx config nil))]
+            (layout/connect-session! ctx config {:session-dir "/tmp/sessions"}))]
       (t/is (nil? (:config @auth))
             "the connection carries no full loaded config: the hub derives it")
+      (t/is (nil? (:session-dir @auth))
+            "the hub owns --session-dir; the TUI sends no session root")
+      (t/is (nil? (get-in @auth [:create-opts :session-dir])))
       (t/is (= (str (fs/cwd)) (:cwd @auth)))
       (t/is (= {} (:create-opts @auth)))
       (t/is (= [{:type :create-session} {:type :get-session :since 0}]
@@ -563,6 +567,7 @@
       (with-redefs [ui-client/invalidate-models! (fn [_] (swap! invalidated inc))
                     model-catalog/update-available-provider-count!
                     (fn [_] (swap! refreshed inc))
+                    ui-client/config (fn [_] {})
                     state/update-footer! (fn [_] nil)
                     tui/tui-request-render (fn [_] nil)]
         (handler {:type :session-state-changed :field :models})

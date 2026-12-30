@@ -107,12 +107,11 @@
 ;; ─── Run ───────────────────────────────────────────────────────────────────
 
 (defn- program-resume-reporter?
-  "Whether this TUI owns the terminal's OSC 7577 reporter. Only an in-process
-   TUI can read the live process's session file; an attached client leaves the
-   reporter off and uses the protocol resume hint."
-  [cs]
-  (boolean (and (program-resume/token)
-                (runtime/local-process? (:engine cs)))))
+  "Whether this TUI owns the terminal's OSC 7577 reporter: the terminal passed
+   a token. The resume identity and argv come from the attached hub, so the
+   in-process and socket TUI report the same command."
+  [_cs]
+  (boolean (program-resume/token)))
 
 (defn run
   "Start the interactive TUI with the given config and CLI opts.
@@ -145,7 +144,6 @@
          (when (:resume opts)
            (show-resume-selector
             cs
-            (fn [] (state/ensure-session-dir (runtime/config (:engine cs))))
             (fn [path]
               (session-admin/switch-to-session! cs path))))
          (when (:session opts)
@@ -211,9 +209,8 @@
          (when (program-resume-reporter? cs)
            (program-resume/start-reporter!
             {:write! #(tui-hooks/write! (:tui cs) %)
-             :config config
              :restriction-flags (:resume-flags opts)
-             :sess-fn #(runtime/session (:engine cs))})
+             :info-fn #(runtime/resume-info (:engine cs) false)})
            (tui-hooks/tui-on-stop!
             (:tui cs)
             (fn []

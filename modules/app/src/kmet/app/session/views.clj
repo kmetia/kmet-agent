@@ -8,6 +8,7 @@
 
   (:require [babashka.fs :as fs]
             [kmet.app.commands :as commands]
+            [kmet.app.config :as cfg]
             [kmet.app.project-context :as project-context]
             [kmet.app.prompts :as prompts]
             [kmet.app.resources :as resources]
@@ -182,16 +183,41 @@
            (map #(command-view :skill %)
                 (skills/enabled-command-maps res skill-list)))))))
 
+(defn- session-world-of
+  "HANDLE's live session world, or PWORLD for an idle entry."
+  [handle pworld]
+  (or (when (live? handle) (runtime/session-world handle))
+      pworld))
+
+(defn- context-file-paths
+  [sw]
+  (vec (keep :path (:context-files sw))))
+
+(defn system-prompt-options
+  "The hub-resolved system prompt inputs for a session: its custom and
+   append prompt text, runtime cwd and project context files. HANDLE is the
+   live agent (nil before the first send); PWORLD is the session world for an
+   idle entry; CONFIG supplies the prompt settings when the handle has none."
+  [handle pworld config]
+  (let [live (live? handle)
+        sw (session-world-of handle pworld)
+        cwd (or (when live (runtime/cwd handle))
+                (:cwd sw))
+        config (or (when live (runtime/config handle)) config)]
+    {:custom-prompt (cfg/get-custom-prompt config)
+     :append-prompt (cfg/get-append-system-prompt config)
+     :cwd cwd
+     :context-files (context-file-paths sw)}))
+
 (defn loaded-resources-view
   "The loaded-resources panel data for a session: context file paths and the
    session world's skill and prompt template entries. PWORLD is the world for
    an idle session whose handle has no live agent yet."
   [handle pworld]
-  (let [sw (or (when (live? handle) (runtime/session-world handle))
-               pworld)
+  (let [sw (session-world-of handle pworld)
         skills (if sw (world/skills sw) (skills/get-skills))
         templates (if sw (world/prompts sw) (prompts/get-prompt-templates))]
-    {:context-files (vec (keep :path (:context-files sw)))
+    {:context-files (context-file-paths sw)
      :skills (mapv #(select-keys % [:name :file-path :location]) skills)
      :prompts (mapv #(select-keys % [:name :file-path :location]) templates)}))
 

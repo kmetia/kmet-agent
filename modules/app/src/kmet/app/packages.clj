@@ -67,7 +67,8 @@
             [kmet.app.prompts :as prompts]
             [kmet.app.resources :as app-resources]
             [kmet.app.skills :as skills]
-            [kmet.app.config :as cfg]))
+            [kmet.app.config :as cfg]
+            [kmet.srce.core :as srce]))
 
 (def ^:private resource-types
   "The four package resource types (pi: RESOURCE_TYPES)."
@@ -1000,6 +1001,18 @@
                              (enabled-item-paths resolved :prompts))]
     (skills/load-skills-from-files! (vec skill-paths))
     (prompts/load-prompt-template-files! (vec prompt-paths))))
+
+(defn- serve-global-resources
+  "The `:global-resources` row: load the user-scope skills and prompt
+   templates once at hub startup so every session's world layers project
+   resources over them."
+  [_ctx _config]
+  (load-global-resources!)
+  nil)
+
+(srce/defplugin global-resources
+  {:name :global-resources
+   :apply serve-global-resources})
 
 (defn expand-input
   "the legacy CLI's input expansion: an extension-registered skill command or a prompt

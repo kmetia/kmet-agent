@@ -246,7 +246,7 @@
   "The EDN subset of creation options a session header keeps: settings and
    run overrides, not the session record or a preset setup fn."
   [:config :model :provider :thinking :models :tools :no-context-files
-   :session-dir :system-prompt :append-system-prompt])
+   :system-prompt :append-system-prompt])
 
 (defn persistable-create-opts
   "CREATE-OPTS reduced to the keys a session header can store, or nil when

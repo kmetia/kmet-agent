@@ -50,7 +50,7 @@ bb start @tasks.md "summarize the tasks"
   -r, --resume          Pick a session to resume (the TUI)
   --session <id>        Open a session by id, prefix or path (TUI and print)
   --agent-dir <dir>     Agent config directory (default ~/.kmet/agent)
-  --session-dir <dir>   Session storage directory
+  --session-dir <dir>   Hub process session root (resolved at startup, over settings; refused from connections)
   --dump-config         Print the composed plugin rows and exit
   --dump-default-config
                         Print the built-in composition without user layers or --patch

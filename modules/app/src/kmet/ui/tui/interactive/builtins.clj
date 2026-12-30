@@ -18,7 +18,6 @@
             [kmet.app.commands :as commands]
             [kmet.app.keybindings :as app-kb]
             [kmet.app.packages :as packages]
-            [kmet.app.root :as root]
             [kmet.ui.tui.theme-controller :as theme-ctrl]
             [kmet.ui.tui.chat-history :as chat-history]
             [kmet.ui.tui.hotkeys :as hotkeys-ui]
@@ -32,17 +31,18 @@
 ;; ─── Command handling ──────────────────────────────────────────────────────
 
 (defn command-catalog
-  "The TUI's one command catalog: the hub session's command catalog when an
-   attached connection answers, merged with local registry commands whose names
-   it does not carry (front-end-only view commands and the explicit local
-   fallback). Without a hub catalog the local registry is the fallback."
+  "The TUI's one command catalog: the attached hub session's command catalog
+   merged with the client's front-end-only view commands. The hub catalog is
+   authoritative for hub commands (extension commands, portable builtins and
+   the interactive builtins); the client adds only its own view commands and
+   has no local fallback without an attached connection."
   [engine]
-  (let [local (commands/get-commands :interactive)
-        hub (when engine (runtime/commands engine :interactive))]
-    (if hub
-      (let [names (into #{} (map :name) hub)]
-        (vec (concat hub (remove #(contains? names (:name %)) local))))
-      local)))
+  (let [hub (runtime/commands engine :interactive)
+        names (into #{} (map :name) hub)
+        view-commands (filter #(and (commands/frontend-only? %)
+                                    (not (contains? names (:name %))))
+                              (commands/get-commands :interactive))]
+    (vec (concat hub view-commands))))
 
 (defn- help-text
   "Help message derived from the TUI's command catalog (hub commands plus the
@@ -141,8 +141,7 @@
    commands and extension commands live on the hub and come from
    its `get-commands` catalog; a remote client registers no hub
    commands locally."
-  ([config] (register-builtin-commands! config root/ctx))
-  ([_config _root-ctx-fn]
+  ([_config]
    (register-builtin-command!
     {:name "quit"
      :description "Exit kmet"

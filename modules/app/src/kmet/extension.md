@@ -1211,8 +1211,25 @@ commands (`/help`, `/hotkeys`, `/quit`, `/copy`, `/theme`) stay local to the
 front end that renders them. The remaining front-end-only surfaces are CLI flags (`--ext-*
 process argv), extension-contributed themes and keybindings/shortcuts,
 composition edits (`kmet plugins`, patch files — restart-required), and the
-local front-end extension capability map (`kmet.ui.tui.interactive.ui-registry`:
-widgets, custom components and editor hooks). `/login` and `/logout` are
+local front-end extension capability map (`kmet.ui.tui.interactive.ui-registry`,
+installed in-process with `:set-local-ui!`: widgets, `ui-custom` components,
+custom editor/header/footer and shortcuts).
+
+**Renderer and widget boundary.** Renderer functions and this capability map
+are not protocol data: extension message/entry/tool renderers, markdown
+transformers, `ui-custom` factories and custom widgets/editor/header/footer
+surfaces stay in the extension host (or the in-process TUI's local capability
+map) and are unavailable to remote clients. A web client therefore never needs
+the TUI or the Clojure extension host: it receives plain-EDN session entries,
+tool data, dialog/interaction descriptors and `:ui-request` output records and
+renders them with built-in default renderers. Custom interactive extension
+widgets are a documented web parity gap; built-in default renderers stay in
+the client. Extension-context filesystem reads are hub state too:
+`get-system-prompt-options` resolves custom/append prompt, runtime cwd and
+project context files on the hub, and renderer callbacks (`edit-preview`,
+`repo-root`) come from hub state rather than a local client file read.
+
+`/login` and `/logout` are
 hub-owned interaction flows available to every interactive client; interactive
 bash `!`/`!!` is a hub operation (`bash`/`abort-bash`) streaming
 `:bash-start`/`:bash-output`/`:bash-cancel`/`:bash-end` session records and
@@ -1223,7 +1240,9 @@ and writes cross the protocol instead:
 `get-state` answers `:repo-root`/`:git-branch`, `edit-preview` previews on the
 hub, `share-session` runs `/share` there, `get-models` serves the hub model
 catalog (`/model` completions included), `get-resources`/`get-loaded-resources`
-serve the session world, and `save-setting` persists the allowlisted hub
+serve the session world, `get-system-prompt-options` serves the prompt inputs,
+`resume-command` serves the complete resume identity/argv/cwd/session-dir for
+OSC 7577 in both TUI transports, and `save-setting` persists the allowlisted hub
 settings. Extension renderer functions are hub-side code (see above) and
 likewise unavailable to remote clients. An attached client mounts no extension
 host, so those reads degrade to the empty defaults; the hub still invokes

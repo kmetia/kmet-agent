@@ -17,7 +17,6 @@
             [kmet.app.invocation :as invocation]
             [kmet.app.modes.out :as out]
             [kmet.app.modes.rpc :as rpc]
-            [kmet.app.packages :as packages]
             [kmet.app.protocol :as protocol]
             [kmet.app.version :as version]
             [kmet.host.concurrent :as concurrent]
@@ -705,8 +704,7 @@
         registry (srce/get ctx :sessionRegistry)
         {:keys [on-result port socket token]} config]
     (when on-result
-      (let [_ (packages/load-global-resources!)
-            _ (rpc/register-commands! scope)
+      (let [_ (rpc/register-commands! scope)
             _ (builtins/register-hub-commands!)
             generated-token (nil? token)
             token (or token (str (random-uuid)))

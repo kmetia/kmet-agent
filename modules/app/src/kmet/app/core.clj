@@ -944,6 +944,7 @@
         (dispatch args)
         (finally
           (cfg/set-agent-dir-override! nil)
+          (cfg/set-session-dir-override! nil)
           (child-env/remove-entry! "KMET_CODING_AGENT_DIR"))))
     (catch Exception e
       (cond

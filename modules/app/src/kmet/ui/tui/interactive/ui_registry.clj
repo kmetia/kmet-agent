@@ -3,7 +3,6 @@
    areas, custom components, dialogs, and editor transfer (pi:
    ExtensionUIContext)."
   (:require [clojure.string :as str]
-            [babashka.fs :as fs]
             [kmet.app.debug :as debug]
             [kmet.app.config :as cfg]
             [kmet.tui.core :as tui]
@@ -17,7 +16,6 @@
             [kmet.tui.components.editor :as editor]
             [kmet.tui.components.container :as container]
             [kmet.tui.components.expandable-text :as expandable-text]
-            [kmet.app.project-context :as context]
             [kmet.reakt.core :as r]
             [kmet.ai.models :as models]
             [kmet.app.session.core :as session]
@@ -96,10 +94,10 @@
 (defn autocomplete-commands
   "The input-completion commands from the TUI command catalog: the hub
    session's builtins/extension commands and session-world prompts and skills,
-   merged with the local front-end view commands and local fallback. Read per
-   call, so a `/settings` toggle or `/config` write is picked up on the next
-   autocomplete open. The path-taking commands complete folders on the hub
-   when a client is attached."
+   merged with the local front-end view commands. Read per call, so a
+   `/settings` toggle or `/config` write is picked up on the next autocomplete
+   open. The path-taking commands complete folders on the hub through the
+   attached connection."
   [engine]
   (let [catalog (mapv #(hub-argument-completions engine %)
                       (builtins/command-catalog engine))]
@@ -695,16 +693,7 @@
                                                  nil))
                                     :get-system-prompt (fn [] (runtime/system-prompt engine))
                                     :get-system-prompt-options (fn []
-                                                                 (let [config (runtime/config (:engine cs))]
-                                                            ;; pi: getSystemPromptOptions — the prompt's build
-                                                            ;; inputs; cwd is the runtime one (a switched
-                                                            ;; session's), context files stay the launch dir's
-                                                                   {:custom-prompt (cfg/get-custom-prompt config)
-                                                                    :append-prompt (cfg/get-append-system-prompt config)
-                                                                    :cwd (state/runtime-cwd cs)
-                                                                    :context-files (context/load-project-context-files
-                                                                                    (cfg/get-agent-dir)
-                                                                                    (str (fs/cwd)))}))
+                                                                 (runtime/system-prompt-options engine))
                                     :wait-for-idle (fn []
                                               ;; pi: waitForIdle
                                                      (if (idle?)

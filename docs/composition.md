@@ -48,6 +48,7 @@ its layers; this page is what the build ships.
 | `:commands` | `kmet.app.registries/commands` |  | `commands` |  | when=:local |
 | `:prompts` | `kmet.app.registries/prompts` |  | `prompts` |  | when=:local |
 | `:skills` | `kmet.app.registries/skills` |  | `skills` |  | when=:local |
+| `:global-resources` | `kmet.app.packages/global-resources` |  |  |  | defer when=:local |
 | `:resources` | `kmet.app.resources/plugin` | `prompts`, `skills`, `tools` | `resources` |  | when=:local |
 | `:system-prompt` | `kmet.app.system-prompt/plugin` | `resources`, `skills` | `system-prompt` |  | when=:local |
 | `:session-persistence` | `kmet.app.session.backend/plugin` |  | `sessionPersistence` |  | when=:local |
@@ -83,6 +84,7 @@ its layers; this page is what the build ships.
 | `:commands` | `kmet.app.registries/commands` |  | `commands` |  | when=:local |
 | `:prompts` | `kmet.app.registries/prompts` |  | `prompts` |  | when=:local |
 | `:skills` | `kmet.app.registries/skills` |  | `skills` |  | when=:local |
+| `:global-resources` | `kmet.app.packages/global-resources` |  |  |  | defer when=:local |
 | `:resources` | `kmet.app.resources/plugin` | `prompts`, `skills`, `tools` | `resources` |  | when=:local |
 | `:system-prompt` | `kmet.app.system-prompt/plugin` | `resources`, `skills` | `system-prompt` |  | when=:local |
 | `:session-persistence` | `kmet.app.session.backend/plugin` |  | `sessionPersistence` |  | when=:local |
@@ -118,6 +120,7 @@ its layers; this page is what the build ships.
 | `:commands` | `kmet.app.registries/commands` |  | `commands` |  | when=:local |
 | `:prompts` | `kmet.app.registries/prompts` |  | `prompts` |  | when=:local |
 | `:skills` | `kmet.app.registries/skills` |  | `skills` |  | when=:local |
+| `:global-resources` | `kmet.app.packages/global-resources` |  |  |  | defer when=:local |
 | `:resources` | `kmet.app.resources/plugin` | `prompts`, `skills`, `tools` | `resources` |  | when=:local |
 | `:system-prompt` | `kmet.app.system-prompt/plugin` | `resources`, `skills` | `system-prompt` |  | when=:local |
 | `:session-persistence` | `kmet.app.session.backend/plugin` |  | `sessionPersistence` |  | when=:local |
@@ -153,6 +156,7 @@ its layers; this page is what the build ships.
 | `:commands` | `kmet.app.registries/commands` |  | `commands` |  | when=:local |
 | `:prompts` | `kmet.app.registries/prompts` |  | `prompts` |  | when=:local |
 | `:skills` | `kmet.app.registries/skills` |  | `skills` |  | when=:local |
+| `:global-resources` | `kmet.app.packages/global-resources` |  |  |  | defer when=:local |
 | `:resources` | `kmet.app.resources/plugin` | `prompts`, `skills`, `tools` | `resources` |  | when=:local |
 | `:system-prompt` | `kmet.app.system-prompt/plugin` | `resources`, `skills` | `system-prompt` |  | when=:local |
 | `:session-persistence` | `kmet.app.session.backend/plugin` |  | `sessionPersistence` |  | when=:local |
@@ -189,6 +193,7 @@ its layers; this page is what the build ships.
 | `:commands` | `kmet.app.registries/commands` |  | `commands` |  | when=:local |
 | `:prompts` | `kmet.app.registries/prompts` |  | `prompts` |  | when=:local |
 | `:skills` | `kmet.app.registries/skills` |  | `skills` |  | when=:local |
+| `:global-resources` | `kmet.app.packages/global-resources` |  |  |  | defer when=:local |
 | `:resources` | `kmet.app.resources/plugin` | `prompts`, `skills`, `tools` | `resources` |  | when=:local |
 | `:system-prompt` | `kmet.app.system-prompt/plugin` | `resources`, `skills` | `system-prompt` |  | when=:local |
 | `:session-persistence` | `kmet.app.session.backend/plugin` |  | `sessionPersistence` |  | when=:local |
@@ -225,6 +230,7 @@ its layers; this page is what the build ships.
 | `:commands` | `kmet.app.registries/commands` |  | `commands` |  | when=:local |
 | `:prompts` | `kmet.app.registries/prompts` |  | `prompts` |  | when=:local |
 | `:skills` | `kmet.app.registries/skills` |  | `skills` |  | when=:local |
+| `:global-resources` | `kmet.app.packages/global-resources` |  |  |  | defer when=:local |
 | `:resources` | `kmet.app.resources/plugin` | `prompts`, `skills`, `tools` | `resources` |  | when=:local |
 | `:system-prompt` | `kmet.app.system-prompt/plugin` | `resources`, `skills` | `system-prompt` |  | when=:local |
 | `:session-persistence` | `kmet.app.session.backend/plugin` |  | `sessionPersistence` |  | when=:local |

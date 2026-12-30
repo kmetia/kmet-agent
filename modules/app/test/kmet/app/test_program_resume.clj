@@ -4,17 +4,7 @@
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
             [kmet.app.child-env :as child-env]
-            [kmet.app.config :as cfg]
-            [kmet.app.program-resume :as program-resume]
-            [kmet.app.session.core :as session]))
-
-(defn- temp-session
-  [dir cwd]
-  (let [d (session/session-dir-for-cwd dir cwd)
-        path (str (fs/path d "1_test.ednl"))]
-    (fs/create-dirs d)
-    (spit path "{}")
-    {:id "abc" :file path :header {:type :session :cwd cwd}}))
+            [kmet.app.program-resume :as program-resume]))
 
 (defn- sender []
   {:token "token" :pid 1234 :time 1700000000})
@@ -53,35 +43,28 @@
       "over the sequence-byte limit"))
 
 (deftest resume-command-builds-the-osc-command
-  (let [root (str (fs/create-temp-dir {:dir "target" :prefix "program-resume-"}))
-        dir (str (fs/path root "sessions"))
-        cwd (str (fs/cwd))
-        sess (temp-session dir cwd)]
-    (try
-      (with-redefs [cfg/get-session-dir (constantly dir)
-                    cfg/expand-path (constantly dir)
-                    cfg/uses-default-agent-dir? (constantly true)]
-        (testing "the bare argv and the session cwd"
-          (is (= {:argv ["kmet" "--session" "abc"]
-                  :cwd (str (fs/absolutize cwd))}
-                 (program-resume/resume-command sess {} []))))
-        (testing "restriction flags ride after the resume args"
-          (is (= ["kmet" "--session" "abc" "--tools" "a,b"]
-                 (:argv (program-resume/resume-command
-                         sess {} ["--tools" "a,b"])))))
-        (testing "relative flags are not reported after a session switch"
-          (is (nil? (program-resume/resume-command
-                     (assoc-in sess [:header :cwd] "/some/other/project")
-                     {} ["--tools" "a,b"])))))
-      (testing "a non-default agent dir is named"
-        (with-redefs [cfg/get-session-dir (constantly dir)
-                      cfg/expand-path (constantly dir)
-                      cfg/uses-default-agent-dir? (constantly false)
-                      cfg/get-agent-dir (constantly "/custom/agent")]
-          (is (= ["kmet" "--agent-dir" "/custom/agent" "--session" "abc"]
-                 (:argv (program-resume/resume-command sess {} []))))))
-      (finally
-        (fs/delete-tree root)))))
+  (let [cwd (str (fs/cwd))
+        info {:session-id "abc"
+              :session-dir "/tmp/sessions"
+              :argv ["kmet" "--agent-dir" "/custom/agent"
+                     "--session-dir" "/tmp/sessions" "--session" "abc"]
+              :cwd cwd}]
+    (testing "the hub's complete argv and the session cwd"
+      (is (= {:argv ["kmet" "--agent-dir" "/custom/agent"
+                     "--session-dir" "/tmp/sessions" "--session" "abc"]
+              :cwd (str (fs/absolutize cwd))}
+             (program-resume/resume-command info []))))
+    (testing "restriction flags ride after the hub resume args"
+      (is (= ["kmet" "--agent-dir" "/custom/agent"
+              "--session-dir" "/tmp/sessions" "--session" "abc"
+              "--tools" "a,b"]
+             (:argv (program-resume/resume-command info ["--tools" "a,b"])))))
+    (testing "relative flags are not reported after a session switch"
+      (is (nil? (program-resume/resume-command
+                 (assoc info :cwd "/some/other/project")
+                 ["--tools" "a,b"]))))
+    (testing "no persisted session has no command"
+      (is (nil? (program-resume/resume-command nil []))))))
 
 (deftest take-token-removes-it-from-child-environments
   (try
@@ -94,24 +77,17 @@
       (child-env/take-token! nil))))
 
 (deftest reporter-reports-when-asked
-  (let [root (str (fs/create-temp-dir {:dir "target" :prefix "program-resume-"}))
-        dir (str (fs/path root "sessions"))
-        cwd (str (fs/cwd))
-        sess (temp-session dir cwd)
+  (let [cwd (str (fs/cwd))
+        info {:argv ["kmet" "--session" "abc"] :cwd cwd}
         writes (atom [])]
     (try
-      (with-redefs [cfg/get-session-dir (constantly dir)
-                    cfg/expand-path (constantly dir)
-                    cfg/uses-default-agent-dir? (constantly true)]
-        (program-resume/start-reporter!
-         {:write! #(swap! writes conj %)
-          :config {}
-          :restriction-flags []
-          :sess-fn (constantly sess)})
-        (is (empty? @writes) "start only installs the reporter")
-        (program-resume/report!)
-        (is (= 1 (count @writes)))
-        (is (str/includes? (first @writes) "argv=")))
+      (program-resume/start-reporter!
+       {:write! #(swap! writes conj %)
+        :restriction-flags []
+        :info-fn (constantly info)})
+      (is (empty? @writes) "start only installs the reporter")
+      (program-resume/report!)
+      (is (= 1 (count @writes)))
+      (is (str/includes? (first @writes) "argv="))
       (finally
-        (program-resume/stop-reporter!)
-        (fs/delete-tree root)))))
+        (program-resume/stop-reporter!)))))

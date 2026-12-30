@@ -38,6 +38,22 @@
         (srce/dispose-subtree! ctx)
         (root/restore-root! prev)))))
 
+(t/deftest the-world-load-installs-the-process-session-root
+  (try
+    (with-redefs [models/load-catalogs! (constantly nil)
+                  image-models/load-image-catalogs! (constantly nil)
+                  models/load-models-config! (constantly nil)
+                  models/get-model-config-error (constantly nil)
+                  cfg/init! (constantly {})
+                  extensions/set-cli-flags! (constantly nil)]
+      (world/load! {:session-dir "/tmp/hub-sessions"})
+      (t/is (= "/tmp/hub-sessions" (cfg/get-session-dir {}))
+            "--session-dir is the hub's process setting at startup")
+      (world/load! {})
+      (t/is (not= "/tmp/hub-sessions" (cfg/get-session-dir {}))
+            "a later load without the flag clears the override"))
+    (finally (cfg/set-session-dir-override! nil))))
+
 (t/deftest an-entry-without-a-composition-publishes-nothing
   (let [prev (root/reset-root!)]
     (try

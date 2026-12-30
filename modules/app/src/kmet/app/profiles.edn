@@ -65,6 +65,12 @@
           {:id :commands :plugin kmet.app.registries/commands :when :local}
           {:id :prompts :plugin kmet.app.registries/prompts :when :local}
           {:id :skills :plugin kmet.app.registries/skills :when :local}
+          ;; User-scope skills and prompt templates load once at hub startup
+          ;; into the registries above; session worlds layer each session cwd's
+          ;; project resources over them. Deferred so a diagnostic mount reads
+          ;; no machine settings; /reload reloads them through the reload path.
+          {:id :global-resources :plugin kmet.app.packages/global-resources
+           :when :local :defer true}
           ;; Resource selection over the three registries above: availability
           ;; from what this composition and its extensions mounted, selection
           ;; from the scoped :resources settings. Eval verbs have no registry

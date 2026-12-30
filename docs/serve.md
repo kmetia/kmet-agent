@@ -139,7 +139,13 @@ creation defaults (`:cwd`, explicit run overrides and `:create-opts`). The
 client sends no loaded settings: the hub derives each session's world from the
 session cwd — global settings overlaid by `<session-cwd>/.kmet/settings.edn`,
 project skills/prompts/context files from that cwd, and the session resource
-selection. The session header keeps explicit creation overrides only (not the
+selection. `--session-dir` is a hub process setting resolved once at startup
+on the `:world`/hub defaults (the CLI flag wins over settings); the in-process
+and server transports use that one root, no connection can send `:session-dir`
+in auth, creation options or `set-config`, and a client creates no session
+directory. The hub loads user-scope skills and prompt templates once through
+the hub-local `:global-resources` row in `:bundle/minimal` (deferred so a
+diagnostic mount loads no process resources). The session header keeps explicit creation overrides only (not the
 derived config), so loading it re-derives the current settings. The client
 writes settings through the hub (`save-setting`), reads the hub model catalog,
 project environment, resources and loaded extensions through protocol
@@ -302,7 +308,8 @@ session cannot be deleted); prompts and queues are `prompt`,
 `read-session-header` (a stored
 session header under the connection's session root), `render-session-html`
 (the export HTML as string data for a client-side upload) and
-`resume-command` (the shell resume text for a client-supplied TTY state)
+`resume-command` (the complete hub resume identity plus the shell text
+for a client-supplied TTY state)
 and `reload` (process/session reload);
 `export-session` takes `:format`
 (`:html`/`:ednl`) and `:path` and writes the file on the server; settings and
@@ -355,7 +362,7 @@ working directory and explicit run overrides, never a loaded settings map:
 |---|---|
 | `:cwd` | the directory the session's agent runs in: relative paths, the shell and the tool layer all resolve there; also the default folder for `new-session` when it names none; also selects the session's project settings/resources |
 | `:model`, `:provider`, `:thinking`, `:models`, `:tools`, `:no-context-files`, `:system-prompt`, `:append-system-prompt` | the per-run overrides `--model` and friends set for one run (a socket connection may send these) |
-| `:create-opts` | explicit creation overrides; a socket connection may send only the run override keys above — the hub owns `:config`, `:presets` and `:session-dir` (unknown keys are refused), while the hub launch/in-process client may carry hub composition options; the command's own fields win |
+| `:create-opts` | explicit creation overrides; a socket connection may send only the run override keys above — the hub owns `:config`, `:presets` and `:session-dir` (unknown keys are refused; `:session-dir` is refused from every connection, including the in-process one, which may still send `:presets`); the command's own fields win |
 
 ```clojure
 {:type :auth :token "…"
@@ -366,8 +373,8 @@ working directory and explicit run overrides, never a loaded settings map:
 `:config` on the auth record is retired and refused by name: a client sends
 run overrides, not its loaded settings. A socket connection also cannot supply
 `:config`, `:presets` or `:session-dir` inside `:create-opts`, nor set
-`:session-dir`, `:permissions` or `:allowed-roots` through `set-config`; those
-client-supplied options are refused by policy, so the hub owns composition,
+`:session-dir` (from any connection), `:permissions` or `:allowed-roots`
+through `set-config`; those client-supplied options are refused by policy, so the hub owns composition,
 policy and the session root. A relative `:cwd` resolves against the server's
 working directory; a relative `create-session`/`new-session` folder resolves
 against the connection's `:cwd` on the hub, and a `:cwd` that is not an
@@ -394,8 +401,9 @@ Skills and prompt templates resolve per session from that cwd's settings
 entries, `.kmet/skills`/`.kmet/prompts` auto dirs and packages, layered over
 the process registry's extension and programmatic registrations; project
 context files (`AGENTS.md`/`CLAUDE.md`) walk up from the session cwd plus the
-agent dir. The server loads only user-scope skills and prompts at startup, and
-project resources come from each session's world. Session creation, load and
+agent dir. The hub loads user-scope skills and prompts once at startup
+through `:bundle/minimal`'s `:global-resources` row, and project resources
+come from each session's world. Session creation, load and
 switches re-derive the world; the system prompt, input expansion,
 `get-commands` and `get-resources` read it. Policy is hub-owned too: the hub
 settings key `:permissions {:policy :ask-all}` (or `:allow-all`) makes the
@@ -652,11 +660,13 @@ The socket carries the protocol records, but not every local-only surface:
   subscriber as a `:ui-state` snapshot; `get-ui-state` returns the current
   snapshot so a client that saw a dropped-record `:stream-gap` resyncs its
   statuses, widgets and title.
-- Renderer code does not cross the protocol. Extension-contributed message/
-  entry/tool renderers, markdown transformers and `ui-custom` factories are
-  hub-side extension code and unavailable to remote clients; clients render
-  built-in/default renderers from the EDN session entry, tool-call/result and
-  dialog shapes (`extension.md` § Renderers and custom UI data).
+- Renderer code does not cross the protocol. Extension-contributed
+  message/entry/tool renderers, markdown transformers and `ui-custom`
+  factories stay in the extension host and are unavailable to remote/web
+  clients; clients render built-in/default renderers from the EDN session
+  entry, tool-call/result and dialog shapes (`extension.md` § Renderers and
+  custom UI data). A web client needs no TUI or Clojure extension host: the
+  protocol carries descriptions, not renderer functions or Hiccup.
 - Hub-owned environment, resource and model reads cross the protocol.
   `get-state` answers the session cwd's `:repo-root` (the nearest README.md
   directory) and `:git-branch` (read from the hub worktree's HEAD; no client
@@ -674,13 +684,20 @@ The socket carries the protocol records, but not every local-only surface:
   `get-resources` carries the stored selection, the hub settings paths and the
   eval-verb catalog, so `/config` reads and writes hub state; the loaded-
   resources panel gets the hub session world's context files, skills, prompts
-  and loaded extensions. Local registries and the client model catalog are
-  client-side standalone fallbacks only.
+  and loaded extensions; `get-system-prompt-options` resolves the custom/
+  append prompt, session cwd and context files on the hub. Hub state is
+  authoritative: the client holds no local model catalog, command-registry or
+  environment fallback.
 - Front-end-only surfaces remain local: CLI flags (`--ext-*` process argv),
   extension-contributed themes/keybindings/shortcuts, renderer functions, the
-  local front-end extension capability map (widgets, custom components,
-  editor hooks), and composition edits (`kmet plugins`, patch files,
-  restart-required). Credentials are process-wide hub state, but `/login` and
+  local front-end extension capability map installed by `set-local-ui!`
+  (widgets, `ui-custom` components, custom editor/header/footer and
+  shortcuts), and composition edits (`kmet plugins`, patch files,
+  restart-required). That capability map is an in-process extension-host
+  surface: an attached or web client receives only the EDN `:ui-request`
+  descriptors and renders built-in defaults, so custom interactive extension
+  widgets are a documented web parity gap rather than protocol data.
+  Credentials are process-wide hub state, but `/login` and
   `/logout` are hub-owned one-shot interaction flows available over the same
   command executor to in-process and attached interactive clients: provider/
   method selection, secret API-key input, OAuth URL/device-code `:wait` steps
@@ -723,11 +740,13 @@ The socket carries the protocol records, but not every local-only surface:
 - Exports and session reads cross the protocol: `/export`/`export-session`
   writes on the hub; `render-session-html` returns the HTML string for a
   client-side upload; transcript and session-tree reads use `get-session`
-  entries (and `get-tree` for a summary tree); `resume-command` formats the
-  hub's resume hint for a client-supplied TTY state. The program-resume
-  reporter (OSC 7577) runs only in the in-process TUI, where it reads the
-  local session file for its argv/cwd; an attached client leaves it off and
-  uses the protocol `resume-command` for the exit hint.
+  entries (and `get-tree` for a summary tree); `resume-command` returns the
+  hub's complete resume identity (`:session-id`, `:session-file`,
+  `:session-dir`, `:argv`, `:cwd`) and, for a TTY client, the formatted shell
+  text. The OSC 7577 program-resume reporter runs in both the in-process and
+  attached TUI: the hub supplies the complete resume identity/argv/cwd/
+  session-dir, the client appends its startup restriction flags when the
+  session shares its cwd, and the terminal token gates reporting."
 - `/reload` is a hub command (settings, extensions, `models.edn`/provider
   catalogs, global resources and each session's world/prompt;
   `:session-start :reload` published to every attached client). Composition

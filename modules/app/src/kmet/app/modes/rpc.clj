@@ -748,10 +748,6 @@
         (future
           (on-result
            {:exit (try
-                    ;; the user-scope skills and prompt templates load before
-                    ;; the agent is created; the session world derives its cwd's
-                    ;; project resources
-                    (packages/load-global-resources!)
                     ;; the invocation's run overrides are the agent's own
                     ;; options, exactly as in print mode: the driver resolves a
                     ;; `--model` pattern per creation and applies the rest over

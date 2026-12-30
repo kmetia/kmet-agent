@@ -75,7 +75,7 @@
 
 (deftest create-opts-is-the-run-overrides-and-nothing-of-the-modes-own
   (is (= {:model "deepseek-v4-flash" :provider :opencode-go :thinking :high
-          :models ["deepseek-v4-flash"] :session-dir "target/sessions"
+          :models ["deepseek-v4-flash"]
           :no-context-files true
           :system-prompt "SYS" :append-system-prompt ["MORE"]}
          (invocation/create-opts

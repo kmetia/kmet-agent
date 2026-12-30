@@ -5,12 +5,10 @@
             [babashka.fs :as fs]
             [kmet.net.json :as json]
             [kmet.app.libs.path :as path]
-            [kmet.app.project-context :as project-context]
             [kmet.app.libs.text :as text]
             [kmet.tui.theme :as theme]
             [kmet.tui.utils :as utils]
             [kmet.tui.terminal-image :as timg]
-            [kmet.app.libs.edit-diff :as edit-diff]
             [kmet.tui.highlight :as hl]
             [kmet.ui.tui.key-hint :as key-hint]
             [kmet.ui.tui.skill-message :as skill-message]
@@ -246,48 +244,44 @@
 (defn- get-pi-docs-classification
   "Pi: getPiDocsClassification — README.md and docs/* / examples/* inside the
    package root render as 'read docs'. REPO-ROOT is the hub's package root for
-   the runtime cwd (a nil value means the hub answered 'none' and no local
-   walk runs); the ::local sentinel keeps the standalone/library fallback
-   through the shared project helper. Returns {:kind :docs :label str} or nil."
-  [absolute-path cwd repo-root]
+   the runtime cwd; nil (no hub answer) classifies nothing and never walks the
+   client filesystem. Returns {:kind :docs :label str} or nil."
+  [absolute-path repo-root]
   (try
-    (let [root (if (= ::local repo-root)
-                 (project-context/repo-root cwd)
-                 repo-root)]
-      (when root
-        (let [rel (try (str (fs/relativize (fs/path root) (fs/path absolute-path)))
-                       (catch Exception _ nil))]
-          (when (and rel
-                     (not (str/blank? rel))
-                     (not= rel "..")
-                     (not (str/starts-with? rel (str ".." fs/file-separator)))
-                     (not (fs/absolute? rel)))
-            (let [label (str/replace rel fs/file-separator "/")]
-              (when (or (= label "README.md")
-                        (str/starts-with? label "docs/")
-                        (str/starts-with? label "examples/"))
-                {:kind :docs :label label}))))))
+    (when repo-root
+      (let [rel (try (str (fs/relativize (fs/path repo-root) (fs/path absolute-path)))
+                     (catch Exception _ nil))]
+        (when (and rel
+                   (not (str/blank? rel))
+                   (not= rel "..")
+                   (not (str/starts-with? rel (str ".." fs/file-separator)))
+                   (not (fs/absolute? rel)))
+          (let [label (str/replace rel fs/file-separator "/")]
+            (when (or (= label "README.md")
+                      (str/starts-with? label "docs/")
+                      (str/starts-with? label "examples/"))
+              {:kind :docs :label label})))))
     (catch Exception _ nil)))
 
 (defn- compact-read-classification
   "Pi: getCompactReadClassification — SKILL.md, AGENTS.md/CLAUDE.md, and pi-docs
-   files render as compact labels instead of paths. Returns
-   {:kind :skill|:resource|:docs :label str} or nil."
-  ([raw-path cwd] (compact-read-classification raw-path cwd ::local))
-  ([raw-path cwd repo-root]
-   (when (and (string? raw-path) (pos? (count raw-path)))
-     (let [absolute (resolve-path raw-path cwd)
-           file-name (fs/file-name absolute)]
-       (cond
-         (= file-name "SKILL.md")
-         {:kind :skill
-          :label (or (some-> (fs/parent absolute) fs/file-name str) file-name)}
-         :else
-         (if-let [docs (get-pi-docs-classification absolute cwd repo-root)]
-           docs
-           (when (contains? compact-resource-file-names file-name)
-             {:kind :resource
-              :label (path-relative-to-cwd-or-absolute absolute cwd)})))))))
+   files render as compact labels instead of paths. REPO-ROOT is the hub's
+   package-root answer. Returns {:kind :skill|:resource|:docs :label str} or
+   nil."
+  [raw-path cwd repo-root]
+  (when (and (string? raw-path) (pos? (count raw-path)))
+    (let [absolute (resolve-path raw-path cwd)
+          file-name (fs/file-name absolute)]
+      (cond
+        (= file-name "SKILL.md")
+        {:kind :skill
+         :label (or (some-> (fs/parent absolute) fs/file-name str) file-name)}
+        :else
+        (if-let [docs (get-pi-docs-classification absolute repo-root)]
+          docs
+          (when (contains? compact-resource-file-names file-name)
+            {:kind :resource
+             :label (path-relative-to-cwd-or-absolute absolute cwd)}))))))
 
 (defn- read-line-range
   "Pi: formatReadLineRange — ':start-end' warning suffix when offset/limit given."
@@ -323,19 +317,13 @@
 ;;   inverse highlighting (pi: diffWords + renderIntraLineDiff).
 
 (defn- edit-preview
-  "Compute the edit preview, failing on missing/empty edits (pi:
-   validateEditInput). PREVIEW-FN, when supplied, is the hub-backed preview
-   callback (raw path, cwd, edits) so an attached client reads the file on the
-   hub; without it the shared pure library previews the local filesystem for
-   the standalone renderer surface."
-  ([path cwd edits] (edit-preview path cwd edits nil))
-  ([path cwd edits preview-fn]
-   (if (and preview-fn (fn? preview-fn))
-     (preview-fn path cwd edits)
-     (let [resolved (if (and cwd (string? path))
-                      (resolve-path path cwd)
-                      path)]
-       (edit-diff/preview-edit path resolved edits)))))
+  "Compute the edit preview through the hub-backed PREVIEW-FN (raw path, cwd,
+   edits). The renderer reads no local file: without a callback it answers an
+   error preview so a client never previews its own filesystem."
+  [path cwd edits preview-fn]
+  (if (fn? preview-fn)
+    (preview-fn path cwd edits)
+    {:success? false :error "edit preview unavailable without the hub"}))
 
 (defn- normalize-edit-args
   "Pi: prepareEditArguments — normalize edit tool args into a vector of
@@ -518,10 +506,7 @@
         range-str (read-line-range args theme)
         classification (when-not (:expanded context)
                          (compact-read-classification
-                          raw-path (:cwd context)
-                          (if (contains? context :repo-root)
-                            (:repo-root context)
-                            ::local)))]
+                          raw-path (:cwd context) (:repo-root context)))]
     (h/compile-tree
      (tool-text
       (if classification

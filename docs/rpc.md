@@ -21,8 +21,9 @@ A mode run opens a fresh session. The session-lifecycle flags are refused by
 name (`--continue needs a mode that opens a session`, exit 1) rather than
 silently starting the fresh session they exist to prevent; a client that wants
 a stored session asks the protocol (`switch-session`) or resumes by id once
-that landing lands. `--model`, `--provider`, `--session-dir`,
-`--system-prompt`, and `--append-system-prompt` all apply.
+that landing lands. `--model`, `--provider`, `--system-prompt`, and
+`--append-system-prompt` apply per run; `--session-dir` is the hub process
+session root resolved at startup.
 
 ## Protocol skeleton
 

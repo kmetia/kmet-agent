@@ -1,10 +1,8 @@
 (ns kmet.ui.tui.test-footer-data-provider
   (:require [clojure.test :as t :refer [deftest is testing]]
             [babashka.fs :as fs]
-            [babashka.process :as proc]
             [kmet.app.session.core :as session]
-            [kmet.ui.tui.footer-data-provider :as fdp]
-            [kmet.test-tmp :as test-tmp]))
+            [kmet.ui.tui.footer-data-provider :as fdp]))
 
 (defn- with-session
   "Create a session in target/ and run f, cleaning up the dir after."
@@ -27,18 +25,17 @@
   (testing "the branch resolves in the provider's cwd — fdp-set-cwd! clears
             the cache because the answer depends on the directory (a session
             switch moves it; pi: setCwd recomputes gitPaths)"
-    (let [p (fdp/make-footer-data-provider :cwd "/one")
-          seen (atom [])
-          resolver #'fdp/resolve-git-branch]
-      (with-redefs-fn {resolver (fn [cwd]
-                                  (swap! seen conj cwd)
-                                  (str "branch@" cwd))}
-        (fn []
-          (is (= "branch@/one" (fdp/fdp-get-git-branch p)))
-          (is (= "branch@/one" (fdp/fdp-get-git-branch p)) "resolved once per cwd")
-          (fdp/fdp-set-cwd! p "/two")
-          (is (= "branch@/two" (fdp/fdp-get-git-branch p))
-              "re-resolved with the new cwd after the swap")))
+    (let [seen (atom [])
+          p (fdp/make-footer-data-provider
+             :cwd "/one"
+             :git-branch-fn (fn [cwd]
+                              (swap! seen conj cwd)
+                              (str "branch@" cwd)))]
+      (is (= "branch@/one" (fdp/fdp-get-git-branch p)))
+      (is (= "branch@/one" (fdp/fdp-get-git-branch p)) "resolved once per cwd")
+      (fdp/fdp-set-cwd! p "/two")
+      (is (= "branch@/two" (fdp/fdp-get-git-branch p))
+          "re-resolved with the new cwd after the swap")
       (is (= ["/one" "/two"] @seen) "one resolution per cwd"))))
 
 (deftest test-git-branch-uses-the-injected-hub-resolver
@@ -56,27 +53,6 @@
       (fdp/fdp-get-git-branch p)
       (is (= ["/hub/project" "/hub/other"] @calls)
           "the injected resolver receives the session cwd"))))
-
-(deftest ^:slow test-git-branch-resolves-in-the-given-dir
-  (testing "resolve-git-branch runs git in CWD, not the process cwd — before
-            the cwd was threaded through, both dirs answered with a branch
-            of the launch directory's repository"
-    (let [base (test-tmp/temp-dir! "kmet-fdp-git-")
-          repo (str base "/repo")
-          plain (str base "/plain")
-          git-in (fn [dir & args]
-                   @(apply proc/shell (assoc {:out :string :err :string} :dir dir)
-                           "git" args))
-          resolver #'fdp/resolve-git-branch]
-      (try
-        (fs/create-dirs repo)
-        (fs/create-dirs plain)
-        (git-in repo "init")
-        (git-in repo "checkout" "-b" "kmet-fdp-test")
-        (is (= "kmet-fdp-test" (resolver repo)) "the repository's own branch")
-        (is (not= "kmet-fdp-test" (resolver plain))
-            "a directory outside the repository does not answer with its branch")
-        (finally (fs/delete-tree base))))))
 
 (deftest test-cwd-swap
   (testing "cwd swaps for a session switch (pi: setCwd), and an injected

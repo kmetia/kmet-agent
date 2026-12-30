@@ -46,6 +46,13 @@ recomposition (open below).
   process's extension registrations. Derived config is never persisted: the
   header keeps explicit creation overrides, model/thinking changes are session
   entries, and reusable settings/resources persist in hub settings files.
+  `--session-dir` is a hub process setting resolved at startup on the
+  `:world`/hub defaults (the CLI flag wins over settings); the in-process and
+  server transports use the same root, no connection can send it in auth,
+  create-opts or `set-config`, and no client creates or scans a session
+  directory. User-scope skills/prompts load once at hub startup through
+  `:bundle/minimal`'s hub-local `:global-resources` row (deferred like
+  `:world`), not by a mode or the TUI layout; `/reload` keeps the reload path.
 - **The protocol handshake is exact-build.** `:hello`/`:ready` carry
   `:kmet-version` (`kmet.app.version/kmet-version`) and `:auth` must repeat it;
   a missing or mismatched version is refused and closes the connection, with no
@@ -62,7 +69,8 @@ recomposition (open below).
   `fork-from` copies and switches on the hub, `folder-completions` walks only
   allowed roots, `list-sessions` filters its `:cwd` scope canonically there,
   and the session view carries `:persisted?`; a client opens no local session
-  file or session directory for an attached session. Ask-all is a hub/session setting
+  file or session directory, the resume selector has no local scan, and
+  `:session-dir` is refused from every connection (not only untrusted ones). Ask-all is a hub/session setting
   (`:permissions {:policy :ask-all}`) provisioned per agent, not a profile;
   `:bundle/gated` remains the reusable composition bundle. The same boundary
   covers hub-owned reads and writes: `edit-preview` reads only under
@@ -164,14 +172,24 @@ recomposition (open below).
   `get-resources` carries the stored selection, hub settings paths and eval
   verbs; `get-loaded-resources` carries the hub extension list; `get-models`
   returns the available catalog plus resolved scoped ids, and the footer and
-  extension context read the hub's `:model-record`. The client's own
-  registries and model catalog are standalone fallbacks only.
-- **Extension renderers are not protocol data.** Renderer functions (message,
-  entry, tool, markdown transformer, `ui-custom`) stay in the hub extension
-  host and are unavailable to remote clients; clients render EDN entry/tool/
-  dialog data with built-in defaults. Custom entry `:data` and custom message
-  `:content`/`:details` are projected to EDN at append, so session views stay
-  serializable.
+  extension context read the hub's `:model-record`; `get-system-prompt-options`
+  resolves the custom/append prompt, runtime cwd and context files on the hub;
+  and `resume-command` returns the complete hub resume identity
+  (`:session-id`, `:session-file`, `:session-dir`, `:argv`, `:cwd`) plus the
+  TTY shell text, so the OSC 7577 reporter works over both transports. Clients
+  hold no local registry, model-catalog, session-file or command-registry
+  fallback; every read and mutation requires an attached connection.
+- **Extension renderers and widgets are not protocol data; a web client
+  needs no TUI or Clojure extension host.** Renderer functions (message, entry,
+  tool, markdown transformer, `ui-custom`) stay in the hub extension host and
+  are unavailable to remote clients; the local front-end capability map
+  (`set-local-ui!`: widgets, custom components, custom editor/header/footer,
+  shortcuts) is an in-process extension-host surface with a documented web
+  parity gap. Clients render EDN entry/tool/dialog data with built-in default
+  renderers; renderer filesystem fallbacks (edit preview, repo-root walk) were
+  removed where the hub supplies the data, while built-in defaults stay.
+  Custom entry `:data` and custom message `:content`/`:details` are projected
+  to EDN at append, so session views stay serializable.
 - **A teardown and a setup may both hand work back; the kernel never waits.**
   A disposer that cannot finish inline returns an undelivered promise and
   `dispose!` reports `:undoing [{:label :handle}]` for the lifetime owner to

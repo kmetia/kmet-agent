@@ -91,12 +91,13 @@
   (let [run-opts @#'tui/run-opts]
     (is (= {:mode :interactive
             :model "deepseek-v4-flash" :provider :opencode-go :thinking :high
-            :models ["deepseek-v4-flash"] :session-dir "target/sessions"
+            :models ["deepseek-v4-flash"]
             :system-prompt "SYS" :append-system-prompt ["MORE"]}
            (run-opts {:model "deepseek-v4-flash" :provider :opencode-go
                       :thinking :high :models ["deepseek-v4-flash"]
                       :session-dir "target/sessions"
-                      :system-prompt "SYS" :append-system-prompt ["MORE"]})))
+                      :system-prompt "SYS" :append-system-prompt ["MORE"]}))
+        "--session-dir is a hub process setting, not a run override")
     (is (= {:mode :interactive :system-prompt "SYS"}
            (run-opts {:system-prompt "SYS"}))
         "only the keys the invocation gave are in the legacy CLI's opts")))

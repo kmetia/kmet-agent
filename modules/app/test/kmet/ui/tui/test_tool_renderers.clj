@@ -309,11 +309,10 @@
         (is (= 7 (count lines)) "spacer + 5 visual lines + hint")
         (is (str/includes? (peek lines) "... (+1 lines,"))))))
 
-(deftest test-edit-preview-follows-the-runtime-cwd
-  (testing "a relative edit path previews the file in the render context's
-            cwd — the edit tool resolves there (resolve-tool-path), so the
-            preview must too, or a switched session previews the launch
-            directory's file (or reports File not found)"
+(deftest test-edit-preview-reads-no-local-file
+  (testing "the edit renderer reads no local file: without the hub preview
+            callback it renders an unavailable error instead of computing a
+            preview from the client filesystem"
     (let [dir (str (fs/absolutize (test-tmp/temp-dir! "test-edit-preview-")))]
       (try
         (fs/create-dirs dir)
@@ -325,10 +324,9 @@
                                        {:cwd dir :args-complete true :state {}
                                         :set-state! (fn [_])})
               lines (plain comp 60)]
-          (is (some #(str/includes? % "two") lines)
-              "the diff is computed from the cwd's file")
-          (is (not-any? #(str/includes? % "File not found") lines)
-              "no spurious not-found from the process cwd"))
+          (is (some #(str/includes? % "edit preview unavailable") lines))
+          (is (not-any? #(str/includes? % "two") lines)
+              "no diff is derived from the local file"))
         (finally (fs/delete-tree dir))))))
 
 (deftest test-edit-preview-uses-the-injected-hub-callback

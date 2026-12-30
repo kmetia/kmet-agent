@@ -714,6 +714,9 @@
                                {:system-prompt
                                 (some-> ((:handle registry) id)
                                         runtime/system-prompt)}))
+   :get-system-prompt-options
+   (query client :get-system-prompt-options
+          (fn [id] ((:system-prompt-options registry) id)))
    :get-active-tools (query client :get-active-tools
                             (fn [id] (views/active-tools-view
                                       ((:handle registry) id))))
@@ -973,12 +976,14 @@
    (fn [command]
      (on-session client command
                  (fn [id]
-                   (respond! client command
-                             (protocol/success
-                              :resume-command
-                              {:value (when (:tty? command)
-                                        (session-resume/format-args
-                                         ((:resume-args registry) id)))})))))
+                   (let [info ((:resume-info registry) id)]
+                     (respond! client command
+                               (protocol/success
+                                :resume-command
+                                {:resume info
+                                 :value (when (and (:tty? command) info)
+                                          (session-resume/format-args
+                                           (:argv info)))}))))))
    :get-tree (query client :get-tree (fn [id] {:tree ((:tree registry) id)}))})
 
 (defn- send!
@@ -1051,23 +1056,37 @@
 
 (defn service
   "The `:client` value: `:connect!` returns a fresh in-process client. The
-   optional auth map carries the run's config, cwd and creation options and
-   becomes the connection's world defaults, exactly as the socket handshake
-   does on the server."
-  [registry]
-  (when-not (fn? (:attach! registry))
-    (throw (ex-info "a client needs the :sessionRegistry service"
-                    {:type :kmet.app/incomplete-service :missing :sessionRegistry})))
-  {:remote? false
-   :connect! (fn
-               ([] (client registry {:trusted? true}))
-               ([auth] (client registry (world/auth-world {:trusted? true} auth))))})
+   optional auth map carries the run's cwd and creation options and becomes
+   the connection's world defaults, exactly as the socket handshake does on
+   the server. DEFAULTS (a map or a 0-arg fn returning one) carries the hub
+   process defaults — `:settings` with the resolved session root — merged
+   under the connection's own auth, so in-process and server clients use the
+   same hub root."
+  ([registry] (service registry nil))
+  ([registry defaults]
+   (when-not (fn? (:attach! registry))
+     (throw (ex-info "a client needs the :sessionRegistry service"
+                     {:type :kmet.app/incomplete-service :missing :sessionRegistry})))
+   (let [defaults-fn (fn []
+                       (assoc (or (if (fn? defaults) (defaults) defaults) {})
+                              :trusted? true))
+         connect! (fn
+                    ([] (client registry (world/auth-world (defaults-fn) {})))
+                    ([auth] (client registry (world/auth-world (defaults-fn) auth))))]
+     {:remote? false
+      :connect! connect!})))
 
 (defn- serve
-  "The `:client` row: the in-process transport over the session registry."
+  "The `:client` row: the in-process transport over the session registry. Its
+   connection world uses the hub's loaded settings, the same defaults the
+   server hands a socket connection."
   [ctx _config]
-  (srce/provide! ctx :client (service (srce/get ctx :sessionRegistry))
-                 {:in (:parent ctx)}))
+  (let [scope (:parent ctx)]
+    (srce/provide! ctx :client
+                   (service (srce/get ctx :sessionRegistry)
+                            (fn [] {:settings (some-> (srce/get scope :world)
+                                                      :config)}))
+                   {:in scope})))
 
 (srce/defplugin plugin
   {:name :client

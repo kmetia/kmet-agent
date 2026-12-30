@@ -32,9 +32,12 @@ profile hosts the hub even when `--port` names its listener, so it stays
 local-only exception below).
 
 In `:bundle/minimal` every hub/runtime row — the extension host, event bus,
-tools and tool rows, commands/prompts/skills/resources, system prompt, session
-log, agents, loop, compaction, and approvals — is `:when :local`; only
-`:logger` and the deferred `:world` mount in both roles. `:ext/…` extension
+tools and tool rows, commands/prompts/skills/resources, the deferred
+`:global-resources` user-scope resource loader, system prompt, session log,
+agents, loop, compaction, and approvals — is `:when :local`; only `:logger`
+and the deferred `:world` mount in both roles. A diagnostic mount (`--dump-state`)
+leaves `:world` and `:global-resources` deferred, so it reads no machine
+settings or resource files. `:ext/…` extension
 rows are local-only too: an explicit `:when :remote` on one is refused, and the
 `:remote` role skips them. An attached client therefore mounts no hub runtime
 and no local extension runtime; its rows are the shared world/logger, the

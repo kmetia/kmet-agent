@@ -113,11 +113,12 @@
       (let [s ((:create! registry)
                {:dir "dir" :cwd "/tmp/project"
                 :create-opts {:config {:model "fake"}
+                              :session-dir "/tmp/other"
                               :session {:id "old"}
                               :setup (fn [])}})]
         (is (= {:config {:model "fake"}}
                (get-in s [:header :create-opts]))
-            "the header keeps settings, not the session record or a setup fn")))))
+            "the header keeps settings, not the hub session root, session record or setup fn")))))
 
 (deftest test-pre-agent-state-projects-creation-config
   (with-registry
@@ -808,7 +809,7 @@
         (fs/delete-tree root)
         (fs/delete-if-exists outside)))))
 
-(deftest test-render-html-and-resume-args-on-a-stored-session
+(deftest test-render-html-and-resume-info-on-a-stored-session
   (let [base (test-tmp/temp-dir! "registry-render-")
         cwd (test-tmp/temp-dir! "registry-render-cwd-")
         log (sessions/service (backend/ednl))
@@ -822,10 +823,15 @@
       (is (string? html))
       (is (re-find #"rendered body" html)
           "the registry renders the session's HTML without writing a file"))
-    (let [args ((:resume-args registry) (:id s))]
-      (is (vector? args))
-      (is (= "kmet" (first args)))
-      (is (= (:id s) (last args))
+    (let [info ((:resume-info registry) (:id s))]
+      (is (map? info))
+      (is (= (:id s) (:session-id info)))
+      (is (= (:file s) (:session-file info)))
+      (is (= cwd (:cwd info)))
+      (is (string? (:session-dir info)))
+      (is (vector? (:argv info)))
+      (is (= "kmet" (first (:argv info))))
+      (is (= (:id s) (last (:argv info)))
           "the resume argv names the stored session"))))
 
 (deftest test-respond-is-scoped-to-its-session

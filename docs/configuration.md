@@ -78,14 +78,17 @@ A socket server connection (`--profile server`, or a TUI attaching with
 `--port`/`--socket`) is untrusted input even though phase 1 has one token and
 one principal. The hub owns what a connection cannot set:
 
-- **Session root.** `:session-dir` (from the hub's settings/launch flags) is
-  the root session files are loaded from, listed under and stored in. A
-  connection cannot send `:session-dir` in its auth record or creation
-  options, cannot redirect `:dir`/`:base-dir`, and `load-session`,
-  `switch-session`, `resolve-session`, `list-sessions` and the session-admin
-  commands are refused when they name a path outside it; `fork-from` sources,
-  `plan-session-import`/`import-session` sources, `export-session` targets and
-  `folder-completions` are bounded by the allowed roots below.
+- **Session root.** `:session-dir` is a hub process setting resolved once at
+  startup: `--session-dir` wins over the settings value, and the `:world` load
+  and every config load derive the same root for the in-process and server
+  transports. It is the root session files are loaded from, listed under and
+  stored in. No connection (in-process or socket) can send `:session-dir` in
+  its auth record, creation options or `set-config`, cannot redirect
+  `:dir`/`:base-dir`, and `load-session`, `switch-session`, `resolve-session`,
+  `list-sessions` and the session-admin commands are refused when they name a
+  path outside it; `fork-from` sources, `plan-session-import`/`import-session`
+  sources, `export-session` targets and `folder-completions` are bounded by
+  the allowed roots below.
 - **Allowed roots.** `:allowed-roots ["/srv/projects" "~/work"]` is the
   hub-owned allowlist for a session cwd and for `import-session`/
   `export-session` paths. When the key is absent or empty the defaults are
@@ -93,16 +96,18 @@ one principal. The hub owns what a connection cannot set:
   Paths are canonicalized before comparison, so a symlinked parent cannot
   escape the allowlist. Set the key in the hub's global settings (not a
   project settings file) to name the project directories a server serves.
-- **Policy and composition.** A connection cannot supply `:config` or
-  `:presets` in its auth record or any command's `:create-opts`, nor set
-  `:session-dir`, `:permissions` or `:allowed-roots` through `set-config`.
-  It may send the explicit run overrides (`:model`, `:provider`, `:thinking`,
-  `:models`, `:tools`, `:no-context-files`, `:system-prompt`,
-  `:append-system-prompt`) and a `:cwd` under the allowed roots.
+- **Policy and composition.** A socket connection cannot supply `:config`
+  or `:presets` in its auth record or any command's `:create-opts`, nor set
+  `:permissions` or `:allowed-roots` through `set-config`. It may send the
+  explicit run overrides (`:model`, `:provider`, `:thinking`, `:models`,
+  `:tools`, `:no-context-files`, `:system-prompt`, `:append-system-prompt`)
+  and a `:cwd` under the allowed roots.
 
-The in-process client is the same process and remains trusted. The policy is
-checked by the hub client for both transports, so the in-process TUI keeps its
-existing session-root and config behaviour.
+Both transports run the same connection-world rules. The in-process client is
+the same process and stays trusted for `:presets` and its run overrides, but no
+connection — trusted or not — may send `:session-dir`, a loaded `:config`, or a
+hub-owned policy key; the hub root, policy and composition defaults are the
+process's.
 
 Ask-all is a hub/session policy rather than a profile: put
 `:permissions {:policy :ask-all}` (or `:allow-all`) in settings, and the

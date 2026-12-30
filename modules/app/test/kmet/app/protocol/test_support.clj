@@ -202,6 +202,7 @@
    :get-state {}
    :get-live-state {}
    :get-system-prompt {}
+   :get-system-prompt-options {}
    :ui {:record {:method :notify :message "hi" :notify-type :warning}}
    :get-entries {}
    :get-session {:since 2}

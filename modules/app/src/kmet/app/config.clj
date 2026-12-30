@@ -224,6 +224,10 @@
   [config]
   (boolean (get-in config [:images :block-images])))
 
+(def ^:private session-dir-override
+  "The --session-dir value the process world installed for this hub, or nil."
+  (atom nil))
+
 (declare project-cwd)
 
 (defn load-config
@@ -282,7 +286,9 @@
                      :resources :default-tools :enabled-tools)
         with-env (cond-> base
                    env-provider (assoc :provider env-provider)
-                   env-model (assoc :model env-model))]
+                   env-model (assoc :model env-model)
+                   (not (str/blank? (str @session-dir-override)))
+                   (assoc :session-dir @session-dir-override))]
     ;; Runtime knobs from the merged config (precedent: auth/load-auth!
     ;; above — load-config is the single choke point every entry mode
     ;; passes through, so the transport setting applies in interactive
@@ -303,13 +309,25 @@
 (defn get-model [config]
   (:model config))
 
+(defn set-session-dir-override!
+  "Install DIR as this process's hub session root (`--session-dir`); nil
+   clears it. The `:world` load calls this once at startup, so every config
+   load, session world and connection defaults share the same hub root."
+  [dir]
+  (reset! session-dir-override dir)
+  nil)
+
 (defn get-session-dir
-  "The base sessions directory: the config's :session-dir, or the default when
-   the key is absent, nil or blank. A blank value is not a path — `(fs/path \"\"
-   NAME)` drops the base and yields a relative NAME, so a run would create its
-   sessions under whatever the process cwd happens to be."
+  "The base sessions directory: the config's :session-dir, or the hub's
+   process override, or the default when the key is absent, nil or blank.
+   A blank value is not a path — `(fs/path \"\" NAME)` drops the base and
+   yields a relative NAME, so a run would create its sessions under whatever
+   the process cwd happens to be."
   [config]
-  (let [dir (:session-dir config)]
+  (let [override @session-dir-override
+        dir (if-not (str/blank? (str override))
+              override
+              (:session-dir config))]
     (expand-path (if (str/blank? (str dir))
                    (:session-dir default-config)
                    dir))))

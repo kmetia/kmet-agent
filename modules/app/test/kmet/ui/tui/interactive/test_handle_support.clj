@@ -194,6 +194,10 @@
     :share-session (ok type {:status :not-installed})
     :get-ui-state (ok type {:snapshot nil})
     :get-system-prompt (ok type {:system-prompt (runtime/system-prompt handle)})
+    :get-system-prompt-options
+    (ok type (views/system-prompt-options handle
+                                          (runtime/session-world handle)
+                                          (runtime/config handle)))
     :set-entry-label (value type (session-tree/set-label!
                                   (runtime/session handle)
                                   (:entry-id command) (:label command)))
@@ -261,9 +265,20 @@
     (let [header (listing/read-session-header (:path command))]
       (ok type {:header header :missing-cwd (views/missing-cwd header)}))
     :resume-command
-    (value type (session-resume/format-resume-command
-                 (runtime/session handle) (runtime/config handle)
-                 (:tty? command)))
+    (let [sess (runtime/session handle)
+          config (runtime/config handle)
+          argv (session-resume/resume-args sess config)]
+      (ok type {:resume (when argv
+                          {:session-id (:id sess)
+                           :session-file (:file sess)
+                           :session-dir (cfg/get-session-dir config)
+                           :argv argv
+                           :cwd (str (fs/absolutize
+                                      (or (get-in sess [:header :cwd])
+                                          (str (fs/cwd)))))})
+                :value (when (:tty? command)
+                         (session-resume/format-resume-command
+                          sess config true))}))
     :export-session
     (let [path (if (= :ednl (:format command))
                  (session-export/export-to-ednl!

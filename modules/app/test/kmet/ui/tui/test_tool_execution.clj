@@ -12,6 +12,7 @@
    [kmet.ui.tui.subs :as subs]
    [kmet.ui.tui.tool-execution :as te]
    [kmet.ui.tui.tool-renderers :as renderers]
+   [kmet.app.libs.edit-diff :as edit-diff]
    [kmet.app.tools.bash :as bash]
    [kmet.tui.protocols :as protocols]
    [kmet.tui.components.text :as text]
@@ -120,10 +121,20 @@
 
 ;; ─── Built-in renderers (read / write / edit / bash / codemode) ────────────
 
+(defn- hub-preview
+  "The hub edit-preview answer the renderer reads: a pure in-memory preview
+   of the fixture file for these component tests."
+  [raw cwd edits]
+  (let [resolved (if (fs/absolute? raw)
+                   (str (fs/absolutize raw))
+                   (str (fs/normalize (fs/path cwd raw))))]
+    (edit-diff/preview-edit raw resolved edits)))
+
 (defn- render-tool [& {:keys [name args content is-error expanded? truncation width]}]
   (let [c (te/make-tool-execution :name name :args args :content (or content "")
                                   :is-error (boolean is-error) :expanded? expanded?
-                                  :truncation truncation)]
+                                  :truncation truncation
+                                  :edit-preview-fn hub-preview)]
     ;; Pi: interactive mode calls setArgsComplete right after creating the
     ;; component (kmet interactive.clj tool-execution-start handler)
     (te/tool-execution-set-args-complete! c)
@@ -481,7 +492,8 @@
       (spit f "alpha\nbeta\ngamma")
       (let [c (te/make-tool-execution
                :name "edit"
-               :args {:path f :old-text "beta" :new-text "BETA"})]
+               :args {:path f :old-text "beta" :new-text "BETA"}
+               :edit-preview-fn hub-preview)]
         (te/tool-execution-set-args-complete! c)
         ;; preview computed against the original file
         (let [plain (mapv strip-ansi (core/render c 60))]
@@ -527,7 +539,8 @@
       (let [c (te/make-tool-execution
                :name "edit"
                :args {:path f
-                      :old-text "beta" :new-text "BETA"})]
+                      :old-text "beta" :new-text "BETA"}
+               :edit-preview-fn hub-preview)]
         (te/tool-execution-set-args-complete! c)
         (let [before (mapv strip-ansi (core/render c 60))]
           (reset! (:content-atom c)
@@ -546,7 +559,8 @@
       (spit f "alpha\nbeta\ngamma")
       (let [c (te/make-tool-execution
                :name "edit"
-               :args {:path f :old-text "beta" :new-text "BETA"})]
+               :args {:path f :old-text "beta" :new-text "BETA"}
+               :edit-preview-fn hub-preview)]
         (te/tool-execution-set-args-complete! c)
         ;; First render: preview succeeds against the original file
         (let [plain (mapv strip-ansi (core/render c 60))]

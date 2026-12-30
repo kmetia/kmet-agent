@@ -149,9 +149,8 @@
                                ;; history takes the lookup from its caller, so
                                ;; this layer never reaches a tool registry
                repo-root-fn    ;; 0-arg fn → hub package root (README.md dir) or nil;
-                               ;; nil means standalone renderers fall back locally
-               edit-preview-fn ;; 3-arg fn (raw path, cwd, edits) → preview map,
-                               ;; or nil for the standalone local fallback
+                               ;; a nil answer classifies no docs path
+               edit-preview-fn ;; 3-arg fn (raw path, cwd, edits) → hub preview map
                streaming-atom  ;; atom of streaming message map or nil
                tools-expanded-atom   ;; tool display mode: :collapsed | :expanded | :quiet
                                       ;; (pi: toolOutputExpanded, extended with quiet)
@@ -203,9 +202,8 @@
                          through the builtin renderers, so a caller that wants
                          a tool's own rendering must pass this.
      :repo-root-fn     — 0-arg fn returning the hub's package root for the
-                         runtime cwd, or nil for the standalone local fallback
-     :edit-preview-fn  — 3-arg fn computing the edit preview on the hub, or nil
-                         for the standalone local fallback"
+                         runtime cwd (nil when none)
+     :edit-preview-fn  — 3-arg fn computing the edit preview on the hub"
   [& {:keys [output-pad thinking-mode tool-display-mode cwd-fn tool-fn
              repo-root-fn edit-preview-fn]
       :or {output-pad 1 thinking-mode :visible tool-display-mode :collapsed
@@ -413,7 +411,6 @@
                           ;; process cwd
                           :cwd (when cwd-fn (cwd-fn))
                           :repo-root (when repo-root-fn (repo-root-fn))
-                          :repo-root-provided? (some? repo-root-fn)
                           :edit-preview-fn edit-preview-fn
                           :tools-expanded-atom tools-expanded-atom
                         ;; pi: ToolDefinition.renderCall/renderResult — the

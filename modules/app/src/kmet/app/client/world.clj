@@ -52,13 +52,29 @@
   [message opts]
   (fail! :kmet.app/forbidden-create-option message {:create-opts opts}))
 
+(defn- refuse-session-dir!
+  "Refuse a client-supplied `:session-dir` from any connection."
+  [opts]
+  (when (contains? opts :session-dir)
+    (forbidden-opts! (str "this connection cannot supply :session-dir: "
+                          "the hub owns the session root")
+                     {:session-dir (:session-dir opts)})))
+
+(defn- refuse-config-keys!
+  [keys]
+  (fail! :kmet.app/forbidden-config
+         (str "this connection cannot set hub-owned config key(s) "
+              (pr-str keys))
+         {:keys keys}))
+
 (defn check-create-opts!
   "Validate client-supplied creation options against WORLD's trust boundary.
-   A trusted in-process connection passes. A protocol connection may send only
-   explicit run overrides: `:config`, `:presets` and `:session-dir` are
-   hub-owned, and unknown keys are refused rather than silently merged. Returns
-   OPTS."
+   Every connection refuses `:session-dir` (the hub owns the process root).
+   A trusted in-process connection passes otherwise. A protocol connection may
+   send only explicit run overrides: `:config` and `:presets` are hub-owned,
+   and unknown keys are refused rather than silently merged. Returns OPTS."
   [world opts]
+  (when (map? opts) (refuse-session-dir! opts))
   (when (and (untrusted? world) (some? opts))
     (when-not (map? opts)
       (fail! :kmet.app/bad-connection-create-opts
@@ -67,10 +83,6 @@
     (when-let [bad (not-empty (select-keys opts [:config :presets]))]
       (forbidden-opts! "this connection cannot supply :config or :presets creation options"
                        bad))
-    (when (contains? opts :session-dir)
-      (forbidden-opts! (str "this connection cannot supply :session-dir: "
-                            "the hub owns the session root")
-                       {:session-dir (:session-dir opts)}))
     (when-let [unknown (not-empty (apply dissoc opts client-create-opt-keys))]
       (forbidden-opts! (str "this connection cannot supply creation option(s) "
                             (pr-str (vec (sort (keys unknown))))
@@ -80,10 +92,13 @@
 
 (defn check-config!
   "Refuse a `set-config` payload that would replace hub-owned policy or the
-   session root from an untrusted connection. The payload must be a map — a
-   vector of map entries would merge through `clojure.core/merge` just the
-   same."
+   session root. `:session-dir` is refused from every connection; the other
+   hub-owned keys are refused from an untrusted connection. The payload must
+   be a map — a vector of map entries would merge through
+   `clojure.core/merge` just the same."
   [world config]
+  (when (and (map? config) (contains? config :session-dir))
+    (refuse-config-keys! [:session-dir]))
   (when (untrusted? world)
     (when-not (map? config)
       (fail! :kmet.app/bad-config "set-config :config must be a map"
@@ -92,11 +107,7 @@
                     (filter #(contains? config %))
                     sort
                     vec)]
-      (when (seq keys)
-        (fail! :kmet.app/forbidden-config
-               (str "this connection cannot set hub-owned config key(s) "
-                    (pr-str keys))
-               {:keys keys}))))
+      (when (seq keys) (refuse-config-keys! keys))))
   config)
 
 (defn- absolute [path]
@@ -383,12 +394,8 @@
     (fail! :kmet.app/bad-connection-create-opts
            "a connection's :create-opts must be a map"
            {:create-opts auth-create-opts}))
-  (when-not trusted?
-    (when (contains? auth :session-dir)
-      (forbidden-opts! (str "this connection cannot supply :session-dir: "
-                            "the hub owns the session root")
-                       {:session-dir (:session-dir auth)}))
-    (check-create-opts! {:trusted? false} auth-create-opts)))
+  (refuse-session-dir! auth)
+  (check-create-opts! {:trusted? trusted?} auth-create-opts))
 
 (defn auth-world
   "The connection defaults a protocol connection's AUTH record brings over
@@ -396,14 +403,16 @@
    launch overrides): its `:cwd` (absolutized and, for an untrusted connection,
    under the hub's `:allowed-roots`), and its run overrides — the
    `--model`/`--provider`/`--thinking`/`--models`/`--tools`/prompt keys plus an
-   explicit `:create-opts` map that wins over them.
+   explicit `:create-opts` map that wins over them. The hub's `:settings`
+   carry the process session root (`--session-dir` resolved at startup).
 
    A connection no longer brings a full loaded `:config`: the hub derives the
    session config from the session cwd's project settings over the global
    settings (`kmet.app.session.world`). `:config` on the auth record is refused
    by name so an old client fails loudly instead of silently losing its world.
-   An untrusted connection also cannot supply `:session-dir` or unknown
-   creation options; the hub owns the session root, policy and composition."
+   No connection can supply `:session-dir` (auth or creation options); an
+   untrusted connection also cannot supply `:config`/`:presets` or unknown
+   creation options: the hub owns the session root, policy and composition."
   [{:keys [settings create-opts trusted?] :or {trusted? false}} auth]
   (let [auth (protocol/project-edn auth)
         auth-create-opts (:create-opts auth)
@@ -413,8 +422,7 @@
         create-opts (merge create-opts
                            (invocation/create-opts auth)
                            auth-create-opts)
-        dir (or (:session-dir create-opts)
-                (cfg/get-session-dir settings))
+        dir (cfg/get-session-dir settings)
         allowed-roots (vec (distinct (concat (map canonical-target roots)
                                              (when dir
                                                [(canonical-target dir)]))))

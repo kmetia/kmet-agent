@@ -357,8 +357,11 @@
     (is (= [] ((:current loaders) nil nil)))
     (is (= [] ((:all loaders) nil nil)))))
 
-(deftest test-local-session-loaders-keep-the-local-default
-  (is (nil? (ui-client/session-loaders {} "/p"))))
+(deftest test-session-loaders-require-an-attached-connection
+  (is (= :kmet.ui.client/no-client
+         (try (ui-client/session-loaders {} "/p")
+              (catch Exception e (:type (ex-data e)))))
+      "the resume selector reads the hub listing, never a local scan"))
 
 (deftest test-attached-client-compaction-bridges-completion-callbacks
   (testing "an attached client bridges compaction callbacks from the session
@@ -397,18 +400,23 @@
       (is (= @listener-id @unsubscribed)
           "the one-shot listener removes itself after reporting"))))
 
-(deftest test-no-attached-client-has-no-local-engine-fallback
+(deftest test-no-attached-client-requires-a-connection
   (let [engine {:tui-state (atom {:config {:theme "local"} :model "m1"})
                 :tui-session (atom {:record {:id "cached"} :dirty? false})
                 :config (atom {:theme "local"})
                 :model (atom "m1")
                 :turn-running? (atom true)
-                :request-compaction! (fn [_ _] :started)}]
-    (is (nil? (ui-client/config engine)))
-    (is (nil? (ui-client/model engine)))
-    (is (false? (ui-client/turn-running? engine)))
-    (is (false? (ui-client/compacting? engine)))
-    (is (nil? (ui-client/session engine)))
+                :request-compaction! (fn [_ _] :started)}
+        no-client? (fn [f] (try (f) false
+                                (catch Exception e
+                                  (= :kmet.ui.client/no-client
+                                     (:type (ex-data e))))))]
+    (is (no-client? #(ui-client/config engine))
+        "even a cached view cannot stand in for an attached connection")
+    (is (no-client? #(ui-client/model engine)))
+    (is (no-client? #(ui-client/turn-running? engine)))
+    (is (no-client? #(ui-client/compacting? engine)))
+    (is (no-client? #(ui-client/session engine)))
     (is (thrown? Exception (ui-client/set-thinking-level! engine :low))
         "a mutation without a connection fails instead of touching the engine")
     (is (thrown? Exception

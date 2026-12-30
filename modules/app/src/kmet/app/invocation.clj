@@ -27,8 +27,9 @@
    `--tools` rides here as a session override: the driver applies it to the
    created agent exactly as `/tools` does, never to the persisted selection.
    `--no-context-files` rides here too: the driver skips project-context
-   discovery for the agent's system prompt."
-  [:model :provider :thinking :models :tools :no-context-files :session-dir :system-prompt
+   discovery for the agent's system prompt. `--session-dir` is not a run
+   override: it is a hub process setting carried by the loaded config."
+  [:model :provider :thinking :models :tools :no-context-files :system-prompt
    :append-system-prompt])
 
 (defn create-opts

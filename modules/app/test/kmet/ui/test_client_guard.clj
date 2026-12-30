@@ -87,28 +87,25 @@
 
 (def ^:private ui-local-only-requires
   "Explicit client-local namespaces UI code still reaches for the surfaces
-   that stay local-only by design: the in-process extension host, plugins/
-   composition editing, and client themes/keybindings. Session-affecting and
+   that stay local-only by design: the in-process extension host (renderers,
+   context and UI capability map), plugins/composition editing, client
+   themes/keybindings and the terminal approval mapping. Session-affecting and
    hub-owned reads go through the protocol; new entries must name the
    local-only surface."
-  '{kmet.app.commands.builtins
-    "local fallback registration of hub builtins (the hub catalog/executor is authoritative)"
-    kmet.app.extensions.core
-    "local in-process extension host surface for renderers and UI context; an attached client mounts no extension host"
+  '{kmet.app.extensions.core
+    "local in-process extension host surface for renderers, UI custom/editor hooks and the extension context; an attached client mounts no extension host and uses built-in default renderers"
     kmet.app.extensions.layers
     "local composition patch editor (`kmet plugins`; composition edits remain restart-required)"
     kmet.app.extensions.rows
     "local extension reload/composition rows (composition edits remain restart-required)"
     kmet.app.packages
-    "local package/theme/keybinding front-end resource loading (`kmet plugins`, `/reload` theme paths)"
+    "local package/theme/keybinding front-end resource loading (`kmet plugins`, `/reload` theme paths; fixed client/TUI boundary)"
     kmet.app.permissions
     "terminal approval dialog's verdict and cancellation mapping"
-    kmet.app.root
-    "local process root for the fallback `/units` command registration"
     kmet.app.session.core
-    "pure session projections plus the local resume-selector fallback scan; attached clients use protocol listings/headers/plans/fork-from"
+    "pure session projections for view components (footer, transcript, replay); hub data comes through the protocol"
     kmet.app.tools.registry
-    "local tool table for extension renderers and the plugins UI"})
+    "local tool table for in-process extension renderers and the plugins UI; an attached client renders the built-in defaults"})
 
 (def ^:private socket-import-prefixes
   "Host-specific socket packages neither UI code nor the client seam imports."
