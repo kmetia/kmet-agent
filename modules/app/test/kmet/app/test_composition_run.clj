@@ -25,7 +25,8 @@
 (def ^:private config
   {:provider :opencode-go
    :model "deepseek-v4-flash"
-   :session-dir sessions-dir})
+   :session-dir sessions-dir
+   :eval-only false})
 
 (defn- next-settled
   "Subscribe to the next `:agent-settled` event on CTX. Returns

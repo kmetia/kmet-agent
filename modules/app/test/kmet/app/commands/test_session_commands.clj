@@ -409,7 +409,7 @@
     (with-redefs [runtime/model-record (constantly {:provider :p :id "m" :reasoning true})
                   runtime/run-options (constantly {:auto-compact true
                                                    :block-images false
-                                                   :eval-only false
+                                                   :eval-only true
                                                    :steering-mode :all
                                                    :follow-up-mode :one-at-a-time
                                                    :thinking-loop-guard-enabled false})

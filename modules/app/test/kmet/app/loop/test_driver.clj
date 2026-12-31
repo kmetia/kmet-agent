@@ -78,7 +78,8 @@
   "A sparse run config: everything the state derives falls back to its default,
    under a scratch sessions dir. The model id is never resolved to a record
    here — the LLM call is stubbed."
-  {:provider :opencode-go :model "deepseek-v4-flash" :session-dir sessions-dir})
+  {:provider :opencode-go :model "deepseek-v4-flash" :session-dir sessions-dir
+   :eval-only false})
 
 (defn- with-stubbed-llm
   "Run F with the model call stubbed (an immediate stop, or a wait on GATE when

@@ -276,7 +276,7 @@ defaults -> global selection -> project delta -> /tools session override
 The `/tools` override applies to tools only.
 
 Eval-only mode is a stronger tool-only switch: `:eval-only true` in
-`settings.edn` (default `false`) enables the `eval` tool and no other tool,
+`settings.edn` (default `true`) enables the `eval` tool and no other tool,
 whatever the persisted `:resources :tools` list, the tool rows or the
 extension tools say. Turning it off restores the persisted selection.
 `:resources :verbs`, skills and prompts are outside the tool layer and keep

@@ -72,9 +72,10 @@
   "`kmet.app.loop/make-agent-state` on the test process's ctx (`process-ctx`):
    a state names the ctx whose `:tools` table and `:loop-stages` it reads, and
    the loop's constructor has no process default of its own. An explicit `:ctx`
-   in OPTS still wins."
+   in OPTS still wins. Pin `:eval-only` off unless OPTS names it, so tests of
+   the ordinary tool loop are independent of the app's eval-only default."
   [& opts]
-  (apply loop/make-agent-state :ctx (process-ctx) opts))
+  (apply loop/make-agent-state :ctx (process-ctx) :eval-only false opts))
 
 (defn tool-hook
   "The run's tool chain over HOOKS, exactly as the driver builds it minus the

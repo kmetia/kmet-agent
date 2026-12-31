@@ -37,7 +37,7 @@
 ;; ─── State construction ───────────────────────────────────────────────────
 
 (t/deftest test-loop-make-agent-state-defaults
-  (let [agent (support/make-agent-state)]
+  (let [agent (loop/make-agent-state :ctx (support/process-ctx))]
     (t/is (= :idle @(:status agent)))
     (t/is (instance? clojure.lang.Atom (:messages agent)))
     (t/is (empty? @(:messages agent)))
@@ -48,7 +48,8 @@
     (t/is (false? @(:signal agent)))
     (t/is (nil? (:on-event agent)))
     (t/is (nil? (:session agent)))
-    (t/is (= :off @(:thinking agent)))))
+    (t/is (= :off @(:thinking agent)))
+    (t/is (true? (:eval-only @(:cfg agent))))))
 
 (t/deftest test-loop-make-agent-state-enabled-tool-names
   (let [agent (support/make-agent-state :enabled-tool-names (support/tool-names ["read"]))]

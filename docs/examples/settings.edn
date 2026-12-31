@@ -20,7 +20,7 @@
               :threshold 3}
  ;; only the eval tool is enabled; tool rows and extension tools stay off,
  ;; while eval verbs keep their own :resources selection
- :eval-only false
+ :eval-only true
  :thinking-loop-guard-enabled false
  :steering-mode :all
  :follow-up-mode :one-at-a-time

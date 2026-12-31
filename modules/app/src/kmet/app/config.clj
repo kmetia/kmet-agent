@@ -68,7 +68,7 @@
    :images {:block-images false}
    ;; eval-only tool selection: only the `eval` tool is enabled; tool rows
    ;; and extension tools stay off, while eval verbs keep their own selection
-   :eval-only false
+   :eval-only true
    :system-prompt nil
    :append-system-prompt nil
    :thinking :off
@@ -725,9 +725,9 @@
   "Whether eval-only mode is on: only the `eval` tool is enabled, whatever
    the `:resources` tool selection, the tool rows or extension tools say.
    Eval verbs have their own `:resources` selection and are unaffected.
-   Default false."
+   Default true."
   [config]
-  (boolean (get config :eval-only false)))
+  (boolean (get config :eval-only true)))
 
 (defn get-enabled-models-live
   "Live :enabled-models patterns from the global settings file (pi: the

@@ -46,7 +46,7 @@
    follows the session's working directory)."
   ([active-sess] (import-test-cs active-sess nil))
   ([active-sess sessions-dir]
-   (let [handle (hs/handle-with {:session active-sess})
+   (let [handle (hs/handle-with {:session active-sess :config {:eval-only false}})
          ch (chat-history/make-chat-history :cwd-fn #(runtime/cwd handle))
          prov (fdp/make-footer-data-provider :cwd-atom (:cwd handle) :session active-sess)
          ed (editor/make-editor)

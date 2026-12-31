@@ -83,7 +83,7 @@
                          :thinking :off
                          :cfg {:auto-compact true
                                :block-images false
-                               :eval-only false
+                               :eval-only true
                                :steering-mode :one-at-a-time
                                :follow-up-mode :one-at-a-time
                                :loop-guard-enabled false
@@ -225,12 +225,12 @@
       (ss/show-settings cs)
       (let [sl @focused
             row (settings-list/settings-list-get-item sl :eval-only)]
-        (is (= "false" (:value row)) "the default is off")
+        (is (= "true" (:value row)) "eval-only is on by default")
         (settings-list/settings-list-select-item! sl :eval-only)
         (core/handle-input sl "\r")
-        (is (true? (:eval-only (runtime/run-options (:engine cs))))
-            "the live run selects only eval")
-        (is (= [[:eval-only] true] (last @saved))
+        (is (false? (:eval-only (runtime/run-options (:engine cs))))
+            "turning it off restores the full tool surface")
+        (is (= [[:eval-only] false] (last @saved))
             "and the setting persists")))))
 
 (deftest settings-panel-theme-row-opens-a-submenu

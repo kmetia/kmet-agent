@@ -25,7 +25,9 @@
     (t/is (contains? c :session-dir))
     (t/is (= "deepseek-v4.1-flash" (:model c)))
     (t/is (= {:enabled false :threshold 3} (:loop-guard c)))
-    (t/is (false? (:thinking-loop-guard-enabled c)))))
+    (t/is (false? (:thinking-loop-guard-enabled c)))
+    (t/is (true? (:eval-only c)))
+    (t/is (true? (cfg/get-eval-only c)))))
 
 (t/deftest test-default-config-has-no-provider-map
   ;; Phase 0: the :providers map is replaced by the models registry — the

@@ -37,7 +37,7 @@
   "Create a real handle through the composition and call F with it and its
    session, disposing it through the registry afterwards (which also releases
    its child ctx) and removing its scratch session dir."
-  ([f] (with-handle {} f))
+  ([f] (with-handle {:config {:eval-only false}} f))
   ([opts f]
    (let [handle (support/create-agent-handle! opts)
          agents (srce/get (support/composition-ctx) :agents)

@@ -160,7 +160,7 @@
          :enabled-tool-names (the tools the resources selection currently
          enables: a set, or a 0-arg fn read per selection; nil falls back to
          every live tool except a built-in marked :default-enabled? false),
-         :eval-only (default false — only the `eval` tool is enabled, whatever
+         :eval-only (default true — only the `eval` tool is enabled, whatever
          the selection says; eval verbs keep their own :resources selection),
          :ctx (the ctx this run reads its loop stages and tool table from and
          scopes its events to — a run names one, because a state without a ctx
@@ -183,7 +183,7 @@
            http-idle-timeout-ms 120000
            http-total-timeout-ms 0
            block-images false
-           eval-only false
+           eval-only true
            loop-guard-enabled false
            loop-guard-threshold 3
            thinking-loop-guard-enabled false
