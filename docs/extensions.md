@@ -410,12 +410,15 @@ not author-visible:
   the load.
 - **SCI.** Jolt's *fallback* backend: an extension whose manifest declares
   `:sci` without `:jolt` evaluates through the same SCI context as on
-  babashka. `jolt/deps.edn` pins the SCI build that fixes
-  `defrecord`/`extend-type` over host protocols copied with `sci/copy-var*`
-  (jolt#1031 / babashka/sci#1093), reader features follow the host (`:jolt`
-  on Jolt, so `#?(:bb … :jolt …)` selects what the host selects natively),
-  and SCI's `*out*`/`*err*` are bound around evaluation and registered
-  callbacks.
+  babashka. `jolt/deps.edn` and `modules/app/deps.edn` pin the
+  `host-protocols-via-metadata` SCI branch for jolt#1031: a SCI record
+  implementing a host protocol copied with `sci/copy-var*` stores the
+  method fns in its metadata, so the protocol must set
+  `:extend-via-metadata true` for host dispatch to reach it (records only;
+  extension-facing `kmet.tui` protocols opt in). Reader features follow the
+  host (`:jolt` on Jolt, so `#?(:bb … :jolt …)` selects what the host selects
+  natively), and SCI's `*out*`/`*err*` are bound around evaluation and
+  registered callbacks.
 - **Deps.** bb resolves the closure to jars and serves them with `ZipFile`;
   Jolt uses `jolt.deps/resolve-deps`, which returns the dependency jars
   unexpanded (Maven/git) or `:local/root` paths — both are read in place

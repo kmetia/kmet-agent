@@ -197,15 +197,15 @@
    duck-typed object), or a hiccup element tree — maps and trees are
    wrapped in a CustomDialogAdapter RECORD so the result always splices
    into hiccup trees by record? (reify wrappers would trip reconcile:
-   bb's satisfies? misses reifies from other evaluation contexts even
-   though dispatch works on them). Trees compile once here and the
-   adapter's dispose unwinds them."
+   satisfies? misses reifies from other evaluation contexts even though
+   dispatch works on them). Trees compile once here and the adapter's
+   dispose unwinds them."
   [x]
   (cond
     ;; structural branches first: maps/trees are recognized reliably,
-    ;; satisfies? only decides for foreign component objects (records
-    ;; satisfy robustly; a hostile reify failing it fails LOUD at the
-    ;; ui-custom call site instead of crashing a render pass)
+    ;; satisfies-protocol? decides for foreign component objects (class
+    ;; impls and SCI metadata impls; a hostile reify failing it fails LOUD
+    ;; at the ui-custom call site instead of crashing a render pass)
     (and (map? x) (not (record? x)) (fn? (:render x)))
     (cda/map->CustomDialogAdapter
      {:render-fn (:render x)
@@ -219,13 +219,11 @@
        {:render-fn #(protocols/render comp %)
         :invalidate-fn #(protocols/invalidate comp)
         :dispose-fn #(hikap/dispose-tree! comp)}))
-    ;; the protocol var, not kmet.tui.core's re-exported value: `extend`
-    ;; (which is how SCI-backed extension components register their
-    ;; implementations) rewrites the protocol var's root, so a re-export
-    ;; captured at load time is a stale snapshot that misses impls added
-    ;; later — the extension panel then fails `satisfies?` on the JVM host
-    ;; and the dialog never mounts (bb's satisfies? is laxer)
-    (satisfies? protocols/IComponent x) x))
+    ;; the protocol var, not kmet.tui.core's re-exported value: a
+    ;; re-export is a load-time snapshot and can miss later host extends.
+    ;; satisfies-protocol? also recognises SCI records whose host
+    ;; protocol implementations live in metadata.
+    (protocols/satisfies-protocol? protocols/IComponent x) x))
 
 (defn- transfer-editor!
   "Copy the app editor's wiring onto a custom editor component (pi:
@@ -234,7 +232,7 @@
    others get pi's duck-typed property copy of the record fields, plus the
    CustomEditor action-handler/keybinding extras in both cases."
   [app-ed custom-ed keybindings]
-  (if (satisfies? protocols/IEditorComponent custom-ed)
+  (if (protocols/satisfies-protocol? protocols/IEditorComponent custom-ed)
     (do (protocols/editor-set-on-submit! custom-ed @(:on-submit app-ed))
         (protocols/editor-set-on-change! custom-ed @(:on-change app-ed))
         (protocols/editor-set-padding-x! custom-ed @(:padding-x app-ed))
@@ -265,7 +263,7 @@
    object). Returns a provider or nil for anything else."
   [x]
   (cond
-    (satisfies? ac/AutocompleteProvider x) x
+    (protocols/satisfies-protocol? ac/AutocompleteProvider x) x
     (map? x) (reify ac/AutocompleteProvider
                (get-suggestions [_ lines cursor-line cursor-col opts]
                  (when-let [f (:get-suggestions x)]

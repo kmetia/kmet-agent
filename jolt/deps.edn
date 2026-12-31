@@ -35,14 +35,16 @@
  ;; RUNTIME now: an extension manifest declaring :sci without a native
  ;; alternative loads through the SCI backend — and on Jolt that hits
  ;; jolt#1031 (defrecord/extend-type over host protocols copied with
- ;; sci/copy-var*). The git pin is yogthos/sci @ babashka/sci#1093, the fix
- ;; for exactly that (released SCI 0.13.53 has no model for a protocol whose
- ;; methods aren't its own multimethods); move back to a Maven version once
- ;; #1093 merges and a release carries it. Verified against the v0.8.35 floor
- ;; (where clojure.core/Inst exists). babashka bundles SCI, so only jolt/JVM
+ ;; sci/copy-var*). The git pin is the babashka/sci test branch
+ ;; host-protocols-via-metadata (0cb3100): host protocol implementations in
+ ;; SCI records dispatch through record metadata when the protocol sets
+ ;; :extend-via-metadata true (records only for now). Same pin as
+ ;; modules/app/deps.edn; move back to a Maven version once an upstream fix
+ ;; and release carry it. Verified against the v0.8.35 floor (where
+ ;; clojure.core/Inst exists). babashka bundles SCI, so only jolt/JVM
  ;; resolve this.
- :deps {org.babashka/sci {:git/url "https://github.com/yogthos/sci.git"
-                          :git/sha "1295142fc29f206dd2747963548ba038077d9205"}}
+ :deps {org.babashka/sci {:git/url "https://github.com/babashka/sci.git"
+                          :git/sha "0cb3100c5e73bf93833d61381b6d9b32839bbb4a"}}
 
  ;; The classes this lib installs (RFC 0014): jolt autoloads the install
  ;; namespace on the FIRST reference to one of these, whatever the registry

@@ -68,7 +68,7 @@
     (apply! ed))
   (let [cur (some-> cs :current-editor-atom deref)]
     (when (and cur (not= cur (:editor cs))
-               (satisfies? protocols/IEditorComponent cur))
+               (protocols/satisfies-protocol? protocols/IEditorComponent cur))
       (apply! cur))))
 
 (defn- enabled-value?

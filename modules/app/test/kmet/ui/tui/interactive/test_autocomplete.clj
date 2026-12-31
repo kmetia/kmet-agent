@@ -40,6 +40,21 @@
     (t/is (nil? (support/normalize nil)))
     (t/is (nil? (support/normalize 42)))))
 
+(defrecord MetadataProvider [])
+
+(defn- metadata-provider []
+  (with-meta (->MetadataProvider)
+    {'kmet.tui.autocomplete/get-suggestions (fn [_ _ _ _ _] nil)
+     'kmet.tui.autocomplete/apply-completion
+     (fn [_ lines _ _ _ _] {:lines lines :cursor-line 0 :cursor-col 0})
+     'kmet.tui.autocomplete/should-trigger-file-completion (fn [_ _ _ _] false)
+     'kmet.tui.autocomplete/get-trigger-characters (fn [_] [])}))
+
+(deftest test-normalize-autocomplete-provider-metadata-protocol
+  (testing "a metadata-encoded AutocompleteProvider passes through unchanged"
+    (let [p (metadata-provider)]
+      (t/is (identical? p (support/normalize p))))))
+
 (deftest test-transfer-editor!
   (testing "transfer-editor! copies text callbacks, appearance, provider,
             and action handlers onto a custom editor (pi duck-typing)"
@@ -71,4 +86,31 @@
           plain {:render (fn [_] [""])}]
       (t/is (nil? (transfer-editor! app-ed plain nil)))
       (t/is (= [:render] (keys plain)) "plain map untouched"))))
+
+(defrecord MetadataEditor [])
+
+(defn- metadata-editor [calls]
+  (with-meta (->MetadataEditor)
+    {'kmet.tui.protocols/editor-set-on-submit!
+     (fn [_ f] (swap! calls conj [:on-submit f]))
+     'kmet.tui.protocols/editor-set-on-change!
+     (fn [_ f] (swap! calls conj [:on-change f]))
+     'kmet.tui.protocols/editor-set-padding-x!
+     (fn [_ n] (swap! calls conj [:padding-x n]))
+     'kmet.tui.protocols/editor-set-autocomplete-max-visible!
+     (fn [_ n] (swap! calls conj [:max-visible n]))
+     'kmet.tui.protocols/editor-set-autocomplete-provider!
+     (fn [_ p] (swap! calls conj [:provider p]))}))
+
+(deftest test-transfer-editor!-metadata-protocol
+  (testing "a metadata-encoded IEditorComponent gets the protocol transfer"
+    (let [app-ed (editor/make-editor)
+          calls (atom [])
+          custom (metadata-editor calls)
+          _ (reset! (:on-submit app-ed) (fn [] nil))
+          _ (reset! (:padding-x app-ed) 3)]
+      (t/is (nil? (transfer-editor! app-ed custom nil)))
+      (t/is (= [:on-submit :on-change :padding-x :max-visible]
+               (mapv first (take 4 @calls))))
+      (t/is (= 3 (second (nth @calls 2)))))))
 

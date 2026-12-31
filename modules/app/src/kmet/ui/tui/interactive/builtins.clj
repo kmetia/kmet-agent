@@ -212,7 +212,7 @@
   [cs config]
   (doseq [ed (distinct (remove nil? [(:editor cs)
                                      (some-> cs :current-editor-atom deref)]))]
-    (when (satisfies? protocols/IEditorComponent ed)
+    (when (protocols/satisfies-protocol? protocols/IEditorComponent ed)
       (protocols/editor-set-padding-x! ed (cfg/get-editor-padding-x config))
       (protocols/editor-set-autocomplete-max-visible!
        ed (cfg/get-autocomplete-max-visible config)))))

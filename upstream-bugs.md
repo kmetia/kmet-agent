@@ -24,15 +24,17 @@ connection only when its method is idempotent and cascades crypto 0.7.0
 
 ### [jolt#1031](https://github.com/jolt-lang/jolt/issues/1031) — SCI host protocols on Jolt (`IVar/getRawRoot`)
 
-Still blocked on [babashka/sci#1093](https://github.com/babashka/sci/pull/1093);
-[yogthos/sci#2](https://github.com/yogthos/sci/pull/2), the CI fix for that PR,
-is also open. Jolt v0.8.35, the installed build and upstream `main` all
-vendor SCI at `32d62a5`.
+Still open upstream: [babashka/sci#1093](https://github.com/babashka/sci/pull/1093)
+was the bridged approach and was declined (its `satisfies?` false positives
+cannot be contained with one SCI record class). Jolt v0.8.35, the installed
+build and upstream `main` all vendor SCI at `32d62a5`.
 
 On the installed Jolt, a SCI `defrecord` implementing a copied host
 protocol still fails with `IVar/getRawRoot` when run against `32d62a5`.
-With kmet's SCI pin (`1295142`, the #1093 branch), the same record loads and
-host-side protocol dispatch works. Keep the pin in `jolt/deps.edn` and
-`modules/app/deps.edn` until Jolt releases the fix. This affects the `:sci`
-loader fallback; shipped extensions declare `:jolt` and use the native
-loader on Jolt.
+With kmet's SCI pin (`0cb3100`, the `host-protocols-via-metadata` test
+branch), the same record loads and host-side protocol dispatch works through
+record metadata for protocols that set `:extend-via-metadata true`
+(extension-facing `kmet.tui` protocols do; records only for now). Keep the
+pin in `jolt/deps.edn` and `modules/app/deps.edn` until upstream fixes and
+releases it. This affects the `:sci` loader fallback; shipped extensions declare
+`:jolt` and use the native loader on Jolt.
