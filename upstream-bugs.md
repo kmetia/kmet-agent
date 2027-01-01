@@ -38,3 +38,16 @@ record metadata for protocols that set `:extend-via-metadata true`
 pin in `jolt/deps.edn` and `modules/app/deps.edn` until upstream fixes and
 releases it. This affects the `:sci` loader fallback; shipped extensions declare
 `:jolt` and use the native loader on Jolt.
+
+### [jolt#2590](https://github.com/jolt-lang/jolt/issues/2590) — Large AOT apps pay seconds of startup replaying unused namespaces
+
+Open upstream. `jolt start --version` loads ~231 namespaces (~3.4–3.7 s warm),
+`--dump-state` ~448 (~507 with real extensions) and ~90 MB of AOT `.so`
+artifacts. `JOLT_PROFILE=sample` puts most CPU in string hashing / var-table
+replay (~1 s GC); built binaries eagerly replay all closure and `:include`
+namespaces. The ticket requests lazy AOT namespace loading (run cache and
+built binaries), lazy `jolt.time` provider loading (one top-level `java.time`
+reference loads all 22 namespaces, ~0.35 s), and cheaper cache validation /
+replay. kmet's app-level mitigations are deferring top-level `java.time`
+references and flag-only namespaces such as `kmet.app.maintenance`; `:include`
+cannot be used for lazy loading (`:embed` source is the only on-demand path).
