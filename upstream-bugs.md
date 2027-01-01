@@ -3,12 +3,15 @@
 Upstream issues tracked by kmet: open.
 
 The latest tagged release is
-[Jolt v0.8.35](https://github.com/jolt-lang/jolt/releases/tag/v0.8.35)
-(2026-12-16). It adds `jolt script` with its on-demand analyzer, plus
-`ProcessHandle`, `HexFormat`, `Cleaner`, `PriorityBlockingQueue` and
-`ThreadLocalRandom`; the unix-domain sockets and NIO socket channels arrived
-in v0.8.32 (#1911). The `:jolt/min-version` floor in [`deps.edn`](deps.edn) and
-[`jolt/deps.edn`](jolt/deps.edn) is `0.8.35`, so
+[Jolt v0.8.37](https://github.com/jolt-lang/jolt/releases/tag/v0.8.37)
+(2026-12-25): `jolt.gpu` kernels on Metal/Vulkan, full compilation of hot
+functions under `jolt script`, and faster built-in protocol calls, JSON, CSV
+and `core.match`; v0.8.36 (2026-12-24) compiled `jolt run`/REPL code on first
+load. The `:jolt/min-version` floor in [`deps.edn`](deps.edn) and
+[`jolt/deps.edn`](jolt/deps.edn) is `0.8.35` (v0.8.35 added `jolt script` with
+its on-demand analyzer, `ProcessHandle`, `HexFormat`, `Cleaner`,
+`PriorityBlockingQueue` and `ThreadLocalRandom`; unix-domain sockets and NIO
+socket channels arrived in v0.8.32, #1911), so
 `kmet.app.modes.server-unix/available?` passes on every supported Jolt and
 `open` binds a socket. The capability probe still covers babashka/JVM hosts.
 
@@ -24,7 +27,8 @@ connection only when its method is idempotent and cascades crypto 0.7.0
 
 ### [jolt#2596](https://github.com/jolt-lang/jolt/issues/2596) — Add `clojure.lang.PersistentArrayMap` constructors
 
-Open upstream. Jolt does not resolve the public JVM constructors
+Open upstream, in review: [PR #2601](https://github.com/jolt-lang/jolt/pull/2601)
+adds the constructors. Jolt does not resolve the public JVM constructors
 `PersistentArrayMap(Object[])` and `PersistentArrayMap(IPersistentMap, Object[])`,
 while `PersistentArrayMap/createWithCheck` already works. SCI commit `158cb4f8`
 (*Keyword maps*, #1178) compiles non-constant keyword-keyed map literals to
@@ -42,8 +46,12 @@ eval-sandbox workaround.
 
 Still open upstream: [babashka/sci#1093](https://github.com/babashka/sci/pull/1093)
 was the bridged approach and was declined (its `satisfies?` false positives
-cannot be contained with one SCI record class). Jolt v0.8.35, the installed
-build and upstream `main` all vendor SCI at `32d62a5`.
+cannot be contained with one SCI record class).
+[babashka/sci#1092](https://github.com/babashka/sci/issues/1092) is the open
+issue; the chosen path is the `:extend-via-metadata` branch
+(`host-protocols-via-metadata`), with borkdude finishing it after the proof of
+concept. Jolt v0.8.37, the installed build and upstream `main` all vendor SCI
+at `32d62a5`.
 
 On the installed Jolt, a SCI `defrecord` implementing a copied host
 protocol still fails with `IVar/getRawRoot` when run against `32d62a5`.
@@ -57,7 +65,11 @@ releases it. This affects the `:sci` loader fallback; shipped extensions declare
 
 ### [jolt#2590](https://github.com/jolt-lang/jolt/issues/2590) — Large AOT apps pay seconds of startup replaying unused namespaces
 
-Open upstream. `jolt start --version` loads ~231 namespaces (~3.4–3.7 s warm),
+Open upstream, in review: [PR #2591](https://github.com/jolt-lang/jolt/pull/2591)
+covers lazy AOT and binary startup, faster replay and per-class `java.time`
+providers; its companion
+[jolt-lang/time#52](https://github.com/jolt-lang/time/pull/52) merged
+2027-01-01. `jolt start --version` loads ~231 namespaces (~3.4–3.7 s warm),
 `--dump-state` ~448 (~507 with real extensions) and ~90 MB of AOT `.so`
 artifacts. `JOLT_PROFILE=sample` puts most CPU in string hashing / var-table
 replay (~1 s GC); built binaries eagerly replay all closure and `:include`
