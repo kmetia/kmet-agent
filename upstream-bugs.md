@@ -22,6 +22,22 @@ connection only when its method is idempotent and cascades crypto 0.7.0
 
 ## Live issues
 
+### [jolt#2596](https://github.com/jolt-lang/jolt/issues/2596) — Add `clojure.lang.PersistentArrayMap` constructors
+
+Open upstream. Jolt does not resolve the public JVM constructors
+`PersistentArrayMap(Object[])` and `PersistentArrayMap(IPersistentMap, Object[])`,
+while `PersistentArrayMap/createWithCheck` already works. SCI commit `158cb4f8`
+(*Keyword maps*, #1178) compiles non-constant keyword-keyed map literals to
+`(clojure.lang.PersistentArrayMap. kvs)`, so on Jolt with kmet's SCI pin
+(`0cb3100`, which includes it) ordinary eval code such as `(let [x 1] {:x x})`
+fails with `IllegalArgumentException: No matching ctor found for class
+clojure.lang.PersistentArrayMap`; constant maps and non-keyword keys take other
+paths and work. Jolt's vendored SCI `32d62a5` predates this SCI change. The
+ticket requests registering both constructors for `PersistentArrayMap` and
+`clojure.lang.PersistentArrayMap`; an upstream SCI fix can also use
+`createWithCheck`, and avoiding non-constant keyword-keyed map literals is the
+eval-sandbox workaround.
+
 ### [jolt#1031](https://github.com/jolt-lang/jolt/issues/1031) — SCI host protocols on Jolt (`IVar/getRawRoot`)
 
 Still open upstream: [babashka/sci#1093](https://github.com/babashka/sci/pull/1093)
