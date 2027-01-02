@@ -14,6 +14,12 @@ its on-demand analyzer, `ProcessHandle`, `HexFormat`, `Cleaner`,
 socket channels arrived in v0.8.32, #1911), so
 `kmet.app.modes.server-unix/available?` passes on every supported Jolt and
 `open` binds a socket. The capability probe still covers babashka/JVM hosts.
+Upstream `main` (`902601eec`, matched by the installed
+`v0.8.37-976-g902601eec` build) has merged
+[PR #2601](https://github.com/jolt-lang/jolt/pull/2601)
+(`PersistentArrayMap` constructors, #2596) and
+[PR #2591](https://github.com/jolt-lang/jolt/pull/2591)
+(lazy AOT and binary startup, #2590); neither is in a tagged release yet.
 
 kmet pins `jolt-lang/http-client` at the
 [v0.1.14 release](https://github.com/jolt-lang/http-client/releases/tag/v0.1.14)
@@ -21,37 +27,22 @@ kmet pins `jolt-lang/http-client` at the
 v0.1.13 (`4763b46`) moved to crypto 0.6.0 (the zlib deflate fallback, so the
 native candidates are OpenSSL 3-only); v0.1.14 retries a request on a fresh
 connection only when its method is idempotent and cascades crypto 0.7.0
-(`DigestOutputStream`/`DigestInputStream`). There are no open tickets.
+(`DigestOutputStream`/`DigestInputStream`). v0.1.15 is the latest GitHub
+release (2026-12-30): it releases a connection after its last reader leaves
+(PR #59). There are no open tickets.
 
 ## Live issues
-
-### [jolt#2596](https://github.com/jolt-lang/jolt/issues/2596) — Add `clojure.lang.PersistentArrayMap` constructors
-
-Open upstream, in review: [PR #2601](https://github.com/jolt-lang/jolt/pull/2601)
-adds the constructors. Jolt does not resolve the public JVM constructors
-`PersistentArrayMap(Object[])` and `PersistentArrayMap(IPersistentMap, Object[])`,
-while `PersistentArrayMap/createWithCheck` already works. SCI commit `158cb4f8`
-(*Keyword maps*, #1178) compiles non-constant keyword-keyed map literals to
-`(clojure.lang.PersistentArrayMap. kvs)`, so on Jolt with kmet's SCI pin
-(`0cb3100`, which includes it) ordinary eval code such as `(let [x 1] {:x x})`
-fails with `IllegalArgumentException: No matching ctor found for class
-clojure.lang.PersistentArrayMap`; constant maps and non-keyword keys take other
-paths and work. Jolt's vendored SCI `32d62a5` predates this SCI change. The
-ticket requests registering both constructors for `PersistentArrayMap` and
-`clojure.lang.PersistentArrayMap`; an upstream SCI fix can also use
-`createWithCheck`, and avoiding non-constant keyword-keyed map literals is the
-eval-sandbox workaround.
 
 ### [jolt#1031](https://github.com/jolt-lang/jolt/issues/1031) — SCI host protocols on Jolt (`IVar/getRawRoot`)
 
 Still open upstream: [babashka/sci#1093](https://github.com/babashka/sci/pull/1093)
-was the bridged approach and was declined (its `satisfies?` false positives
-cannot be contained with one SCI record class).
-[babashka/sci#1092](https://github.com/babashka/sci/issues/1092) is the open
-issue; the chosen path is the `:extend-via-metadata` branch
-(`host-protocols-via-metadata`), with borkdude finishing it after the proof of
-concept. Jolt v0.8.37, the installed build and upstream `main` all vendor SCI
-at `32d62a5`.
+is the bridged approach and was declined after kmet's testing in
+[babashka/sci#1092](https://github.com/babashka/sci/issues/1092) (its
+`satisfies?` false positives cannot be contained with one SCI record class). The chosen path in #1092 is the `:extend-via-metadata` branch
+(`host-protocols-via-metadata`): its proof of concept works across bb, Jolt
+and JVM, and borkdude plans to finish the branch (records only so far;
+`reify`/`deftype` still pending). Jolt v0.8.37, the installed build and
+upstream `main` all vendor SCI at `32d62a5`.
 
 On the installed Jolt, a SCI `defrecord` implementing a copied host
 protocol still fails with `IVar/getRawRoot` when run against `32d62a5`.
@@ -62,20 +53,3 @@ record metadata for protocols that set `:extend-via-metadata true`
 pin in `jolt/deps.edn` and `modules/app/deps.edn` until upstream fixes and
 releases it. This affects the `:sci` loader fallback; shipped extensions declare
 `:jolt` and use the native loader on Jolt.
-
-### [jolt#2590](https://github.com/jolt-lang/jolt/issues/2590) — Large AOT apps pay seconds of startup replaying unused namespaces
-
-Open upstream, in review: [PR #2591](https://github.com/jolt-lang/jolt/pull/2591)
-covers lazy AOT and binary startup, faster replay and per-class `java.time`
-providers; its companion
-[jolt-lang/time#52](https://github.com/jolt-lang/time/pull/52) merged
-2027-01-01. `jolt start --version` loads ~231 namespaces (~3.4–3.7 s warm),
-`--dump-state` ~448 (~507 with real extensions) and ~90 MB of AOT `.so`
-artifacts. `JOLT_PROFILE=sample` puts most CPU in string hashing / var-table
-replay (~1 s GC); built binaries eagerly replay all closure and `:include`
-namespaces. The ticket requests lazy AOT namespace loading (run cache and
-built binaries), lazy `jolt.time` provider loading (one top-level `java.time`
-reference loads all 22 namespaces, ~0.35 s), and cheaper cache validation /
-replay. kmet's app-level mitigations are deferring top-level `java.time`
-references and flag-only namespaces such as `kmet.app.maintenance`; `:include`
-cannot be used for lazy loading (`:embed` source is the only on-demand path).
