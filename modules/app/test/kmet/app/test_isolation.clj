@@ -31,10 +31,12 @@
 
 (def ^:private config
   "A run config that resolves a model and keeps its session log under the test
-   tree. The model is never called — the transport is stubbed."
+   tree. The model is never called — the transport is stubbed. Pin :eval-only
+   off so the gate drives the ordinary bash/read tool surface."
   {:provider :opencode-go
    :model "deepseek-v4-flash"
-   :session-dir (test-tmp/temp-dir! "test-isolation-sessions-")})
+   :session-dir (test-tmp/temp-dir! "test-isolation-sessions-")
+   :eval-only false})
 
 (defn- world
   "A cwd under the test tree holding MARKER as `marker.txt`. Returns the dir."

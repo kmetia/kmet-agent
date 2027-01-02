@@ -85,12 +85,15 @@
 
 (defn settings
   "What a mode run loads: a provider and model that resolve, over the run's
-   SESSION-DIR (default: the test-support root, see *sessions-dir*)."
+   SESSION-DIR (default: the test-support root, see *sessions-dir*). Pin
+   :eval-only off so mode tests of the ordinary tool surface are independent
+   of the app's eval-only default."
   ([] (settings *sessions-dir*))
   ([session-dir]
    {:session-dir (str session-dir)
     :provider :opencode-go
-    :model "deepseek-v4-flash"}))
+    :model "deepseek-v4-flash"
+    :eval-only false}))
 
 (def ^:private real-load-resources!
   "The app's real user-scope resource loader, kept before `with-mode-run` stubs
