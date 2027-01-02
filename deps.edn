@@ -96,7 +96,7 @@
         kmet/net {:git/url "https://github.com/kmetia/net.git"
                   :git/sha "b3d34ec6ee8b156f29b6ad8fc8aeb1d6dc53ddaf"}
         kmet/ai {:git/url "https://github.com/kmetia/ai.git"
-                 :git/sha "5b7550ca0a3b8349c5539ceabe1b00d308872a50"}
+                 :git/sha "f4872a7bb204e89161bc9b98fe0541054ed96ec7"}
         kmet/sklop {:git/url "https://github.com/kmetia/sklop.git"
                     :git/sha "d65775f81d678cc55e11b0284439d1473e5dfb24"}
 
@@ -156,9 +156,14 @@
         ;; v0.0.21 (f5f94685) makes OffsetDateTime now/toString 3x faster and
         ;; parsing 11x faster. v0.0.22 adds the full DateTimeFormatterBuilder
         ;; surface and requires Jolt v0.8.35; v0.0.23 adds localized zone names
-        ;; and SimpleDateFormat locale rules.
+        ;; and SimpleDateFormat locale rules; v0.0.24-v0.0.26 claim TimeZone
+        ;; display names, fix year parsing/comparisons and read a program's own
+        ;; Clock. v0.1.1-v0.1.2 split :jolt/provides by subsystem so a
+        ;; lightweight java.time reference no longer loads the whole timezone
+        ;; and formatting stack (jolt#2590 companion), and fix
+        ;; LocalDate.atStartOfDay with a ZoneId.
         io.github.jolt-lang/time {:git/url "https://github.com/jolt-lang/time.git"
-                                  :git/sha "1b74f7794a5c25d678d40da0000f947ba7b61fdb"}
+                                  :git/sha "ee6a3d33b74c7aef96ec096c254e5427a8a624c8"}
         ;; jolt-lang/jolt-crypto — the OpenSSL-backed java.security /
         ;; javax.crypto shims (MessageDigest, Mac, Cipher, SecureRandom, EC +
         ;; RSA, RFC 0014; inert on bb/JVM) — arrives through http-client

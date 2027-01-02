@@ -411,11 +411,11 @@ not author-visible:
 - **SCI.** Jolt's *fallback* backend: an extension whose manifest declares
   `:sci` without `:jolt` evaluates through the same SCI context as on
   babashka. `jolt/deps.edn` and `modules/app/deps.edn` pin the
-  `host-protocols-via-metadata` SCI branch for jolt#1031: a SCI record
-  implementing a host protocol copied with `sci/copy-var*` stores the
-  method fns in its metadata, so the protocol must set
-  `:extend-via-metadata true` for host dispatch to reach it (records only;
-  extension-facing `kmet.tui` protocols opt in). Reader features follow the
+  `host-protocols-via-metadata` SCI branch for jolt#1031: a SCI defrecord,
+  deftype or reify implementing a host protocol copied with
+  `sci/copy-var*` stores the method fns in its metadata, so the protocol must
+  set `:extend-via-metadata true` for host dispatch to reach it
+  (extension-facing `kmet.tui` protocols opt in). Reader features follow the
   host (`:jolt` on Jolt, so `#?(:bb … :jolt …)` selects what the host selects
   natively), and SCI's `*out*`/`*err*` are bound around evaluation and
   registered callbacks.

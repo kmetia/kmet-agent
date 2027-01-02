@@ -37,18 +37,18 @@ after its last reader leaves (PR #59). There are no open tickets.
 Still open upstream: [babashka/sci#1093](https://github.com/babashka/sci/pull/1093)
 is the bridged approach and was declined after kmet's testing in
 [babashka/sci#1092](https://github.com/babashka/sci/issues/1092) (its
-`satisfies?` false positives cannot be contained with one SCI record class). The chosen path in #1092 is the `:extend-via-metadata` branch
-(`host-protocols-via-metadata`): its proof of concept works across bb, Jolt
-and JVM, and borkdude plans to finish the branch (records only so far;
-`reify`/`deftype` still pending). Jolt v0.8.37, the installed build and
-upstream `main` all vendor SCI at `32d62a5`.
+`satisfies?` false positives cannot be contained with one SCI record class).
+The chosen path in #1092 is the `:extend-via-metadata` branch
+(`host-protocols-via-metadata`): it works across bb, Jolt and JVM and
+supports `defrecord`, `deftype` and `reify` implementations. Jolt v0.8.37,
+the installed build and upstream `main` all vendor SCI at `32d62a5`.
 
 On the installed Jolt, a SCI `defrecord` implementing a copied host
 protocol still fails with `IVar/getRawRoot` when run against `32d62a5`.
-With kmet's SCI pin (`0cb3100`, the `host-protocols-via-metadata` test
-branch), the same record loads and host-side protocol dispatch works through
-record metadata for protocols that set `:extend-via-metadata true`
-(extension-facing `kmet.tui` protocols do; records only for now). Keep the
-pin in `jolt/deps.edn` and `modules/app/deps.edn` until upstream fixes and
-releases it. This affects the `:sci` loader fallback; shipped extensions declare
-`:jolt` and use the native loader on Jolt.
+With kmet's SCI pin (`7c0a4007`, the `host-protocols-via-metadata` branch),
+the same record loads and host-side protocol dispatch works through metadata
+for protocols that set `:extend-via-metadata true` (extension-facing
+`kmet.tui` protocols do). Keep the pin in `jolt/deps.edn` and
+`modules/app/deps.edn` until upstream fixes and releases it. This affects the
+`:sci` loader fallback; shipped extensions declare `:jolt` and use the native
+loader on Jolt.

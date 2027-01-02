@@ -34,17 +34,17 @@
  ;; which hosts may treat as a host-vendored namespace). Jolt needs it at
  ;; RUNTIME now: an extension manifest declaring :sci without a native
  ;; alternative loads through the SCI backend — and on Jolt that hits
- ;; jolt#1031 (defrecord/extend-type over host protocols copied with
+ ;; jolt#1031 (defrecord/deftype/reify over host protocols copied with
  ;; sci/copy-var*). The git pin is the babashka/sci test branch
- ;; host-protocols-via-metadata (0cb3100): host protocol implementations in
- ;; SCI records dispatch through record metadata when the protocol sets
- ;; :extend-via-metadata true (records only for now). Same pin as
- ;; modules/app/deps.edn; move back to a Maven version once an upstream fix
- ;; and release carry it. Verified against the v0.8.35 floor (where
- ;; clojure.core/Inst exists). babashka bundles SCI, so only jolt/JVM
+ ;; host-protocols-via-metadata (7c0a4007): host protocol implementations in
+ ;; SCI defrecords, deftypes and reifies dispatch through metadata when the
+ ;; protocol sets :extend-via-metadata true. Same pin as modules/app/deps.edn;
+ ;; move back to a Maven version once an upstream fix and release carry it.
+ ;; Verified against the v0.8.35 floor (where clojure.core/Inst exists).
+ ;; babashka bundles SCI, so only jolt/JVM
  ;; resolve this.
  :deps {org.babashka/sci {:git/url "https://github.com/babashka/sci.git"
-                          :git/sha "0cb3100c5e73bf93833d61381b6d9b32839bbb4a"}}
+                          :git/sha "7c0a4007f2e7061444b8e7a9b74d98be30825806"}}
 
  ;; The classes this lib installs (RFC 0014): jolt autoloads the install
  ;; namespace on the FIRST reference to one of these, whatever the registry

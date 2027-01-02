@@ -78,7 +78,7 @@
         kmet/sklop {:git/url "https://github.com/kmetia/sklop.git"
                     :git/sha "d65775f81d678cc55e11b0284439d1473e5dfb24"}
         kmet/ai {:git/url "https://github.com/kmetia/ai.git"
-                 :git/sha "5b7550ca0a3b8349c5539ceabe1b00d308872a50"}
+                 :git/sha "f4872a7bb204e89161bc9b98fe0541054ed96ec7"}
         ;; kmet/mcp is a root dependency (root deps.edn): the extension host
         ;; runtime-requires it through the shared-library allowlist, but no app
         ;; namespace requires it statically, so it is not an app module edge.
@@ -102,7 +102,8 @@
         ;; contexts, and the loader's design puts the backend artifact on the
         ;; caller (loader.md §6.5). Same test pin as jolt's:
         ;; babashka/sci branch host-protocols-via-metadata, where host
-        ;; protocol implementations from SCI records dispatch through
-        ;; metadata when the protocol sets :extend-via-metadata true.
+        ;; protocol implementations from SCI defrecords, deftypes and reifies
+        ;; dispatch through metadata when the protocol sets
+        ;; :extend-via-metadata true.
         org.babashka/sci {:git/url "https://github.com/babashka/sci.git"
-                          :git/sha "0cb3100c5e73bf93833d61381b6d9b32839bbb4a"}}}
+                          :git/sha "7c0a4007f2e7061444b8e7a9b74d98be30825806"}}}
