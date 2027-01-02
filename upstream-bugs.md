@@ -52,3 +52,17 @@ for protocols that set `:extend-via-metadata true` (extension-facing
 `modules/app/deps.edn` until upstream fixes and releases it. This affects the
 `:sci` loader fallback; shipped extensions declare `:jolt` and use the native
 loader on Jolt.
+
+### [jolt#2613](https://github.com/jolt-lang/jolt/issues/2613) — Document/support an untracked runtime env read (`jolt.host/getenv`)
+
+Open upstream. Jolt's AOT cache records `System/getenv` reads made while a
+namespace loads (jolt#2178, PR #2186). That is required for compile-time reads
+that can feed macro expansion, but it also invalidates a namespace and its
+dependents when a runtime-only top-level read's variable changes.
+`kmet.tui.terminal-image` reads terminal capabilities (`TERM`, `TMUX`,
+`COLORTERM`) at namespace load and uses the deliberately untracked
+`jolt.host/getenv` through `requiring-resolve` on Jolt so switching terminals
+does not recompile it and every dependent. The ticket asks to promote or
+document an untracked runtime env read (`jolt.host/getenv` or a sibling such
+as `jolt.host/getenv-untracked`) as public API. Drop the `getenv` wrapper in
+`kmet.tui.terminal-image` once a supported API ships.
