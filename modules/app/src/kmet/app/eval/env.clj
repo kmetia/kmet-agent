@@ -4,6 +4,7 @@
    between the two roots. Shared by the service and the persistence and
    drop paths so they read one record model."
   (:require [clojure.string :as str]
+            [kmet.app.jolt-compat]
             [sci.core :as sci]))
 
 (defn ->name

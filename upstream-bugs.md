@@ -48,9 +48,12 @@ protocol still fails with `IVar/getRawRoot` when run against `32d62a5`.
 With kmet's SCI pin (`7c0a4007`, the `host-protocols-via-metadata` branch),
 the same record loads and host-side protocol dispatch works through metadata
 for protocols that set `:extend-via-metadata true` (extension-facing
-`kmet.tui` protocols do). Keep the pin in `jolt/deps.edn` and
-`modules/app/deps.edn` until upstream fixes and releases it. This affects the
-`:sci` loader fallback; shipped extensions declare `:jolt` and use the native
+`kmet.tui` protocols do). Jolt has no `clojure.core/find-protocol-method`
+([jolt#2614](https://github.com/jolt-lang/jolt/issues/2614)), which the
+branch calls in `sci.impl.host-protocols`; `kmet.app.jolt-compat` installs a
+`protocol-dispatch`-backed shim before any `sci.core` require. Keep the pin
+in `jolt/deps.edn` and `modules/app/deps.edn` until upstream fixes and
+releases it. This affects the `:sci` loader fallback; shipped extensions declare `:jolt` and use the native
 loader on Jolt.
 
 ### [jolt#2613](https://github.com/jolt-lang/jolt/issues/2613) — Document/support an untracked runtime env read (`jolt.host/getenv`)
@@ -66,3 +69,13 @@ does not recompile it and every dependent. The ticket asks to promote or
 document an untracked runtime env read (`jolt.host/getenv` or a sibling such
 as `jolt.host/getenv-untracked`) as public API. Drop the `getenv` wrapper in
 `kmet.tui.terminal-image` once a supported API ships.
+
+### [jolt#2614](https://github.com/jolt-lang/jolt/issues/2614) — clojure.core/find-protocol-method is missing
+
+Open upstream. Jolt does not define `clojure.core/find-protocol-method`,
+although it is a public var in Clojure 1.12 and is listed in Jolt's own
+`ns-reference-core-public-names`; `find-protocol-impl` is an unsupported stub.
+The pinned SCI branch calls it in `sci.impl.host-protocols`, so loading
+`sci.core` on Jolt fails with `analyze/unresolved-symbol`. `kmet.app.jolt-compat`
+installs a `protocol-dispatch`-backed shim before any `sci.core` require; drop
+it once #2614 ships.

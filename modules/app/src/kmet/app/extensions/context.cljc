@@ -7,6 +7,7 @@
             [clojure.edn :as edn]
             [clojure.string :as str]
             [babashka.fs :as fs]
+            [kmet.app.jolt-compat]
             [sci.core :as sci]
             [kmet.app.libs.host :as host]
             [kmet.loader.core :as loader]

@@ -44,6 +44,7 @@
             [kmet.srce.core :as srce]
             [rewrite-clj.node :as n]
             [rewrite-clj.parser :as p]
+            [kmet.app.jolt-compat]
             [sci.core :as sci]))
 
 ;; ─── Constants ────────────────────────────────────────────────────────────

@@ -64,6 +64,7 @@
             [kmet.host.concurrent :as concurrent]
             [kmet.app.libs.text :as text]
             [kmet.srce.core :as srce]
+            [kmet.app.jolt-compat]
             [sci.core :as sci]))
 
 ;; ─── Session and root ────────────────────────────────────────────────────

@@ -4,6 +4,7 @@
    and expose the source layer already resolved for a rebuilt environment."
   (:require [clojure.string :as str]
             [kmet.app.tools.script :as script]
+            [kmet.app.jolt-compat]
             [sci.core :as sci]))
 
 (defn source-var
