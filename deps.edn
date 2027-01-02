@@ -94,7 +94,7 @@
         kmet/host {:git/url "https://github.com/kmetia/host.git"
                    :git/sha "b6316ee7253e11d2f6132beb7d884d93491977f2"}
         kmet/net {:git/url "https://github.com/kmetia/net.git"
-                  :git/sha "79efd39715c5491eb1e01594c310e0f8d7f94309"}
+                  :git/sha "b3d34ec6ee8b156f29b6ad8fc8aeb1d6dc53ddaf"}
         kmet/ai {:git/url "https://github.com/kmetia/ai.git"
                  :git/sha "5b7550ca0a3b8349c5539ceabe1b00d308872a50"}
         kmet/sklop {:git/url "https://github.com/kmetia/sklop.git"
@@ -205,10 +205,11 @@
         ;; OpenSSL 3 candidates; v0.1.13 (4763b46) moves to crypto 0.6.0
         ;; (zlib deflate fallback), so the native candidates above are 3-only;
         ;; v0.1.14 (20b5d25) retries only idempotent requests and moves to
-        ;; crypto 0.7.0 (Digest streams).
+        ;; crypto 0.7.0 (Digest streams); v0.1.15 (8c87f25, PR #59) releases a
+        ;; connection only after its last reader leaves.
         io.github.jolt-lang/http-client {:git/url "https://github.com/jolt-lang/http-client.git"
-                                         :git/tag "v0.1.14"
-                                         :git/sha "20b5d25c265094f380f31c32f8d69c742fe5cc46"}
+                                         :git/tag "v0.1.15"
+                                         :git/sha "8c87f258153581d0e98bf556b0b2e091eae0339e"}
         ;; cljfmt / spec.alpha / rewrite-clj serve the format tasks
         ;; (kmet.tasks.format — one code path on both hosts) AND the fixed
         ;; bundled extension set (kmet.app.extensions.libs, src/kmet/extension.md §

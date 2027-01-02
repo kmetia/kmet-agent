@@ -22,14 +22,13 @@ Upstream `main` (`902601eec`, matched by the installed
 (lazy AOT and binary startup, #2590); neither is in a tagged release yet.
 
 kmet pins `jolt-lang/http-client` at the
-[v0.1.14 release](https://github.com/jolt-lang/http-client/releases/tag/v0.1.14)
-(`20b5d25`, 2026-12-18). v0.1.12 (`d3572c3`) moved to jolt-crypto 0.5.0;
+[v0.1.15 release](https://github.com/jolt-lang/http-client/releases/tag/v0.1.15)
+(`8c87f25`, 2026-12-30). v0.1.12 (`d3572c3`) moved to jolt-crypto 0.5.0;
 v0.1.13 (`4763b46`) moved to crypto 0.6.0 (the zlib deflate fallback, so the
 native candidates are OpenSSL 3-only); v0.1.14 retries a request on a fresh
 connection only when its method is idempotent and cascades crypto 0.7.0
-(`DigestOutputStream`/`DigestInputStream`). v0.1.15 is the latest GitHub
-release (2026-12-30): it releases a connection after its last reader leaves
-(PR #59). There are no open tickets.
+(`DigestOutputStream`/`DigestInputStream`); v0.1.15 releases a connection only
+after its last reader leaves (PR #59). There are no open tickets.
 
 ## Live issues
 
